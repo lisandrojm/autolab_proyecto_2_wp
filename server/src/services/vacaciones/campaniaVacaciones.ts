@@ -6,6 +6,7 @@ import { UserProfile } from "../../models/UserProfile.js";
 import { User } from "../../models/User.js";
 import { Project } from "../../models/Project.js";
 import { Client } from "../../models/Client.js";
+import { RoleFrame } from "../../models/RoleFrame.js";
 import { etiquetaCentroCostoDe, resolverCentroCostoDeProyectos } from "../centroCostoDeProyectos.js";
 import { Notification } from "../../models/Notification.js";
 import { esContratoVigente, hoyArgentina } from "../../utils/contratoVigencia.js";
@@ -172,6 +173,7 @@ export async function tablero(tid: Types.ObjectId, id: string): Promise<{ campan
       contrato: contratoDeUsuario.get(String(i.userId)) ?? null,
       proyectos: proyectosDeUsuario.get(String(i.userId))?.proyectos ?? [],
       clientes: proyectosDeUsuario.get(String(i.userId))?.clientes ?? [],
+      roles: proyectosDeUsuario.get(String(i.userId))?.roles ?? [],
       alertas: alertasDeInvitacion({ estado: i.estado, fechaLimite: i.fechaLimite, acuseInvitacionAt: i.acuseInvitacionAt, invitadoAt: i.invitadoAt, tramos: i.tramos, hoy, avisoDias: c.avisoMinimoDias }),
       tramos: (i.tramos || []).map((t) => ({ ...t, vacacion: t.vacationId ? vacPorId.get(String(t.vacationId)) || null : null })),
       vacacionAsignada: i.asignacion?.vacationId ? vacPorId.get(String(i.asignacion.vacationId)) || null : null,
@@ -198,11 +200,15 @@ export async function tablero(tid: Types.ObjectId, id: string): Promise<{ campan
  * LOS PROYECTOS Y CLIENTES DE CADA PERSONA (23/11/2026, pedido del usuario): los proyectos a los que está asignada
  * (`projectIds`, como la lista de Usuarios), cada uno con su centro de costo, y los clientes de esos proyectos.
  * En bloque: una consulta de personas, una de proyectos, una de clientes y la del centro de costo.
+ * Y sus ROLES EMPRESA (24/11/2026, pedido del usuario): los de la ficha (`metadata.roles_frame`), como en Usuarios.
  */
-async function proyectosYClientesDe(tid: Types.ObjectId, userIds: string[]): Promise<Map<string, { proyectos: { nombre: string; centroCosto: string; cliente: string }[]; clientes: string[] }>> {
-  const out = new Map<string, { proyectos: { nombre: string; centroCosto: string; cliente: string }[]; clientes: string[] }>();
+async function proyectosYClientesDe(tid: Types.ObjectId, userIds: string[]): Promise<Map<string, { proyectos: { nombre: string; centroCosto: string; cliente: string }[]; clientes: string[]; roles: string[] }>> {
+  const out = new Map<string, { proyectos: { nombre: string; centroCosto: string; cliente: string }[]; clientes: string[]; roles: string[] }>();
   if (userIds.length === 0) return out;
-  const usuarios: any[] = await User.find({ _id: { $in: userIds }, tenantId: tid }).select("projectIds").lean();
+  const usuarios: any[] = await User.find({ _id: { $in: userIds }, tenantId: tid }).select("projectIds metadata.roles_frame").lean();
+  const idsRoles = [...new Set(usuarios.flatMap((u) => (u.metadata?.roles_frame || []).map(String)))].filter((id) => Types.ObjectId.isValid(id));
+  const roles: any[] = idsRoles.length ? await RoleFrame.find({ _id: { $in: idsRoles } }).select("name").lean() : [];
+  const nombreRol = new Map(roles.map((r) => [String(r._id), String(r.name || "")]));
   const idsProyectos = [...new Set(usuarios.flatMap((u) => (u.projectIds || []).map(String)))];
   const proyectos: any[] = idsProyectos.length ? await Project.find({ _id: { $in: idsProyectos } }).select("name clientId metadata.centroCostoId metadata.centroCostoEmpresaTangoId").lean() : [];
   await resolverCentroCostoDeProyectos(proyectos);
@@ -213,7 +219,8 @@ async function proyectosYClientesDe(tid: Types.ObjectId, userIds: string[]): Pro
   for (const u of usuarios) {
     const ps = (u.projectIds || []).map((id: any) => proyectoPorId.get(String(id))).filter(Boolean) as { nombre: string; centroCosto: string; cliente: string }[];
     ps.sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
-    out.set(String(u._id), { proyectos: ps, clientes: [...new Set(ps.map((p) => p.cliente).filter(Boolean))].sort((a, b) => a.localeCompare(b, "es")) });
+    const rs = [...new Set((u.metadata?.roles_frame || []).map((id: any) => nombreRol.get(String(id)) || "").filter(Boolean))] as string[];
+    out.set(String(u._id), { proyectos: ps, clientes: [...new Set(ps.map((p) => p.cliente).filter(Boolean))].sort((a, b) => a.localeCompare(b, "es")), roles: rs.sort((a, b) => a.localeCompare(b, "es")) });
   }
   return out;
 }
