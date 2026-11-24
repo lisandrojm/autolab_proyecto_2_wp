@@ -103,6 +103,8 @@ export interface Invitacion {
   /** Los proyectos a los que está asignada, con el código del centro de costo, y sus clientes. */
   proyectos?: { nombre: string; centroCosto: string; cliente: string }[];
   clientes?: string[];
+  /** Sus roles empresa (los de la ficha). */
+  roles?: string[];
   alertas: Alerta[];
 }
 

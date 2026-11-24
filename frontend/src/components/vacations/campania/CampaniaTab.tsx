@@ -411,6 +411,7 @@ const TableroCampania: React.FC<{ id: string; onVolver: () => void; onCantidad?:
   const [empresasFiltro, setEmpresasFiltro] = useState<string[]>([]);
   const [proyectosFiltro, setProyectosFiltro] = useState<string[]>([]);
   const [clientesFiltro, setClientesFiltro] = useState<string[]>([]);
+  const [rolesFiltro, setRolesFiltro] = useState<string[]>([]);
   const [acuse, setAcuse] = useState("");
   const [cuenta, setCuenta] = useState("");
   const [conAlertas, setConAlertas] = useState(false);
@@ -520,12 +521,13 @@ const TableroCampania: React.FC<{ id: string; onVolver: () => void; onCantidad?:
         if (empresasFiltro.length && !empresasFiltro.includes(k?.empresa || SIN_DATO)) return false;
         if (proyectosFiltro.length && !(proyectosDeLaFila(i).length ? proyectosDeLaFila(i).map((p) => p.nombre) : [SIN_DATO]).some((p) => proyectosFiltro.includes(p))) return false;
         if (clientesFiltro.length && !(i.clientes?.length ? i.clientes : [SIN_DATO]).some((x) => clientesFiltro.includes(x))) return false;
+        if (rolesFiltro.length && !(i.roles?.length ? i.roles : [SIN_DATO]).some((x) => rolesFiltro.includes(x))) return false;
         if (acuse && (acuse === "si") !== !!i.acuseInvitacionAt) return false;
         if (cuenta && (cuenta === "si") !== !!i.tipoContrato) return false;
         if (conAlertas && i.alertas.length === 0) return false;
         return fuzzyMatch(i.nombre, busqueda.trim());
       }),
-    [datos, participacion, estados, tiposFiltro, vigencia, empresasFiltro, proyectosFiltro, clientesFiltro, acuse, cuenta, conAlertas, busqueda],
+    [datos, participacion, estados, tiposFiltro, vigencia, empresasFiltro, proyectosFiltro, clientesFiltro, rolesFiltro, acuse, cuenta, conAlertas, busqueda],
   );
   // El número del título: las que se ven con los filtros aplicados.
   useEffect(() => {
@@ -545,6 +547,7 @@ const TableroCampania: React.FC<{ id: string; onVolver: () => void; onCantidad?:
       empresas: contar(inv.map((i) => i.contrato?.empresa || SIN_DATO)),
       proyectos: contar(inv.flatMap((i) => (proyectosDeLaFila(i).length ? proyectosDeLaFila(i).map((p) => p.nombre) : [SIN_DATO]))),
       clientes: contar(inv.flatMap((i) => (i.clientes?.length ? i.clientes : [SIN_DATO]))),
+      roles: contar(inv.flatMap((i) => (i.roles?.length ? i.roles : [SIN_DATO]))),
     };
   }, [datos]);
   if (!datos) return <LoadingSpinner message="Cargando campaña..." />;
@@ -687,6 +690,7 @@ const TableroCampania: React.FC<{ id: string; onVolver: () => void; onCantidad?:
               { label: "Empresa", values: empresasFiltro, onChange: setEmpresasFiltro, options: opciones.empresas, placeholder: "Todas las empresas" },
               { label: "Cliente", values: clientesFiltro, onChange: setClientesFiltro, options: opciones.clientes, placeholder: "Todos los clientes" },
               { label: "Proyecto", values: proyectosFiltro, onChange: setProyectosFiltro, options: opciones.proyectos, placeholder: "Todos los proyectos" },
+              { label: "Rol empresa", values: rolesFiltro, onChange: setRolesFiltro, options: opciones.roles, placeholder: "Todos los roles" },
             ]}
             switchFilters={[{ label: "Sólo con alertas", value: conAlertas, onChange: setConAlertas }]}
           />
@@ -730,6 +734,7 @@ const TableroCampania: React.FC<{ id: string; onVolver: () => void; onCantidad?:
               <th className={`${th} sticky -left-px z-[15] bg-white dark:bg-gray-800 ${FIN_COL_FIJA}`}>Colaborador</th>
               <th className={th}>Cliente/s</th>
               <th className={th}>Proyecto/s</th>
+              <th className={th}>Rol/es empresa</th>
               <th className={th}>Días</th>
               <th className={th}>Tipo de contrato</th>
               <th className={th}>Estado</th>
@@ -744,7 +749,7 @@ const TableroCampania: React.FC<{ id: string; onVolver: () => void; onCantidad?:
           <tbody>
             {filas.length === 0 && (
               <tr>
-                <td colSpan={12} className="py-8 px-4 text-center text-sm text-gray-500 dark:text-gray-400">
+                <td colSpan={13} className="py-8 px-4 text-center text-sm text-gray-500 dark:text-gray-400">
                   Nadie coincide con {busqueda.trim() ? `«${busqueda.trim()}»` : "los filtros"}.
                 </td>
               </tr>
@@ -779,6 +784,18 @@ const TableroCampania: React.FC<{ id: string; onVolver: () => void; onCantidad?:
                     </div>
                   ) : (
                     <span className="text-xs text-gray-400 italic">Sin proyecto</span>
+                  )}
+                </td>
+                {/* Los roles empresa de la ficha, con el badge de la ficha de Usuarios (24/11/2026). */}
+                <td className="py-3 px-4">
+                  {i.roles?.length ? (
+                    <div className="flex flex-col gap-1">
+                      {i.roles.map((r) => (
+                        <span key={r} className="inline-flex w-fit items-center px-2 py-0.5 rounded-md text-[10px] font-bold bg-purple-100 text-purple-800 dark:bg-purple-900/30 dark:text-purple-300 border border-purple-200 dark:border-purple-800 uppercase tracking-tight whitespace-nowrap">{r}</span>
+                      ))}
+                    </div>
+                  ) : (
+                    <span className="text-xs text-gray-400">—</span>
                   )}
                 </td>
                 <td className="py-3 px-4 text-sm text-gray-700 dark:text-gray-300">{i.asignacion?.dias || i.diasDisponibles}</td>
