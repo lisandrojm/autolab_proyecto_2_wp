@@ -131,4 +131,7 @@ schema.index({ tenantId: 1, clave: 1 }, { unique: true });
 schema.index({ tenantId: 1, estado: 1 });
 schema.index({ tenantId: 1, "documento.codigo": 1 });
 
+schema.index({ tenantId: 1, userProjectId: 1 });
+schema.index({ tenantId: 1, empresaId: 1 });
+
 export const ConstanciaArca: Model<IConstanciaArca> = mongoose.model<IConstanciaArca>("ConstanciaArca", schema);

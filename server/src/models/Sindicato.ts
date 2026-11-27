@@ -46,4 +46,7 @@ const sindicatoSchema = new Schema<ISindicato>(
   }
 );
 
+// Parcial: hoy los sindicatos se cargaron sin código (`externalId: ""`); el único aplica a los que lo tengan.
+sindicatoSchema.index({ externalId: 1 }, { unique: true, name: "codigo_unico", partialFilterExpression: { externalId: { $gt: "" } } });
+
 export const Sindicato: Model<ISindicato> = mongoose.model<ISindicato>("Sindicato", sindicatoSchema);

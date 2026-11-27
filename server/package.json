@@ -158,7 +158,7 @@
     "circuito:volver-a-generar": "dotenv -e .env.production -- tsx src/scripts/circuitoVolverAGenerar.ts",
     "vacaciones:cadena": "dotenv -e .env.production -- tsx src/scripts/vacacionesCadena.ts",
     "vacaciones:fecha-limite": "dotenv -e .env.production -- tsx src/scripts/campaniaFechaLimite.ts",
-    "campania:indices": "dotenv -e .env.production -- tsx src/scripts/indicesCampaniaVacaciones.ts",
+    "indices": "dotenv -e .env.production -- tsx src/scripts/sincronizarIndices.ts",
     "arca:contratos-faltantes": "dotenv -e .env.production -- tsx src/scripts/contratosDesdeArca.ts",
     "test:circuito": "tsx --test src/utils/circuitoContrato.test.ts",
     "test:verificacion-altas": "tsx --test src/services/arca/decisionVerificacionAlta.test.ts src/services/arca/verificacionAltas.test.ts src/services/arca/decisionAltaExterna.test.ts",

@@ -358,4 +358,6 @@ projectSchema.index({ tenantId: 1, "metadata.responsableId": 1 });
 // esto la consulta recorre la colección entera, y los proyectos son documentos pesados.
 projectSchema.index({ tenantId: 1, "coordinatorAssignments.userId": 1 });
 
+projectSchema.index({ tenantId: 1, "teamConfig.userId": 1 });
+
 export const Project: Model<IProject> = mongoose.model<IProject>("Project", projectSchema);

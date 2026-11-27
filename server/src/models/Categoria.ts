@@ -154,6 +154,7 @@ const categoriaSchema = new Schema<ICategoria>(
 */
 categoriaSchema.index({ convenio: 1, codigoArca: 1 }, { unique: true, name: "convenio_codigoArca_unico", partialFilterExpression: { isActive: true, codigoArca: { $gt: "" } } });
 // Los contratos siguen apuntando por el id numérico viejo mientras dure la convivencia.
-categoriaSchema.index({ legacyId: 1 });
+// `legacyId` es la FK numérica de `contracts.categoria_sat_id` y se asigna con máximo + 1 (`proximoLegacyId`).
+categoriaSchema.index({ legacyId: 1 }, { unique: true, name: "legacyId_unico", partialFilterExpression: { legacyId: { $type: "number" } } });
 
 export const Categoria: Model<ICategoria> = mongoose.model<ICategoria>("Categoria", categoriaSchema);

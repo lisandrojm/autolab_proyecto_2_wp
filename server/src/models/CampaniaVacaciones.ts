@@ -14,7 +14,7 @@ import type { EstadoInvitacion, TurnoDeEleccion } from "../compartido/vacaciones
  * Los plazos se copian de `VacationConfig.campania` al crearla: cambiar la configuración no le mueve
  * las reglas a una campaña que ya está corriendo.
  *
- * Los índices NO van en el schema (ver `scripts/indicesCampaniaVacaciones.ts`, lo corre el usuario).
+ * Los índices van en el schema (abajo). `npm run indices` muestra y aplica las diferencias con la base.
  */
 
 export type EstadoCampania = "borrador" | "lanzada" | "cerrada";
@@ -96,6 +96,9 @@ const campaniaSchema = new Schema<ICampaniaVacaciones>(
   },
   { timestamps: true, collection: "campanias_vacaciones" },
 );
+
+// Antes los creaba un script aparte; ahora se aplican con `npm run indices`.
+campaniaSchema.index({ tenantId: 1, estado: 1, anio: 1 });
 
 export const CampaniaVacaciones = mongoose.model<ICampaniaVacaciones>("CampaniaVacaciones", campaniaSchema);
 
@@ -197,5 +200,9 @@ const invitacionSchema = new Schema<IInvitacionVacaciones>(
   },
   { timestamps: true, collection: "invitaciones_vacaciones" },
 );
+
+invitacionSchema.index({ tenantId: 1, campaniaId: 1, estado: 1 });
+// Una invitación por persona y campaña.
+invitacionSchema.index({ tenantId: 1, userId: 1, campaniaId: 1 }, { unique: true });
 
 export const InvitacionVacaciones = mongoose.model<IInvitacionVacaciones>("InvitacionVacaciones", invitacionSchema);

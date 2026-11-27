@@ -767,6 +767,8 @@ const userProjectSchema = new Schema<IUserProject>(
 
 // Index to ensure one document per project per employee (internal IDs)
 userProjectSchema.index({ projectId: 1, userId: 1 }, { unique: true });
+// Ese arranca por `projectId`: no sirve para «los proyectos de esta persona» (perfil, móvil).
+userProjectSchema.index({ userId: 1 });
 
 // Contratos por vencer: busca por fecha de baja en vez de leer todas las asignaciones de un proyecto.
 userProjectSchema.index({ "contracts.fecha_baja_contrato": 1 });

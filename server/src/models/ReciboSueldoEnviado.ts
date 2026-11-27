@@ -84,4 +84,7 @@ schema.index({ tenantId: 1, enviadoEl: -1 });
 schema.index({ tenantId: 1, periodo: 1 });
 schema.index({ tenantId: 1, codigo: 1 });
 
+schema.index({ tenantId: 1, userProjectId: 1 });
+schema.index({ tenantId: 1, userId: 1 });
+
 export const ReciboSueldoEnviado: Model<IReciboSueldoEnviado> = mongoose.model<IReciboSueldoEnviado>("ReciboSueldoEnviado", schema);

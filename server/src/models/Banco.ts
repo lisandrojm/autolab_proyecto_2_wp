@@ -36,4 +36,8 @@ const bancoSchema = new Schema<IBanco>(
   }
 );
 
+// Se busca por `data.id` (registroLinks) y se importa por `externalId`.
+bancoSchema.index({ externalId: 1 }, { unique: true, name: "codigo_unico", partialFilterExpression: { externalId: { $gt: "" } } });
+bancoSchema.index({ "data.id": 1 }, { unique: true, name: "id_unico", partialFilterExpression: { "data.id": { $type: "number" } } });
+
 export const Banco: Model<IBanco> = mongoose.model<IBanco>("Banco", bancoSchema);

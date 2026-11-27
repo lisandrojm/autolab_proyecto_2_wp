@@ -87,4 +87,8 @@ const roleFrameSchema = new Schema<IRoleFrame>(
   },
 );
 
+roleFrameSchema.index({ externalId: 1 }, { unique: true, name: "externalId_unico" });
+// Contratos por vencer y el alta lo buscan por el id de FRAME del rol.
+roleFrameSchema.index({ "data.rol.id": 1 });
+
 export const RoleFrame: Model<IRoleFrame> = mongoose.model<IRoleFrame>("RoleFrame", roleFrameSchema, "roles_frame");

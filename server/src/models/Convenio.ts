@@ -128,4 +128,7 @@ const convenioSchema = new Schema<IConvenio>(
   },
 );
 
+// El código CCT ("0634/11") es la clave con la que se busca el convenio en todo el sistema.
+convenioSchema.index({ externalId: 1 }, { unique: true, name: "codigo_cct_unico", partialFilterExpression: { externalId: { $gt: "" } } });
+
 export const Convenio: Model<IConvenio> = mongoose.model<IConvenio>("Convenio", convenioSchema);

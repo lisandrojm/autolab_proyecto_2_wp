@@ -124,4 +124,8 @@ const schema = new Schema<IArcaAltasLog>(
 
 schema.index({ tenantId: 1, createdAt: -1 });
 
+// Referencias de un contrato (services/referenciasContrato.ts, arcaOperaciones.ts).
+schema.index({ "contratos.userProjectId": 1 });
+schema.index({ "contratos.contratoKey": 1 }, { partialFilterExpression: { "contratos.contratoKey": { $type: "objectId" } } });
+
 export const ArcaAltasLog: Model<IArcaAltasLog> = mongoose.model<IArcaAltasLog>("ArcaAltasLog", schema);

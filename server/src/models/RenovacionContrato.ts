@@ -69,4 +69,6 @@ const renovacionContratoSchema = new Schema<IRenovacionContrato>(
 */
 renovacionContratoSchema.index({ tenantId: 1, userProjectId: 1, fechaBajaContrato: 1, indiceContrato: 1 }, { unique: true });
 
+renovacionContratoSchema.index({ tenantId: 1, solicitudId: 1 });
+
 export const RenovacionContrato = mongoose.model<IRenovacionContrato>("RenovacionContrato", renovacionContratoSchema);

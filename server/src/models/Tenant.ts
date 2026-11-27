@@ -394,7 +394,7 @@ const tenantSchema = new Schema<ITenant>(
         rootPath: { type: String, default: "/HelloSign" },
         accountEmail: { type: String },
         // Índice: el webhook llega con el account_id y hay que resolver el tenant en cada notificación.
-        accountId: { type: String, index: true },
+        accountId: { type: String },
         connectedAt: { type: Date },
         scanIntervalMinutes: { type: Number, default: 20 },
         conciliacionOutboxConfirmadaAt: { type: Date },
@@ -618,5 +618,8 @@ tenantSchema.post("save", async function (doc) {
     }
   }
 });
+
+// El webhook de Dropbox resuelve el tenant por la cuenta: dos tenants con la misma serían ambiguos.
+tenantSchema.index({ "integrations.dropbox.accountId": 1 }, { unique: true, name: "dropbox_accountId_unico", partialFilterExpression: { "integrations.dropbox.accountId": { $gt: "" } } });
 
 export const Tenant = mongoose.model<ITenant>("Tenant", tenantSchema);

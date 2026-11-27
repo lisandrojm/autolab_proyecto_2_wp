@@ -40,4 +40,7 @@ const schema = new Schema<IArcaGrupoTipoServicio>(
   }
 );
 
+// El código de ARCA es la clave del catálogo: el import hace upsert por él.
+schema.index({ externalId: 1 }, { unique: true, name: "codigo_unico", partialFilterExpression: { externalId: { $gt: "" } } });
+
 export const ArcaGrupoTipoServicio: Model<IArcaGrupoTipoServicio> = mongoose.model<IArcaGrupoTipoServicio>("ArcaGrupoTipoServicio", schema);

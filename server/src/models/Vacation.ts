@@ -255,4 +255,7 @@ vacationSchema.pre("validate", async function (next) {
   }
 });
 
+// Aprobar / rechazar desde la campaña de goce.
+vacationSchema.index({ tenantId: 1, campaniaId: 1 }, { sparse: true });
+
 export const Vacation = mongoose.model<IVacation>("Vacation", vacationSchema);

@@ -104,4 +104,8 @@ const infoSchema = new Schema<IInfo>(
   },
 );
 
+// Un registro por (tipo, id externo); y la búsqueda de siempre es por (tipo, data.id).
+infoSchema.index({ type: 1, externalId: 1 }, { unique: true, name: "tipo_externalId_unico" });
+infoSchema.index({ type: 1, "data.id": 1 });
+
 export const Info: Model<IInfo> = mongoose.model<IInfo>("Info", infoSchema);

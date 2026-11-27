@@ -201,4 +201,7 @@ schema.index({ tenantId: 1, createdAt: -1 });
 // Para marcar el recibo como firmado cuando el escaneo de Dropbox encuentra su código.
 schema.index({ tenantId: 1, "recibos.codigo": 1 }, { sparse: true });
 
+// Referencias de un contrato (services/referenciasContrato.ts).
+schema.index({ "recibos.userProjectId": 1 });
+
 export const LoteRecibosSueldo: Model<ILoteRecibosSueldo> = mongoose.model<ILoteRecibosSueldo>("LoteRecibosSueldo", schema);

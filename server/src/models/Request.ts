@@ -116,4 +116,8 @@ requestSchema.pre("validate", async function (next) {
   return next(new Error("Failed to generate unique report number after multiple attempts"));
 });
 
+// Listado de Novedades del tenant entero (admin), paginado por fecha; y consolidado / cumplimiento por proyecto.
+requestSchema.index({ tenantId: 1, date: -1, createdAt: -1 });
+requestSchema.index({ tenantId: 1, projectId: 1, date: -1 });
+
 export const Request = mongoose.model<IRequest>("Request", requestSchema);

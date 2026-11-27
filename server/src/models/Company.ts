@@ -282,4 +282,7 @@ const companySchema = new Schema<ICompany>(
   },
 );
 
+// La CUIT es la identidad fiscal que se informa a ARCA: dos empresas con la misma son un error de carga.
+companySchema.index({ cuit: 1 }, { unique: true, name: "cuit_unico", partialFilterExpression: { cuit: { $gt: "" } } });
+
 export const Company: Model<ICompany> = mongoose.model<ICompany>('Company', companySchema);

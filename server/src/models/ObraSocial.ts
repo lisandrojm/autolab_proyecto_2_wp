@@ -36,4 +36,8 @@ const obraSocialSchema = new Schema<IObraSocial>(
   }
 );
 
+// `externalId` es el código RNOS; `data.id` es la clave numérica con la que la referencian empresas y convenios.
+obraSocialSchema.index({ externalId: 1 }, { unique: true, name: "codigo_unico", partialFilterExpression: { externalId: { $gt: "" } } });
+obraSocialSchema.index({ "data.id": 1 }, { unique: true, name: "id_unico", partialFilterExpression: { "data.id": { $type: "number" } } });
+
 export const ObraSocial: Model<IObraSocial> = mongoose.model<IObraSocial>("ObraSocial", obraSocialSchema);

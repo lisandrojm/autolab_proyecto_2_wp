@@ -59,4 +59,7 @@ const categoriaSatSchema = new Schema<ICategoriaSat>(
   }
 );
 
+// Los contratos apuntan a la categoría por su id numérico (`categoria_sat_id`).
+categoriaSatSchema.index({ "data.id": 1 });
+
 export const CategoriaSat: Model<ICategoriaSat> = mongoose.model<ICategoriaSat>("CategoriaSat", categoriaSatSchema);

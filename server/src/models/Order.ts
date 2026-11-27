@@ -195,5 +195,8 @@ orderSchema.post("findOneAndDelete", async function (doc) {
   }
 });
 
+// La consulta de saldo de un pedido (utils/orderHelpers.ts, routes/orders.ts).
+orderSchema.index({ tenantId: 1, userId: 1, categoryId: 1, requestedAt: -1 });
+
 export const Order = mongoose.model<IOrder>("Order", orderSchema);
 

@@ -44,7 +44,8 @@ const paisResidenciaSchema = new Schema<IPaisResidencia>(
 );
 
 // El registro resuelve el nombre del país elegido por su id: se busca por acá.
-paisResidenciaSchema.index({ "data.id": 1 });
+// `data.id` es la FK (`metadata.paisId`) y se asigna con máximo + 1: el único convierte una carrera en un error en vez de un duplicado.
+paisResidenciaSchema.index({ "data.id": 1 }, { unique: true, name: "id_unico", partialFilterExpression: { "data.id": { $type: "number" } } });
 
 /** Desde dónde se numeran los países cargados sin ID. Ver `siguienteId`. */
 const PRIMER_ID_PROPIO = 100000;

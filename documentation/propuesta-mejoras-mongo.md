@@ -74,6 +74,7 @@ Además hay **bugs concretos** que esta revisión encontró de paso ([§1](#1-bu
 | B11 | `models/PlantillaEquipo.ts:169` | `ref:"CategoriaSat"`, pero guarda ids de `categorias`: un `populate` fallaría. | media |
 | B12 | `routes/projects.ts:1175`, `services/centroCostoDeProyectos.ts:47`, `services/consolidadoNovedades.ts:62` | Buscan el centro de costo por `idAuxiliar` o `data.id` sin `empresaTangoId`, y en producción **ese id se repite entre empresas en 679 casos**: pueden tomar el centro de costo de otra empresa. | alta (verificado en datos) |
 | B13 | `routes/projects.ts:2691` | Al aprobar la solicitud de una persona que ya existe, el documento de la solicitud queda como un User fantasma. Ya hay **596** (§7.3). | alta (verificado en datos) |
+| B15 | `user_order_balances` (en la base) | Sigue vivo un índice **único viejo** `{tenantId, userId, orderConfigId, year}` **sin `subtypeId`**, al lado del que declara el schema. Una persona no puede tener saldos de dos subtipos de la misma categoría en el mismo año: la segunda inserción falla con E11000. Lo borra `npm run indices -- --crear --borrar`. | alta (verificado en datos) |
 | B14 | `tenants.userIds` + `services/conteoUsuariosTenant.ts` | Es el conteo de usuarios que cuentan para el plan. Por diseño excluye las solicitudes, pero dice **166 cuando hay 1.595 usuarios activos**. Probablemente solo cuenta a quienes entraron desde que existe esa lógica. Hay que verificarlo y recalcularlo, o derivarlo con un `countDocuments` en lugar de guardar el array. | media |
 
 ### Seguridad
@@ -256,9 +257,17 @@ MongoDB tiene tres mecanismos, y conviene usar los tres:
 - **Sparse que no tiene efecto:** `lotes_recibos_sueldo {tenantId, "recibos.codigo"}` (`tenantId` siempre existe).
 - **Regex que anula el índice:** `services/vacaciones/crearVacacion.ts:323` busca `code` con `/^vacaciones$/i`.
 
-### 5.3 Proceso
-- **Todos los índices se declaran en el schema.** Hay que llevar a los modelos lo que hoy crean `scripts/indicesFaltantes.ts` e `indicesCampaniaVacaciones.ts`.
-- **Se aplican en cada deploy** con `Model.syncIndexes()` (un script de deploy), que además borra los índices que ya no están declarados. Conviene correrlo primero en la base copia y revisar con `diffIndexes()` qué va a borrar.
+### 5.3 Proceso (implementado en la rama `mejoras-bd`)
+- **Todos los índices se declaran en el schema.** Lo que creaban a mano `scripts/indicesFaltantes.ts` e `indicesCampaniaVacaciones.ts` ya está en los modelos, y esos dos scripts se borraron.
+- **`npm run indices`** (`server/src/scripts/sincronizarIndices.ts`) compara cada modelo con la base mediante `diffIndexes()`. Tiene tres modos:
+  - **Sin flags:** simula y no escribe nada.
+  - **`--crear`:** crea los índices que faltan.
+  - **`--crear --borrar`:** además borra los que no declara ningún schema y aplica los **reemplazos**, es decir, los índices que mantienen la clave y cambian de opciones, como uno que pasa a ser único. Mongo no admite dos índices con la misma clave, así que el viejo se borra primero.
+  - **Duplicados:** antes de crear un índice único cuenta los duplicados; si los hay, no lo intenta y los muestra.
+- **Simulación contra producción (27/11/2026):** faltan 33 índices, ninguno bloqueado por duplicados, y sobran 6 más 3 reemplazos.
+- **Orden de deploy:** primero `npm run indices -- --crear --borrar` y después el deploy de la rama. Hay que hacerlo en ese orden porque `autoIndex` está prendido (`config/db.ts` no lo apaga), así que al arrancar Mongoose intenta crear los índices que falten. Los 3 reemplazos fallarían con `IndexOptionsConflict`: el server arranca igual, pero el error queda en el log y el índice no se crea.
+- **Decisión pendiente:** apagar `autoIndex` en producción, para que crear índices sea siempre una decisión explícita (la intención que tenían los scripts viejos), o dejarlo como está.
+- **Quedan para un commit aparte** los únicos de «un solo default» (`modalidades`, `valoraciones`) y «un solo vigente» (`terminos_condiciones`). Hoy el código guarda el nuevo y **después** desmarca el anterior (a propósito: `routes/valoraciones.ts:110`), así que un índice único haría fallar ese guardado. Hace falta hacer las dos escrituras en una transacción.
 
 ---
 

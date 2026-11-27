@@ -563,11 +563,13 @@ userSchema.virtual("vacationDays").get(function (this: IUser) {
 
 userSchema.index({ email: 1, tenantId: 1 }, { unique: true });
 userSchema.index({ tenantId: 1, createdAt: -1 });
-userSchema.index({ tenantId: 1, isActive: 1, createdAt: -1 });
+// Era `{tenantId, isActive, createdAt}`, pero `isActive` se migró a `metadata.activo` (scripts/migrateIsActive.ts).
+userSchema.index({ tenantId: 1, "metadata.activo": 1, createdAt: -1 });
+// La CUIT se busca en 24 lugares. NO es única todavía: hay personas con dos cuentas (ver documentation/propuesta-mejoras-mongo.md §7.7).
+userSchema.index({ tenantId: 1, "metadata.cuit": 1 });
 userSchema.index({ tenantId: 1, clientIds: 1 });
 userSchema.index({ tenantId: 1, projectIds: 1 });
 // Soporta el filtro por proyecto en GET /users ($or sobre metadata.projects.projectId)
-userSchema.index({ tenantId: 1, "metadata.projects.projectId": 1 });
 // Soporta GET /users/eligible-responsables, que lista los candidatos a responsable de un proyecto.
 userSchema.index({ tenantId: 1, isProjectResponsible: 1 });
 
