@@ -1,0 +1,9 @@
+{
+  "name": "herramientas-bd",
+  "private": true,
+  "type": "module",
+  "description": "Scripts sueltos para relevar y copiar la base Mongo (ver README.md).",
+  "dependencies": {
+    "mongodb": "^6.0.0"
+  }
+}
