@@ -26,6 +26,13 @@ export declare function tablero(tid: Types.ObjectId, id: string): Promise<{
     alertas: any[];
     hoy: string;
 }>;
+export declare function tiposDeContratoDeLaCampania(tid: Types.ObjectId, id: string, refrescar?: boolean): Promise<{
+    tipos: Record<string, {
+        id: string;
+        nombre: string;
+        empresa: string;
+    }>;
+}>;
 /**
  * LA VISTA PREVIA DEL BORRADOR: cuánta gente con días hay por tipo de contrato y qué tipos están
  * deshabilitados. La pantalla hace la cuenta con `resumenDeInvitables` cada vez que cambia la selección,

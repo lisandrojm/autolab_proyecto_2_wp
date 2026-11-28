@@ -19,6 +19,7 @@ import {
   editarAsignacion,
   eliminarInvitacion,
   resetearAcuse,
+  tiposDeContratoDeLaCampania,
   guardarTiposContrato,
   lanzarCampania,
   listarCampanias,
@@ -73,6 +74,8 @@ campaniasVacacionesRoutes.get("/", soloAdmin, manejar(async (req) => listarCampa
 campaniasVacacionesRoutes.post("/", soloAdmin, manejar(async (req) => crearCampania(tid(req), yo(req), req.body || {})));
 campaniasVacacionesRoutes.get("/:id", soloAdmin, manejar(async (req) => tablero(tid(req), String(req.params.id))));
 // A quién se invita: cuánta gente con días hay por tipo de contrato (la vista previa) y la selección de la campaña.
+// El tipo de contrato de cada invitada, aparte del tablero porque es lo lento (con caché de 10 min; ?refrescar=1 la saltea).
+campaniasVacacionesRoutes.get("/:id/tipos-de-contrato", soloAdmin, manejar(async (req) => tiposDeContratoDeLaCampania(tid(req), String(req.params.id), req.query.refrescar === "1")));
 campaniasVacacionesRoutes.get("/:id/vista-previa", soloAdmin, manejar(async (req) => vistaPreviaDeInvitacion(tid(req), String(req.params.id))));
 campaniasVacacionesRoutes.put("/:id/tipos-contrato", soloAdmin, manejar(async (req) => guardarTiposContrato(tid(req), String(req.params.id), req.body?.tiposContratoInvitar)));
 // Cambiar los tipos de contrato en borrador o lanzada (la lanzada retira e invita gente). `enSeco`: sólo la cuenta.

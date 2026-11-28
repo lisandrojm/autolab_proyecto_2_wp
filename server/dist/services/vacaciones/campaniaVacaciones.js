@@ -129,7 +129,12 @@ export async function tablero(tid, id) {
     const vacaciones = idsVac.length ? await Vacation.find({ _id: { $in: idsVac } }).select("status startDate endDate daysRequested pdfPreAprobacionUrl signatureStatus").lean() : [];
     const vacPorId = new Map(vacaciones.map((v) => [String(v._id), v]));
     const userIds = invitaciones.map((i) => String(i.userId));
-    const [tipoDeUsuario, contratoDeUsuario, proyectosDeUsuario] = await Promise.all([tiposDeContratoDe(tid, c.anio, userIds), contratosParaMostrar(userIds, hoy), proyectosYClientesDe(tid, userIds)]);
+    /*
+      EL TIPO DE CONTRATO DE CADA PERSONA NO VA ACÁ (28/11/2026): sale del saldo de vacaciones de cada una, y con 1.000
+      personas eran ~36 s de los ~47 que tardaba el tablero; desde el server publicado pasaba el minuto y la pantalla
+      decía «No se pudo cargar la campaña». Va aparte (`tiposDeContratoDeLaCampania`, con caché) y el front lo suma.
+    */
+    const [contratoDeUsuario, proyectosDeUsuario] = await Promise.all([contratosParaMostrar(userIds, hoy), proyectosYClientesDe(tid, userIds)]);
     const conteos = {};
     const filas = invitaciones.map((i) => {
         const visible = estadoVisible(i.estado, fechasDe(i), hoy);
@@ -138,7 +143,6 @@ export async function tablero(tid, id) {
             ...i,
             estadoVisible: visible,
             etiquetaEstado: ETIQUETA_ESTADO[visible],
-            tipoContrato: tipoDeUsuario.get(String(i.userId)) ?? null,
             contrato: contratoDeUsuario.get(String(i.userId)) ?? null,
             proyectos: proyectosDeUsuario.get(String(i.userId))?.proyectos ?? [],
             clientes: proyectosDeUsuario.get(String(i.userId))?.clientes ?? [],
@@ -247,6 +251,30 @@ const tipoDe = (f) => f.antiguedad?.contratoVigenteComputo?.tipoContratoId ?? nu
  * EL TIPO DE CONTRATO DE CADA PERSONA, HOY (23/11/2026): el de su contrato vigente en la empresa de cómputo, con el
  * nombre del catálogo, o null si no tiene contrato vigente en WeProdu. Es lo mismo que mira la invitación.
  */
+/**
+ * EL TIPO DE CONTRATO QUE CUENTA PARA LA CAMPAÑA DE CADA INVITADA, aparte del tablero (28/11/2026): sale del saldo
+ * de vacaciones de cada persona, que es lo caro (~36 s con 1.000). Queda en memoria 10 minutos por campaña —el
+ * tablero se recarga después de cada acción, y el tipo de contrato no cambia por eso— y dos pedidos juntos
+ * comparten el mismo cálculo. `{ userId: { id, nombre, empresa } | null }`.
+ */
+const CACHE_TIPOS_MS = 10 * 60 * 1000;
+const cacheTipos = new Map();
+export async function tiposDeContratoDeLaCampania(tid, id, refrescar = false) {
+    const c = await cargarCampania(tid, id);
+    const clave = `${String(tid)}:${String(c._id)}`;
+    const previo = cacheTipos.get(clave);
+    if (previo && !refrescar && Date.now() - previo.at < CACHE_TIPOS_MS)
+        return { tipos: await previo.datos };
+    const datos = (async () => {
+        const invitaciones = await InvitacionVacaciones.find({ tenantId: tid, campaniaId: c._id }).select("userId").lean();
+        const mapa = await tiposDeContratoDe(tid, c.anio, invitaciones.map((i) => String(i.userId)));
+        return Object.fromEntries(mapa);
+    })();
+    cacheTipos.set(clave, { at: Date.now(), datos });
+    // Si falla, no queda en la caché un error.
+    datos.catch(() => cacheTipos.delete(clave));
+    return { tipos: await datos };
+}
 async function tiposDeContratoDe(tid, anio, userIds) {
     const out = new Map();
     if (userIds.length === 0)
