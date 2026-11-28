@@ -20,7 +20,6 @@ import { contratosPorVencerAPI } from "../../../../api/contratosPorVencer";
 import { MOBILE_ACTIVITY_COMPLIANCE, MOBILE_ACTIVITY_LOGS, MOBILE_APPROVALS, MOBILE_ORDERS, MOBILE_REGISTRO, MOBILE_USERS, MOBILE_VACATIONS } from "../../../../utils/permisosMobile";
 import { vacationsAPI } from "../../../../api/vacations";
 import { campaniasVacacionesAPI, type MiInvitacion } from "../../../../api/campaniasVacaciones";
-import { fechaCorta } from "@compartido/planVacaciones/fechas";
 import { OTORGADOS } from "@compartido/vacaciones/campania";
 import { esFechaBajaVigente } from "../../../../utils/contratoVigencia";
 
@@ -43,27 +42,16 @@ interface HomeProps {
 }
 
 /**
- * EL RENGLÓN BAJO «VACACIONES» CON LA CAMPAÑA EN CURSO (24/11/2026): qué hay que hacer y hasta cuándo, en
- * palabras. `urgente` lo pinta en ámbar: queda una semana o menos, vence hoy o mañana, venció, o hay un aviso
- * sin acusar.
- *
- * MIENTRAS PUEDE ELEGIR, DOS RENGLONES CORTOS (pedido del 26/11/2026): «Pedido hasta 18/12/2026» y «Quedan 22
- * días» (los días que faltan para esa fecha). Los DÍAS DE VACACIONES van en el globo de la esquina
- * (`contador`), así el número grande es lo que la persona tiene para tomarse y el renglón, el plazo.
+ * EL GLOBO DE «VACACIONES» CON LA CAMPAÑA EN CURSO (28/11/2026, pedido del usuario): la tarjeta dice sólo
+ * «Vacaciones», sin renglón debajo, y el globo ámbar de la esquina avisa lo que hay que hacer: «Pedir 21 d»
+ * mientras puede pedirlas (con sus días de vacaciones), «Acusar» si llegó el aviso y falta el acuse. En los
+ * demás casos no hay nada pendiente de la persona y queda el globo verde con sus días (`contador`).
  */
-function subtituloDeCampania(c: MiInvitacion): { texto: string; urgente: boolean } {
+function badgeDeCampania(c: MiInvitacion): string | undefined {
   const inv = c.invitacion;
-  const hasta = fechaCorta(inv.fechaLimite || c.campania.fechaLimite);
-  if (c.puedeProponer) {
-    const faltan = c.diasParaLaFechaLimite;
-    // Un solo renglón: «Pedilas hasta 18/12/2026» (28/11/2026, pedido del usuario). Sigue en ámbar cuando apura.
-    return { texto: `Pedilas hasta ${hasta}`, urgente: faltan <= 7 };
-  }
-  if (inv.estado === "propuso_fechas") return { texto: "Propuesta enviada: esperando la aprobación", urgente: false };
-  if (inv.estado === "vencido_sin_definir") return { texto: "Venció el plazo para elegir: la empresa te propone las fechas", urgente: true };
-  if (OTORGADOS.includes(inv.estado) && !inv.acuseOtorgamientoAt) return { texto: "Llegó el aviso de tus vacaciones: acusá recibo", urgente: true };
-  if (c.turno && !c.turno.abierto) return { texto: `Todavía no es tu turno para elegir · plazo hasta el ${hasta}`, urgente: false };
-  return { texto: `Elegí tus fechas hasta el ${hasta}`, urgente: false };
+  if (c.puedeProponer) return c.diasDisponibles > 0 ? `Pedir ${c.diasDisponibles} d` : "Pedir";
+  if (OTORGADOS.includes(inv.estado) && !inv.acuseOtorgamientoAt) return "Acusar";
+  return undefined;
 }
 
 export default function Home({ onNavigate }: HomeProps) {
@@ -118,7 +106,7 @@ export default function Home({ onNavigate }: HomeProps) {
   /*
     CAMPAÑA DE GOCE (15/11/2026): la tarjeta «Elegí tus vacaciones» aparece sólo mientras hay algo que
     hacer (elegir, esperar la aprobación, acusar recibo del aviso). Debajo del nombre dice qué hay que
-    hacer y hasta cuándo (`subtituloDeCampania`): antes era un globo «24 d» en la esquina, que se leía
+    hacer (`badgeDeCampania`, el globo de la esquina desde el 28/11/2026): antes era un globo «24 d», que se leía
     como 24 días de vacaciones (pedido del usuario, 24/11/2026).
   */
   const [campania, setCampania] = useState<MiInvitacion | null>(null);
@@ -263,7 +251,7 @@ export default function Home({ onNavigate }: HomeProps) {
   const conCampania = puede(MOBILE_VACATIONS) && !!campania?.pendienteDeAccion;
   if (conCampania) {
     // El globo de la esquina son sus DÍAS DE VACACIONES (los que tiene para elegir), no los que faltan para el plazo.
-    quickActions.push({ icon: faUmbrellaBeach, title: "Vacaciones", view: "campania" as ViewType, disabled: false, subtitulo: subtituloDeCampania(campania!), contador: campania!.diasDisponibles });
+    quickActions.push({ icon: faUmbrellaBeach, title: "Vacaciones", view: "campania" as ViewType, disabled: false, badge: badgeDeCampania(campania!), contador: campania!.diasDisponibles });
   }
 
   if (puede(MOBILE_VACATIONS) && !conCampania) {
