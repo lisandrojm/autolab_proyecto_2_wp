@@ -56,9 +56,8 @@ function subtituloDeCampania(c: MiInvitacion): { texto: string; urgente: boolean
   const hasta = fechaCorta(inv.fechaLimite || c.campania.fechaLimite);
   if (c.puedeProponer) {
     const faltan = c.diasParaLaFechaLimite;
-    if (faltan <= 0) return { texto: `Pedido hasta ${hasta}\nVence hoy`, urgente: true };
-    if (faltan === 1) return { texto: `Pedido hasta ${hasta}\nVence mañana`, urgente: true };
-    return { texto: `Pedido hasta ${hasta}\nQuedan ${faltan} ${faltan === 1 ? "día" : "días"}`, urgente: faltan <= 7 };
+    // Un solo renglón: «Pedilas hasta 18/12/2026» (28/11/2026, pedido del usuario). Sigue en ámbar cuando apura.
+    return { texto: `Pedilas hasta ${hasta}`, urgente: faltan <= 7 };
   }
   if (inv.estado === "propuso_fechas") return { texto: "Propuesta enviada: esperando la aprobación", urgente: false };
   if (inv.estado === "vencido_sin_definir") return { texto: "Venció el plazo para elegir: la empresa te propone las fechas", urgente: true };
