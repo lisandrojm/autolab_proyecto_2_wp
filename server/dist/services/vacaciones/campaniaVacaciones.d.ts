@@ -646,6 +646,16 @@ export declare function eliminarInvitacion(tid: Types.ObjectId, campaniaId: stri
     estado: import("../../compartido/vacaciones/campania.js").EstadoInvitacion;
 }>;
 /**
+ * RESETEAR EL RECIBO (28/11/2026, pedido del usuario): lo mismo que `scripts/deshacerAcuseInvitacion.ts`, desde el
+ * tablero. Mientras la persona todavía puede elegir («Invitado», «Acusó recibo», «Propuesta rechazada») se le borra
+ * el acuse —«Acusó recibo» vuelve a «Invitado»— y se le manda de nuevo el aviso de la invitación, así le vuelve la
+ * notificación. Con una propuesta hecha u otorgadas no: el acuse ya es parte de eso. Queda en el historial.
+ */
+export declare function resetearAcuse(tid: Types.ObjectId, campaniaId: string, invId: string, actorId: string | null): Promise<{
+    reseteado: boolean;
+    nombre: string;
+}>;
+/**
  * Lo que hace el reloj en cada campaña lanzada: la fecha límite vencida pasa a «venció sin elegir» y se
  * le sugiere el tramo único; 2 días antes del vencimiento, un recordatorio automático (uno solo).
  */

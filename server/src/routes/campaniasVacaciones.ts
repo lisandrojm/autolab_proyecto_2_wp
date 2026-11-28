@@ -18,6 +18,7 @@ import {
   crearCampania,
   editarAsignacion,
   eliminarInvitacion,
+  resetearAcuse,
   guardarTiposContrato,
   lanzarCampania,
   listarCampanias,
@@ -97,6 +98,8 @@ campaniasVacacionesRoutes.put("/:id/dias-de-inicio", soloAdmin, manejar(async (r
 campaniasVacacionesRoutes.post("/:id/turnos", soloAdmin, manejar(async (req) => rearmarTurnos(tid(req), String(req.params.id))));
 // Borrar el registro entero de una persona en la campaña (invitación, acuse, historial). Sólo sin solicitudes vivas.
 campaniasVacacionesRoutes.delete("/:id/invitaciones/:invId", soloAdmin, manejar(async (req) => eliminarInvitacion(tid(req), String(req.params.id), String(req.params.invId), yo(req))));
+// Resetear el recibo de la invitación (vuelve a «No» y se le reenvía el aviso). Sólo mientras todavía puede elegir.
+campaniasVacacionesRoutes.post("/:id/invitaciones/:invId/resetear-acuse", soloAdmin, manejar(async (req) => resetearAcuse(tid(req), String(req.params.id), String(req.params.invId), yo(req))));
 campaniasVacacionesRoutes.post("/:id/cerrar", soloAdmin, manejar(async (req) => cerrarCampania(tid(req), String(req.params.id), yo(req))));
 campaniasVacacionesRoutes.get(
   "/:id/reporte.csv",

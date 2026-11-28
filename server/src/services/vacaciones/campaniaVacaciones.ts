@@ -1014,6 +1014,27 @@ export async function eliminarInvitacion(tid: Types.ObjectId, campaniaId: string
   return { eliminada: true, nombre, campania: c.nombre, estado: inv.estado };
 }
 
+/**
+ * RESETEAR EL RECIBO (28/11/2026, pedido del usuario): lo mismo que `scripts/deshacerAcuseInvitacion.ts`, desde el
+ * tablero. Mientras la persona todavía puede elegir («Invitado», «Acusó recibo», «Propuesta rechazada») se le borra
+ * el acuse —«Acusó recibo» vuelve a «Invitado»— y se le manda de nuevo el aviso de la invitación, así le vuelve la
+ * notificación. Con una propuesta hecha u otorgadas no: el acuse ya es parte de eso. Queda en el historial.
+ */
+export async function resetearAcuse(tid: Types.ObjectId, campaniaId: string, invId: string, actorId: string | null) {
+  const c = await cargarCampania(tid, campaniaId);
+  if (c.estado !== "lanzada") throw new ErrorVacacion("Sólo en una campaña lanzada.");
+  const inv = await cargarInvitacion(tid, campaniaId, invId);
+  if (!inv.acuseInvitacionAt) throw new ErrorVacacion(`${inv.nombre || "La persona"} no acusó recibo: no hay nada que resetear.`);
+  if (!["invitado", "acuso_recibo", "rechazada"].includes(inv.estado)) throw new ErrorVacacion(`${inv.nombre || "La persona"} está «${inv.estado}»: el acuse ya es parte de su propuesta y no se resetea. Si hace falta, primero se cancela la propuesta.`);
+  const antes = inv.acuseInvitacionAt;
+  inv.acuseInvitacionAt = null;
+  if (inv.estado === "acuso_recibo") inv.estado = "invitado";
+  inv.historial.push(paso("acuse_deshecho", actorId, `El administrador reseteó el acuse de recibo del ${antes.toISOString()} desde el tablero: vuelve a recibir la invitación.`));
+  await inv.save();
+  await avisarInvitacion(tid, c, [{ userId: inv.userId as Types.ObjectId, diasDisponibles: inv.diasDisponibles }], inv.fechaLimite);
+  return { reseteado: true, nombre: inv.nombre || String(inv.userId) };
+}
+
 /* ─────────────────────────── El barrido ─────────────────────────── */
 
 /**
