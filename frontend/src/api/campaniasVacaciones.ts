@@ -200,6 +200,11 @@ class CampaniasVacacionesAPI {
     const { data } = await axios.delete(`${BASE}/${id}/invitaciones/${invId}`);
     return data;
   }
+  /** Resetea el recibo de la invitación (vuelve a «No») y le reenvía el aviso. Sólo mientras todavía puede elegir. */
+  async resetearAcuse(id: string, invId: string): Promise<{ reseteado: boolean; nombre: string }> {
+    const { data } = await axios.post(`${BASE}/${id}/invitaciones/${invId}/resetear-acuse`);
+    return data;
+  }
   async cerrar(id: string): Promise<Campania> {
     const { data } = await axios.post(`${BASE}/${id}/cerrar`);
     return data;

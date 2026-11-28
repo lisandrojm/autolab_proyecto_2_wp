@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faArrowLeft, faBell, faCheck, faCircleCheck, faCircleExclamation, faClockRotateLeft, faDownload, faEdit, faEye, faFilePdf, faLock, faPaperPlane, faPlus, faScaleBalanced, faSpinner, faTrash, faTriangleExclamation, faWandMagicSparkles } from "@fortawesome/free-solid-svg-icons";
+import { faArrowLeft, faBell, faCheck, faCircleCheck, faCircleExclamation, faClockRotateLeft, faDownload, faEdit, faEye, faFilePdf, faLock, faPaperPlane, faPlus, faRotateLeft, faScaleBalanced, faSpinner, faTrash, faTriangleExclamation, faWandMagicSparkles } from "@fortawesome/free-solid-svg-icons";
 import { campaniasVacacionesAPI, errorDeCampania, type Alerta, type Campania, type CambioDeTipos, type EstadoVisible, type Invitacion, type Tablero, type VistaPreviaDeInvitacion } from "../../../api/campaniasVacaciones";
 import { vacationConfigAPI, type TipoContratoVacaciones } from "../../../api/vacationConfig";
 import { SelectorTiposContrato } from "./SelectorTiposContrato";
@@ -480,6 +480,19 @@ const TableroCampania: React.FC<{ id: string; onVolver: () => void; onCantidad?:
     });
   };
 
+  /*
+    RESETEAR EL RECIBO (28/11/2026, pedido del usuario): el «Sí» vuelve a «No» y a la persona le llega de nuevo el
+    aviso de la invitación. Sólo mientras todavía puede elegir; con una propuesta hecha el servidor se niega.
+  */
+  const resetearRecibo = async (i: Invitacion) => {
+    const r = await sweetAlert.confirm(`Resetear el recibo de ${i.nombre}`, "El recibo vuelve a «No» y le llega de nuevo el aviso de la invitación para que la vuelva a abrir. Queda anotado en el historial.", "Sí, resetear");
+    if (!r.isConfirmed) return;
+    await accion("resetear-acuse", async () => {
+      const x = await campaniasVacacionesAPI.resetearAcuse(id, i._id);
+      return `Se reseteó el recibo de ${x.nombre}: le volvió a llegar el aviso.`;
+    });
+  };
+
   const accion = async (clave: string, fn: () => Promise<string | void>) => {
     setOcupado(clave);
     try {
@@ -797,8 +810,16 @@ const TableroCampania: React.FC<{ id: string; onVolver: () => void; onCantidad?:
                 </td>
                 <td className="py-3 px-4">
                   {i.acuseInvitacionAt ? (
-                    <span title={`Acusó recibo de la invitación el ${fechaHora(i.acuseInvitacionAt)}`} className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-bold bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400">
-                      <FontAwesomeIcon icon={faCircleCheck} className="h-3 w-3" /> Sí
+                    <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                      <span title={`Acusó recibo de la invitación el ${fechaHora(i.acuseInvitacionAt)}`} className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-bold bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400">
+                        <FontAwesomeIcon icon={faCircleCheck} className="h-3 w-3" /> Sí
+                      </span>
+                      {/* Resetear el recibo: sólo mientras todavía puede elegir (ver `resetearRecibo`). */}
+                      {c.estado === "lanzada" && ["invitado", "acuso_recibo", "rechazada"].includes(i.estado) && (
+                        <button type="button" onClick={() => resetearRecibo(i)} disabled={!!ocupado} aria-label={`Resetear el recibo de ${i.nombre}`} title="Resetear el recibo: vuelve a «No» y le llega de nuevo el aviso de la invitación" className="h-6 w-6 inline-flex items-center justify-center rounded text-gray-500 hover:bg-amber-100 hover:text-amber-700 dark:text-gray-400 dark:hover:bg-amber-900/30 dark:hover:text-amber-300 disabled:opacity-50">
+                          <FontAwesomeIcon icon={faRotateLeft} className="h-3 w-3" />
+                        </button>
+                      )}
                     </span>
                   ) : (
                     <span title="No acusó recibo de la invitación" className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-bold bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400">
