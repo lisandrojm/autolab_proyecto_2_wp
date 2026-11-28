@@ -449,7 +449,8 @@ export default function Home({ onNavigate }: HomeProps) {
                   title={`${(action as any).contador} días de vacaciones`}
                   className="absolute right-2 top-2 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-emerald-500/20 px-1 text-[10px] font-black leading-none text-emerald-700 dark:bg-emerald-400/20 dark:text-emerald-300"
                 >
-                  {(action as any).contador > 99 ? "99+" : (action as any).contador}
+                  {/* «21 d»: son días (28/11/2026, pedido del usuario). */}
+                  {(action as any).contador > 99 ? "99+ d" : `${(action as any).contador} d`}
                 </span>
               )}
             </button>

@@ -188,7 +188,8 @@ export default function Campania({ onNavigate }: { onNavigate: (view: ViewType) 
   const situacion = situacionDe(pantalla);
 
   // Las acciones, como las tarjetas del menú de cada sección (pedido del 27/11/2026).
-  const misSolicitudes = { id: "vacations" as const, label: "Mis solicitudes y saldo", icon: faUmbrellaBeach };
+  // «Saldo y Solicitudes» (28/11/2026, pedido del usuario): va segunda; primero «Solicitar».
+  const misSolicitudes = { id: "vacations" as const, label: "Saldo y Solicitudes", icon: faUmbrellaBeach };
   const elegir = (id: "vacations" | "solicitar") => (id === "vacations" ? onNavigate("vacations") : void solicitar());
 
   // Lo propuesto o lo asignado, con su estado (A: lo que quedó de una propuesta rechazada en parte; C: la propuesta).
@@ -254,7 +255,7 @@ export default function Campania({ onNavigate }: { onNavigate: (view: ViewType) 
             </div>
           )}
 
-          <MenuDeTarjetas opciones={[misSolicitudes, { id: "solicitar", label: "Solicitar vacaciones", icon: faCalendarAlt, subtitulo: cuentaRegresiva(datos.diasParaLaFechaLimite), disabled: !datos.puedeProponer || enviando }]} onElegir={elegir} />
+          <MenuDeTarjetas opciones={[{ id: "solicitar", label: "Solicitar", icon: faCalendarAlt, subtitulo: cuentaRegresiva(datos.diasParaLaFechaLimite), disabled: !datos.puedeProponer || enviando }, misSolicitudes]} onElegir={elegir} />
         </div>
       )}
 
