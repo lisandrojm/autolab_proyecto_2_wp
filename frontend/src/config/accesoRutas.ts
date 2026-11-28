@@ -84,6 +84,9 @@ export const REGLAS_RUTAS: ReglaRuta[] = [
   ...BANDEJAS.filter((b) => b.ruta.startsWith(RUTA_CONTRATACION)).map((b) => ({ path: b.ruta, permisos: b.permisos })),
   { path: "/admin/renovaciones", permisos: ["admin_contracts:view"] },
   { path: "/admin/presentaciones-arca", permisos: ["admin_contracts:view"] },
+  // Configuración › Automatizaciones: las de Contratación (28/11/2026). Las ven quienes ven las bandejas.
+  { path: "/automatizaciones/generacion-documentos", permisos: ["admin_contracts:view"] },
+  { path: "/automatizaciones/validacion-cuit", permisos: ["admin_contracts:view"] },
   { path: "/admin/descargas-arca", permisos: ["admin_contracts:view"] },
   { path: "/admin/bajas-automaticas-arca", permisos: ["admin_contracts:view"] },
   { path: "/admin/recibos-sueldo", permisos: ["admin_contracts:view"] },

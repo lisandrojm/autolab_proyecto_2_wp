@@ -28,6 +28,7 @@ import { RenovacionesPage } from "./pages/RenovacionesPage";
 import { PresentacionesArcaPage } from "./pages/PresentacionesArcaPage";
 import { ValidacionObrasSocialesPage } from "./pages/ValidacionObrasSocialesPage";
 import { ArcaAltasAutomaticasConfigPage } from "./pages/ArcaAltasAutomaticasConfigPage";
+import { AutomatizacionContratacionPage } from "./pages/AutomatizacionContratacionPage";
 import { ArcaDescargaConstanciasConfigPage } from "./pages/ArcaDescargaConstanciasConfigPage";
 import { DescargasArcaPage } from "./pages/DescargasArcaPage";
 import { BajasAutomaticasArcaPage } from "./pages/BajasAutomaticasArcaPage";
@@ -805,6 +806,22 @@ function App() {
                 element={
                   <ProtectedRoute>
                     <GuiaObrasSocialesPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/automatizaciones/generacion-documentos"
+                element={
+                  <ProtectedRoute>
+                    <AutomatizacionContratacionPage clave="generacionDocumentos" />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/automatizaciones/validacion-cuit"
+                element={
+                  <ProtectedRoute>
+                    <AutomatizacionContratacionPage clave="validacionCuit" />
                   </ProtectedRoute>
                 }
               />

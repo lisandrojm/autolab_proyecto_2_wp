@@ -6,7 +6,7 @@ import { EmpresaSelector } from './EmpresaSelector';
 import { EmpresaContextMenu } from './EmpresaContextMenu';
 import { Link, useLocation } from 'react-router-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faXmark, faBars, faRightFromBracket, faUsers, faUserGear, faBuilding, faArrowUpRightFromSquare, faCalendar, faCog, faUser, faUserShield, faChevronDown, faChevronRight, faFileText, faShoppingCart, faFilePdf, faUsersGear, faLayerGroup, faUmbrellaBeach, faUserTag, faBriefcase, faFileContract, faClock, faListCheck, faBuildingColumns, faEarthAmericas, faBriefcaseMedical, faPiggyBank, faIdCard, faRocket, faLandmark, faPlug, faLocationDot, faSitemap, faIndustry, faShieldHeart, faTag, faPeopleGroup, faDatabase, faUserPlus, faFileSignature, faToggleOn, faRankingStar, faCalendarXmark, faRotateRight, faFileArrowDown, faReceipt, faMoneyBillTransfer, faHouseLaptop } from '@fortawesome/free-solid-svg-icons';
+import { faBolt, faPaperPlane, faXmark, faBars, faRightFromBracket, faUsers, faUserGear, faBuilding, faArrowUpRightFromSquare, faCalendar, faCog, faUser, faUserShield, faChevronDown, faChevronRight, faFileText, faShoppingCart, faFilePdf, faUsersGear, faLayerGroup, faUmbrellaBeach, faUserTag, faBriefcase, faFileContract, faClock, faListCheck, faBuildingColumns, faEarthAmericas, faBriefcaseMedical, faPiggyBank, faIdCard, faRocket, faLandmark, faPlug, faLocationDot, faSitemap, faIndustry, faShieldHeart, faTag, faPeopleGroup, faDatabase, faUserPlus, faFileSignature, faToggleOn, faRankingStar, faCalendarXmark, faRotateRight, faFileArrowDown, faReceipt, faMoneyBillTransfer, faHouseLaptop } from '@fortawesome/free-solid-svg-icons';
 import { usePermisoInactivo } from '../stores/permisosInactivosStore';
 import { usePuedeAbrir } from '../hooks/usePuedeAbrir';
 import { faDropbox } from '@fortawesome/free-brands-svg-icons';
@@ -121,7 +121,19 @@ const ARCA_GUIA_OS_PATH = '/arca/guia-obras-sociales';
 const ARCA_ALTAS_AUTO_PATH = '/arca/altas-automaticas';
 /** El horario de la descarga automática de constancias de alta temprana (va debajo de Altas Automáticas). */
 const ARCA_CONSTANCIAS_AUTO_PATH = '/arca/descarga-constancias';
-const ARCA_PATHS = [...ARCA_NOMENCLADOR_PATHS, ARCA_CONEXION_PATH, ARCA_CONEXION_OS_PATH, ARCA_COMO_FUNCIONA_PATH, ARCA_GUIA_OS_PATH, ARCA_ALTAS_AUTO_PATH, ARCA_CONSTANCIAS_AUTO_PATH];
+const ARCA_PATHS = [...ARCA_NOMENCLADOR_PATHS, ARCA_CONEXION_PATH, ARCA_CONEXION_OS_PATH, ARCA_COMO_FUNCIONA_PATH, ARCA_GUIA_OS_PATH];
+
+/**
+ * Subgrupo «Automatizaciones» (dentro de Configuración, 28/11/2026, pedido del usuario): todo lo que la
+ * plataforma hace sola, en un lugar. Las dos de Contratación (generación y envío de documentos, validación del
+ * CUIT), las dos de ARCA (altas automáticas y descarga de constancias, que estaban al final del grupo ARCA) y el
+ * envío a la firma de Dropbox Sign (su pestaña «Envío»). Cada ítem lleva adelante de quién es («ARCA ·», …) y van
+ * alfabéticos, así quedan juntos los del mismo módulo.
+ */
+const AUTOMATIZACION_DOCUMENTOS_PATH = '/automatizaciones/generacion-documentos';
+const AUTOMATIZACION_CUIT_PATH = '/automatizaciones/validacion-cuit';
+const ENVIO_FIRMA_PATH = '/dropbox-sign?tab=envio';
+const AUTOMATIZACIONES_PATHS = [AUTOMATIZACION_DOCUMENTOS_PATH, AUTOMATIZACION_CUIT_PATH, ARCA_ALTAS_AUTO_PATH, ARCA_CONSTANCIAS_AUTO_PATH, ENVIO_FIRMA_PATH];
 
 /** ABM de Empresas. La ficha de cada una cuelga del mismo grupo: ver `empresasGroup`. */
 const EMPRESAS_PATH = '/empresas';
@@ -235,6 +247,7 @@ const CONFIG_GROUPS = [
   { key: 'plantillas', storageKey: 'configPlantillasOpen', paths: PLANTILLAS_PATHS },
   { key: 'arca', storageKey: 'configArcaOpen', paths: ARCA_PATHS },
   { key: 'documentos', storageKey: 'configDocumentosOpen', paths: DOCUMENTOS_PATHS },
+  { key: 'automatizaciones', storageKey: 'configAutomatizacionesOpen', paths: AUTOMATIZACIONES_PATHS },
   { key: 'ddbb', storageKey: 'configDdbbOpen', paths: DDBB_PATHS },
   { key: 'vacacionesReglas', storageKey: 'configVacacionesOpen', paths: VACACIONES_PATHS },
   { key: 'vacacionesGeneral', storageKey: 'generalVacacionesOpen', paths: VACACIONES_GENERAL_PATHS },
@@ -617,8 +630,14 @@ export const MobileNavbar: React.FC = () => {
       if (puedeAbrir(ARCA_COMO_FUNCIONA_PATH)) base.push({ permiso: 'config_afip:view', path: ARCA_COMO_FUNCIONA_PATH, icon: faSitemap, label: 'Cómo funciona', scope: 'global' });
       if (puedeAbrir(ARCA_GUIA_OS_PATH)) base.push({ permiso: 'config_afip:view', path: ARCA_GUIA_OS_PATH, icon: faShieldHeart, label: 'Validar obras sociales', scope: 'global' });
       // Mismo permiso que la conexión: configura cuándo el servidor presenta solo, con esa conexión.
-      if (puedeAbrir(ARCA_ALTAS_AUTO_PATH)) base.push({ permiso: 'config_afip:view', path: ARCA_ALTAS_AUTO_PATH, icon: faClock, label: 'Altas Automáticas', scope: 'global' });
-      if (puedeAbrir(ARCA_CONSTANCIAS_AUTO_PATH)) base.push({ permiso: 'config_afip:view', path: ARCA_CONSTANCIAS_AUTO_PATH, icon: faFileArrowDown, label: 'Descarga de constancias', scope: 'global' });
+      // Las dos de ARCA viven en el subgrupo «Automatizaciones» (ver AUTOMATIZACIONES_PATHS): llevan «ARCA ·» adelante.
+      if (puedeAbrir(ARCA_ALTAS_AUTO_PATH)) base.push({ permiso: 'config_afip:view', path: ARCA_ALTAS_AUTO_PATH, icon: faClock, label: 'ARCA · Altas automáticas', scope: 'global' });
+      if (puedeAbrir(ARCA_CONSTANCIAS_AUTO_PATH)) base.push({ permiso: 'config_afip:view', path: ARCA_CONSTANCIAS_AUTO_PATH, icon: faFileArrowDown, label: 'ARCA · Descarga de constancias', scope: 'global' });
+      // Las de Contratación (28/11/2026): su página explica qué hacen; desde la bandeja se llega con «Configuración».
+      if (puedeAbrir(AUTOMATIZACION_DOCUMENTOS_PATH)) base.push({ permiso: 'admin_contracts:view', path: AUTOMATIZACION_DOCUMENTOS_PATH, icon: faBolt, label: 'Contratación · Generación y envío de documentos', scope: 'global' });
+      if (puedeAbrir(AUTOMATIZACION_CUIT_PATH)) base.push({ permiso: 'admin_contracts:view', path: AUTOMATIZACION_CUIT_PATH, icon: faBolt, label: 'Contratación · Validación del CUIT', scope: 'global' });
+      // El envío a la firma (el bot de Dropbox Sign): su pestaña «Envío» de la configuración de DropboxSign.
+      if (puedeAbrir('/dropbox-sign')) base.push({ permiso: 'config_escaneo_dropbox:view', path: ENVIO_FIRMA_PATH, icon: faPaperPlane, label: 'Dropbox Sign · Envío a la firma', scope: 'global' });
       // Tablas oficiales del organismo: comparten un solo permiso porque son el mismo tipo de
       // nomenclador (se siembran desde ARCA y casi no se editan), no tres módulos distintos.
       if (puedeAbrir('/arca/sucursales')) base.push({ permiso: 'config_arca_sucursales:view', path: '/arca/sucursales', icon: faLocationDot, label: 'Domicilios de Explotación', scope: 'global' });
@@ -800,7 +819,7 @@ export const MobileNavbar: React.FC = () => {
       una cuarta lista a mano se desincroniza en cuanto alguien agregue una pantalla al módulo, y el
       síntoma sería un ítem que desaparece del menú sin que nada avise.
     */
-    const arcaOtros = ARCA_PATHS.filter((ruta) => !ARCA_NOMENCLADOR_PATHS.includes(ruta) && !ARCA_CONEXION_PATHS.includes(ruta) && ruta !== ARCA_ALTAS_AUTO_PATH && ruta !== ARCA_CONSTANCIAS_AUTO_PATH)
+    const arcaOtros = ARCA_PATHS.filter((ruta) => !ARCA_NOMENCLADOR_PATHS.includes(ruta) && !ARCA_CONEXION_PATHS.includes(ruta))
       .map(itemArca)
       .filter(Boolean) as any[];
     // El subgrupo «Conexión» entra en el orden por su propio rótulo, como un hermano más.
@@ -808,13 +827,7 @@ export const MobileNavbar: React.FC = () => {
       ...arcaOtros,
       ...(conexionChildren.length > 0 ? [{ path: '#arca-conexion', groupKey: 'arcaConexion', icon: faPlug, label: 'Conexión', scope: 'global' as const, children: conexionChildren }] : []),
     ].sort(byLabel);
-    // «Altas Automáticas» va ÚLTIMA, debajo de «Validar obras sociales» (pedido del 11/10/2026), fuera
-    // del orden alfabético que la dejaría primera: es lo que el módulo hace solo, después de lo que se configura.
-    const altasAutomaticas = itemArca(ARCA_ALTAS_AUTO_PATH);
-    if (altasAutomaticas) arcaResto.push(altasAutomaticas);
-    // Y debajo, la descarga automática de constancias: lo que el módulo hace solo después de presentar.
-    const descargaConstancias = itemArca(ARCA_CONSTANCIAS_AUTO_PATH);
-    if (descargaConstancias) arcaResto.push(descargaConstancias);
+    // «Altas Automáticas» y «Descarga de constancias» se mudaron al subgrupo «Automatizaciones» (28/11/2026).
     const arcaChildren: any[] = [
       ...(arcaNomencladores.length > 0 ? [{ path: '#arca-nomencladores', sectionKey: 'nomencladores', section: 'Nomencladores de ARCA', hint: 'Universales: se importan una vez y valen para todos los CUIT.' }] : []),
       ...arcaNomencladores,
@@ -827,6 +840,10 @@ export const MobileNavbar: React.FC = () => {
     // Subgrupo «Vacaciones»: las secciones de las reglas, alfabético (ver VACACIONES_PATHS).
     const vacacionesChildren = (VACACIONES_PATHS.map((p) => adminItems.find((item) => item.path === p)).filter(Boolean) as typeof adminItems).sort(byLabel);
     const vacacionesGroup = { path: '#vacaciones-reglas', groupKey: 'vacacionesReglas', icon: faUmbrellaBeach, label: 'Vacaciones', scope: 'global' as const, children: vacacionesChildren };
+
+    // Subgrupo «Automatizaciones»: lo que la plataforma hace sola, alfabético (ver AUTOMATIZACIONES_PATHS).
+    const automatizacionesChildren = (AUTOMATIZACIONES_PATHS.map((p) => adminItems.find((item) => item.path === p)).filter(Boolean) as typeof adminItems).sort(byLabel);
+    const automatizacionesGroup = { path: '#automatizaciones', groupKey: 'automatizaciones', icon: faBolt, label: 'Automatizaciones', scope: 'global' as const, children: automatizacionesChildren };
 
     // Subgrupo «DDBB»: la configuración de la base (ver DDBB_PATHS).
     const ddbbChildren = (DDBB_PATHS.map((p) => adminItems.find((item) => item.path === p)).filter(Boolean) as typeof adminItems).sort(byLabel);
@@ -877,6 +894,7 @@ export const MobileNavbar: React.FC = () => {
       ...(puedeAbrir('/mi-perfil') ? [profileItem] : []),
       ...(plantillasChildren.length > 0 ? [plantillasGroup] : []),
       ...(arcaChildren.length > 0 ? [arcaGroup] : []),
+      ...(automatizacionesChildren.length > 0 ? [automatizacionesGroup] : []),
       ...(ddbbChildren.length > 0 ? [ddbbGroup] : []),
       ...(vacacionesChildren.length > 0 ? [vacacionesGroup] : []),
       ...(documentosChildren.length > 0 ? [documentosGroup] : []),

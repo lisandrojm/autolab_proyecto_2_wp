@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faBolt, faChevronDown, faChevronRight, faClock, faPlay, faSpinner, faTriangleExclamation } from '@fortawesome/free-solid-svg-icons';
+import { faBolt, faChevronDown, faChevronRight, faClock, faGear, faPlay, faSpinner, faTriangleExclamation } from '@fortawesome/free-solid-svg-icons';
 import { ClaveAutomatizacion, EstadoAutomatizacion, firmaDigitalAPI, ItemDeCorrida } from '../../api/firmaDigital';
 import { sweetAlert } from '../../utils/sweetAlert';
 
@@ -14,6 +15,12 @@ import { sweetAlert } from '../../utils/sweetAlert';
   Cambiarla es de administrador (el server lo exige); quien no lo es la ve igual, para saber si la
   bandeja se mueve sola o no.
 */
+
+/** Su página en Configuración › Automatizaciones (28/11/2026): ahí se explica qué hace, con detalle. */
+export const RUTA_AUTOMATIZACION: Record<ClaveAutomatizacion, string> = {
+  generacionDocumentos: '/automatizaciones/generacion-documentos',
+  validacionCuit: '/automatizaciones/validacion-cuit',
+};
 
 const TEXTO: Record<ClaveAutomatizacion, { titulo: string; que: string; alActivar: string }> = {
   generacionDocumentos: {
@@ -69,7 +76,13 @@ const ListaDeItems: React.FC<{ titulo: string; items: ItemDeCorrida[]; tono: 'am
   );
 };
 
-export const AutomatizacionCard: React.FC<{ clave: ClaveAutomatizacion; /** Después de «Correr ahora»: la bandeja se recarga. */ onCorrida?: () => void }> = ({ clave, onCorrida }) => {
+export const AutomatizacionCard: React.FC<{
+  clave: ClaveAutomatizacion;
+  /** Después de «Correr ahora»: la bandeja se recarga. */
+  onCorrida?: () => void;
+  /** En su página de Configuración: sin el botón «Configuración» (ya se está ahí). */
+  enConfiguracion?: boolean;
+}> = ({ clave, onCorrida, enConfiguracion = false }) => {
   const texto = TEXTO[clave];
   const [estado, setEstado] = useState<EstadoAutomatizacion | null>(null);
   const [cargando, setCargando] = useState(true);
@@ -165,6 +178,12 @@ export const AutomatizacionCard: React.FC<{ clave: ClaveAutomatizacion; /** Desp
           <FontAwesomeIcon icon={corriendo || estado.enCurso ? faSpinner : faPlay} spin={corriendo || estado.enCurso} className="h-3 w-3" />
           {corriendo || estado.enCurso ? 'Corriendo…' : 'Correr ahora'}
         </button>
+        {/* Como en «Para Firmar» (28/11/2026): a su página de Configuración, que explica qué hace. */}
+        {!enConfiguracion && (
+          <Link to={RUTA_AUTOMATIZACION[clave]} className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-700 dark:text-blue-400" title="Configuración: qué hace esta automatización, cuándo corre y qué deja para una persona">
+            <FontAwesomeIcon icon={faGear} /> Configuración
+          </Link>
+        )}
       </div>
       {verQue && <p className="mt-2 text-xs text-gray-600 dark:text-gray-300">{texto.que}</p>}
       <div className="mt-2 space-y-1 text-xs text-gray-600 dark:text-gray-300">
