@@ -14,6 +14,7 @@ import { Modal } from "../../ui/Modal";
 import { LoadingSpinner } from "../../ui/LoadingSpinner";
 import { fuzzyMatch } from "../../../utils/searchHelpers";
 import { SearchAndFilters, type FilterOption } from "../../ui/SearchAndFilters";
+import { Paginador, POR_PAGINA } from "../../ui/Paginador";
 import { BadgeCentroCosto } from "../../ui/BadgeCentroCosto";
 import { getImageUrl } from "../../../utils/imageHelpers";
 
@@ -390,7 +391,7 @@ const ContratoDeLaFila: React.FC<{ i: Invitacion }> = ({ i }) => {
       {k.alta && <p className="text-[11px] text-gray-500 dark:text-gray-400 whitespace-nowrap">Alta: {fechaCorta(k.alta)}</p>}
       <p className="text-[11px] text-gray-500 dark:text-gray-400 whitespace-nowrap">{k.baja ? `Baja: ${fechaCorta(k.baja)}` : "Sin baja"}</p>
       {k.empresa && <p className="text-[11px] text-gray-400 whitespace-nowrap">{k.empresa}</p>}
-      {k.vigente && !i.tipoContrato && <p className="text-[11px] text-amber-600 dark:text-amber-400 max-w-[12rem]">No es de su empresa de cómputo: no cuenta para la campaña.</p>}
+      {k.vigente && i.tipoContrato === null && <p className="text-[11px] text-amber-600 dark:text-amber-400 max-w-[12rem]">No es de su empresa de cómputo: no cuenta para la campaña.</p>}
     </div>
   );
 };
@@ -456,12 +457,21 @@ const TableroCampania: React.FC<{ id: string; onVolver: () => void; onCantidad?:
     }
   };
 
+  /*
+    EL TIPO DE CONTRATO LLEGA APARTE (28/11/2026): el tablero viene sin él —era lo que lo hacía tardar más de un
+    minuto— y se pide después; mientras tanto `tipoContrato` queda sin definir (no es «no cuenta»).
+  */
   const cargar = useCallback(async () => {
     try {
       setDatos(await campaniasVacacionesAPI.tablero(id));
     } catch (e) {
       sweetAlert.error("No se pudo cargar la campaña", errorDeCampania(e));
+      return;
     }
+    campaniasVacacionesAPI
+      .tiposDeContrato(id)
+      .then((r) => setDatos((prev) => (prev ? { ...prev, invitaciones: prev.invitaciones.map((i) => ({ ...i, tipoContrato: r.tipos[String(i.userId)] ?? null })) } : prev)))
+      .catch(() => undefined);
   }, [id]);
   useEffect(() => {
     void cargar();
@@ -523,12 +533,23 @@ const TableroCampania: React.FC<{ id: string; onVolver: () => void; onCantidad?:
         if (clientesFiltro.length && !(i.clientes?.length ? i.clientes : [SIN_DATO]).some((x) => clientesFiltro.includes(x))) return false;
         if (rolesFiltro.length && !(i.roles?.length ? i.roles : [SIN_DATO]).some((x) => rolesFiltro.includes(x))) return false;
         if (acuse && (acuse === "si") !== !!i.acuseInvitacionAt) return false;
-        if (cuenta && (cuenta === "si") !== !!i.tipoContrato) return false;
+        if (cuenta && i.tipoContrato !== undefined && (cuenta === "si") !== !!i.tipoContrato) return false;
         if (conAlertas && i.alertas.length === 0) return false;
         return fuzzyMatch(i.nombre, busqueda.trim());
       }),
     [datos, participacion, estados, tiposFiltro, vigencia, empresasFiltro, proyectosFiltro, clientesFiltro, rolesFiltro, acuse, cuenta, conAlertas, busqueda],
   );
+  /*
+    PAGINADO (28/11/2026, pedido del usuario): de a 50 filas. Los filtros y el buscador miran SIEMPRE el total y el
+    resultado se vuelve a paginar; cambiar un filtro vuelve a la página 1, recargar después de una acción no.
+  */
+  const [pagina, setPagina] = useState(1);
+  useEffect(() => {
+    setPagina(1);
+  }, [participacion, estados, tiposFiltro, vigencia, empresasFiltro, proyectosFiltro, clientesFiltro, rolesFiltro, acuse, cuenta, conAlertas, busqueda]);
+  const paginas = Math.max(1, Math.ceil(filas.length / POR_PAGINA));
+  const paginaActual = Math.min(pagina, paginas);
+  const visibles = filas.slice((paginaActual - 1) * POR_PAGINA, paginaActual * POR_PAGINA);
   // El número del título: las que se ven con los filtros aplicados.
   useEffect(() => {
     onCantidad?.(datos ? filas.length : undefined);
@@ -754,7 +775,7 @@ const TableroCampania: React.FC<{ id: string; onVolver: () => void; onCantidad?:
                 </td>
               </tr>
             )}
-            {filas.map((i) => (
+            {visibles.map((i) => (
               <tr key={i._id} className="group border-b border-gray-100 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700/50 align-top">
                 <td className={`py-3 px-4 sticky -left-px z-[5] bg-white dark:bg-[#1b2637] group-hover:bg-gray-50 dark:group-hover:bg-[#293344] ${FIN_COL_FIJA}`}>
                   <p className="font-medium text-gray-900 dark:text-white text-sm whitespace-nowrap">{i.nombre}</p>
@@ -906,6 +927,7 @@ const TableroCampania: React.FC<{ id: string; onVolver: () => void; onCantidad?:
           </tbody>
         </TablaConEncabezadoFijo>
       )}
+      {datos && <Paginador total={filas.length} pagina={paginaActual} onCambiar={setPagina} entidadPlural="personas" />}
 
       {editando && <ModalAsignacion campania={c} invitacion={editando} onCerrar={() => setEditando(null)} onGuardado={() => { setEditando(null); void cargar(); }} />}
       {cambiandoLimite && (

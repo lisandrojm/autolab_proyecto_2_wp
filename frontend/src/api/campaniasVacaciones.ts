@@ -143,6 +143,11 @@ class CampaniasVacacionesAPI {
     const { data } = await axios.post(BASE, { nombre });
     return data;
   }
+  /** El tipo de contrato que cuenta para la campaña de cada invitada (aparte del tablero: es lo lento; el server lo guarda 10 min). */
+  async tiposDeContrato(id: string): Promise<{ tipos: Record<string, { id: string; nombre: string; empresa: string } | null> }> {
+    const { data } = await axios.get(`${BASE}/${id}/tipos-de-contrato`, { timeout: 3 * 60 * 1000 });
+    return data;
+  }
   async tablero(id: string): Promise<Tablero> {
     const { data } = await axios.get(`${BASE}/${id}`);
     return data;
