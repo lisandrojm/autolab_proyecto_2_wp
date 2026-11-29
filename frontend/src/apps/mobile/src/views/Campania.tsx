@@ -46,7 +46,9 @@ const INFO =
   "La empresa te invita a elegir tus vacaciones de la temporada dentro de la ventana, antes de la fecha límite.\n\nPodés tomarlas de una vez o dividirlas en tramos: en orden de fecha, cada uno de al menos el mínimo, salvo el último si te quedan menos. Si tenés menos días que el mínimo, van seguidos. Si en tu rol eligen por antigüedad, esperás tu turno. Tu propuesta la aprueba tu supervisor, tu coordinador y RR.HH.; cuando se aprueba te llega el aviso por escrito y acusás recibo.\n\nSi no elegís a tiempo, la empresa te asigna un período continuo. Las vacaciones se gozan: no se pagan en lugar de tomarlas.";
 
 const caja = "rounded-xl border bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-900/70";
-const botonPrimario = "flex w-full items-center justify-center gap-2 rounded-xl bg-primary py-3 text-sm font-bold text-white shadow-sm active:scale-[0.99] disabled:opacity-50";
+// El azul de los botones de la app (bg-blue-500, como el «Enviar» de los avisos). `bg-primary` no existe: el color
+// `primary` sólo tiene tonos (primary-500…), y sin tono el botón quedaba sin fondo (28/11/2026).
+const botonPrimario = "flex w-full items-center justify-center gap-2 rounded-lg bg-blue-500 py-3 text-sm font-bold text-white shadow-lg shadow-blue-500/20 transition-all active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none";
 const iso = (v: unknown): string => String(v ?? "").slice(0, 10);
 const colorDeEstado = (status: string): string => (["approved", "delivered"].includes(status) ? "text-emerald-600 dark:text-emerald-400" : ["rejected", "cancelled"].includes(status) ? "text-red-600 dark:text-red-400" : "text-amber-600 dark:text-amber-400");
 const TRAMO_VACIO: Tramo = { desde: "", hasta: "" };
@@ -276,7 +278,7 @@ export default function Campania({ onNavigate }: { onNavigate: (view: ViewType) 
               <p className="text-xs text-slate-500 dark:text-slate-400">{avance.faltan > 0 ? `quedan ${avance.faltan}` : "todos"}</p>
             </div>
             <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
-              <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${avance.total > 0 ? Math.min(100, Math.round((avance.repartidos / avance.total) * 100)) : 0}%` }} />
+              <div className="h-full rounded-full bg-blue-500 transition-all" style={{ width: `${avance.total > 0 ? Math.min(100, Math.round((avance.repartidos / avance.total) * 100)) : 0}%` }} />
             </div>
           </div>
 
@@ -307,7 +309,7 @@ export default function Campania({ onNavigate }: { onNavigate: (view: ViewType) 
                     <p className="text-xs text-slate-500 dark:text-slate-400">{textoDeRegreso(t.hasta)}</p>
                   </>
                 ) : (
-                  <button type="button" onClick={() => setCalendario({ tramo: i, modo: "start" })} className="mt-2 flex w-full items-center justify-center gap-2 rounded-lg bg-primary py-2.5 text-sm font-semibold text-white shadow-sm active:scale-[0.99]">
+                  <button type="button" onClick={() => setCalendario({ tramo: i, modo: "start" })} className="mt-2 flex w-full items-center justify-center gap-2 rounded-lg bg-blue-500 py-2.5 text-sm font-bold text-white shadow-lg shadow-blue-500/20 transition-all active:scale-[0.98]">
                     <FontAwesomeIcon icon={faCalendarAlt} />
                     {t.desde ? `Desde el ${fechaCorta(t.desde)}: elegí hasta cuándo` : "Elegí las fechas"}
                   </button>
