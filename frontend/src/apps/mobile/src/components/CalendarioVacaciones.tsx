@@ -61,6 +61,8 @@ interface Props {
   minimo?: number;
   /** Lo que todavía está mal en este tramo con lo elegido: se muestra en rojo y no deja confirmar. */
   errores?: string[];
+  /** Los OTROS tramos de la misma propuesta (con su número): sus días no se eligen y el tramo no puede pisarlos. */
+  otrosTramos?: { desde: string; hasta: string; numero: number }[];
 }
 
 const SWAL_INFO = { confirmButtonText: 'Entendido', confirmButtonColor: '#3b82f6', customClass: { popup: 'mobile-swal-popup', title: 'mobile-swal-title' } };
@@ -74,7 +76,7 @@ export function contarDiasSeleccionados(desde: string, hasta: string, diasCorrid
   return eachDayOfInterval({ start: s, end: e }).filter((d) => !isSaturday(d) && !isSunday(d)).length;
 }
 
-export default function CalendarioVacaciones({ modo, setModo, desde, hasta, onCambiar, disponibles, diasCorridos, ocupadas, pendientes, permitida, textoVentana, mesInicial, onConfirmar, onInfoPendientes, diasDeInicio, minimo = 0, errores = [] }: Props) {
+export default function CalendarioVacaciones({ modo, setModo, desde, hasta, onCambiar, disponibles, diasCorridos, ocupadas, pendientes, permitida, textoVentana, mesInicial, onConfirmar, onInfoPendientes, diasDeInicio, minimo = 0, errores = [], otrosTramos = [] }: Props) {
   const [viewDate, setViewDate] = useState(new Date());
 
   // Al abrir, el mes de lo elegido o el del primer día en que se puede EMPEZAR (no el actual, que suele no tener ninguno).
@@ -153,6 +155,14 @@ export default function CalendarioVacaciones({ modo, setModo, desde, hasta, onCa
     setModo('start');
   };
 
+  /*
+    LOS DÍAS DE LOS OTROS TRAMOS (28/11/2026, pedido del usuario): al agregar un tramo, los días que ya están en
+    otro no se pueden elegir (se ven marcados, «Tramo N») y el tramo nuevo no puede pasar por encima de ellos.
+  */
+  const tramosConFechas = otrosTramos.filter((t) => t.desde && t.hasta && t.hasta >= t.desde);
+  const tramoDelDia = (f: string) => tramosConFechas.find((t) => f >= t.desde && f <= t.hasta) || null;
+  const tramoQuePisa = (start: string, end: string) => tramosConFechas.find((t) => t.desde <= end && t.hasta >= start) || null;
+
   const checkOverlap = (start: string, end: string) => {
     if (!start || !end) return false;
     const s = parseISO(start);
@@ -163,6 +173,11 @@ export default function CalendarioVacaciones({ modo, setModo, desde, hasta, onCa
   const handleDateSelect = async (day: Date) => {
     const formattedDate = format(day, 'yyyy-MM-dd');
     if (isOccupied(day) || !permitida(formattedDate)) return;
+    const yaElegido = tramoDelDia(formattedDate);
+    if (yaElegido) {
+      await Swal.fire({ icon: 'info', title: 'Día ya elegido', text: `Ese día ya está en el tramo ${yaElegido.numero}. Elegí otro.`, ...SWAL_INFO });
+      return;
+    }
     // Este toque fija el INICIO (modo inicio, o un día antes del inicio elegido): tiene que ser un día en que se puede empezar.
     const fijaInicio = modo === 'start' || (!!desde && isBefore(day, parseISO(desde)));
     if (fijaInicio && !puedeEmpezar(formattedDate, diasQueEmpiezan)) {
@@ -223,6 +238,11 @@ export default function CalendarioVacaciones({ modo, setModo, desde, hasta, onCa
           }
           await Swal.fire({ icon: 'info', title: 'Ajuste Automático', text: 'Se ha ajustado la fecha de inicio para incluir el fin de semana sin exceder tus días disponibles.', ...SWAL_INFO });
         }
+      }
+      const pisa = tramoQuePisa(newStart, newEnd);
+      if (pisa) {
+        await Swal.fire({ icon: 'info', title: 'Se pisa con otro tramo', text: `Del ${format(parseISO(newStart), 'd/M')} al ${format(parseISO(newEnd), 'd/M')} pasa por encima del tramo ${pisa.numero} (${format(parseISO(pisa.desde), 'd/M')} al ${format(parseISO(pisa.hasta), 'd/M')}). Elegí un tramo que no lo toque.`, ...SWAL_INFO });
+        return;
       }
       if (checkOverlap(newStart, newEnd)) {
         await sweetAlert.error('Conflicto de fechas', 'El rango seleccionado se solapa con vacaciones de otros miembros del equipo. Por favor selecciona otras fechas.');
@@ -307,7 +327,8 @@ export default function CalendarioVacaciones({ modo, setModo, desde, hasta, onCa
               // puede dejar el tramo más corto que el mínimo: se ven normales y, al tocarlos, avisan (no se deshabilitan).
               const noPuedeEmpezar = (modo === 'start' || (!!desde && isBefore(day, parseISO(desde)))) && !puedeEmpezar(formattedDay, diasQueEmpiezan);
               const demasiadoCorto = modo === 'end' && !!desde && minimoEfectivo > 0 && !isBefore(day, parseISO(desde)) && contarDiasSeleccionados(desde, formattedDay, diasCorridos) < minimoEfectivo;
-              const isDisabled = isPast || isExceedingLimit || isOccupiedDay || fueraDeVentana;
+              const deOtroTramo = tramoDelDia(formattedDay);
+              const isDisabled = isPast || isExceedingLimit || isOccupiedDay || fueraDeVentana || !!deOtroTramo;
 
               const isSelected = isStart || isEnd || isInRange;
               const isSuggested = !isSelected && !isDisabled && !isOccupiedDay && suggestedEndDate && modo === 'end' && desde && isAfter(day, parseISO(desde)) && (isBefore(day, suggestedEndDate) || isSameDay(day, suggestedEndDate));
@@ -320,7 +341,12 @@ export default function CalendarioVacaciones({ modo, setModo, desde, hasta, onCa
                 if (isDisabled) classes += ' cursor-not-allowed opacity-75';
               } else if (isDisabled) {
                 classes += ' cursor-not-allowed';
-                if (isOccupiedDay) {
+                if (deOtroTramo && !isOccupiedDay) {
+                  // Ya elegido en otro tramo: azul tenue, para que se vea qué se eligió y que no está libre.
+                  classes += ' bg-blue-500/15 text-blue-300/70 dark:text-blue-300/60';
+                  classes += !tramoDelDia(format(subDays(day, 1), 'yyyy-MM-dd')) || isMonday(day) ? ' rounded-l-lg' : ' rounded-l-none';
+                  classes += !tramoDelDia(format(addDays(day, 1), 'yyyy-MM-dd')) || isSunday(day) ? ' rounded-r-lg' : ' rounded-r-none';
+                } else if (isOccupiedDay) {
                   classes += isPendingOcc ? ' bg-amber-200 text-amber-700 dark:bg-amber-800/40 dark:text-amber-300' : ' bg-red-200 text-red-700 dark:bg-red-800/40 dark:text-red-300';
                   classes += !prevOcc || isMonday(day) ? ' rounded-l-lg' : ' rounded-l-none';
                   classes += !nextOcc || isSunday(day) ? ' rounded-r-lg' : ' rounded-r-none';
@@ -343,6 +369,7 @@ export default function CalendarioVacaciones({ modo, setModo, desde, hasta, onCa
               let dayTitle = '';
               if (isOccupiedDay) dayTitle = isPendingOcc ? 'Vacación pendiente de otro usuario' : 'Vacación aprobada de otro usuario';
               else if (isPast) dayTitle = 'Fecha pasada';
+              else if (deOtroTramo) dayTitle = `Ya elegido en el tramo ${deOtroTramo.numero}`;
               else if (fueraDeVentana) dayTitle = textoVentana ? `Fuera del período: se pueden pedir ${textoVentana}` : 'Fuera del período';
               else if (isExceedingLimit) dayTitle = 'Excede límite de días';
               else if (noPuedeEmpezar) dayTitle = textoEmpiezan;
