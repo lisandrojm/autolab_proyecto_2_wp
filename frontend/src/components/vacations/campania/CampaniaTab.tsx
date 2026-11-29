@@ -51,6 +51,12 @@ const TEXTO_STATUS_VAC: Record<string, string> = { pending: "En la jerarquía", 
 
 const fechaHora = (d?: string | null) => (d ? new Date(d).toLocaleString("es-AR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "");
 const th = "text-left py-3 px-4 font-semibold text-gray-700 dark:text-gray-300 whitespace-nowrap";
+/*
+  LAS DOS COLUMNAS FIJAS (29/11/2026): Colaborador y Días. Para que «Días» quede pegada a la derecha de Colaborador,
+  Colaborador lleva un ancho fijo (el nombre largo pasa a dos renglones) y «Días» arranca justo ahí.
+*/
+const COL_COLABORADOR = "w-[15rem] min-w-[15rem] max-w-[15rem]";
+const COL_DIAS = "left-[calc(15rem-1px)] w-[11rem] min-w-[11rem] max-w-[11rem]";
 const FIN_COL_FIJA = "shadow-[inset_-2px_0_0_0_#d1d5db,4px_0_6px_-4px_rgba(0,0,0,0.25)] dark:shadow-[inset_-2px_0_0_0_#4b5563,4px_0_6px_-4px_rgba(0,0,0,0.5)]";
 
 const Alertas: React.FC<{ alertas: Alerta[] }> = ({ alertas }) =>
@@ -450,6 +456,42 @@ const CeldaAreaTurno: React.FC<{ i: Invitacion }> = ({ i }) => {
   );
 };
 
+/*
+  DE QUÉ SE COMPONEN LOS DÍAS (29/11/2026, pedido del usuario: «ver cómo se componen esos días, a qué empresa
+  pertenecen y si la persona tiene días a nivel usuario»): debajo del badge, un renglón por parte —los de ley con el
+  nombre de la empresa de cómputo, y al final los Días Extra de la persona—; lo tomado y lo pendiente restan. Es el
+  saldo de HOY (el mismo de Gestión por usuario); el badge es lo que quedó en la invitación.
+*/
+const ComposicionDeLosDias: React.FC<{ i: Invitacion }> = ({ i }) => {
+  const d = i.dias;
+  if (!d) return null;
+  const renglones: [string, string, string][] = [
+    [d.empresa || "Por ley", `${d.ley}`, "text-gray-700 dark:text-gray-300"],
+    ...(d.beneficio ? [["Beneficio", `+${d.beneficio}`, "text-gray-700 dark:text-gray-300"] as [string, string, string]] : []),
+    ...(d.arrastre ? [["Arrastre", `+${d.arrastre}`, "text-gray-700 dark:text-gray-300"] as [string, string, string]] : []),
+    ...(d.extra ? [["Días Extra", `+${d.extra}`, "text-blue-600 dark:text-blue-400"] as [string, string, string]] : []),
+    ...(d.tomados ? [["Tomados", `−${d.tomados}`, "text-red-600 dark:text-red-400"] as [string, string, string]] : []),
+    ...(d.pendientes ? [["Pendientes", `−${d.pendientes}`, "text-amber-600 dark:text-amber-400"] as [string, string, string]] : []),
+  ];
+  return (
+    <div className="mt-1.5 space-y-0.5 text-[11px]">
+      {renglones.map(([etiqueta, valor, clase]) => (
+        <div key={etiqueta} className="flex items-baseline justify-between gap-2">
+          <span className={`truncate ${clase}`} title={etiqueta}>
+            {etiqueta}
+          </span>
+          <span className={`font-semibold tabular-nums ${clase}`}>{valor}</span>
+        </div>
+      ))}
+      <div className="flex items-baseline justify-between gap-2 border-t border-gray-200 dark:border-gray-700 pt-0.5 font-bold text-gray-900 dark:text-white">
+        <span>Disponibles</span>
+        <span className="tabular-nums">{d.disponibles}</span>
+      </div>
+      {d.ajusteManual && <p className="text-[10px] text-amber-600 dark:text-amber-400">Con ajuste manual en Gestión por usuario</p>}
+    </div>
+  );
+};
+
 type ProyectoDeLaFila = { nombre: string; centroCosto: string; cliente: string };
 /** Los proyectos de la persona: los que manda el server (con el centro de costo) o, si no los manda, el del contrato. */
 const proyectosDeLaFila = (i: Invitacion): ProyectoDeLaFila[] =>
@@ -555,7 +597,7 @@ const TableroCampania: React.FC<{ id: string; onVolver: () => void; onCantidad?:
     }
     campaniasVacacionesAPI
       .tiposDeContrato(id)
-      .then((r) => setDatos((prev) => (prev ? { ...prev, invitaciones: prev.invitaciones.map((i) => ({ ...i, tipoContrato: r.tipos[String(i.userId)] ?? null })) } : prev)))
+      .then((r) => setDatos((prev) => (prev ? { ...prev, invitaciones: prev.invitaciones.map((i) => ({ ...i, tipoContrato: r.tipos[String(i.userId)] ?? null, dias: r.dias?.[String(i.userId)] })) } : prev)))
       .catch(() => undefined);
     // Área, turno, supervisor y coordinador: también aparte. Si falla, las celdas quedan en «—».
     campaniasVacacionesAPI
@@ -858,9 +900,9 @@ const TableroCampania: React.FC<{ id: string; onVolver: () => void; onCantidad?:
         <TablaConEncabezadoFijo sinExportar className="rounded border dark:border-slate-800" tabla="w-full dark:bg-slate-800/80 table-auto">
           <thead>
             <tr>
-              <th className={`${th} sticky -left-px z-[15] bg-white dark:bg-gray-800 ${FIN_COL_FIJA}`}>Colaborador</th>
-              {/* «Días» primero, después de Colaborador, como badge (28/11/2026, pedido del usuario); no queda fija. */}
-              <th className={th}>Días</th>
+              <th className={`${th} sticky -left-px z-[15] bg-white dark:bg-gray-800 ${COL_COLABORADOR}`}>Colaborador</th>
+              {/* «Días» después de Colaborador y FIJA con él (29/11/2026, pedido del usuario): la sombra de fin de lo fijo pasa a ella. */}
+              <th className={`${th} sticky z-[15] bg-white dark:bg-gray-800 ${COL_DIAS} ${FIN_COL_FIJA}`}>Días</th>
               <th className={th}>Cliente/s</th>
               <th className={th}>Proyecto/s</th>
               <th className={th}>Área / Turno</th>
@@ -887,11 +929,12 @@ const TableroCampania: React.FC<{ id: string; onVolver: () => void; onCantidad?:
             )}
             {visibles.map((i) => (
               <tr key={i._id} className="group border-b border-gray-100 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700/50 align-top">
-                <td className={`py-3 px-4 sticky -left-px z-[5] bg-white dark:bg-[#1b2637] group-hover:bg-gray-50 dark:group-hover:bg-[#293344] ${FIN_COL_FIJA}`}>
-                  <p className="font-medium text-gray-900 dark:text-white text-sm whitespace-nowrap">{i.nombre}</p>
+                <td className={`py-3 px-4 sticky -left-px z-[5] bg-white dark:bg-[#1b2637] group-hover:bg-gray-50 dark:group-hover:bg-[#293344] ${COL_COLABORADOR}`}>
+                  <p className="font-medium text-gray-900 dark:text-white text-sm">{i.nombre}</p>
                 </td>
-                <td className="py-3 px-4">
+                <td className={`py-3 px-4 sticky z-[5] bg-white dark:bg-[#1b2637] group-hover:bg-gray-50 dark:group-hover:bg-[#293344] ${COL_DIAS} ${FIN_COL_FIJA}`}>
                   <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 whitespace-nowrap">{i.asignacion?.dias || i.diasDisponibles} d</span>
+                  <ComposicionDeLosDias i={i} />
                 </td>
                 {/* Cliente/s y Proyecto/s (con el centro de costo adelante), como en la lista de Usuarios. */}
                 <td className="py-3 px-4">

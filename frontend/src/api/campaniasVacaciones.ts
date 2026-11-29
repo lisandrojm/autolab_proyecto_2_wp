@@ -105,9 +105,25 @@ export interface Invitacion {
   clientes?: string[];
   /** Sus roles empresa (los de la ficha). */
   roles?: string[];
+  /** De qué se componen sus días hoy (llega aparte del tablero, con el tipo de contrato). */
+  dias?: ComposicionDeDias;
   /** Área, turno, supervisor/es y coordinador en cada proyecto con contrato vigente (llega aparte del tablero). */
   equipo?: EquipoDeLaPersona[];
   alertas: Alerta[];
+}
+
+/** De qué se componen los días de la persona: ley (de la empresa de cómputo) + Días Extra + beneficio + arrastre. */
+export interface ComposicionDeDias {
+  ley: number;
+  empresa: string;
+  extra: number;
+  beneficio: number;
+  arrastre: number;
+  total: number;
+  tomados: number;
+  pendientes: number;
+  disponibles: number;
+  ajusteManual: boolean;
 }
 
 /** Una combinación área × turno de la persona en un proyecto, con quién la supervisa y quién coordina el proyecto. */
@@ -161,7 +177,7 @@ class CampaniasVacacionesAPI {
     return data;
   }
   /** El tipo de contrato que cuenta para la campaña de cada invitada (aparte del tablero: es lo lento; el server lo guarda 10 min). */
-  async tiposDeContrato(id: string): Promise<{ tipos: Record<string, { id: string; nombre: string; empresa: string } | null> }> {
+  async tiposDeContrato(id: string): Promise<{ tipos: Record<string, { id: string; nombre: string; empresa: string } | null>; dias?: Record<string, ComposicionDeDias> }> {
     const { data } = await axios.get(`${BASE}/${id}/tipos-de-contrato`, { timeout: 3 * 60 * 1000 });
     return data;
   }
