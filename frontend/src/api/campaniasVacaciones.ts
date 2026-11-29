@@ -114,8 +114,10 @@ export interface Invitacion {
 export interface EquipoDeLaPersona {
   proyecto: string;
   area: string;
-  /** La sede de la fila del área, o "" si es la principal. */
+  /** La sede de la fila del área (la fila sin sede se nombra con la principal del proyecto), o "". */
   sede: string;
+  /** El área tiene varias sedes y la persona no está en ninguna («falta sede»). */
+  faltaSede?: boolean;
   turno: string;
   /** «06:00 - 12:00», o "". */
   horario: string;

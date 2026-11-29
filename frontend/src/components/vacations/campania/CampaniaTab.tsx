@@ -417,11 +417,11 @@ const CeldaDelEquipo: React.FC<{ i: Invitacion; campo: (e: EquipoDeLaPersona) =>
 */
 const CeldaAreaTurno: React.FC<{ i: Invitacion }> = ({ i }) => {
   if (i.equipo === undefined) return <span className="text-xs text-gray-400">…</span>;
-  const grupos = new Map<string, { proyecto: string; area: string; sede: string; turnos: { turno: string; horario: string }[] }>();
+  const grupos = new Map<string, { proyecto: string; area: string; sede: string; faltaSede: boolean; turnos: { turno: string; horario: string }[] }>();
   for (const e of i.equipo) {
     if (!e.area) continue;
     const clave = `${e.proyecto}|${e.area}|${e.sede}`;
-    const g = grupos.get(clave) || { proyecto: e.proyecto, area: e.area, sede: e.sede, turnos: [] };
+    const g = grupos.get(clave) || { proyecto: e.proyecto, area: e.area, sede: e.sede, faltaSede: !!e.faltaSede, turnos: [] };
     if (e.turno && !g.turnos.some((t) => t.turno === e.turno)) g.turnos.push({ turno: e.turno, horario: e.horario });
     grupos.set(clave, g);
   }
@@ -435,6 +435,8 @@ const CeldaAreaTurno: React.FC<{ i: Invitacion }> = ({ i }) => {
           <span className="w-fit px-2 py-1 rounded-lg border border-blue-100 bg-blue-50 dark:border-blue-800 dark:bg-blue-900/20 text-blue-700 dark:text-blue-400 text-[10px] font-black uppercase tracking-widest whitespace-nowrap">
             {g.area}
             {g.sede && <span className="normal-case tracking-normal text-orange-500"> · {g.sede}</span>}
+            {/* El área tiene varias sedes y no está en ninguna: se ubica desde la Jerarquía del proyecto. */}
+            {g.faltaSede && <span className="normal-case tracking-normal text-red-500"> · falta sede</span>}
           </span>
           {g.turnos.map((t) => (
             <span key={t.turno} className="w-fit inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-semibold bg-blue-50/50 text-blue-700 dark:bg-blue-950/30 dark:text-blue-400 border border-blue-100/50 dark:border-blue-900/40 whitespace-nowrap">
