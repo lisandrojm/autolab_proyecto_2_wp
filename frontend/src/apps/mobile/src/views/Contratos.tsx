@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faFileContract, faUsers } from "@fortawesome/free-solid-svg-icons";
-import type { MiContrato } from "@compartido/misContratos";
+import { textoDiasSemana, type MiContrato } from "@compartido/misContratos";
 import { personnelAPI, NOVEDADES_CONTRATACION } from "../../../../api/personnel";
 import { contratosPorVencerAPI } from "../../../../api/contratosPorVencer";
 import { LoadingSpinner } from "../../../../components/ui/LoadingSpinner";
@@ -10,6 +10,47 @@ import MenuDeTarjetas from "../components/MenuDeTarjetas";
 import { useNotifications } from "../hooks/useNotifications";
 import { useRefrescoEnFoco } from "../hooks/useRefrescoEnFoco";
 import { ViewType } from "../types";
+import { Modal } from "../components/Modal";
+
+const dma = (iso?: string) => (iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : "");
+
+/*
+  EL DETALLE DE UN CONTRATO (29/11/2026, pedido del usuario: «que se pueda hacer click y abran un modal, que tengan
+  desde, hasta, etc.»). Renglón por renglón, sólo lo que tiene dato.
+*/
+function DetalleDeContrato({ c, onCerrar }: { c: MiContrato; onCerrar: () => void }) {
+  const dias = textoDiasSemana(c.diasSemana);
+  const filas: Array<[string, string]> = [
+    ["Estado", c.vigente ? "Vigente" : "No vigente"],
+    ["Desde", dma(c.alta) || "—"],
+    ["Hasta", c.baja ? dma(c.baja) : "Sin fecha de fin"],
+    ["Proyecto", c.proyecto],
+    ["Cliente", c.cliente],
+    ["Rol", c.rol],
+    ["Área", c.area],
+    ["Turno", c.turno || ""],
+    ["Horario", c.horario || ""],
+    ["Días", dias ? `${dias}${c.diasRotativos ? " (rotativos)" : ""}` : ""],
+    ["Jornadas", c.jornadas ? String(c.jornadas) : ""],
+    ["Sede", c.sede || ""],
+    ["Modalidad", c.modalidad || ""],
+    ["Empresa", c.empresa],
+    ["Reemplazo", c.reemplazo ? "Sí" : ""],
+    ["Cargado el", dma(c.cargado)],
+  ].filter(([, v]) => !!v) as Array<[string, string]>;
+  return (
+    <Modal isOpen onClose={onCerrar} title={c.tipo || "Contrato"} subtitle={c.detalle} size="sm">
+      <dl className="divide-y divide-slate-200 dark:divide-slate-700">
+        {filas.map(([k, v]) => (
+          <div key={k} className="flex items-start justify-between gap-4 py-2 text-sm">
+            <dt className="shrink-0 text-slate-500 dark:text-slate-400">{k}</dt>
+            <dd className={`text-right font-medium ${k === "Estado" ? (c.vigente ? "text-emerald-600 dark:text-emerald-300" : "text-slate-500 dark:text-slate-400") : "text-slate-900 dark:text-slate-100"}`}>{v}</dd>
+          </div>
+        ))}
+      </dl>
+    </Modal>
+  );
+}
 
 /**
  * «CONTRATOS» EN LA APP (29/11/2026, pedido del usuario), para todos los que usan la app:
@@ -28,6 +69,7 @@ export default function Contratos({ onNavigate, puedeSolicitar }: { onNavigate: 
   const [parte, setParte] = useState<Parte>(puedeSolicitar ? "menu" : "mis");
   const [contratos, setContratos] = useState<MiContrato[] | null>(null);
   const [error, setError] = useState(false);
+  const [abierto, setAbierto] = useState<MiContrato | null>(null);
 
   // El mismo número que tenía la tarjeta «Contratos» del inicio: novedades sin leer + contratos por vencer.
   const { porTipo } = useNotifications();
@@ -104,7 +146,7 @@ export default function Contratos({ onNavigate, puedeSolicitar }: { onNavigate: 
             const secundario = c.vigente ? "text-slate-700 dark:text-slate-300" : "text-slate-500 dark:text-slate-400";
             const tenue = c.vigente ? "text-slate-500 dark:text-slate-400" : "text-slate-400 dark:text-slate-500";
             return (
-              <div key={c.id} className={`rounded-xl border bg-white p-4 shadow-sm dark:bg-slate-900/70 ${c.vigente ? "border-emerald-500 dark:border-emerald-500/70" : "dark:border-slate-700"}`}>
+              <button type="button" key={c.id} onClick={() => setAbierto(c)} className={`block w-full rounded-xl border bg-white p-4 text-left shadow-sm transition-transform active:scale-[0.99] dark:bg-slate-900/70 ${c.vigente ? "border-emerald-500 dark:border-emerald-500/70" : "dark:border-slate-700"}`}>
                 <div className="flex items-start justify-between gap-2">
                   <p className={`min-w-0 text-[15px] font-bold leading-snug ${principal}`}>{c.tipo || "Contrato"}</p>
                   <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold ${c.vigente ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300" : "bg-slate-500/15 text-slate-500 dark:text-slate-400"}`}>
@@ -118,11 +160,12 @@ export default function Contratos({ onNavigate, puedeSolicitar }: { onNavigate: 
                 {(c.rol || c.area) && <p className={`text-xs ${tenue}`}>{[c.rol, c.area].filter(Boolean).join(" · ")}</p>}
                 {c.empresa && <p className={`text-xs ${tenue}`}>{c.empresa}</p>}
                 {c.detalle && <p className={`mt-1 text-xs font-medium ${secundario}`}>{c.detalle}</p>}
-              </div>
+              </button>
             );
           })}
         </div>
       )}
+      {abierto && <DetalleDeContrato c={abierto} onCerrar={() => setAbierto(null)} />}
     </div>
   );
 }
