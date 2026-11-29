@@ -217,15 +217,16 @@ export default function Campania({ onNavigate }: { onNavigate: (view: ViewType) 
       {/* ───────── A: invitada ───────── */}
       {paso === "A" && (
         <div className="space-y-3 px-4 pt-4">
-          <div className={caja}>
-            <div className="flex items-start justify-between gap-2">
-              <div>
-                <p className="text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400">{c.nombre}</p>
-                <p className="mt-1 text-2xl font-black text-slate-900 dark:text-slate-100">
+          {/* Más chica (28/11/2026, pedido del usuario): el nombre y los días en una sola línea. */}
+          <div className={caja.replace("p-4", "px-4 py-2")}>
+            <div className="flex items-center justify-between gap-2">
+              <p className="flex min-w-0 items-baseline gap-2">
+                <span className="truncate text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400">{c.nombre}</span>
+                <span className="shrink-0 text-base font-bold text-slate-900 dark:text-slate-100">
                   {datos.diasDisponibles} {datos.diasDisponibles === 1 ? "día" : "días"}
-                </p>
-              </div>
-              <button type="button" onClick={() => setVerInvitacion(true)} aria-label="Qué te toca y hasta cuándo" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-slate-400 active:bg-slate-100 dark:active:bg-slate-800">
+                </span>
+              </p>
+              <button type="button" onClick={() => setVerInvitacion(true)} aria-label="Qué te toca y hasta cuándo" className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-slate-400 active:bg-slate-100 dark:active:bg-slate-800">
                 <FontAwesomeIcon icon={faCircleInfo} className="h-4 w-4" />
               </button>
             </div>
