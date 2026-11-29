@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faBell, faCalendarAlt, faCheck, faChevronRight, faCircleCheck, faCircleInfo, faClock, faFilePdf, faHourglassHalf, faPen, faPlus, faTrash, faTriangleExclamation, faUmbrellaBeach } from "@fortawesome/free-solid-svg-icons";
 import { LoadingSpinner } from "../../../../components/ui/LoadingSpinner";
@@ -49,9 +49,8 @@ const caja = "rounded-xl border bg-white p-4 shadow-sm dark:border-slate-700 dar
 // El azul de los botones de la app (bg-blue-500, como el «Enviar» de los avisos). `bg-primary` no existe: el color
 // `primary` sólo tiene tonos (primary-500…), y sin tono el botón quedaba sin fondo (28/11/2026).
 /*
-  LA TARJETA DE UN TRAMO (29/11/2026, rediseño pedido por el usuario): franja izquierda del color de su segmento en
-  la barra, «TRAMO N» + estado, «Lun 7 dic → Mié 23 dic» con los días al lado y «Volvés el jueves 24/12» debajo.
-  Cada tramo tiene su tono (el mismo en la franja y en su segmento de la barra de avance).
+  LA TARJETA DE UN TRAMO (29/11/2026, rediseño pedido por el usuario): «TRAMO N» + estado, «Lun 7 dic → Mié 23 dic» con los días al lado y «Volvés el jueves 24/12» debajo.
+  Cada tramo tiene su tono en su segmento de la barra de avance. Sin franja de color a la izquierda (la sacó el usuario).
 */
 const TONOS_TRAMO = ["bg-blue-500", "bg-sky-400", "bg-indigo-400", "bg-cyan-400", "bg-violet-400"];
 const tonoDelTramo = (numero: number) => TONOS_TRAMO[(Math.max(1, numero) - 1) % TONOS_TRAMO.length];
@@ -133,6 +132,44 @@ export default function Campania({ onNavigate }: { onNavigate: (view: ViewType) 
       : null;
   const paso = pantalla ? pasoDe(pantalla, eligiendo) : null;
 
+  /*
+    EL BORRADOR SE GUARDA SIN ENVIAR (29/11/2026, pedido del usuario: «si salgo sin querer tengo que elegir todo de
+    vuelta»). Los tramos elegidos y si estaba eligiendo quedan en este navegador, por invitación, y vuelven al entrar
+    mientras la persona pueda proponer. Al enviar la propuesta se borra. Es por dispositivo: no viaja al server.
+  */
+  const claveBorrador = inv?._id ? `campania-borrador:${inv._id}` : null;
+  const borradorCargado = useRef<string | null>(null);
+  useEffect(() => {
+    if (!claveBorrador || !datos?.puedeProponer || borradorCargado.current === claveBorrador) return;
+    borradorCargado.current = claveBorrador;
+    try {
+      const b = JSON.parse(localStorage.getItem(claveBorrador) || "null");
+      const guardados: Tramo[] = Array.isArray(b?.tramos) ? b.tramos.filter((t: any) => t && typeof t.desde === "string" && typeof t.hasta === "string").map((t: any) => ({ desde: t.desde, hasta: t.hasta })) : [];
+      if (guardados.length > 0) setTramos(guardados);
+      if (b?.eligiendo && inv?.acuseInvitacionAt) setEligiendo(true);
+    } catch {
+      /* sin almacenamiento o dato roto: se empieza de cero */
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [claveBorrador, datos?.puedeProponer]);
+  useEffect(() => {
+    if (!claveBorrador || borradorCargado.current !== claveBorrador || !datos?.puedeProponer) return;
+    try {
+      const vacio = tramos.every((t) => !t.desde && !t.hasta);
+      if (vacio && !eligiendo) localStorage.removeItem(claveBorrador);
+      else localStorage.setItem(claveBorrador, JSON.stringify({ tramos, eligiendo }));
+    } catch {
+      /* sin almacenamiento: no se guarda */
+    }
+  }, [claveBorrador, datos?.puedeProponer, tramos, eligiendo]);
+  const borrarBorrador = () => {
+    try {
+      if (claveBorrador) localStorage.removeItem(claveBorrador);
+    } catch {
+      /* nada */
+    }
+  };
+
   // Los tramos con las dos fechas y en qué posición de `tramos` está cada uno (los errores apuntan a `completos`).
   const indicesCompletos = tramos.map((_, i) => i).filter((i) => tramos[i].desde && tramos[i].hasta);
   const completos = indicesCompletos.map((i) => tramos[i]);
@@ -184,6 +221,7 @@ export default function Campania({ onNavigate }: { onNavigate: (view: ViewType) 
     const r = await sweetAlert.confirm("¿Enviar tu propuesta?", `${completos.map((t) => `${fechaCorta(t.desde)} al ${fechaCorta(t.hasta)}`).join(" y ")} (${avance?.repartidos ?? 0} días). La revisan tu supervisor, tu coordinador y RR.HH.`, "Enviar");
     if (!r.isConfirmed) return;
     if (await accion(() => campaniasVacacionesAPI.proponer(completos), "Tu propuesta quedó enviada. Te avisamos cuando se apruebe.")) {
+      borrarBorrador();
       setEligiendo(false);
       setTramos([TRAMO_VACIO]);
       await refrescarOcupadas();
@@ -365,9 +403,8 @@ export default function Campania({ onNavigate }: { onNavigate: (view: ViewType) 
                 onPointerEnter={() => setResaltado(i)}
                 onPointerLeave={() => setResaltado((r) => (r === i ? null : r))}
                 onTouchStart={() => setResaltado(i)}
-                className={`relative overflow-hidden rounded-xl border bg-white py-4 pl-5 pr-3 shadow-sm dark:bg-slate-900/70 ${errores.length > 0 ? "border-red-300 dark:border-red-900/60" : "dark:border-slate-700"}`}
+                className={`relative overflow-hidden rounded-xl border bg-white py-4 pl-4 pr-3 shadow-sm dark:bg-slate-900/70 ${errores.length > 0 ? "border-red-300 dark:border-red-900/60" : "dark:border-slate-700"}`}
               >
-                <span aria-hidden className={`absolute inset-y-0 left-0 w-1 ${completo ? tonoDelTramo(numero) : "bg-slate-300 dark:bg-slate-600"}`} />
                 <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                   <span>Tramo {numero}</span>
                   {completo && errores.length === 0 && (
