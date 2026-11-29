@@ -36,6 +36,7 @@ function DetalleDeContrato({ c, onCerrar }: { c: MiContrato; onCerrar: () => voi
     ["Modalidad", c.modalidad || ""],
     ["Empresa", c.empresa],
     ["Reemplazo", c.reemplazo ? "Sí" : ""],
+    ["Solicitado el", dma(c.solicitado)],
     ["Cargado el", dma(c.cargado)],
   ].filter(([, v]) => !!v) as Array<[string, string]>;
   return (
