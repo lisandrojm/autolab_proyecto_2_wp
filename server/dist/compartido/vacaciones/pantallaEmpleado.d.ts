@@ -70,13 +70,16 @@ export declare function encabezado(d: DatosDePantalla): string;
 export declare function parrafoDeInvitacion(d: DatosDePantalla): string;
 /** La cuenta regresiva de la tarjeta «Solicitar vacaciones»: cuántos días quedan para elegir (hasta la fecha límite). */
 export declare function cuentaRegresiva(diasParaLaFechaLimite: number): string;
-/** Paso B, en una línea: lo único que importa para repartir. */
+/**
+ * Paso B: las reglas para elegir. Va en el ⓘ de la tarjeta del avance, no a la vista (28/11/2026, pedido del
+ * usuario). No dice «tenés que repartir»: elegir todos los días no es una obligación.
+ */
 export declare function reglaDelPaso(d: Pick<DatosDePantalla, "diasDisponibles" | "minPorTramo" | "diasDeInicio">): string;
 export interface Progreso {
     repartidos: number;
     total: number;
     faltan: number;
-    /** «7 de 21 repartidos». */
+    /** «7 de 21 elegidos». */
     texto: string;
 }
 export declare function progreso(tramos: Tramo[], diasDisponibles: number, diasCorridos: boolean): Progreso;
@@ -90,7 +93,8 @@ export declare const erroresReales: (errores: ErrorPropuesta[]) => ErrorPropuest
 export declare function erroresDelTramoEnPantalla(errores: ErrorPropuesta[], indicesCompletos: number[], i: number): string[];
 /**
  * POR QUÉ NO SE PUEDE ENVIAR TODAVÍA, en una línea neutra; `null` = se puede. En orden: un tramo sin fechas, un
- * error real (el detalle está en rojo en su tarjeta), días sin repartir.
+ * error real (el detalle está en rojo en su tarjeta). Los días sin elegir ya no frenan (28/11/2026): `faltan`
+ * queda en la firma para no romper a quien lo manda.
  */
 export declare function motivoDelBoton(o: {
     tramos: Tramo[];

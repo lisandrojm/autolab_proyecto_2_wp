@@ -17,6 +17,7 @@ import VacationDetailModal from "../components/VacationDetailModal";
 import { vacationsAPI, type VacationRequest } from "../../../../api/vacations";
 import { fechaPermitida, textoDeVentana } from "@compartido/ventanaGoce";
 import { useRefrescoEnFoco } from "../hooks/useRefrescoEnFoco";
+import Swal from "sweetalert2";
 import { sweetAlert } from "../utils/sweetAlert";
 import { ViewType } from "../types";
 
@@ -264,14 +265,19 @@ export default function Campania({ onNavigate }: { onNavigate: (view: ViewType) 
       {paso === "B" && (
         <div className="space-y-3 px-4 pt-4">
           <div className={caja}>
-            <div className="flex items-baseline justify-between gap-2">
-              <p className="text-sm font-bold text-slate-900 dark:text-slate-100">{avance.texto}</p>
-              <p className="text-xs text-slate-500 dark:text-slate-400">{avance.faltan > 0 ? `faltan ${avance.faltan}` : "completo"}</p>
+            {/* Las reglas para elegir, en el ⓘ (28/11/2026, pedido del usuario: el texto largo no va a la vista). */}
+            <div className="flex items-center justify-between gap-2">
+              <p className="flex items-center gap-1.5 text-sm font-bold text-slate-900 dark:text-slate-100">
+                {avance.texto}
+                <button type="button" onClick={() => Swal.fire({ icon: "info", title: "Cómo elegir", text: reglaDelPaso(pantalla), confirmButtonText: "Entendido", confirmButtonColor: "#3b82f6", customClass: { popup: "mobile-swal-popup", title: "mobile-swal-title" } })} aria-label="Cómo elegir tus vacaciones" className="flex h-6 w-6 items-center justify-center rounded-full text-slate-400 active:bg-slate-100 dark:active:bg-slate-800">
+                  <FontAwesomeIcon icon={faCircleInfo} className="h-3.5 w-3.5" />
+                </button>
+              </p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">{avance.faltan > 0 ? `quedan ${avance.faltan}` : "todos"}</p>
             </div>
             <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
               <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${avance.total > 0 ? Math.min(100, Math.round((avance.repartidos / avance.total) * 100)) : 0}%` }} />
             </div>
-            <p className="mt-3 text-xs leading-relaxed text-slate-600 dark:text-slate-400">{reglaDelPaso(pantalla)}</p>
           </div>
 
           {tramos.map((t, i) => {

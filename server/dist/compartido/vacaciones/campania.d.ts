@@ -147,7 +147,9 @@ export declare function alertasDeLanzamiento(o: {
  *    empresa es ese acuerdo), EN ORDEN DE FECHA cada tramo lleva al menos `minPorTramo` días o, si quedan menos,
  *    todos los que quedan: sólo el último puede ser más corto. Con menos de `minPorTramo` días en total no se
  *    fracciona: van seguidos, en un solo tramo (23/11/2026).
- *  · La suma da los días disponibles: sin acumulación pactada (segunda etapa) no quedan días sueltos.
+ *  · NO HACE FALTA ELEGIR TODOS LOS DÍAS (28/11/2026, pedido del usuario: «no es una obligación»): se pueden
+ *    proponer algunos y el resto queda en el saldo. Lo que no se puede es pasarse (`sobran`). Como lo elegido
+ *    puede ser una parte, el mínimo por tramo rige también con un solo tramo (es fraccionar igual).
  * `erroresDePropuesta` los devuelve con código y tramo; `validarPropuesta`, sólo los mensajes (vacío = está bien).
  */
 export type CodigoErrorPropuesta = "sin_tramos" | "fechas" | "ventana" | "ventana_persona" | "ya_empezo" | "dia_inicio" | "no_fraccionar" | "minimo" | "resto_junto" | "se_pisan" | "faltan" | "sobran";

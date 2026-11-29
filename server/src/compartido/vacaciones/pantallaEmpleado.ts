@@ -132,12 +132,15 @@ export function cuentaRegresiva(diasParaLaFechaLimite: number): string {
   return diasParaLaFechaLimite === 1 ? "Queda 1 día" : `Quedan ${diasParaLaFechaLimite} días`;
 }
 
-/** Paso B, en una línea: lo único que importa para repartir. */
+/**
+ * Paso B: las reglas para elegir. Va en el ⓘ de la tarjeta del avance, no a la vista (28/11/2026, pedido del
+ * usuario). No dice «tenés que repartir»: elegir todos los días no es una obligación.
+ */
 export function reglaDelPaso(d: Pick<DatosDePantalla, "diasDisponibles" | "minPorTramo" | "diasDeInicio">): string {
   const inicio = normalizarDiasDeInicio(d.diasDeInicio);
   const empieza = inicio.length > 0 ? `empieza ${textoDiasDeInicio(inicio)}` : "";
   if (d.diasDisponibles < d.minPorTramo) return `Tus ${d.diasDisponibles} días van seguidos, en un solo tramo${empieza ? ` que ${empieza}` : ""}.`;
-  return `Tenés que repartir los ${d.diasDisponibles} días. Cada tramo ${empieza ? `${empieza} y ` : ""}dura al menos ${d.minPorTramo}.`;
+  return `Podés elegir hasta ${d.diasDisponibles} días, en uno o más tramos; no hace falta elegirlos todos: lo que no elijas queda en tu saldo. Cada tramo ${empieza ? `${empieza} y ` : ""}dura al menos ${d.minPorTramo}.`;
 }
 
 /* ─────────────────────────── El avance y los errores ─────────────────────────── */
@@ -146,7 +149,7 @@ export interface Progreso {
   repartidos: number;
   total: number;
   faltan: number;
-  /** «7 de 21 repartidos». */
+  /** «7 de 21 elegidos». */
   texto: string;
 }
 
@@ -154,7 +157,7 @@ const completo = (t: Tramo): boolean => esISO(t.desde) && esISO(t.hasta) && t.ha
 
 export function progreso(tramos: Tramo[], diasDisponibles: number, diasCorridos: boolean): Progreso {
   const repartidos = tramos.filter(completo).reduce((s, t) => s + contarDiasTramo(t, diasCorridos), 0);
-  return { repartidos, total: diasDisponibles, faltan: Math.max(0, diasDisponibles - repartidos), texto: `${repartidos} de ${diasDisponibles} repartidos` };
+  return { repartidos, total: diasDisponibles, faltan: Math.max(0, diasDisponibles - repartidos), texto: `${repartidos} de ${diasDisponibles} elegidos` };
 }
 
 /** Lo que dice `erroresDePropuesta` y no es un error sino que todavía falta: se muestra neutro, no en rojo. */
@@ -174,7 +177,8 @@ export function erroresDelTramoEnPantalla(errores: ErrorPropuesta[], indicesComp
 
 /**
  * POR QUÉ NO SE PUEDE ENVIAR TODAVÍA, en una línea neutra; `null` = se puede. En orden: un tramo sin fechas, un
- * error real (el detalle está en rojo en su tarjeta), días sin repartir.
+ * error real (el detalle está en rojo en su tarjeta). Los días sin elegir ya no frenan (28/11/2026): `faltan`
+ * queda en la firma para no romper a quien lo manda.
  */
 export function motivoDelBoton(o: { tramos: Tramo[]; errores: ErrorPropuesta[]; indicesCompletos: number[]; faltan: number }): string | null {
   if (o.tramos.length === 0) return "Agregá un tramo";
@@ -186,7 +190,6 @@ export function motivoDelBoton(o: { tramos: Tramo[]; errores: ErrorPropuesta[]; 
     const i = k != null ? o.indicesCompletos[k] : undefined;
     return i != null && o.tramos.length > 1 ? `Corregí el tramo ${i + 1}` : "Corregí lo marcado";
   }
-  if (o.faltan > 0) return `Faltan ${o.faltan} ${o.faltan === 1 ? "día" : "días"} por repartir`;
   return null;
 }
 

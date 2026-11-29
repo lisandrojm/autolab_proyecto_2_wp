@@ -52,7 +52,13 @@ test("propuesta: fuera de la ventana, ya empezada, suma distinta, tramos que se 
     // El aviso no rige para lo que elige la persona: puede empezar mañana, pero no hoy.
     assert.deepEqual(validarPropuesta({ ...base, tramos: [{ desde: "2026-11-16", hasta: "2026-11-29" }], diasDisponibles: 14 }), []);
     assert.ok(validarPropuesta({ ...base, tramos: [{ desde: "2026-11-15", hasta: "2026-11-28" }], diasDisponibles: 14 }).some((m) => /empieza hoy/.test(m)));
-    assert.ok(validarPropuesta({ ...base, tramos: [{ desde: "2027-01-04", hasta: "2027-01-13" }], diasDisponibles: 14 }).some((m) => /faltan repartir 4/.test(m)));
+    // Menos días que los disponibles está bien (28/11/2026): el resto queda en el saldo. Pasarse, no.
+    assert.deepEqual(validarPropuesta({ ...base, tramos: [{ desde: "2027-01-04", hasta: "2027-01-13" }], diasDisponibles: 14 }), []);
+    assert.ok(validarPropuesta({ ...base, tramos: [{ desde: "2027-01-04", hasta: "2027-01-20" }], diasDisponibles: 14 }).some((m) => /Te pasaste por 3/.test(m)));
+    // Uno solo más corto que el mínimo: no (es fraccionar igual); con menos del mínimo en total, van todos.
+    assert.ok(validarPropuesta({ ...base, tramos: [{ desde: "2027-01-04", hasta: "2027-01-07" }], diasDisponibles: 14 }).some((m) => /al menos 7/.test(m)));
+    assert.ok(validarPropuesta({ ...base, tramos: [{ desde: "2027-01-04", hasta: "2027-01-06" }], diasDisponibles: 5 }).some((m) => /van todos juntos/.test(m)));
+    assert.deepEqual(validarPropuesta({ ...base, tramos: [{ desde: "2027-01-04", hasta: "2027-01-08" }], diasDisponibles: 5 }), []);
     assert.ok(validarPropuesta({ ...base, tramos: [{ desde: "2027-01-04", hasta: "2027-01-12" }, { desde: "2027-01-10", hasta: "2027-01-16" }], diasDisponibles: 14 }).some((m) => /se pisan/.test(m)));
 });
 test("propuesta: respeta la ventana de la persona (su área o proyecto)", () => {
@@ -199,7 +205,8 @@ test("errores con código y tramo: el calendario muestra sólo los del tramo que
     assert.deepEqual(erroresDelTramo(e, 1).map((x) => x.codigo), ["se_pisan"]);
     assert.deepEqual(erroresDelTramo(e, 2).map((x) => x.codigo), ["dia_inicio", "se_pisan"]);
     // Los mensajes son los mismos que validarPropuesta.
-    assert.deepEqual(validarPropuesta({ ...base, diasDisponibles: 14, tramos: [{ desde: "2027-01-04", hasta: "2027-01-07" }] }), e.filter((x) => x.codigo === "faltan" || x.codigo === "sobran").length ? ["Te faltan repartir 10 día(s): tenés 14."] : []);
+    // Los mensajes son los mismos que erroresDePropuesta.
+    assert.deepEqual(validarPropuesta({ ...base, diasDisponibles: 14, tramos: [{ desde: "2027-01-04", hasta: "2027-01-07" }] }), erroresDePropuesta({ ...base, diasDisponibles: 14, tramos: [{ desde: "2027-01-04", hasta: "2027-01-07" }] }).map((x) => x.mensaje));
     // Con menos del mínimo en total, «no se puede fraccionar» apunta a todos los tramos.
     const nf = erroresDePropuesta({ ...base, diasDisponibles: 5, tramos: [{ desde: "2027-01-04", hasta: "2027-01-05" }, { desde: "2027-02-01", hasta: "2027-02-03" }] });
     assert.deepEqual(nf.find((x) => x.codigo === "no_fraccionar")?.tramos, [0, 1]);

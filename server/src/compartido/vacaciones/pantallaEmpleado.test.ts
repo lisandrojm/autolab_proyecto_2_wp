@@ -54,26 +54,30 @@ test("la cuenta regresiva de «Solicitar vacaciones»", () => {
 });
 
 test("la regla del paso B, en una línea, según el saldo y los días de inicio", () => {
-  assert.equal(reglaDelPaso(base), "Tenés que repartir los 21 días. Cada tramo empieza los lunes y dura al menos 7.");
-  assert.equal(reglaDelPaso(con({ diasDeInicio: [] })), "Tenés que repartir los 21 días. Cada tramo dura al menos 7.");
+  assert.equal(reglaDelPaso(base), "Podés elegir hasta 21 días, en uno o más tramos; no hace falta elegirlos todos: lo que no elijas queda en tu saldo. Cada tramo empieza los lunes y dura al menos 7.");
+  assert.equal(reglaDelPaso(con({ diasDeInicio: [] })), "Podés elegir hasta 21 días, en uno o más tramos; no hace falta elegirlos todos: lo que no elijas queda en tu saldo. Cada tramo dura al menos 7.");
   assert.equal(reglaDelPaso(con({ diasDisponibles: 5 })), "Tus 5 días van seguidos, en un solo tramo que empieza los lunes.");
   assert.equal(reglaDelPaso(con({ diasDisponibles: 5, diasDeInicio: [] })), "Tus 5 días van seguidos, en un solo tramo.");
 });
 
 test("progreso: cuenta sólo los tramos con fechas", () => {
   const p = progreso([{ desde: "2026-12-07", hasta: "2026-12-13" }, { desde: "2027-01-04", hasta: "" }], 21, true);
-  assert.deepEqual(p, { repartidos: 7, total: 21, faltan: 14, texto: "7 de 21 repartidos" });
+  assert.deepEqual(p, { repartidos: 7, total: 21, faltan: 14, texto: "7 de 21 elegidos" });
   assert.equal(progreso([], 21, true).faltan, 21);
 });
 
-test("motivo del botón: neutro y en orden (sin fechas → error real → faltan → nada)", () => {
+test("motivo del botón: neutro y en orden (sin fechas → error real → nada); los días sin elegir no frenan", () => {
   const vacio = [{ desde: "", hasta: "" }];
   assert.equal(motivoDelBoton({ tramos: vacio, errores: validar([]), indicesCompletos: [], faltan: 21 }), "Elegí tus fechas");
   assert.equal(motivoDelBoton({ tramos: [{ desde: "2026-12-07", hasta: "2026-12-13" }, { desde: "", hasta: "" }], errores: validar([{ desde: "2026-12-07", hasta: "2026-12-13" }]), indicesCompletos: [0], faltan: 14 }), "Elegí las fechas del tramo 2");
 
-  // Un solo tramo de 7 días: «faltan» es avance, no error.
+  // Un solo tramo de 7 días de 21: se puede enviar (28/11/2026, elegir todos no es obligación).
   const uno = [{ desde: "2026-12-07", hasta: "2026-12-13" }];
-  assert.equal(motivoDelBoton({ tramos: uno, errores: validar(uno), indicesCompletos: [0], faltan: 14 }), "Faltan 14 días por repartir");
+  assert.deepEqual(validar(uno), []);
+  assert.equal(motivoDelBoton({ tramos: uno, errores: validar(uno), indicesCompletos: [0], faltan: 14 }), null);
+  // Uno solo de 3 días: corto (el mínimo rige igual).
+  const corto = [{ desde: "2026-12-07", hasta: "2026-12-09" }];
+  assert.equal(motivoDelBoton({ tramos: corto, errores: validar(corto), indicesCompletos: [0], faltan: 18 }), "Corregí lo marcado");
 
   // Dos tramos que se pisan: error real, apunta al tramo.
   const pisados = [{ desde: "2026-12-07", hasta: "2026-12-20" }, { desde: "2026-12-14", hasta: "2026-12-20" }];

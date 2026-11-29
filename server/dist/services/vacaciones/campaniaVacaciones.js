@@ -801,8 +801,8 @@ export async function acusarInvitacion(tid, userId) {
     return miInvitacion(tid, userId);
 }
 /**
- * LA PROPUESTA: valida con las reglas de la campaña (ventana, aviso, tramo mínimo al fraccionar, que
- * sume todos los días) y crea una vacación por tramo, que sube por la jerarquía. Si una no se puede
+ * LA PROPUESTA: valida con las reglas de la campaña (ventana, aviso, tramo mínimo, que no se pase de los
+ * días; desde el 28/11/2026 no hace falta elegirlos todos) y crea una vacación por tramo, que sube por la jerarquía. Si una no se puede
  * crear (solapamiento con su equipo), no queda ninguna: se propone todo junto o nada.
  */
 export async function proponerFechas(tid, userId, tramos) {

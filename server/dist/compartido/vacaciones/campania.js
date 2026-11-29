@@ -239,9 +239,11 @@ export function erroresDePropuesta(o) {
         if (!puedeEmpezar(t.desde, diasDeInicio))
             errores.push({ codigo: "dia_inicio", tramo: i, mensaje: `El tramo${n} empieza un ${DIAS_DE_LA_SEMANA[diaDeSemana(t.desde)]}: las vacaciones pueden empezar sólo ${textoDiasDeInicio(diasDeInicio)}.` });
     });
-    // Fraccionar: en orden de fecha, cada tramo con el mínimo o, si quedan menos, con todos los que quedan.
-    if (tramos.length > 1) {
-        if (o.diasDisponibles < o.minPorTramo) {
+    // Fraccionar: en orden de fecha, cada tramo con el mínimo o, si quedan menos, con todos los que quedan. Rige
+    // también con un solo tramo, porque no hace falta elegir todos los días (28/11/2026).
+    const unoSolo = tramos.length === 1;
+    if (tramos.length >= 1) {
+        if (!unoSolo && o.diasDisponibles < o.minPorTramo) {
             errores.push({ codigo: "no_fraccionar", tramos: tramos.map((_, i) => i), mensaje: `Con ${o.diasDisponibles} día(s) no se puede fraccionar: van todos seguidos, en un solo tramo (cada tramo tiene que tener al menos ${o.minPorTramo}).` });
         }
         else {
@@ -252,8 +254,8 @@ export function erroresDePropuesta(o) {
                 const minimo = Math.min(o.minPorTramo, Math.max(0, quedan));
                 if (dias < minimo) {
                     errores.push(minimo === o.minPorTramo
-                        ? { codigo: "minimo", tramo: i, mensaje: `El tramo ${i + 1} tiene menos de ${o.minPorTramo} días: al fraccionar, cada parte tiene que tener al menos ${o.minPorTramo} (sólo la última puede ser más corta, si quedan menos).` }
-                        : { codigo: "resto_junto", tramo: i, mensaje: `El tramo ${i + 1} tiene ${dias} día(s) y quedan ${quedan}: con menos de ${o.minPorTramo} van todos juntos, en el último tramo.` });
+                        ? { codigo: "minimo", tramo: i, mensaje: unoSolo ? `Tus vacaciones tienen ${dias} día(s): cada tramo tiene que tener al menos ${o.minPorTramo}.` : `El tramo ${i + 1} tiene menos de ${o.minPorTramo} días: al fraccionar, cada parte tiene que tener al menos ${o.minPorTramo} (sólo la última puede ser más corta, si quedan menos).` }
+                        : { codigo: "resto_junto", tramo: i, mensaje: unoSolo ? `Tus vacaciones tienen ${dias} día(s) y tenés ${quedan}: con menos de ${o.minPorTramo} van todos juntos.` : `El tramo ${i + 1} tiene ${dias} día(s) y quedan ${quedan}: con menos de ${o.minPorTramo} van todos juntos, en el último tramo.` });
                 }
                 quedan -= dias;
             }
@@ -264,8 +266,9 @@ export function erroresDePropuesta(o) {
             if (sePisan(tramos[i], tramos[j]))
                 errores.push({ codigo: "se_pisan", tramos: [i, j], mensaje: `Los tramos ${i + 1} y ${j + 1} se pisan.` });
     const suma = tramos.reduce((s, t) => s + (esISO(t.desde) && esISO(t.hasta) ? contarDiasTramo(t, o.diasCorridos) : 0), 0);
-    if (suma !== o.diasDisponibles)
-        errores.push(suma < o.diasDisponibles ? { codigo: "faltan", mensaje: `Te faltan repartir ${o.diasDisponibles - suma} día(s): tenés ${o.diasDisponibles}.` } : { codigo: "sobran", mensaje: `Te pasaste por ${suma - o.diasDisponibles} día(s): tenés ${o.diasDisponibles}.` });
+    // Menos que los disponibles está bien (28/11/2026): el resto queda en el saldo. «faltan» ya no se devuelve.
+    if (suma > o.diasDisponibles)
+        errores.push({ codigo: "sobran", mensaje: `Te pasaste por ${suma - o.diasDisponibles} día(s): tenés ${o.diasDisponibles}.` });
     return errores;
 }
 /** Los mensajes de `erroresDePropuesta`, en castellano; vacío = está bien. Es lo que valida el server. */
