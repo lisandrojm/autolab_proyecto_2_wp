@@ -51,13 +51,16 @@ const TEXTO_STATUS_VAC: Record<string, string> = { pending: "En la jerarquía", 
 
 const fechaHora = (d?: string | null) => (d ? new Date(d).toLocaleString("es-AR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "");
 const th = "text-left py-3 px-4 font-semibold text-gray-700 dark:text-gray-300 whitespace-nowrap";
+// Las dos columnas fijas, más angostas (29/11/2026): menos aire a los costados.
+const thFija = th.replace("px-4", "px-3");
 /*
   LAS DOS COLUMNAS FIJAS (29/11/2026): Colaborador y Días. Para que «Días» quede pegada a la derecha de Colaborador,
   Colaborador lleva un ancho fijo (el nombre largo pasa a dos renglones) y «Días» arranca justo ahí.
 */
-const COL_COLABORADOR = "w-[15rem] min-w-[15rem] max-w-[15rem]";
-const COL_DIAS = "left-[calc(15rem-1px)] w-[11rem] min-w-[11rem] max-w-[11rem]";
-const FIN_COL_FIJA = "shadow-[inset_-2px_0_0_0_#d1d5db,4px_0_6px_-4px_rgba(0,0,0,0.25)] dark:shadow-[inset_-2px_0_0_0_#4b5563,4px_0_6px_-4px_rgba(0,0,0,0.5)]";
+const COL_COLABORADOR = "w-[12rem] min-w-[12rem] max-w-[12rem]";
+const COL_DIAS = "left-[calc(12rem-1px)] w-[8.5rem] min-w-[8.5rem] max-w-[8.5rem]";
+// «Días» con borde a los dos lados (29/11/2026, pedido del usuario): el de Colaborador y el de fin de lo fijo.
+const BORDES_DIAS = "shadow-[inset_2px_0_0_0_#d1d5db,inset_-2px_0_0_0_#d1d5db,4px_0_6px_-4px_rgba(0,0,0,0.25)] dark:shadow-[inset_2px_0_0_0_#4b5563,inset_-2px_0_0_0_#4b5563,4px_0_6px_-4px_rgba(0,0,0,0.5)]";
 
 const Alertas: React.FC<{ alertas: Alerta[] }> = ({ alertas }) =>
   alertas.length === 0 ? null : (
@@ -900,9 +903,9 @@ const TableroCampania: React.FC<{ id: string; onVolver: () => void; onCantidad?:
         <TablaConEncabezadoFijo sinExportar className="rounded border dark:border-slate-800" tabla="w-full dark:bg-slate-800/80 table-auto">
           <thead>
             <tr>
-              <th className={`${th} sticky -left-px z-[15] bg-white dark:bg-gray-800 ${COL_COLABORADOR}`}>Colaborador</th>
+              <th className={`${thFija} sticky -left-px z-[15] bg-white dark:bg-gray-800 ${COL_COLABORADOR}`}>Colaborador</th>
               {/* «Días» después de Colaborador y FIJA con él (29/11/2026, pedido del usuario): la sombra de fin de lo fijo pasa a ella. */}
-              <th className={`${th} sticky z-[15] bg-white dark:bg-gray-800 ${COL_DIAS} ${FIN_COL_FIJA}`}>Días</th>
+              <th className={`${thFija} sticky z-[15] bg-white dark:bg-gray-800 ${COL_DIAS} ${BORDES_DIAS}`}>Días</th>
               <th className={th}>Cliente/s</th>
               <th className={th}>Proyecto/s</th>
               <th className={th}>Área / Turno</th>
@@ -929,10 +932,10 @@ const TableroCampania: React.FC<{ id: string; onVolver: () => void; onCantidad?:
             )}
             {visibles.map((i) => (
               <tr key={i._id} className="group border-b border-gray-100 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700/50 align-top">
-                <td className={`py-3 px-4 sticky -left-px z-[5] bg-white dark:bg-[#1b2637] group-hover:bg-gray-50 dark:group-hover:bg-[#293344] ${COL_COLABORADOR}`}>
+                <td className={`py-3 px-3 sticky -left-px z-[5] bg-white dark:bg-[#1b2637] group-hover:bg-gray-50 dark:group-hover:bg-[#293344] ${COL_COLABORADOR}`}>
                   <p className="font-medium text-gray-900 dark:text-white text-sm">{i.nombre}</p>
                 </td>
-                <td className={`py-3 px-4 sticky z-[5] bg-white dark:bg-[#1b2637] group-hover:bg-gray-50 dark:group-hover:bg-[#293344] ${COL_DIAS} ${FIN_COL_FIJA}`}>
+                <td className={`py-3 px-3 sticky z-[5] bg-white dark:bg-[#1b2637] group-hover:bg-gray-50 dark:group-hover:bg-[#293344] ${COL_DIAS} ${BORDES_DIAS}`}>
                   <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 whitespace-nowrap">{i.asignacion?.dias || i.diasDisponibles} d</span>
                   <ComposicionDeLosDias i={i} />
                 </td>
