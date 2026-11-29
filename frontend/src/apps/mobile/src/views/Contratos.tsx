@@ -95,25 +95,32 @@ export default function Contratos({ onNavigate, puedeSolicitar }: { onNavigate: 
               <p className="text-sm text-slate-500 dark:text-slate-400">No tenés contratos cargados.</p>
             </div>
           )}
-          {contratos?.map((c) => (
-            <div key={c.id} className="rounded-xl border bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-900/70">
-              <div className="flex items-start justify-between gap-2">
-                <p className="min-w-0 text-[15px] font-bold leading-snug text-slate-900 dark:text-slate-100">{c.tipo || "Contrato"}</p>
-                <span
-                  className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold ${c.vigente ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300" : "bg-slate-500/15 text-slate-600 dark:text-slate-300"}`}
-                >
-                  {c.vigente ? "Vigente" : "No vigente"}
-                </span>
+          {/*
+            VIGENTE EN VERDE, EL RESTO EN GRIS (29/11/2026, pedido del usuario): el vigente lleva el borde verde, como su
+            chip; en los no vigentes todos los textos van grises, para que el que rige se vea de un vistazo.
+          */}
+          {contratos?.map((c) => {
+            const principal = c.vigente ? "text-slate-900 dark:text-slate-100" : "text-slate-500 dark:text-slate-400";
+            const secundario = c.vigente ? "text-slate-700 dark:text-slate-300" : "text-slate-500 dark:text-slate-400";
+            const tenue = c.vigente ? "text-slate-500 dark:text-slate-400" : "text-slate-400 dark:text-slate-500";
+            return (
+              <div key={c.id} className={`rounded-xl border bg-white p-4 shadow-sm dark:bg-slate-900/70 ${c.vigente ? "border-emerald-500 dark:border-emerald-500/70" : "dark:border-slate-700"}`}>
+                <div className="flex items-start justify-between gap-2">
+                  <p className={`min-w-0 text-[15px] font-bold leading-snug ${principal}`}>{c.tipo || "Contrato"}</p>
+                  <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold ${c.vigente ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300" : "bg-slate-500/15 text-slate-500 dark:text-slate-400"}`}>
+                    {c.vigente ? "Vigente" : "No vigente"}
+                  </span>
+                </div>
+                <p className={`mt-1 text-sm ${secundario}`}>
+                  {c.proyecto}
+                  {c.cliente ? <span className={tenue}> · {c.cliente}</span> : null}
+                </p>
+                {(c.rol || c.area) && <p className={`text-xs ${tenue}`}>{[c.rol, c.area].filter(Boolean).join(" · ")}</p>}
+                {c.empresa && <p className={`text-xs ${tenue}`}>{c.empresa}</p>}
+                {c.detalle && <p className={`mt-1 text-xs font-medium ${secundario}`}>{c.detalle}</p>}
               </div>
-              <p className="mt-1 text-sm text-slate-700 dark:text-slate-300">
-                {c.proyecto}
-                {c.cliente ? <span className="text-slate-500 dark:text-slate-400"> · {c.cliente}</span> : null}
-              </p>
-              {(c.rol || c.area) && <p className="text-xs text-slate-500 dark:text-slate-400">{[c.rol, c.area].filter(Boolean).join(" · ")}</p>}
-              {c.empresa && <p className="text-xs text-slate-500 dark:text-slate-400">{c.empresa}</p>}
-              {c.detalle && <p className="mt-1 text-xs font-medium text-slate-600 dark:text-slate-300">{c.detalle}</p>}
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>
