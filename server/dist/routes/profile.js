@@ -339,12 +339,22 @@ router.get('/contratos', async (req, res) => {
                     proyecto: String(up.nombre_proyecto || up.projectId.name || ''),
                     cliente: String(up.nombre_cliente || up.projectId.clientId?.name || ''),
                     tipo: String((idTipo && nombreDelTipo.get(idTipo)) || c.nombre_contrato || ''),
-                    empresa: String(c.empresaContratoId?.razonSocial || ''),
+                    empresa: String(c.empresaContratoId?.razonSocial || c.nombre_empresa_contrato || ''),
                     rol: String(c.nombre_rol_frame || up.nombre_rol_frame || ''),
                     area: String(c.nombre_area || c.areaId?.name || ''),
                     alta,
                     baja,
                     ...estadoDeMiContrato({ estadoContrato: c.estadoContrato, alta, baja }, hoy),
+                    // El detalle del modal (sin sueldos ni valoración).
+                    turno: String(c.nombre_turno || ''),
+                    horario: c.hora_inicio && c.hora_fin ? `${c.hora_inicio} a ${c.hora_fin}` : '',
+                    sede: String(c.nombre_sede || up.nombre_sede || ''),
+                    modalidad: String(c.nombre_modalidad || ''),
+                    diasSemana: Array.isArray(c.dias_semana) ? c.dias_semana.map(Number).filter((d) => d >= 0 && d <= 6) : [],
+                    diasRotativos: !!c.dias_rotativos,
+                    jornadas: Number(c.cantidad_jornadas_laborales) > 0 ? Number(c.cantidad_jornadas_laborales) : null,
+                    reemplazo: !!c.reemplazo,
+                    cargado: fechaDelContrato(c.fecha_carga),
                 });
             }
         }

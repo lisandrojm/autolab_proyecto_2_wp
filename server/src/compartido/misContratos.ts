@@ -22,6 +22,37 @@ export interface MiContrato {
   vigente: boolean;
   /** Por qué no está vigente o desde cuándo rige: «Desde el 01/03/2026», «Terminó el 30/06/2026», «Empieza el 01/12/2026». */
   detalle: string;
+  /*
+    EL DETALLE DEL MODAL (29/11/2026, pedido del usuario: «que se pueda hacer click y abra un modal con desde, hasta,
+    etc.»). Sin sueldos ni valoración: es lo que la persona necesita para reconocer el contrato.
+  */
+  turno?: string;
+  /** «18:00 a 00:00», o "" si no tiene. */
+  horario?: string;
+  sede?: string;
+  modalidad?: string;
+  /** Días de la semana (0 = domingo … 6 = sábado) y si rota entre ellos. */
+  diasSemana?: number[];
+  diasRotativos?: boolean;
+  /** Jornadas totales del contrato (no por semana), si las tiene. */
+  jornadas?: number | null;
+  reemplazo?: boolean;
+  /** Cuándo se cargó en la plataforma (YYYY-MM-DD). */
+  cargado?: string;
+}
+
+const DIAS_CORTOS = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
+
+/** «Lun a Sáb», «Lun, Mié y Vie» (en orden de lunes a domingo). */
+export function textoDiasSemana(dias: number[] | null | undefined): string {
+  const orden = [1, 2, 3, 4, 5, 6, 0];
+  const d = orden.filter((x) => (dias || []).includes(x));
+  if (d.length === 0) return "";
+  if (d.length === 7) return "Todos los días";
+  const corrido = d.length >= 3 && d.every((x, i) => i === 0 || orden.indexOf(x) === orden.indexOf(d[i - 1]) + 1);
+  if (corrido) return `${DIAS_CORTOS[d[0]]} a ${DIAS_CORTOS[d[d.length - 1]]}`;
+  const n = d.map((x) => DIAS_CORTOS[x]);
+  return n.length === 1 ? n[0] : `${n.slice(0, -1).join(", ")} y ${n[n.length - 1]}`;
 }
 
 /** «2026-03-01T03:00:00.000Z» / «2026-03-01» / Date → «2026-03-01» (o "" si no es una fecha). */

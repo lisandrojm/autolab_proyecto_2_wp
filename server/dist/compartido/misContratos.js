@@ -6,6 +6,21 @@
  * Vigente = la misma regla que `esContratoVigente` (estado VIGENTE, ya empezó y no terminó). Un contrato
  * anulado no se lista: es una lápida, no un contrato que la persona tuvo.
  */
+const DIAS_CORTOS = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
+/** «Lun a Sáb», «Lun, Mié y Vie» (en orden de lunes a domingo). */
+export function textoDiasSemana(dias) {
+    const orden = [1, 2, 3, 4, 5, 6, 0];
+    const d = orden.filter((x) => (dias || []).includes(x));
+    if (d.length === 0)
+        return "";
+    if (d.length === 7)
+        return "Todos los días";
+    const corrido = d.length >= 3 && d.every((x, i) => i === 0 || orden.indexOf(x) === orden.indexOf(d[i - 1]) + 1);
+    if (corrido)
+        return `${DIAS_CORTOS[d[0]]} a ${DIAS_CORTOS[d[d.length - 1]]}`;
+    const n = d.map((x) => DIAS_CORTOS[x]);
+    return n.length === 1 ? n[0] : `${n.slice(0, -1).join(", ")} y ${n[n.length - 1]}`;
+}
 /** «2026-03-01T03:00:00.000Z» / «2026-03-01» / Date → «2026-03-01» (o "" si no es una fecha). */
 export function fechaDelContrato(valor) {
     if (!valor)

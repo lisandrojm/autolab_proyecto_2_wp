@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { estadoDeMiContrato, fechaDelContrato, ordenarMisContratos } from "./misContratos.js";
+import { estadoDeMiContrato, fechaDelContrato, ordenarMisContratos, textoDiasSemana } from "./misContratos.js";
 const HOY = "2026-11-29";
 test("fechas: ISO con hora, fecha sola, Date y basura", () => {
     assert.equal(fechaDelContrato("2026-03-01T03:00:00.000Z"), "2026-03-01");
@@ -18,6 +18,13 @@ test("no vigente: terminó, empieza más adelante o el estado no es VIGENTE", ()
     assert.deepEqual(estadoDeMiContrato({ estadoContrato: "VIGENTE", alta: "2026-12-01", baja: "" }, HOY), { vigente: false, detalle: "Empieza el 01/12/2026" });
     assert.equal(estadoDeMiContrato({ estadoContrato: "BORRADOR", alta: "2026-03-01", baja: "" }, HOY).vigente, false);
     assert.equal(estadoDeMiContrato({ alta: "", baja: "" }, HOY).vigente, false);
+});
+test("días de la semana: corridos, sueltos, todos y ninguno", () => {
+    assert.equal(textoDiasSemana([1, 2, 3, 4, 5, 6]), "Lun a Sáb");
+    assert.equal(textoDiasSemana([5, 1, 3]), "Lun, Mié y Vie");
+    assert.equal(textoDiasSemana([6, 0]), "Sáb y Dom");
+    assert.equal(textoDiasSemana([0, 1, 2, 3, 4, 5, 6]), "Todos los días");
+    assert.equal(textoDiasSemana([]), "");
 });
 test("orden: vigentes primero, después el más reciente", () => {
     const l = ordenarMisContratos([
