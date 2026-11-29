@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { erroresDePropuesta } from "./campania.js";
-import { cuentaRegresiva, diaDeRegreso, encabezado, erroresDelTramoEnPantalla, fechaSinAnio, motivoDelBoton, parrafoDeInvitacion, pasoDe, primerInicioElegible, progreso, puedeAgregarTramo, quienLaTiene, reglaDelPaso, situacionDe, textoDeFechas, textoDeRegreso, textoDelTramo } from "./pantallaEmpleado.js";
+import { avisoDelPlazo, cuentaRegresiva, diaDeRegreso, nombreDelPeriodo, erroresDelTramoEnPantalla, fechaSinAnio, motivoDelBoton, parrafoDeInvitacion, pasoDe, primerInicioElegible, progreso, puedeAgregarTramo, quienLaTiene, reglaDelPaso, situacionDe, textoDeFechas, textoDeRegreso, textoDelTramo } from "./pantallaEmpleado.js";
 const base = {
     estado: "invitado",
     puedeProponer: true,
@@ -35,9 +35,14 @@ test("rechazada en plazo vuelve a A; esperando su turno es A sin poder empezar",
     assert.equal(pasoDe(esperando, false), "A");
     assert.equal(pasoDe(esperando, true), "A", "sin turno abierto no se entra a elegir");
 });
-test("encabezado y párrafo del paso A", () => {
-    assert.equal(encabezado(base), "Vacaciones 2026/27 · 21 días · elegí hasta el 18/12");
-    assert.equal(encabezado(con({ estado: "propuso_fechas", estadoVisible: "propuso_fechas", puedeProponer: false })), "Vacaciones 2026/27 · 21 días · Propuso fechas");
+test("período, aviso del plazo y párrafo del paso A", () => {
+    assert.equal(nombreDelPeriodo("Vacaciones 2026/27"), "2026/2027");
+    assert.equal(nombreDelPeriodo("Temporada de verano"), "Temporada de verano");
+    assert.equal(avisoDelPlazo(base, 19), "Tenés tiempo de solicitarlas hasta el 18/12 · quedan 19 días");
+    assert.equal(avisoDelPlazo(base, 1), "Tenés tiempo de solicitarlas hasta el 18/12 · queda 1 día");
+    assert.equal(avisoDelPlazo(base, 0), "Tenés tiempo de solicitarlas hasta el 18/12 · hoy es el último día");
+    assert.equal(avisoDelPlazo(con({ puedeProponer: false, turnoCerradoDesde: "2026-12-03" }), 19), "Tenés tiempo de solicitarlas hasta el 18/12 · quedan 19 días");
+    assert.equal(avisoDelPlazo(con({ estado: "propuso_fechas", puedeProponer: false }), 19), null);
     assert.equal(parrafoDeInvitacion(base), "Tenés 21 días corridos para tomar entre el 01/12/2026 y el 30/04/2027. Si no elegís antes del 18/12/2026, la empresa te propone unas fechas.");
     assert.equal(fechaSinAnio("2026-12-18"), "18/12");
 });

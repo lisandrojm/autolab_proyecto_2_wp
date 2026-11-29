@@ -111,12 +111,29 @@ export function textoDelTramo(t: Tramo, diasCorridos: boolean): string {
 
 /* ─────────────────────────── Textos de cada paso ─────────────────────────── */
 
-/** La línea del encabezado: «Vacaciones 2026/27 · 21 días · elegí hasta el 18/12» (o el estado, cuando ya no elige). */
-export function encabezado(d: DatosDePantalla): string {
-  const base = `${d.nombreCampania} · ${d.diasDisponibles} ${d.diasDisponibles === 1 ? "día" : "días"}`;
-  if (d.puedeProponer || d.turnoCerradoDesde != null) return `${base} · elegí hasta el ${fechaSinAnio(d.fechaLimite)}`;
-  const etiqueta = d.estadoVisible ? ETIQUETA_ESTADO[d.estadoVisible] : ETIQUETA_ESTADO[d.estado];
-  return etiqueta ? `${base} · ${etiqueta}` : base;
+/*
+  ARRIBA DE TODO, «2026/2027 · 21 DÍAS»; DEBAJO, EL AVISO DEL PLAZO (29/11/2026, pedido del usuario). Antes iba
+  todo junto en el aviso («Vacaciones 2026/27 · 21 días · elegí hasta el 18/12»).
+*/
+
+/**
+ * «2026/2027»: el nombre de la campaña sin «Vacaciones» (la pantalla ya se llama así) y con los dos años enteros
+ * (29/11/2026, pedido del usuario: ni «Vacaciones» ni «Período», sólo «2026/2027»).
+ */
+export function nombreDelPeriodo(nombreCampania: string): string {
+  const sinPalabra = (nombreCampania || "")
+    .replace(/^\s*vacaciones\b\s*/i, "")
+    .replace(/\b(\d{2})(\d{2})\s*\/\s*(\d{2})\b/, (_, siglo: string, a: string, b: string) => `${siglo}${a}/${siglo}${b}`)
+    .trim();
+  return sinPalabra || nombreCampania;
+}
+
+/** El aviso con campanita: «Tenés tiempo de solicitarlas hasta el 18/12 · quedan 19 días». Sin plazo para elegir, nada. */
+export function avisoDelPlazo(d: Pick<DatosDePantalla, "puedeProponer" | "turnoCerradoDesde" | "fechaLimite">, diasParaLaFechaLimite: number): string | null {
+  if (!d.puedeProponer && d.turnoCerradoDesde == null) return null;
+  if (diasParaLaFechaLimite < 0) return null;
+  const queda = diasParaLaFechaLimite === 0 ? "hoy es el último día" : diasParaLaFechaLimite === 1 ? "queda 1 día" : `quedan ${diasParaLaFechaLimite} días`;
+  return `Tenés tiempo de solicitarlas hasta el ${fechaSinAnio(d.fechaLimite)} · ${queda}`;
 }
 
 /** Paso A, en dos líneas: qué le toca y qué pasa si no elige. */

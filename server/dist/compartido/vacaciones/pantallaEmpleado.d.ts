@@ -64,8 +64,13 @@ export declare function diaDeRegreso(hasta: string): string;
 export declare function textoDeRegreso(hasta: string): string;
 /** «7 al 13 de dic · 7 días». */
 export declare function textoDelTramo(t: Tramo, diasCorridos: boolean): string;
-/** La línea del encabezado: «Vacaciones 2026/27 · 21 días · elegí hasta el 18/12» (o el estado, cuando ya no elige). */
-export declare function encabezado(d: DatosDePantalla): string;
+/**
+ * «2026/2027»: el nombre de la campaña sin «Vacaciones» (la pantalla ya se llama así) y con los dos años enteros
+ * (29/11/2026, pedido del usuario: ni «Vacaciones» ni «Período», sólo «2026/2027»).
+ */
+export declare function nombreDelPeriodo(nombreCampania: string): string;
+/** El aviso con campanita: «Tenés tiempo de solicitarlas hasta el 18/12 · quedan 19 días». Sin plazo para elegir, nada. */
+export declare function avisoDelPlazo(d: Pick<DatosDePantalla, "puedeProponer" | "turnoCerradoDesde" | "fechaLimite">, diasParaLaFechaLimite: number): string | null;
 /** Paso A, en dos líneas: qué le toca y qué pasa si no elige. */
 export declare function parrafoDeInvitacion(d: DatosDePantalla): string;
 /** La cuenta regresiva de la tarjeta «Solicitar vacaciones»: cuántos días quedan para elegir (hasta la fecha límite). */
