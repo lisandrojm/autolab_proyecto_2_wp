@@ -753,10 +753,11 @@ const TableroCampania: React.FC<{ id: string; onVolver: () => void; onCantidad?:
           <thead>
             <tr>
               <th className={`${th} sticky -left-px z-[15] bg-white dark:bg-gray-800 ${FIN_COL_FIJA}`}>Colaborador</th>
+              {/* «Días» primero, después de Colaborador, como badge (28/11/2026, pedido del usuario); no queda fija. */}
+              <th className={th}>Días</th>
               <th className={th}>Cliente/s</th>
               <th className={th}>Proyecto/s</th>
               <th className={th}>Rol/es empresa</th>
-              <th className={th}>Días</th>
               <th className={th}>Tipo de contrato</th>
               <th className={th}>Estado</th>
               <th className={th}>Recibo</th>
@@ -779,6 +780,9 @@ const TableroCampania: React.FC<{ id: string; onVolver: () => void; onCantidad?:
               <tr key={i._id} className="group border-b border-gray-100 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700/50 align-top">
                 <td className={`py-3 px-4 sticky -left-px z-[5] bg-white dark:bg-[#1b2637] group-hover:bg-gray-50 dark:group-hover:bg-[#293344] ${FIN_COL_FIJA}`}>
                   <p className="font-medium text-gray-900 dark:text-white text-sm whitespace-nowrap">{i.nombre}</p>
+                </td>
+                <td className="py-3 px-4">
+                  <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 whitespace-nowrap">{i.asignacion?.dias || i.diasDisponibles} d</span>
                 </td>
                 {/* Cliente/s y Proyecto/s (con el centro de costo adelante), como en la lista de Usuarios. */}
                 <td className="py-3 px-4">
@@ -819,7 +823,6 @@ const TableroCampania: React.FC<{ id: string; onVolver: () => void; onCantidad?:
                     <span className="text-xs text-gray-400">—</span>
                   )}
                 </td>
-                <td className="py-3 px-4 text-sm text-gray-700 dark:text-gray-300">{i.asignacion?.dias || i.diasDisponibles}</td>
                 <td className="py-3 px-4 text-sm">
                   <ContratoDeLaFila i={i} />
                 </td>
