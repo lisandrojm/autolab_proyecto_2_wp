@@ -388,7 +388,7 @@ export default function Campania({ onNavigate }: { onNavigate: (view: ViewType) 
                 </button>
               );
             const editar = (
-              <button type="button" onClick={() => setCalendario({ tramo: i, modo: "start" })} className="flex h-10 w-10 items-center justify-center rounded-lg text-slate-500 active:bg-slate-100 dark:text-slate-400 dark:active:bg-slate-800" aria-label={`Editar el tramo ${numero}`}>
+              <button type="button" onClick={() => setCalendario({ tramo: i, modo: t.desde ? "end" : "start" })} className="flex h-10 w-10 items-center justify-center rounded-lg text-slate-500 active:bg-slate-100 dark:text-slate-400 dark:active:bg-slate-800" aria-label={`Editar el tramo ${numero}`}>
                 <FontAwesomeIcon icon={faPen} className="h-3.5 w-3.5" />
               </button>
             );
@@ -435,7 +435,7 @@ export default function Campania({ onNavigate }: { onNavigate: (view: ViewType) 
                   </>
                 ) : (
                   <div className="mt-2 flex items-center gap-2">
-                    <button type="button" onClick={() => setCalendario({ tramo: i, modo: "start" })} className="flex min-w-0 flex-1 items-center justify-center gap-2 rounded-lg bg-blue-500 py-2.5 text-sm font-bold text-white shadow-lg shadow-blue-500/20 transition-all active:scale-[0.98]">
+                    <button type="button" onClick={() => setCalendario({ tramo: i, modo: t.desde ? "end" : "start" })} className="flex min-w-0 flex-1 items-center justify-center gap-2 rounded-lg bg-blue-500 py-2.5 text-sm font-bold text-white shadow-lg shadow-blue-500/20 transition-all active:scale-[0.98]">
                       <FontAwesomeIcon icon={faCalendarAlt} />
                       {t.desde ? `Desde el ${fechaCorta(t.desde)}: elegí hasta cuándo` : "Elegí las fechas"}
                     </button>

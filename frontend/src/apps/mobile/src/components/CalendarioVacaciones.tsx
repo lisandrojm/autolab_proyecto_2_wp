@@ -200,8 +200,16 @@ export default function CalendarioVacaciones({ modo, setModo, desde, hasta, onCa
       await Swal.fire({ icon: 'info', title: 'Día ya elegido', text: `Ese día ya está en el tramo ${yaElegido.numero}. Elegí otro.`, ...SWAL_INFO });
       return;
     }
-    // Este toque fija el INICIO (modo inicio, o un día antes del inicio elegido): tiene que ser un día en que se puede empezar.
-    const fijaInicio = modo === 'start' || (!!desde && isBefore(day, parseISO(desde)));
+    /*
+      CON EL PRIMER DÍA ELEGIDO, CADA TOQUE REDEFINE EL «HASTA» (29/11/2026, pedido del usuario): antes, un día anterior
+      al inicio lo reemplazaba y se empezaba de nuevo. Ahora no: el primer día se cambia con «Limpiar».
+    */
+    if (modo === 'end' && desde && isBefore(day, parseISO(desde))) {
+      await Swal.fire({ icon: 'info', title: 'Ese día es antes del inicio', text: `Tus vacaciones empiezan el ${format(parseISO(desde), "EEEE d 'de' MMMM", { locale: es })}: el último día tiene que ser después. Para cambiar el primer día, tocá «Limpiar».`, ...SWAL_INFO });
+      return;
+    }
+    // Este toque fija el INICIO (modo inicio): tiene que ser un día en que se puede empezar.
+    const fijaInicio = modo === 'start';
     if (fijaInicio && !puedeEmpezar(formattedDate, diasQueEmpiezan)) {
       await Swal.fire({ icon: 'info', title: 'Día de inicio', text: `${textoEmpiezan} Elegí otro día para empezar.`, ...SWAL_INFO });
       return;
@@ -223,10 +231,6 @@ export default function CalendarioVacaciones({ modo, setModo, desde, hasta, onCa
     if (modo === 'start') {
       newStart = formattedDate;
       if (hasta && isAfter(day, parseISO(hasta))) newEnd = '';
-    } else if (desde && isBefore(day, parseISO(desde))) {
-      // Un día ANTES del inicio corrige el inicio.
-      newStart = formattedDate;
-      newEnd = '';
     } else if (diasCorridos && isFriday(day)) {
       const saturday = addDays(day, 1);
       const sunday = addDays(day, 2);
@@ -356,7 +360,9 @@ export default function CalendarioVacaciones({ modo, setModo, desde, hasta, onCa
               const fueraDeVentana = !permitida(formattedDay);
               // Un día que fijaría el inicio (modo inicio, o antes del inicio elegido) tiene que poder empezar, y un fin no
               // puede dejar el tramo más corto que el mínimo: se ven normales y, al tocarlos, avisan (no se deshabilitan).
-              const noPuedeEmpezar = (modo === 'start' || (!!desde && isBefore(day, parseISO(desde)))) && !puedeEmpezar(formattedDay, diasQueEmpiezan);
+              const noPuedeEmpezar = modo === 'start' && !puedeEmpezar(formattedDay, diasQueEmpiezan);
+              // Con el inicio elegido, los días anteriores no son un «hasta» posible (el inicio se cambia con «Limpiar»).
+              const antesDelInicio = modo === 'end' && !!desde && isBefore(day, parseISO(desde));
               const demasiadoCorto = modo === 'end' && !!desde && minimoEfectivo > 0 && !isBefore(day, parseISO(desde)) && contarDiasSeleccionados(desde, formattedDay, diasCorridos) < minimoEfectivo;
               const deOtroTramo = tramoDelDia(formattedDay);
               const isDisabled = isPast || isExceedingLimit || isOccupiedDay || fueraDeVentana || !!deOtroTramo;
@@ -394,6 +400,7 @@ export default function CalendarioVacaciones({ modo, setModo, desde, hasta, onCa
                 classes += ' border-transparent border-2';
                 if (!isCurrentMonth) classes += ' text-slate-300 dark:text-slate-700';
                 else if (destacaInicio) classes += noPuedeEmpezar ? ' text-slate-400 dark:text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 rounded' : ' font-bold text-primary ring-1 ring-inset ring-primary/40 hover:bg-primary/10 rounded';
+                else if (antesDelInicio) classes += ' text-slate-400 dark:text-slate-500 rounded';
                 else classes += ' text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 rounded';
               }
 
@@ -404,6 +411,7 @@ export default function CalendarioVacaciones({ modo, setModo, desde, hasta, onCa
               else if (fueraDeVentana) dayTitle = textoVentana ? `Fuera del período: se pueden pedir ${textoVentana}` : 'Fuera del período';
               else if (isExceedingLimit) dayTitle = 'Excede límite de días';
               else if (noPuedeEmpezar) dayTitle = textoEmpiezan;
+              else if (antesDelInicio) dayTitle = 'Antes del inicio: para cambiar el primer día, tocá «Limpiar»';
               else if (demasiadoCorto) dayTitle = `Este tramo tiene que tener al menos ${minimoEfectivo} días`;
 
               return (
