@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import Swal from 'sweetalert2';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faBell, faChevronLeft, faChevronRight, faInfoCircle, faTimes } from '@fortawesome/free-solid-svg-icons';
+import { faChevronLeft, faChevronRight, faCircleInfo, faInfoCircle, faTimes } from '@fortawesome/free-solid-svg-icons';
 import { format, startOfMonth, endOfMonth, startOfWeek, endOfWeek, eachDayOfInterval, addMonths, subMonths, isSameMonth, isSameDay, parseISO, isWithinInterval, isBefore, isAfter, addDays, subDays, isMonday, isSunday, isFriday, isSaturday, differenceInDays } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { sweetAlert } from '../utils/sweetAlert';
@@ -92,6 +92,28 @@ export default function CalendarioVacaciones({ modo, setModo, desde, hasta, onCa
   const limite = Math.max(0, disponibles);
   const diasQueEmpiezan = normalizarDiasDeInicio(diasDeInicio);
   const textoEmpiezan = diasQueEmpiezan.length > 0 ? `Las vacaciones pueden empezar sólo ${textoDiasDeInicio(diasQueEmpiezan)}.` : '';
+  /*
+    LAS REGLAS DEL CALENDARIO EN UN SWEETALERT AL ABRIR (29/11/2026, pedido del usuario): «se pueden pedir entre…» y
+    «empiezan sólo los lunes» salen apenas se abre para elegir el primer día, y se cierran con «Entendido», la X o
+    tocando afuera. Se vuelven a ver con la ⓘ del encabezado.
+  */
+  const reglas = [textoVentana ? `Se pueden pedir ${textoVentana}.` : '', textoEmpiezan].filter(Boolean);
+  const mostrarReglas = () => {
+    if (reglas.length === 0) return;
+    const escapar = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    void Swal.fire({
+      icon: 'info',
+      title: 'Antes de elegir',
+      html: reglas.map((r) => `<p style="margin:0 0 .5rem">${escapar(r)}</p>`).join(''),
+      showCloseButton: true,
+      ...SWAL_INFO,
+    });
+  };
+  useEffect(() => {
+    if (modo === 'start') mostrarReglas();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [modo === null]);
+
   // Al fraccionar, el fin no puede dejar el tramo más corto que el mínimo (recortado a lo disponible, para no trabar el calendario).
   const minimoEfectivo = Math.min(Math.max(0, minimo), limite);
 
@@ -270,7 +292,14 @@ export default function CalendarioVacaciones({ modo, setModo, desde, hasta, onCa
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
       <div className="bg-white dark:bg-slate-900 rounded-xl shadow-xl w-full max-w-sm overflow-hidden max-h-full overflow-y-auto" onClick={(e) => e.stopPropagation()}>
         <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex justify-between items-center bg-slate-50 dark:bg-slate-800/50">
-          <h3 className="whitespace-nowrap font-bold text-lg text-slate-900 dark:text-white capitalize">{format(viewDate, 'MMMM yyyy', { locale: es })}</h3>
+          <div className="flex items-center gap-1">
+            <h3 className="whitespace-nowrap font-bold text-lg text-slate-900 dark:text-white capitalize">{format(viewDate, 'MMMM yyyy', { locale: es })}</h3>
+            {reglas.length > 0 && (
+              <button type="button" onClick={mostrarReglas} aria-label="Qué días se pueden elegir" className="flex h-7 w-7 items-center justify-center rounded-full text-slate-400 active:bg-slate-200 dark:active:bg-slate-700">
+                <FontAwesomeIcon icon={faCircleInfo} className="h-4 w-4" />
+              </button>
+            )}
+          </div>
           <div className="flex items-center gap-2">
             <div className="flex items-center bg-slate-100 dark:bg-slate-800 rounded p-1">
               <button type="button" onClick={() => setViewDate(subMonths(viewDate, 1))} className="p-2 hover:bg-slate-200 dark:hover:bg-slate-700 rounded transition-colors">
@@ -290,19 +319,6 @@ export default function CalendarioVacaciones({ modo, setModo, desde, hasta, onCa
         </div>
 
         <div className="p-4">
-          {/*
-            HASTA CUÁNDO Y QUÉ DÍA EMPIEZAN, COMO AVISO (29/11/2026, pedido del usuario): antes iban en letra chica bajo el
-            mes y apretaban el encabezado; como aviso (campanita, color de notificación) se lee antes de tocar un día.
-          */}
-          {(textoVentana || (textoEmpiezan && modo === 'start')) && (
-            <div className="mb-3 flex items-start gap-2 rounded-xl border border-orange-300 bg-orange-50 px-3 py-2.5 text-xs font-bold text-orange-700 dark:border-orange-900 dark:bg-orange-950/30 dark:text-orange-300">
-              <FontAwesomeIcon icon={faBell} className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              <span className="space-y-0.5">
-                {textoVentana && <span className="block">Se pueden pedir {textoVentana}.</span>}
-                {textoEmpiezan && modo === 'start' && <span className="block">{textoEmpiezan}</span>}
-              </span>
-            </div>
-          )}
           <div className="grid grid-cols-7 mb-2 text-center">
             {['D', 'L', 'M', 'X', 'J', 'V', 'S'].map((d, i) => (
               <div key={i} className="text-xs font-bold text-slate-400">
