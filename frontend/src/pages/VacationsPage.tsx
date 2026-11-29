@@ -129,6 +129,8 @@ export const VacationsPage: React.FC = () => {
   const [openInfo, setOpenInfo] = useState(false);
   // Lo que va entre paréntesis en «Vacaciones | Campaña»: campañas en la lista, personas filtradas en el tablero.
   const [cantidadCampania, setCantidadCampania] = useState<number | undefined>(undefined);
+  // Los botones de la campaña que van en el header (el de editar, en el tablero).
+  const [accionesCampania, setAccionesCampania] = useState<React.ReactNode>(null);
   /**
    * Las dos vistas de la misma cosa: las SOLICITUDES (lo que la gente pidió) y la GESTIÓN por persona
    * (cuántos días tiene cada una y cómo van sus saldos). Estaban en módulos distintos —solicitudes en
@@ -902,6 +904,8 @@ export const VacationsPage: React.FC = () => {
               </button>
             )}
           </div>
+        ) : activeTab === 'campania' && accionesCampania ? (
+          <div className="flex items-center gap-2">{accionesCampania}</div>
         ) : undefined
       }
       searchAndFilters={
@@ -956,7 +960,7 @@ export const VacationsPage: React.FC = () => {
       }
     >
       {activeTab === 'campania' ? (
-        <CampaniaTab onCantidad={setCantidadCampania} />
+        <CampaniaTab onCantidad={setCantidadCampania} onAcciones={setAccionesCampania} />
       ) : activeTab === 'plan' ? (
         <PlanesPorProyectoTab />
       ) : activeTab === 'gestion' ? (

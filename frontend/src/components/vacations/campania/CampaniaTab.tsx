@@ -69,7 +69,11 @@ const Alertas: React.FC<{ alertas: Alerta[] }> = ({ alertas }) =>
  * `onCantidad`: lo que va entre paréntesis en el título de la página (23/11/2026, pedido del usuario). En la lista,
  * cuántas campañas; en el tablero, cuántas personas se están mostrando con los filtros aplicados.
  */
-export const CampaniaTab: React.FC<{ onCantidad?: (n: number | undefined) => void }> = ({ onCantidad }) => {
+/**
+ * `onAcciones`: los botones que van en el header de la página, al lado del título, como el «+» de Proyectos
+ * (28/11/2026, pedido del usuario). Hoy, en el tablero, el de editar la campaña.
+ */
+export const CampaniaTab: React.FC<{ onCantidad?: (n: number | undefined) => void; onAcciones?: (n: React.ReactNode) => void }> = ({ onCantidad, onAcciones }) => {
   const location = useLocation();
   const navigate = useNavigate();
   const campaniaId = new URLSearchParams(location.search).get("campaniaId") || "";
@@ -79,7 +83,7 @@ export const CampaniaTab: React.FC<{ onCantidad?: (n: number | undefined) => voi
     else q.delete("campaniaId");
     navigate({ search: q.toString() ? `?${q.toString()}` : "" });
   };
-  return campaniaId ? <TableroCampania id={campaniaId} onVolver={() => abrir("")} onCantidad={onCantidad} /> : <ListaCampanias onAbrir={abrir} onCantidad={onCantidad} />;
+  return campaniaId ? <TableroCampania id={campaniaId} onVolver={() => abrir("")} onCantidad={onCantidad} onAcciones={onAcciones} /> : <ListaCampanias onAbrir={abrir} onCantidad={onCantidad} />;
 };
 
 /* ─────────────────────────── Lista ─────────────────────────── */
@@ -396,7 +400,7 @@ const ContratoDeLaFila: React.FC<{ i: Invitacion }> = ({ i }) => {
   );
 };
 
-const TableroCampania: React.FC<{ id: string; onVolver: () => void; onCantidad?: (n: number | undefined) => void }> = ({ id, onVolver, onCantidad }) => {
+const TableroCampania: React.FC<{ id: string; onVolver: () => void; onCantidad?: (n: number | undefined) => void; onAcciones?: (n: React.ReactNode) => void }> = ({ id, onVolver, onCantidad, onAcciones }) => {
   const [datos, setDatos] = useState<Tablero | null>(null);
   const [ocupado, setOcupado] = useState<string | null>(null);
   /*
@@ -554,6 +558,19 @@ const TableroCampania: React.FC<{ id: string; onVolver: () => void; onCantidad?:
   useEffect(() => {
     onCantidad?.(datos ? filas.length : undefined);
   }, [datos, filas, onCantidad]);
+
+  // «Editar campaña» va en el header de la página (como el «+» de Proyectos); al salir del tablero se saca.
+  const estadoCampania = datos?.campania.estado;
+  useEffect(() => {
+    onAcciones?.(
+      estadoCampania && estadoCampania !== "cerrada" ? (
+        <button type="button" onClick={() => setCambiandoLimite(true)} disabled={!!ocupado} aria-label="Editar campaña" title="Editar campaña: tipos de contrato, días en que pueden empezar y fecha límite para elegir" className="inline-flex items-center gap-2 px-2 py-2 text-sm font-semibold rounded-lg bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50">
+          <FontAwesomeIcon icon={faEdit} />
+        </button>
+      ) : null,
+    );
+  }, [estadoCampania, ocupado, onAcciones]);
+  useEffect(() => () => onAcciones?.(null), [onAcciones]);
   // Las opciones de cada filtro salen de lo que hay en la campaña, con cuántas personas tiene cada una.
   const opciones = useMemo(() => {
     const contar = (valores: string[]): FilterOption[] => {
@@ -647,11 +664,6 @@ const TableroCampania: React.FC<{ id: string; onVolver: () => void; onCantidad?:
             <span className="font-semibold text-gray-800 dark:text-gray-100">{valor}</span>
           </span>
         ))}
-        {c.estado !== "cerrada" && (
-          <button type="button" onClick={() => setCambiandoLimite(true)} disabled={!!ocupado} aria-label="Editar campaña" title="Editar campaña: tipos de contrato, días en que pueden empezar y fecha límite para elegir" className="h-7 w-7 inline-flex items-center justify-center rounded text-blue-600 hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-900/30 disabled:opacity-50">
-            <FontAwesomeIcon icon={faEdit} className="h-3.5 w-3.5" />
-          </button>
-        )}
       </div>
 
       {/* Con qué tipos de contrato se lanzó: queda escrito en la campaña. */}
