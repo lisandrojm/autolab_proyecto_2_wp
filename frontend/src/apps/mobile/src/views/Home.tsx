@@ -23,6 +23,7 @@ import { campaniasVacacionesAPI, type MiInvitacion } from "../../../../api/campa
 import { OTORGADOS } from "@compartido/vacaciones/campania";
 import { fechaCorta } from "@compartido/planVacaciones/fechas";
 import { esFechaBajaVigente } from "../../../../utils/contratoVigencia";
+import { LoadingSpinner } from "../../../../components/ui/LoadingSpinner";
 
 /** La notificación destacada arriba de las tarjetas, apagada hasta que vivan en la campanita. Ver el render. */
 const MOSTRAR_NOTIFICACION_DESTACADA = false;
@@ -111,12 +112,15 @@ export default function Home({ onNavigate }: HomeProps) {
     como 24 días de vacaciones (pedido del usuario, 24/11/2026).
   */
   const [campania, setCampania] = useState<MiInvitacion | null>(null);
+  // La primera respuesta (con o sin invitación, o con error): hasta entonces el inicio muestra «Cargando».
+  const [campaniaRespondio, setCampaniaRespondio] = useState(false);
   const cargarCampania = useCallback(() => {
     if (!(user?.permissions || []).includes(MOBILE_VACATIONS)) return;
     campaniasVacacionesAPI
       .mia()
       .then(setCampania)
-      .catch(() => undefined);
+      .catch(() => undefined)
+      .finally(() => setCampaniaRespondio(true));
   }, [user]);
   useEffect(() => {
     cargarCampania();
@@ -334,6 +338,14 @@ export default function Home({ onNavigate }: HomeProps) {
 
   const handleLogout = () => void salirDeLaApp();
 
+  /*
+    «CARGANDO» HASTA TENER TODO (29/11/2026, pedido del usuario): el aviso de vacaciones y la tarjeta «Vacaciones»
+    dependen de la campaña, y las tarjetas apagadas, del perfil. Dibujar la grilla antes hacía que el aviso
+    apareciera después, empujando todo hacia abajo. Sólo la primera vez: al volver a la app se refresca sin spinner
+    (los números de las tarjetas pueden llegar después: no mueven nada).
+  */
+  const cargando = profileLoading || (puede(MOBILE_VACATIONS) && !campaniaRespondio);
+
   return (
     <div className="flex-1 pb-24">
       {/* HEADER */}
@@ -370,12 +382,19 @@ export default function Home({ onNavigate }: HomeProps) {
         </div>
       )}
 
+      {cargando && (
+        <div className="flex flex-col items-center gap-3 py-16 text-sm text-slate-500 dark:text-slate-400">
+          <LoadingSpinner />
+          Cargando…
+        </div>
+      )}
+
       {/*
         «TENÉS 21 DÍAS PARA PEDIR TUS VACACIONES» (28/11/2026, pedido del usuario): un aviso arriba de las tarjetas,
         como el de novedades de contratación. Está mientras la persona puede proponer (`puedeProponer`: en plazo y
         con el turno abierto); cuando manda la propuesta deja de poder, y el aviso se va solo. Tocarlo abre la campaña.
       */}
-      {puede(MOBILE_VACATIONS) && campania?.puedeProponer && campania.diasDisponibles > 0 && (
+      {!cargando && puede(MOBILE_VACATIONS) && campania?.puedeProponer && campania.diasDisponibles > 0 && (
         <button type="button" onClick={() => onNavigate("campania" as ViewType)} className="mx-4 mt-4 flex w-[calc(100%-2rem)] items-center justify-between gap-3 rounded-xl border border-orange-300 bg-orange-50 px-3 py-2.5 text-left active:scale-[0.99] dark:border-orange-900 dark:bg-orange-950/30">
           <span className="flex min-w-0 items-center gap-2 text-xs font-bold text-orange-700 dark:text-orange-300">
             <FontAwesomeIcon icon={faBell} className="h-3.5 w-3.5 shrink-0" />
@@ -390,6 +409,7 @@ export default function Home({ onNavigate }: HomeProps) {
       )}
 
       {/* GRID */}
+      {!cargando && (
       <div className={`grid grid-cols-2 gap-3 p-4`}>
         {acciones.map((action, index) => {
           return (
@@ -472,6 +492,7 @@ export default function Home({ onNavigate }: HomeProps) {
           );
         })}
       </div>
+      )}
     </div>
   );
 }
