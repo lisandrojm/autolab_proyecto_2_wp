@@ -93,6 +93,32 @@ export default function CalendarioVacaciones({ modo, setModo, desde, hasta, onCa
   // Al fraccionar, el fin no puede dejar el tramo más corto que el mínimo (recortado a lo disponible, para no trabar el calendario).
   const minimoEfectivo = Math.min(Math.max(0, minimo), limite);
 
+  /*
+    CONFIRMAR NO DEJA PASAR UN TRAMO QUE NO CUMPLE (28/11/2026, pedido del usuario): antes, con sólo el inicio
+    elegido, «Confirmar» cerraba igual. Ahora el botón se puede tocar siempre y, si algo no cumple, sale un aviso
+    con cada regla explicada (lo que falta elegir y los `errores` que calcula quien lo usa) y no se confirma.
+  */
+  const confirmar = async () => {
+    const problemas: string[] = [];
+    if (!desde) {
+      problemas.push(`Elegí el primer día de tus vacaciones${textoVentana ? ` (se pueden pedir ${textoVentana})` : ''}.${textoEmpiezan ? ` ${textoEmpiezan}` : ''}`);
+    } else if (!hasta) {
+      const inicio = format(parseISO(desde), "EEEE d 'de' MMMM", { locale: es });
+      const primerFin = minimoEfectivo > 0 ? format(parseISO(hastaParaDias(desde, minimoEfectivo, diasCorridos)), "EEEE d 'de' MMMM", { locale: es }) : '';
+      problemas.push(`Elegiste sólo el primer día (${inicio}): falta el último día del tramo.`);
+      if (minimoEfectivo > 0) problemas.push(`${minimoEfectivo < minimo ? `Te quedan ${minimoEfectivo} días y van todos juntos` : `Cada tramo tiene que tener al menos ${minimoEfectivo} días`}: el último día puede ser desde el ${primerFin}.`);
+    }
+    problemas.push(...errores);
+    if (problemas.length === 0) return onConfirmar();
+    const escapar = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    await Swal.fire({
+      icon: 'warning',
+      title: 'Todavía no se puede confirmar',
+      html: `<ul style="text-align:left;margin:0;padding-left:1.1rem;list-style:disc">${problemas.map((p) => `<li style="margin-bottom:.4rem">${escapar(p)}</li>`).join('')}</ul>`,
+      ...SWAL_INFO,
+    });
+  };
+
   const returnDate = useMemo(() => {
     if (!hasta) return null;
     let d = addDays(parseISO(hasta), 1);
@@ -397,7 +423,7 @@ export default function CalendarioVacaciones({ modo, setModo, desde, hasta, onCa
             >
               Cancelar
             </button>
-            <button type="button" onClick={onConfirmar} disabled={errores.length > 0} title={errores.length > 0 ? 'Corregí lo marcado para confirmar' : undefined} className="flex-1 rounded-lg h-10 bg-blue-600 text-white font-medium hover:bg-blue-700 transition-colors shadow-lg shadow-blue-600/20 disabled:cursor-not-allowed disabled:opacity-50">
+            <button type="button" onClick={confirmar} className="flex-1 rounded-lg h-10 bg-blue-600 text-white font-medium hover:bg-blue-700 transition-colors shadow-lg shadow-blue-600/20">
               Confirmar
             </button>
           </div>
