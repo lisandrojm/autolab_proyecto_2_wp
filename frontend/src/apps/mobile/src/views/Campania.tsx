@@ -5,7 +5,7 @@ import { LoadingSpinner } from "../../../../components/ui/LoadingSpinner";
 import { campaniasVacacionesAPI, errorDeCampania, type MiInvitacion, type Tramo } from "../../../../api/campaniasVacaciones";
 import { fechaCorta } from "@compartido/planVacaciones/fechas";
 import { contarDiasTramo, erroresDePropuesta, erroresDelTramo, minimoDelTramo } from "@compartido/vacaciones/campania";
-import { TEXTO_ESTADO_VACACION, avisoDelPlazo, nombreDelPeriodo, erroresDelTramoEnPantalla, motivoDelBoton, parrafoDeInvitacion, pasoDe, progreso, puedeAgregarTramo, reglaDelPaso, situacionDe, textoDeFechas, textoDeRegreso, textoDelTramo, type DatosDePantalla } from "@compartido/vacaciones/pantallaEmpleado";
+import { TEXTO_ESTADO_VACACION, avisoDelPlazo, diaDeRegreso, fechaSinAnio, nombreDelPeriodo, erroresDelTramoEnPantalla, motivoDelBoton, parrafoDeInvitacion, pasoDe, progreso, puedeAgregarTramo, reglaDelPaso, situacionDe, textoDeFechas, textoDeRegreso, type DatosDePantalla } from "@compartido/vacaciones/pantallaEmpleado";
 import { getImageUrl } from "../../../../utils/imageHelpers";
 import SectionHeader from "../components/SectionHeader";
 import MenuDeTarjetas from "../components/MenuDeTarjetas";
@@ -15,7 +15,7 @@ import { useVacations } from "../hooks/useVacations";
 import { useProfile } from "../hooks/useProfile";
 import VacationDetailModal from "../components/VacationDetailModal";
 import { vacationsAPI, type VacationRequest } from "../../../../api/vacations";
-import { fechaPermitida, textoDeVentana } from "@compartido/ventanaGoce";
+import { fechaPermitida } from "@compartido/ventanaGoce";
 import { useRefrescoEnFoco } from "../hooks/useRefrescoEnFoco";
 import Swal from "sweetalert2";
 import { sweetAlert } from "../utils/sweetAlert";
@@ -48,6 +48,25 @@ const INFO =
 const caja = "rounded-xl border bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-900/70";
 // El azul de los botones de la app (bg-blue-500, como el «Enviar» de los avisos). `bg-primary` no existe: el color
 // `primary` sólo tiene tonos (primary-500…), y sin tono el botón quedaba sin fondo (28/11/2026).
+/*
+  LA TARJETA DE UN TRAMO (29/11/2026, rediseño pedido por el usuario): franja izquierda del color de su segmento en
+  la barra, «TRAMO N» + estado, «Lun 7 dic → Mié 23 dic» con los días al lado y «Volvés el jueves 24/12» debajo.
+  Cada tramo tiene su tono (el mismo en la franja y en su segmento de la barra de avance).
+*/
+const TONOS_TRAMO = ["bg-blue-500", "bg-sky-400", "bg-indigo-400", "bg-cyan-400", "bg-violet-400"];
+const tonoDelTramo = (numero: number) => TONOS_TRAMO[(Math.max(1, numero) - 1) % TONOS_TRAMO.length];
+const DIA_TARJETA = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
+const DIA_LARGO = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
+const MES_TARJETA = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+const diaDe = (iso: string) => new Date(`${iso}T12:00:00Z`).getUTCDay();
+/** «Lun 7 dic». */
+const fechaDeTarjeta = (iso: string) => `${DIA_TARJETA[diaDe(iso)]} ${Number(iso.slice(8, 10))} ${MES_TARJETA[Number(iso.slice(5, 7)) - 1]}`;
+/** «Volvés el jueves 24/12». */
+const volvesEl = (hasta: string) => {
+  const d = diaDeRegreso(hasta);
+  return d ? `Volvés el ${DIA_LARGO[diaDe(d)]} ${fechaSinAnio(d)}` : "";
+};
+
 const botonPrimario = "flex w-full items-center justify-center gap-2 rounded-lg bg-blue-500 py-3 text-sm font-bold text-white shadow-lg shadow-blue-500/20 transition-all active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none";
 const iso = (v: unknown): string => String(v ?? "").slice(0, 10);
 const colorDeEstado = (status: string): string => (["approved", "delivered"].includes(status) ? "text-emerald-600 dark:text-emerald-400" : ["rejected", "cancelled"].includes(status) ? "text-red-600 dark:text-red-400" : "text-amber-600 dark:text-amber-400");
@@ -126,7 +145,19 @@ export default function Campania({ onNavigate }: { onNavigate: (view: ViewType) 
     [datos, JSON.stringify(completos)],
   );
   const avance = pantalla ? progreso(tramos, pantalla.diasDisponibles, diasCorridos) : null;
-  const motivo = pantalla && avance ? motivoDelBoton({ tramos, errores: erroresDeLaPropuesta, indicesCompletos, faltan: avance.faltan }) : null;
+  /*
+    LOS TRAMOS EN ORDEN DE FECHA (29/11/2026, rediseño de la tarjeta): se muestran y se numeran por fecha de inicio
+    (los que todavía no tienen fechas, al final), sin reordenar `tramos`: cada tarjeta sigue usando su índice real
+    para editar, borrar y los errores. Si al editar uno queda antes que otro, la numeración se acomoda sola.
+  */
+  const ordenEnPantalla = tramos
+    .map((t, i) => ({ t, i }))
+    .sort((a, b) => (a.t.desde && b.t.desde ? a.t.desde.localeCompare(b.t.desde) || a.i - b.i : a.t.desde ? -1 : b.t.desde ? 1 : a.i - b.i))
+    .map((x) => x.i);
+  const numeroDelTramo = (i: number) => ordenEnPantalla.indexOf(i) + 1;
+  // El segmento de la barra resaltado al pasar o tocar una tarjeta (índice real del tramo).
+  const [resaltado, setResaltado] = useState<number | null>(null);
+  const motivo =pantalla && avance ? motivoDelBoton({ tramos, errores: erroresDeLaPropuesta, indicesCompletos, faltan: avance.faltan }) : null;
 
   /** Una acción contra el server; `true` si salió. */
   const accion = async (fn: () => Promise<MiInvitacion | null>, ok?: string): Promise<boolean> => {
@@ -290,14 +321,23 @@ export default function Campania({ onNavigate }: { onNavigate: (view: ViewType) 
               </p>
               <p className="text-xs text-slate-500 dark:text-slate-400">{avance.faltan > 0 ? `quedan ${avance.faltan}` : "todos"}</p>
             </div>
-            <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
-              <div className="h-full rounded-full bg-blue-500 transition-all" style={{ width: `${avance.total > 0 ? Math.min(100, Math.round((avance.repartidos / avance.total) * 100)) : 0}%` }} />
+            {/* Un segmento por tramo, en su tono y en orden de fecha (29/11/2026); al pasar o tocar una tarjeta, su segmento se destaca. */}
+            <div className="mt-2 flex h-2 w-full gap-0.5 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
+              {ordenEnPantalla
+                .filter((i) => tramos[i].desde && tramos[i].hasta && tramos[i].hasta >= tramos[i].desde)
+                .map((i) => {
+                  const dias = contarDiasTramo(tramos[i], diasCorridos);
+                  const ancho = avance.total > 0 ? Math.min(100, (dias / avance.total) * 100) : 0;
+                  return <div key={i} className={`h-full shrink-0 transition-all ${tonoDelTramo(numeroDelTramo(i))} ${resaltado !== null && resaltado !== i ? "opacity-30" : ""}`} style={{ width: `${ancho}%` }} />;
+                })}
             </div>
           </div>
 
-          {tramos.map((t, i) => {
-            const texto = textoDelTramo(t, diasCorridos);
+          {ordenEnPantalla.map((i) => {
+            const t = tramos[i];
+            const numero = numeroDelTramo(i);
             const errores = erroresDelTramoEnPantalla(erroresDeLaPropuesta, indicesCompletos, i);
+            const completo = !!(t.desde && t.hasta && t.hasta >= t.desde);
             /*
               SIN LA CAJA «TUS VACACIONES» (28/11/2026, pedido del usuario: redundante). Con un solo tramo y nada elegido
               va sólo el botón; con fechas, la caja sin título (con varios tramos, «Tramo N» sigue).
@@ -309,34 +349,61 @@ export default function Campania({ onNavigate }: { onNavigate: (view: ViewType) 
                   Elegí las fechas
                 </button>
               );
+            const editar = (
+              <button type="button" onClick={() => setCalendario({ tramo: i, modo: "start" })} className="flex h-10 w-10 items-center justify-center rounded-lg text-slate-500 active:bg-slate-100 dark:text-slate-400 dark:active:bg-slate-800" aria-label={`Editar el tramo ${numero}`}>
+                <FontAwesomeIcon icon={faPen} className="h-3.5 w-3.5" />
+              </button>
+            );
+            const borrar = (
+              <button type="button" onClick={() => borrarTramo(i)} className="flex h-10 w-10 items-center justify-center rounded-lg text-slate-500 active:bg-slate-100 dark:text-slate-400 dark:active:bg-slate-800" aria-label={`Borrar el tramo ${numero}`}>
+                <FontAwesomeIcon icon={faTrash} className="h-3.5 w-3.5" />
+              </button>
+            );
             return (
-              <div key={i} className={`${caja} ${errores.length > 0 ? "border-red-300 dark:border-red-900/60" : ""}`}>
-                <div className="flex items-center justify-between gap-2">
-                  <p className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">{tramos.length > 1 ? `Tramo ${i + 1}` : ""}</p>
-                  {/* Editar y borrar, sólo con fechas elegidas (28/11/2026, pedido del usuario); un tramo agregado y vacío se puede borrar igual. */}
-                  <div className="flex items-center gap-1">
-                    {t.desde && (
-                    <button type="button" onClick={() => setCalendario({ tramo: i, modo: "start" })} className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 active:bg-slate-100 dark:active:bg-slate-800" aria-label={`Editar ${tramos.length > 1 ? `tramo ${i + 1}` : "las fechas"}`}>
-                      <FontAwesomeIcon icon={faPen} className="h-3.5 w-3.5" />
-                    </button>
-                    )}
-                    {(t.desde || tramos.length > 1) && (
-                    <button type="button" onClick={() => borrarTramo(i)} className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 active:bg-slate-100 dark:active:bg-slate-800" aria-label={`Borrar ${tramos.length > 1 ? `tramo ${i + 1}` : "las fechas"}`}>
-                      <FontAwesomeIcon icon={faTrash} className="h-3.5 w-3.5" />
-                    </button>
-                    )}
-                  </div>
+              <div
+                key={i}
+                onPointerEnter={() => setResaltado(i)}
+                onPointerLeave={() => setResaltado((r) => (r === i ? null : r))}
+                onTouchStart={() => setResaltado(i)}
+                className={`relative overflow-hidden rounded-xl border bg-white py-4 pl-5 pr-3 shadow-sm dark:bg-slate-900/70 ${errores.length > 0 ? "border-red-300 dark:border-red-900/60" : "dark:border-slate-700"}`}
+              >
+                <span aria-hidden className={`absolute inset-y-0 left-0 w-1 ${completo ? tonoDelTramo(numero) : "bg-slate-300 dark:bg-slate-600"}`} />
+                <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  <span>Tramo {numero}</span>
+                  {completo && errores.length === 0 && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-blue-500/15 px-2 py-0.5 normal-case tracking-normal text-blue-600 dark:text-blue-300">
+                      <FontAwesomeIcon icon={faCheck} className="h-2.5 w-2.5" /> Elegido
+                    </span>
+                  )}
+                  {completo && errores.length > 0 && <span className="rounded-full bg-red-500/15 px-2 py-0.5 normal-case tracking-normal text-red-600 dark:text-red-300">Revisar</span>}
+                  {!completo && t.desde && <span className="rounded-full bg-slate-500/15 px-2 py-0.5 normal-case tracking-normal">Falta el último día</span>}
                 </div>
-                {texto ? (
+                {completo ? (
                   <>
-                    <p className="mt-1 text-base font-semibold text-slate-900 dark:text-slate-100">{texto}</p>
-                    <p className="text-xs text-slate-500 dark:text-slate-400">{textoDeRegreso(t.hasta)}</p>
+                    <div className="mt-1 flex items-center gap-2">
+                      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+                        <p className="text-[17px] font-semibold leading-snug text-slate-900 dark:text-slate-100">
+                          {fechaDeTarjeta(t.desde)} → {fechaDeTarjeta(t.hasta)}
+                        </p>
+                        <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-bold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                          {contarDiasTramo(t, diasCorridos)} {contarDiasTramo(t, diasCorridos) === 1 ? "día" : "días"}
+                        </span>
+                      </div>
+                      <div className="flex shrink-0 items-center">
+                        {editar}
+                        {borrar}
+                      </div>
+                    </div>
+                    <p className="text-[13px] text-slate-500 dark:text-slate-400">{volvesEl(t.hasta)}</p>
                   </>
                 ) : (
-                  <button type="button" onClick={() => setCalendario({ tramo: i, modo: "start" })} className="mt-2 flex w-full items-center justify-center gap-2 rounded-lg bg-blue-500 py-2.5 text-sm font-bold text-white shadow-lg shadow-blue-500/20 transition-all active:scale-[0.98]">
-                    <FontAwesomeIcon icon={faCalendarAlt} />
-                    {t.desde ? `Desde el ${fechaCorta(t.desde)}: elegí hasta cuándo` : "Elegí las fechas"}
-                  </button>
+                  <div className="mt-2 flex items-center gap-2">
+                    <button type="button" onClick={() => setCalendario({ tramo: i, modo: "start" })} className="flex min-w-0 flex-1 items-center justify-center gap-2 rounded-lg bg-blue-500 py-2.5 text-sm font-bold text-white shadow-lg shadow-blue-500/20 transition-all active:scale-[0.98]">
+                      <FontAwesomeIcon icon={faCalendarAlt} />
+                      {t.desde ? `Desde el ${fechaCorta(t.desde)}: elegí hasta cuándo` : "Elegí las fechas"}
+                    </button>
+                    {(t.desde || tramos.length > 1) && borrar}
+                  </div>
                 )}
                 {errores.length > 0 && (
                   <ul className="mt-2 space-y-1 text-xs text-red-600 dark:text-red-400">
@@ -450,12 +517,12 @@ export default function Campania({ onNavigate }: { onNavigate: (view: ViewType) 
           ocupadas={occupiedDates}
           pendientes={pendingDates || []}
           permitida={(f) => f >= desdeMinimo && f <= c.ventanaHasta && (!ventanaPersona || fechaPermitida(f, ventanaPersona))}
-          textoVentana={`entre el ${fechaCorta(desdeMinimo)} y el ${fechaCorta(c.ventanaHasta)}${ventanaPersona ? ` (${textoDeVentana(ventanaPersona)})` : ""}`}
+          textoVentana={`entre el ${fechaCorta(desdeMinimo)} y el ${fechaCorta(c.ventanaHasta)}`}
           mesInicial={desdeMinimo}
           diasDeInicio={c.diasDeInicio}
           minimo={minimoDelCalendario}
           errores={erroresDelCalendario}
-          otrosTramos={tramos.map((t, k) => ({ ...t, numero: k + 1 })).filter((_, k) => k !== calendario.tramo)}
+          otrosTramos={tramos.map((t, k) => ({ ...t, numero: numeroDelTramo(k) })).filter((_, k) => k !== calendario.tramo)}
           onConfirmar={() => setCalendario(null)}
         />
       )}
