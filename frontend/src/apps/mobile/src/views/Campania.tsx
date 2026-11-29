@@ -331,14 +331,15 @@ export default function Campania({ onNavigate }: { onNavigate: (view: ViewType) 
             </button>
           )}
 
-          {/* El botón fijo abajo: azul, apagado mientras no se pueda (28/11/2026: sin la línea del motivo, que queda en el title). */}
-          <div className="fixed bottom-20 left-1/2 z-10 w-full -translate-x-1/2 px-4 xl:w-1/2">
-            <div className="rounded-xl border bg-white p-3 shadow-lg dark:border-slate-700 dark:bg-slate-900">
-              <button type="button" disabled={!!motivo || enviando} onClick={proponer} title={motivo ?? undefined} className={botonPrimario}>
-                <FontAwesomeIcon icon={enviando ? faClock : faCheck} />
-                {enviando ? "Enviando..." : "Enviar propuesta"}
-              </button>
-            </div>
+          {/*
+            EL BOTÓN FIJO ABAJO, SOLO (28/11/2026, pedido del usuario): sin la caja que lo envolvía, pegado arriba de la
+            barra de navegación. Azul, apagado mientras no se pueda (el motivo queda en el title).
+          */}
+          <div className="pointer-events-none fixed bottom-20 left-1/2 z-10 w-full -translate-x-1/2 px-4 pb-3 xl:w-1/2">
+            <button type="button" disabled={!!motivo || enviando} onClick={proponer} title={motivo ?? undefined} className={`pointer-events-auto ${botonPrimario}`}>
+              <FontAwesomeIcon icon={enviando ? faClock : faCheck} />
+              {enviando ? "Enviando..." : "Enviar propuesta"}
+            </button>
           </div>
         </div>
       )}
