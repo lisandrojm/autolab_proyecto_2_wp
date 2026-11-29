@@ -402,7 +402,14 @@ export default function Home({ onNavigate }: HomeProps) {
               <FontAwesomeIcon icon={action.icon} className={`h-4 w-4 shrink-0 ${action.disabled ? "text-slate-400 dark:text-slate-500" : "text-primary"}`} />
               {/* Con contador, el título deja libre la esquina: si no, un nombre largo le pasa por debajo. */}
               <div className="min-w-0 flex-1">
-                <h2 className={`min-w-0 break-words text-[15px] font-bold leading-tight sm:text-base text-slate-900 dark:text-slate-100 ${(action as any).badge ? "pr-8" : (action as any).nuevos > 0 || (action as any).contador > 0 ? "pr-5" : ""}`}>{action.title}</h2>
+                <h2 className={`min-w-0 break-words text-[15px] font-bold leading-tight sm:text-base text-slate-900 dark:text-slate-100 ${!(action as any).badge && ((action as any).nuevos > 0 || (action as any).contador > 0) ? "pr-5" : ""}`}>{action.title}</h2>
+                {/*
+                  EL GLOBO DE TEXTO VA DEBAJO DEL NOMBRE (28/11/2026): en la esquina, «Pedir 21 d» le comía el ancho al
+                  nombre y «Vacaciones» se partía («Vacacione / s»). Debajo no le disputa el renglón a nadie.
+                */}
+                {(action as any).badge && (
+                  <span className="mt-1 inline-flex h-[18px] items-center rounded-full bg-amber-500/20 px-1.5 text-[10px] font-black leading-none text-amber-700 dark:bg-amber-400/20 dark:text-amber-300">{(action as any).badge}</span>
+                )}
                 {/* Un renglón que dice qué hay que hacer y hasta cuándo (la campaña de goce): en ámbar cuando apura. */}
                 {(action as any).subtitulo && (
                   <p className={`mt-0.5 whitespace-pre-line text-[11px] leading-snug ${(action as any).subtitulo.urgente ? "font-semibold text-amber-700 dark:text-amber-300" : "text-slate-500 dark:text-slate-400"}`}>{(action as any).subtitulo.texto}</p>
@@ -421,10 +428,6 @@ export default function Home({ onNavigate }: HomeProps) {
                 el globo pese más que el nombre de la tarjeta; el color fuerte lo pone el texto, que
                 es lo que hay que leer.
               */}
-              {/* Un texto en vez de un número (los días a la fecha límite de la campaña): mismo globo. */}
-              {(action as any).badge && (
-                <span className="absolute right-2 top-2 flex h-[18px] items-center justify-center rounded-full bg-amber-500/20 px-1.5 text-[10px] font-black leading-none text-amber-700 dark:bg-amber-400/20 dark:text-amber-300">{(action as any).badge}</span>
-              )}
               {!(action as any).badge && (action as any).nuevos > 0 && (
                 <span className="absolute right-2 top-2 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-emerald-500/20 px-1 text-[10px] font-black leading-none text-emerald-700 dark:bg-emerald-400/20 dark:text-emerald-300">
                   {(action as any).nuevos > 9 ? "9+" : (action as any).nuevos}

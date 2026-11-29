@@ -287,13 +287,18 @@ export default function Campania({ onNavigate }: { onNavigate: (view: ViewType) 
               <div key={i} className={`${caja} ${errores.length > 0 ? "border-red-300 dark:border-red-900/60" : ""}`}>
                 <div className="flex items-center justify-between gap-2">
                   <p className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">{tramos.length > 1 ? `Tramo ${i + 1}` : "Tus vacaciones"}</p>
+                  {/* Editar y borrar, sólo con fechas elegidas (28/11/2026, pedido del usuario); un tramo agregado y vacío se puede borrar igual. */}
                   <div className="flex items-center gap-1">
+                    {t.desde && (
                     <button type="button" onClick={() => setCalendario({ tramo: i, modo: "start" })} className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 active:bg-slate-100 dark:active:bg-slate-800" aria-label={`Editar ${tramos.length > 1 ? `tramo ${i + 1}` : "las fechas"}`}>
                       <FontAwesomeIcon icon={faPen} className="h-3.5 w-3.5" />
                     </button>
+                    )}
+                    {(t.desde || tramos.length > 1) && (
                     <button type="button" onClick={() => borrarTramo(i)} className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 active:bg-slate-100 dark:active:bg-slate-800" aria-label={`Borrar ${tramos.length > 1 ? `tramo ${i + 1}` : "las fechas"}`}>
                       <FontAwesomeIcon icon={faTrash} className="h-3.5 w-3.5" />
                     </button>
+                    )}
                   </div>
                 </div>
                 {texto ? (
@@ -302,7 +307,7 @@ export default function Campania({ onNavigate }: { onNavigate: (view: ViewType) 
                     <p className="text-xs text-slate-500 dark:text-slate-400">{textoDeRegreso(t.hasta)}</p>
                   </>
                 ) : (
-                  <button type="button" onClick={() => setCalendario({ tramo: i, modo: "start" })} className="mt-2 flex w-full items-center justify-center gap-2 rounded-lg border border-dashed border-primary/50 py-2.5 text-sm font-semibold text-primary active:bg-primary/10">
+                  <button type="button" onClick={() => setCalendario({ tramo: i, modo: "start" })} className="mt-2 flex w-full items-center justify-center gap-2 rounded-lg bg-primary py-2.5 text-sm font-semibold text-white shadow-sm active:scale-[0.99]">
                     <FontAwesomeIcon icon={faCalendarAlt} />
                     {t.desde ? `Desde el ${fechaCorta(t.desde)}: elegí hasta cuándo` : "Elegí las fechas"}
                   </button>
@@ -324,11 +329,10 @@ export default function Campania({ onNavigate }: { onNavigate: (view: ViewType) 
             </button>
           )}
 
-          {/* El botón fijo abajo, con el motivo en una línea neutra mientras no se pueda. */}
+          {/* El botón fijo abajo: azul, apagado mientras no se pueda (28/11/2026: sin la línea del motivo, que queda en el title). */}
           <div className="fixed bottom-20 left-1/2 z-10 w-full -translate-x-1/2 px-4 xl:w-1/2">
             <div className="rounded-xl border bg-white p-3 shadow-lg dark:border-slate-700 dark:bg-slate-900">
-              <p className="mb-2 text-center text-xs text-slate-500 dark:text-slate-400">{motivo ?? "Todo repartido: podés enviar tu propuesta."}</p>
-              <button type="button" disabled={!!motivo || enviando} onClick={proponer} className={botonPrimario}>
+              <button type="button" disabled={!!motivo || enviando} onClick={proponer} title={motivo ?? undefined} className={botonPrimario}>
                 <FontAwesomeIcon icon={enviando ? faClock : faCheck} />
                 {enviando ? "Enviando..." : "Enviar propuesta"}
               </button>
