@@ -4,6 +4,8 @@ import { Project } from "../../models/Project.js";
 import { User } from "../../models/User.js";
 import { Area } from "../../models/Area.js";
 import { Shift } from "../../models/Shift.js";
+import { Info } from "../../models/Info.js";
+import { etiquetaDeTurno } from "../../compartido/etiquetaTurno.js";
 import { claveAreaTurno, idDe, sedeEnArea, sedePrincipalDe } from "../../compartido/areaTurno.js";
 import { condicionVigenteExpr, fechaISOExpr } from "../../utils/contratosQueRigen.js";
 import { hoyArgentina } from "../../utils/contratoVigencia.js";
@@ -14,7 +16,11 @@ import { nombreDePersona } from "../novedadesNotificaciones.js";
 export interface EquipoDeLaPersona {
   proyecto: string;
   area: string;
+  /** La sede de la fila del área («La corte»), o "" si es la fila sin sede (la principal). */
+  sede: string;
   turno: string;
+  /** «06:00 - 12:00», o "" si el turno no tiene horario. */
+  horario: string;
   supervisores: string[];
   coordinador: string;
 }
@@ -119,27 +125,33 @@ export async function equipoDeLasPersonas(tid: Types.ObjectId, userIds: string[]
       return { yo, p, asignaciones: ((fila?.areaShiftAssignments || []) as any[]).filter((a) => idDe(a?.areaId)) };
     })
     .filter(Boolean) as { yo: string; p: any; asignaciones: any[] }[];
-  const [areas, turnos] = await Promise.all([
+  const sedeDeLaFila = (p: any, a: any) => sedeEnArea(p.areasConfig || [], idDe(a.areaId), a.sedeId, sedePrincipalDe(p.metadata));
+  const idsSedes = [...new Set(filas.flatMap((f) => f.asignaciones.map((a) => sedeDeLaFila(f.p, a)).filter((x): x is number => typeof x === "number")))];
+  const [areas, turnos, sedes] = await Promise.all([
     Area.find({ _id: { $in: valido(filas.flatMap((f) => f.asignaciones.map((a) => idDe(a.areaId)))) } }).select("name").lean(),
-    Shift.find({ _id: { $in: valido(filas.flatMap((f) => f.asignaciones.flatMap((a) => (a.shiftIds || []).map(idDe)))) } }).select("name").lean(),
+    Shift.find({ _id: { $in: valido(filas.flatMap((f) => f.asignaciones.flatMap((a) => (a.shiftIds || []).map(idDe)))) } }).select("name startTime endTime").lean(),
+    idsSedes.length ? Info.find({ type: "sede", "data.id": { $in: idsSedes } }).select("name data.id data.nombre").lean() : [],
   ]);
   const nombreArea = new Map((areas as any[]).map((a) => [String(a._id), String(a.name || "")]));
-  const nombreTurno = new Map((turnos as any[]).map((t) => [String(t._id), String(t.name || "")]));
+  const turnoPorId = new Map((turnos as any[]).map((t) => [String(t._id), { nombre: etiquetaDeTurno(String(t.name || "")), horario: t.startTime && t.endTime ? `${t.startTime} - ${t.endTime}` : "" }]));
+  // El nombre de la sede como en el equipo del proyecto (el de la lista de sedes).
+  const nombreSede = new Map((sedes as any[]).map((x) => [Number(x.data?.id), String(x.name || x.data?.nombre || "")]));
 
   for (const { yo, p, asignaciones } of filas) {
     const coordinador = coordinadorDeFrame.get(Number(p?.metadata?.responsableId)) || "";
-    const sedePrincipal = sedePrincipalDe(p.metadata);
     const lista = out.get(yo) || [];
-    if (asignaciones.length === 0) lista.push({ proyecto: String(p.name || ""), area: "", turno: "", supervisores: [], coordinador });
+    if (asignaciones.length === 0) lista.push({ proyecto: String(p.name || ""), area: "", sede: "", turno: "", horario: "", supervisores: [], coordinador });
     for (const a of asignaciones) {
       const areaId = idDe(a.areaId);
-      const sede = sedeEnArea(p.areasConfig || [], areaId, a.sedeId, sedePrincipal);
+      const sede = sedeDeLaFila(p, a);
       const turnosDeLaFila: unknown[] = (a.shiftIds || []).length ? a.shiftIds : [null];
       for (const t of turnosDeLaFila) {
         const shiftId = t == null ? "" : idDe(t);
         const clave = shiftId && sede !== undefined ? claveAreaTurno({ areaId, shiftId, sedeId: sede }) : null;
         const sups = clave ? [...new Set(((p.coordinatorAssignments || []) as any[]).filter((x) => x?.userId && claveAreaTurno(x) === clave).map((x) => nombreDeUsuario.get(idDe(x.userId)) || "").filter(Boolean))] : [];
-        lista.push({ proyecto: String(p.name || ""), area: nombreArea.get(areaId) || "", turno: (shiftId && nombreTurno.get(shiftId)) || "", supervisores: sups.sort((x, y) => x.localeCompare(y, "es")), coordinador });
+        const turno = shiftId ? turnoPorId.get(shiftId) : undefined;
+        const nombreDeSede = typeof sede === "number" ? nombreSede.get(sede) || `Sede ${sede}` : "";
+        lista.push({ proyecto: String(p.name || ""), area: nombreArea.get(areaId) || "", sede: nombreDeSede, turno: turno?.nombre || "", horario: turno?.horario || "", supervisores: sups.sort((x, y) => x.localeCompare(y, "es")), coordinador });
       }
     }
     out.set(yo, lista);

@@ -3,7 +3,11 @@ import { Types } from "mongoose";
 export interface EquipoDeLaPersona {
     proyecto: string;
     area: string;
+    /** La sede de la fila del área («La corte»), o "" si es la fila sin sede (la principal). */
+    sede: string;
     turno: string;
+    /** «06:00 - 12:00», o "" si el turno no tiene horario. */
+    horario: string;
     supervisores: string[];
     coordinador: string;
 }
