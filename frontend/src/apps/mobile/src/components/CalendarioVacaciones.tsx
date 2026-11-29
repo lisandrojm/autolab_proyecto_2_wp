@@ -434,7 +434,7 @@ export default function CalendarioVacaciones({ modo, setModo, desde, hasta, onCa
             </div>
             <div className="h-8 w-px bg-slate-200 dark:bg-slate-700 mx-2"></div>
             <div className="flex flex-col items-center w-full">
-              <span className="text-[10px] uppercase text-slate-500 font-bold tracking-wider">Seleccionados {diasCorridos ? '(Corr.)' : '(Háb.)'}</span>
+              <span className="text-[10px] uppercase text-slate-500 font-bold tracking-wider">Seleccionados</span>
               <span className={`text-lg font-bold ${!desde || !hasta ? 'text-slate-400' : seleccionados > disponibles ? 'text-red-500' : 'text-slate-900 dark:text-white'}`}>{seleccionados}</span>
             </div>
             {minimoEfectivo > 0 && (
