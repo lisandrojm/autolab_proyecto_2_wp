@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faCalendarAlt, faCheck, faChevronRight, faCircleCheck, faCircleInfo, faClock, faFilePdf, faHourglassHalf, faPen, faPlus, faTrash, faTriangleExclamation, faUmbrellaBeach } from "@fortawesome/free-solid-svg-icons";
+import { faBell, faCalendarAlt, faCheck, faChevronRight, faCircleCheck, faCircleInfo, faClock, faFilePdf, faHourglassHalf, faPen, faPlus, faTrash, faTriangleExclamation, faUmbrellaBeach } from "@fortawesome/free-solid-svg-icons";
 import { LoadingSpinner } from "../../../../components/ui/LoadingSpinner";
 import { campaniasVacacionesAPI, errorDeCampania, type MiInvitacion, type Tramo } from "../../../../api/campaniasVacaciones";
 import { fechaCorta } from "@compartido/planVacaciones/fechas";
@@ -215,7 +215,16 @@ export default function Campania({ onNavigate }: { onNavigate: (view: ViewType) 
 
   return (
     <div className={`flex-1 ${paso === "B" ? "pb-44" : "pb-24"}`}>
-      <SectionHeader icon={faUmbrellaBeach} titulo="Vacaciones" subtitulo={encabezado(pantalla)} onBack={() => (paso === "B" ? setEligiendo(false) : onNavigate("home"))} info={INFO} />
+      <SectionHeader icon={faUmbrellaBeach} titulo="Vacaciones" onBack={() => (paso === "B" ? setEligiendo(false) : onNavigate("home"))} info={INFO} />
+      {/*
+        «VACACIONES 2026/27 · 21 DÍAS · ELEGÍ HASTA EL 18/12» (28/11/2026, pedido del usuario): no va como subtítulo
+        del encabezado (se cortaba) sino como aviso con campanita, del color de las notificaciones (el de
+        «novedades de contratación»).
+      */}
+      <div className="mx-4 mt-4 flex items-center gap-2 rounded-xl border border-orange-300 bg-orange-50 px-3 py-2.5 text-xs font-bold text-orange-700 dark:border-orange-900 dark:bg-orange-950/30 dark:text-orange-300">
+        <FontAwesomeIcon icon={faBell} className="h-3.5 w-3.5 shrink-0" />
+        <span>{encabezado(pantalla)}</span>
+      </div>
 
       {/* ───────── A: invitada ───────── */}
       {paso === "A" && (
@@ -285,10 +294,21 @@ export default function Campania({ onNavigate }: { onNavigate: (view: ViewType) 
           {tramos.map((t, i) => {
             const texto = textoDelTramo(t, diasCorridos);
             const errores = erroresDelTramoEnPantalla(erroresDeLaPropuesta, indicesCompletos, i);
+            /*
+              SIN LA CAJA «TUS VACACIONES» (28/11/2026, pedido del usuario: redundante). Con un solo tramo y nada elegido
+              va sólo el botón; con fechas, la caja sin título (con varios tramos, «Tramo N» sigue).
+            */
+            if (tramos.length === 1 && !t.desde)
+              return (
+                <button key={i} type="button" onClick={() => setCalendario({ tramo: i, modo: "start" })} className={botonPrimario}>
+                  <FontAwesomeIcon icon={faCalendarAlt} />
+                  Elegí las fechas
+                </button>
+              );
             return (
               <div key={i} className={`${caja} ${errores.length > 0 ? "border-red-300 dark:border-red-900/60" : ""}`}>
                 <div className="flex items-center justify-between gap-2">
-                  <p className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">{tramos.length > 1 ? `Tramo ${i + 1}` : "Tus vacaciones"}</p>
+                  <p className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">{tramos.length > 1 ? `Tramo ${i + 1}` : ""}</p>
                   {/* Editar y borrar, sólo con fechas elegidas (28/11/2026, pedido del usuario); un tramo agregado y vacío se puede borrar igual. */}
                   <div className="flex items-center gap-1">
                     {t.desde && (
