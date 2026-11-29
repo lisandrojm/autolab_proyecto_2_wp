@@ -43,13 +43,13 @@ interface HomeProps {
 
 /**
  * EL GLOBO DE «VACACIONES» CON LA CAMPAÑA EN CURSO (28/11/2026, pedido del usuario): la tarjeta dice sólo
- * «Vacaciones», sin renglón debajo, y el globo ámbar de la esquina avisa lo que hay que hacer: «Pedir 21 d»
+ * «Vacaciones», sin renglón debajo, y el globo ámbar de la esquina avisa lo que hay que hacer: «21 d» (sin «Pedir», pedido del 28/11/2026)
  * mientras puede pedirlas (con sus días de vacaciones), «Acusar» si llegó el aviso y falta el acuse. En los
  * demás casos no hay nada pendiente de la persona y queda el globo verde con sus días (`contador`).
  */
 function badgeDeCampania(c: MiInvitacion): string | undefined {
   const inv = c.invitacion;
-  if (c.puedeProponer) return c.diasDisponibles > 0 ? `Pedir ${c.diasDisponibles} d` : "Pedir";
+  if (c.puedeProponer) return c.diasDisponibles > 0 ? `${c.diasDisponibles} d` : "Pedir";
   if (OTORGADOS.includes(inv.estado) && !inv.acuseOtorgamientoAt) return "Acusar";
   return undefined;
 }
