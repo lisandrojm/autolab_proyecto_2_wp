@@ -293,33 +293,65 @@ const tipoDe = (f: any): string | null => f.antiguedad?.contratoVigenteComputo?.
  * comparten el mismo cálculo. `{ userId: { id, nombre, empresa } | null }`.
  */
 const CACHE_TIPOS_MS = 10 * 60 * 1000;
-const cacheTipos = new Map<string, { at: number; datos: Promise<Record<string, { id: string; nombre: string; empresa: string } | null>> }>();
+/**
+ * DE QUÉ SE COMPONEN SUS DÍAS, HOY (29/11/2026, pedido del usuario): los de ley y de qué empresa, los Días Extra de la
+ * persona, el beneficio y el arrastre; lo tomado y lo pendiente; y si el saldo tiene un ajuste manual. Sale del mismo
+ * saldo que el tipo de contrato, así que viaja con él.
+ */
+export interface ComposicionDeDias {
+  ley: number;
+  empresa: string;
+  extra: number;
+  beneficio: number;
+  arrastre: number;
+  total: number;
+  tomados: number;
+  pendientes: number;
+  disponibles: number;
+  ajusteManual: boolean;
+}
+type TiposYDias = { tipos: Record<string, { id: string; nombre: string; empresa: string } | null>; dias: Record<string, ComposicionDeDias> };
+const cacheTipos = new Map<string, { at: number; datos: Promise<TiposYDias> }>();
 export async function tiposDeContratoDeLaCampania(tid: Types.ObjectId, id: string, refrescar = false) {
   const c = await cargarCampania(tid, id);
   const clave = `${String(tid)}:${String(c._id)}`;
   const previo = cacheTipos.get(clave);
-  if (previo && !refrescar && Date.now() - previo.at < CACHE_TIPOS_MS) return { tipos: await previo.datos };
-  const datos = (async () => {
+  if (previo && !refrescar && Date.now() - previo.at < CACHE_TIPOS_MS) return previo.datos;
+  const datos = (async (): Promise<TiposYDias> => {
     const invitaciones = await InvitacionVacaciones.find({ tenantId: tid, campaniaId: c._id }).select("userId").lean();
-    const mapa = await tiposDeContratoDe(tid, c.anio, invitaciones.map((i) => String(i.userId)));
-    return Object.fromEntries(mapa);
+    const { tipos, dias } = await tiposDeContratoDe(tid, c.anio, invitaciones.map((i) => String(i.userId)));
+    return { tipos: Object.fromEntries(tipos), dias: Object.fromEntries(dias) };
   })();
   cacheTipos.set(clave, { at: Date.now(), datos });
   // Si falla, no queda en la caché un error.
   datos.catch(() => cacheTipos.delete(clave));
-  return { tipos: await datos };
+  return datos;
 }
 
-async function tiposDeContratoDe(tid: Types.ObjectId, anio: number, userIds: string[]): Promise<Map<string, { id: string; nombre: string; empresa: string } | null>> {
+async function tiposDeContratoDe(tid: Types.ObjectId, anio: number, userIds: string[]): Promise<{ tipos: Map<string, { id: string; nombre: string; empresa: string } | null>; dias: Map<string, ComposicionDeDias> }> {
   const out = new Map<string, { id: string; nombre: string; empresa: string } | null>();
-  if (userIds.length === 0) return out;
+  const dias = new Map<string, ComposicionDeDias>();
+  if (userIds.length === 0) return { tipos: out, dias };
   const [saldos, cat] = await Promise.all([saldosDeVacaciones(String(tid), tid, anio, { userIds }), cargarCatalogoDeTipos()]);
   const nombre = new Map(cat.tipos.map((t) => [String(t._id), t.name]));
   for (const f of saldos as any[]) {
     const ct = f.antiguedad?.contratoVigenteComputo;
     out.set(String(f.userId), ct?.tipoContratoId ? { id: ct.tipoContratoId, nombre: nombre.get(ct.tipoContratoId) || ct.nombre || "", empresa: ct.empresa || "" } : null);
+    const k = f.composicion || {};
+    dias.set(String(f.userId), {
+      ley: Number(k.ley) || 0,
+      empresa: String(k.empresa || ""),
+      extra: Number(k.extra) || 0,
+      beneficio: Number(k.beneficio) || 0,
+      arrastre: Number(k.arrastre) || 0,
+      total: Number(f.display?.totalAnnual) || 0,
+      tomados: Number(f.display?.taken) || 0,
+      pendientes: Number(f.display?.pending) || 0,
+      disponibles: Number(f.display?.available) || 0,
+      ajusteManual: !!f.override,
+    });
   }
-  return out;
+  return { tipos: out, dias };
 }
 
 /**

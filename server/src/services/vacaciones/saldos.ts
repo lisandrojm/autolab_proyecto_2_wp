@@ -606,6 +606,18 @@ export async function saldosDeVacaciones(tenantId: any, tenantObjectId: any, sel
       // Días extra: beneficio de la compañía por encima de los que fija la LCT. Ya está sumado en
       // `calculated.totalAnnual`, pero se devuelve aparte para poder verlo y editarlo en la grilla.
       extraVacationDays: extraDays,
+      /*
+        DE QUÉ SE COMPONE EL TOTAL ANUAL (29/11/2026, pedido del usuario: «ver cómo se componen esos días»): los de ley
+        (de la empresa de cómputo), los Días Extra de la persona, el beneficio global y el arrastre (si está habilitado).
+        Suman `calculated.totalAnnual`; si hay un ajuste manual (`override`), `display` puede no coincidir.
+      */
+      composicion: {
+        ley: lawDays,
+        empresa: empresaComputo?.nombre || "",
+        extra: extraDays,
+        beneficio: globalBenefitDays,
+        arrastre: isArrastreEnabled ? carryOverDays : 0,
+      },
       calculated: {
         totalAnnual: calculatedTotalAnnual,
         taken: calculatedTaken,
