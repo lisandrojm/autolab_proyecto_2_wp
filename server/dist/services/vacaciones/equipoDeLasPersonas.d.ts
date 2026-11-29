@@ -3,8 +3,13 @@ import { Types } from "mongoose";
 export interface EquipoDeLaPersona {
     proyecto: string;
     area: string;
-    /** La sede de la fila del área («La corte»), o "" si es la fila sin sede (la principal). */
+    /**
+     * La sede de la fila del área («La corte»), como en el equipo del proyecto: la fila sin sede se nombra con la sede
+     * principal del proyecto. "" si no hay sede que nombrar.
+     */
     sede: string;
+    /** El área tiene varias sedes y la persona no está en ninguna (en el equipo: «falta sede»). */
+    faltaSede?: boolean;
     turno: string;
     /** «06:00 - 12:00», o "" si el turno no tiene horario. */
     horario: string;

@@ -6,7 +6,7 @@ import { Area } from "../../models/Area.js";
 import { Shift } from "../../models/Shift.js";
 import { Info } from "../../models/Info.js";
 import { etiquetaDeTurno } from "../../compartido/etiquetaTurno.js";
-import { claveAreaTurno, idDe, sedeEnArea, sedePrincipalDe } from "../../compartido/areaTurno.js";
+import { claveAreaTurno, idDe, sedeDe, sedeEnArea, sedePrincipalDe } from "../../compartido/areaTurno.js";
 import { condicionVigenteExpr, fechaISOExpr } from "../../utils/contratosQueRigen.js";
 import { hoyArgentina } from "../../utils/contratoVigencia.js";
 import { filaSegunContratos } from "../equipoSegunContratos.js";
@@ -16,8 +16,13 @@ import { nombreDePersona } from "../novedadesNotificaciones.js";
 export interface EquipoDeLaPersona {
   proyecto: string;
   area: string;
-  /** La sede de la fila del área («La corte»), o "" si es la fila sin sede (la principal). */
+  /**
+   * La sede de la fila del área («La corte»), como en el equipo del proyecto: la fila sin sede se nombra con la sede
+   * principal del proyecto. "" si no hay sede que nombrar.
+   */
   sede: string;
+  /** El área tiene varias sedes y la persona no está en ninguna (en el equipo: «falta sede»). */
+  faltaSede?: boolean;
   turno: string;
   /** «06:00 - 12:00», o "" si el turno no tiene horario. */
   horario: string;
@@ -126,7 +131,15 @@ export async function equipoDeLasPersonas(tid: Types.ObjectId, userIds: string[]
     })
     .filter(Boolean) as { yo: string; p: any; asignaciones: any[] }[];
   const sedeDeLaFila = (p: any, a: any) => sedeEnArea(p.areasConfig || [], idDe(a.areaId), a.sedeId, sedePrincipalDe(p.metadata));
-  const idsSedes = [...new Set(filas.flatMap((f) => f.asignaciones.map((a) => sedeDeLaFila(f.p, a)).filter((x): x is number => typeof x === "number")))];
+  /*
+    LA SEDE QUE SE NOMBRA, como la columna del equipo del proyecto (`ProjectTeamPage`, 12/11/2026): la de la fila; la
+    fila sin sede es la de la sede PRINCIPAL y se nombra también («Técnica · La corte»). Sin fila (falta elegir), nada.
+  */
+  const sedeANombrar = (p: any, a: any): number | null => {
+    const fila = sedeDeLaFila(p, a);
+    return fila === undefined ? null : (fila ?? sedeDe(a.sedeId) ?? sedePrincipalDe(p.metadata) ?? null);
+  };
+  const idsSedes = [...new Set(filas.flatMap((f) => f.asignaciones.map((a) => sedeANombrar(f.p, a)).filter((x): x is number => typeof x === "number")))];
   const [areas, turnos, sedes] = await Promise.all([
     Area.find({ _id: { $in: valido(filas.flatMap((f) => f.asignaciones.map((a) => idDe(a.areaId)))) } }).select("name").lean(),
     Shift.find({ _id: { $in: valido(filas.flatMap((f) => f.asignaciones.flatMap((a) => (a.shiftIds || []).map(idDe)))) } }).select("name startTime endTime").lean(),
@@ -150,8 +163,9 @@ export async function equipoDeLasPersonas(tid: Types.ObjectId, userIds: string[]
         const clave = shiftId && sede !== undefined ? claveAreaTurno({ areaId, shiftId, sedeId: sede }) : null;
         const sups = clave ? [...new Set(((p.coordinatorAssignments || []) as any[]).filter((x) => x?.userId && claveAreaTurno(x) === clave).map((x) => nombreDeUsuario.get(idDe(x.userId)) || "").filter(Boolean))] : [];
         const turno = shiftId ? turnoPorId.get(shiftId) : undefined;
-        const nombreDeSede = typeof sede === "number" ? nombreSede.get(sede) || `Sede ${sede}` : "";
-        lista.push({ proyecto: String(p.name || ""), area: nombreArea.get(areaId) || "", sede: nombreDeSede, turno: turno?.nombre || "", horario: turno?.horario || "", supervisores: sups.sort((x, y) => x.localeCompare(y, "es")), coordinador });
+        const aNombrar = sedeANombrar(p, a);
+        const nombreDeSede = aNombrar ? nombreSede.get(aNombrar) || `Sede ${aNombrar}` : "";
+        lista.push({ proyecto: String(p.name || ""), area: nombreArea.get(areaId) || "", sede: nombreDeSede, ...(sede === undefined ? { faltaSede: true } : {}), turno: turno?.nombre || "", horario: turno?.horario || "", supervisores: sups.sort((x, y) => x.localeCompare(y, "es")), coordinador });
       }
     }
     out.set(yo, lista);

@@ -6,7 +6,7 @@ import { Area } from "../../models/Area.js";
 import { Shift } from "../../models/Shift.js";
 import { Info } from "../../models/Info.js";
 import { etiquetaDeTurno } from "../../compartido/etiquetaTurno.js";
-import { claveAreaTurno, idDe, sedeEnArea, sedePrincipalDe } from "../../compartido/areaTurno.js";
+import { claveAreaTurno, idDe, sedeDe, sedeEnArea, sedePrincipalDe } from "../../compartido/areaTurno.js";
 import { condicionVigenteExpr, fechaISOExpr } from "../../utils/contratosQueRigen.js";
 import { hoyArgentina } from "../../utils/contratoVigencia.js";
 import { filaSegunContratos } from "../equipoSegunContratos.js";
@@ -111,7 +111,15 @@ export async function equipoDeLasPersonas(tid, userIds, hoy = hoyArgentina()) {
     })
         .filter(Boolean);
     const sedeDeLaFila = (p, a) => sedeEnArea(p.areasConfig || [], idDe(a.areaId), a.sedeId, sedePrincipalDe(p.metadata));
-    const idsSedes = [...new Set(filas.flatMap((f) => f.asignaciones.map((a) => sedeDeLaFila(f.p, a)).filter((x) => typeof x === "number")))];
+    /*
+      LA SEDE QUE SE NOMBRA, como la columna del equipo del proyecto (`ProjectTeamPage`, 12/11/2026): la de la fila; la
+      fila sin sede es la de la sede PRINCIPAL y se nombra también («Técnica · La corte»). Sin fila (falta elegir), nada.
+    */
+    const sedeANombrar = (p, a) => {
+        const fila = sedeDeLaFila(p, a);
+        return fila === undefined ? null : (fila ?? sedeDe(a.sedeId) ?? sedePrincipalDe(p.metadata) ?? null);
+    };
+    const idsSedes = [...new Set(filas.flatMap((f) => f.asignaciones.map((a) => sedeANombrar(f.p, a)).filter((x) => typeof x === "number")))];
     const [areas, turnos, sedes] = await Promise.all([
         Area.find({ _id: { $in: valido(filas.flatMap((f) => f.asignaciones.map((a) => idDe(a.areaId)))) } }).select("name").lean(),
         Shift.find({ _id: { $in: valido(filas.flatMap((f) => f.asignaciones.flatMap((a) => (a.shiftIds || []).map(idDe)))) } }).select("name startTime endTime").lean(),
@@ -135,8 +143,9 @@ export async function equipoDeLasPersonas(tid, userIds, hoy = hoyArgentina()) {
                 const clave = shiftId && sede !== undefined ? claveAreaTurno({ areaId, shiftId, sedeId: sede }) : null;
                 const sups = clave ? [...new Set((p.coordinatorAssignments || []).filter((x) => x?.userId && claveAreaTurno(x) === clave).map((x) => nombreDeUsuario.get(idDe(x.userId)) || "").filter(Boolean))] : [];
                 const turno = shiftId ? turnoPorId.get(shiftId) : undefined;
-                const nombreDeSede = typeof sede === "number" ? nombreSede.get(sede) || `Sede ${sede}` : "";
-                lista.push({ proyecto: String(p.name || ""), area: nombreArea.get(areaId) || "", sede: nombreDeSede, turno: turno?.nombre || "", horario: turno?.horario || "", supervisores: sups.sort((x, y) => x.localeCompare(y, "es")), coordinador });
+                const aNombrar = sedeANombrar(p, a);
+                const nombreDeSede = aNombrar ? nombreSede.get(aNombrar) || `Sede ${aNombrar}` : "";
+                lista.push({ proyecto: String(p.name || ""), area: nombreArea.get(areaId) || "", sede: nombreDeSede, ...(sede === undefined ? { faltaSede: true } : {}), turno: turno?.nombre || "", horario: turno?.horario || "", supervisores: sups.sort((x, y) => x.localeCompare(y, "es")), coordinador });
             }
         }
         out.set(yo, lista);
