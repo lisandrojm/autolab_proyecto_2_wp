@@ -114,7 +114,11 @@ export interface Invitacion {
 export interface EquipoDeLaPersona {
   proyecto: string;
   area: string;
+  /** La sede de la fila del área, o "" si es la principal. */
+  sede: string;
   turno: string;
+  /** «06:00 - 12:00», o "". */
+  horario: string;
   supervisores: string[];
   coordinador: string;
 }

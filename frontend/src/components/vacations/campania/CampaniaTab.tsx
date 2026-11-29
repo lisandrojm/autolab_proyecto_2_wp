@@ -392,7 +392,7 @@ const detalleDelEquipo = (i: Invitacion): string =>
     .join("\n");
 
 /*
-  ÁREA, TURNO, SUPERVISOR Y COORDINADOR (29/11/2026, pedido del usuario): una celda por columna, con lo de todos sus
+  SUPERVISOR Y COORDINADOR (29/11/2026, pedido del usuario; área y turno van juntos en `CeldaAreaTurno`): una celda por columna, con lo de todos sus
   proyectos sin repetir; el detalle por proyecto va en el globo. Llega aparte del tablero: mientras tanto, «…».
 */
 const CeldaDelEquipo: React.FC<{ i: Invitacion; campo: (e: EquipoDeLaPersona) => string[] }> = ({ i, campo }) => {
@@ -405,6 +405,44 @@ const CeldaDelEquipo: React.FC<{ i: Invitacion; campo: (e: EquipoDeLaPersona) =>
         <span key={v} className="text-sm text-gray-700 dark:text-gray-300 whitespace-nowrap">
           {v}
         </span>
+      ))}
+    </div>
+  );
+};
+
+/*
+  ÁREA Y TURNO EN UNA COLUMNA, CON BADGES (29/11/2026, pedido del usuario): como en el equipo del proyecto, el área en
+  mayúsculas con su sede en naranja y debajo cada turno con su horario («Mañana (06:00 - 12:00)»). Una persona con
+  áreas en varios proyectos lleva el nombre del proyecto arriba de cada una.
+*/
+const CeldaAreaTurno: React.FC<{ i: Invitacion }> = ({ i }) => {
+  if (i.equipo === undefined) return <span className="text-xs text-gray-400">…</span>;
+  const grupos = new Map<string, { proyecto: string; area: string; sede: string; turnos: { turno: string; horario: string }[] }>();
+  for (const e of i.equipo) {
+    if (!e.area) continue;
+    const clave = `${e.proyecto}|${e.area}|${e.sede}`;
+    const g = grupos.get(clave) || { proyecto: e.proyecto, area: e.area, sede: e.sede, turnos: [] };
+    if (e.turno && !g.turnos.some((t) => t.turno === e.turno)) g.turnos.push({ turno: e.turno, horario: e.horario });
+    grupos.set(clave, g);
+  }
+  if (!grupos.size) return <span className="text-xs text-gray-400">—</span>;
+  const variosProyectos = new Set([...grupos.values()].map((g) => g.proyecto)).size > 1;
+  return (
+    <div className="flex flex-col gap-2">
+      {[...grupos.entries()].map(([clave, g]) => (
+        <div key={clave} className="flex flex-col gap-1">
+          {variosProyectos && <span className="text-[10px] text-gray-500 dark:text-gray-400 whitespace-nowrap">{g.proyecto}</span>}
+          <span className="w-fit px-2 py-1 rounded-lg border border-blue-100 bg-blue-50 dark:border-blue-800 dark:bg-blue-900/20 text-blue-700 dark:text-blue-400 text-[10px] font-black uppercase tracking-widest whitespace-nowrap">
+            {g.area}
+            {g.sede && <span className="normal-case tracking-normal text-orange-500"> · {g.sede}</span>}
+          </span>
+          {g.turnos.map((t) => (
+            <span key={t.turno} className="w-fit inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-semibold bg-blue-50/50 text-blue-700 dark:bg-blue-950/30 dark:text-blue-400 border border-blue-100/50 dark:border-blue-900/40 whitespace-nowrap">
+              {t.turno}
+              {t.horario ? ` (${t.horario})` : ""}
+            </span>
+          ))}
+        </div>
       ))}
     </div>
   );
@@ -823,8 +861,7 @@ const TableroCampania: React.FC<{ id: string; onVolver: () => void; onCantidad?:
               <th className={th}>Días</th>
               <th className={th}>Cliente/s</th>
               <th className={th}>Proyecto/s</th>
-              <th className={th}>Área</th>
-              <th className={th}>Turno</th>
+              <th className={th}>Área / Turno</th>
               <th className={th}>Supervisor</th>
               <th className={th}>Coordinador</th>
               <th className={th}>Rol/es empresa</th>
@@ -841,7 +878,7 @@ const TableroCampania: React.FC<{ id: string; onVolver: () => void; onCantidad?:
           <tbody>
             {filas.length === 0 && (
               <tr>
-                <td colSpan={17} className="py-8 px-4 text-center text-sm text-gray-500 dark:text-gray-400">
+                <td colSpan={16} className="py-8 px-4 text-center text-sm text-gray-500 dark:text-gray-400">
                   Nadie coincide con {busqueda.trim() ? `«${busqueda.trim()}»` : "los filtros"}.
                 </td>
               </tr>
@@ -882,10 +919,7 @@ const TableroCampania: React.FC<{ id: string; onVolver: () => void; onCantidad?:
                   )}
                 </td>
                 <td className="py-3 px-4">
-                  <CeldaDelEquipo i={i} campo={AREA} />
-                </td>
-                <td className="py-3 px-4">
-                  <CeldaDelEquipo i={i} campo={TURNO} />
+                  <CeldaAreaTurno i={i} />
                 </td>
                 <td className="py-3 px-4">
                   <CeldaDelEquipo i={i} campo={SUPERVISOR} />
