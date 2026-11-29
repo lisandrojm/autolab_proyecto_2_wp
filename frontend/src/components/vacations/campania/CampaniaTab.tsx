@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faArrowLeft, faBell, faCheck, faCircleCheck, faCircleExclamation, faClockRotateLeft, faDownload, faEdit, faEye, faFilePdf, faLock, faPaperPlane, faPlus, faRotateLeft, faScaleBalanced, faSpinner, faTrash, faTriangleExclamation, faWandMagicSparkles } from "@fortawesome/free-solid-svg-icons";
-import { campaniasVacacionesAPI, errorDeCampania, type Alerta, type Campania, type CambioDeTipos, type EstadoVisible, type Invitacion, type Tablero, type VistaPreviaDeInvitacion } from "../../../api/campaniasVacaciones";
+import { campaniasVacacionesAPI, errorDeCampania, type Alerta, type Campania, type CambioDeTipos, type EquipoDeLaPersona, type EstadoVisible, type Invitacion, type Tablero, type VistaPreviaDeInvitacion } from "../../../api/campaniasVacaciones";
 import { vacationConfigAPI, type TipoContratoVacaciones } from "../../../api/vacationConfig";
 import { SelectorTiposContrato } from "./SelectorTiposContrato";
 import { SelectorDiasDeInicio } from "./SelectorDiasDeInicio";
@@ -373,6 +373,43 @@ const ModalEditarCampania: React.FC<{ campania: Campania; onCerrar: () => void; 
 const SIN_CONTRATO = "Sin contratos en WeProdu";
 const SIN_DATO = "(sin dato)";
 
+/** Las opciones de los filtros del equipo, con cuántas personas tiene cada una. */
+const delEquipoParaFiltros = (inv: Invitacion[], contar: (valores: string[]) => FilterOption[]) => {
+  const de = (campo: (e: EquipoDeLaPersona) => string[]) => contar(inv.flatMap((i) => (delEquipo(i, campo).length ? delEquipo(i, campo) : [SIN_DATO])));
+  return { areas: de(AREA), turnos: de(TURNO), supervisores: de(SUPERVISOR), coordinadores: de(COORDINADOR) };
+};
+
+/** Lo de una columna del equipo (área, turno, supervisor, coordinador), sin repetir y sin vacíos. */
+const delEquipo = (i: Invitacion, campo: (e: EquipoDeLaPersona) => string[]): string[] => [...new Set((i.equipo || []).flatMap(campo).filter(Boolean))];
+const AREA = (e: EquipoDeLaPersona) => [e.area];
+const TURNO = (e: EquipoDeLaPersona) => [e.turno];
+const SUPERVISOR = (e: EquipoDeLaPersona) => e.supervisores;
+const COORDINADOR = (e: EquipoDeLaPersona) => [e.coordinador];
+/** El detalle por proyecto, para el globo al pasar el mouse (con varios proyectos, qué va con qué). */
+const detalleDelEquipo = (i: Invitacion): string =>
+  (i.equipo || [])
+    .map((e) => [e.proyecto, [e.area, e.turno].filter(Boolean).join(" · ") || "sin área", e.supervisores.length ? `Supervisor: ${e.supervisores.join(", ")}` : "", e.coordinador ? `Coordinador: ${e.coordinador}` : ""].filter(Boolean).join(" — "))
+    .join("\n");
+
+/*
+  ÁREA, TURNO, SUPERVISOR Y COORDINADOR (29/11/2026, pedido del usuario): una celda por columna, con lo de todos sus
+  proyectos sin repetir; el detalle por proyecto va en el globo. Llega aparte del tablero: mientras tanto, «…».
+*/
+const CeldaDelEquipo: React.FC<{ i: Invitacion; campo: (e: EquipoDeLaPersona) => string[] }> = ({ i, campo }) => {
+  if (i.equipo === undefined) return <span className="text-xs text-gray-400">…</span>;
+  const valores = delEquipo(i, campo);
+  if (!valores.length) return <span className="text-xs text-gray-400">—</span>;
+  return (
+    <div className="flex flex-col gap-0.5" title={detalleDelEquipo(i)}>
+      {valores.map((v) => (
+        <span key={v} className="text-sm text-gray-700 dark:text-gray-300 whitespace-nowrap">
+          {v}
+        </span>
+      ))}
+    </div>
+  );
+};
+
 type ProyectoDeLaFila = { nombre: string; centroCosto: string; cliente: string };
 /** Los proyectos de la persona: los que manda el server (con el centro de costo) o, si no los manda, el del contrato. */
 const proyectosDeLaFila = (i: Invitacion): ProyectoDeLaFila[] =>
@@ -417,6 +454,10 @@ const TableroCampania: React.FC<{ id: string; onVolver: () => void; onCantidad?:
   const [proyectosFiltro, setProyectosFiltro] = useState<string[]>([]);
   const [clientesFiltro, setClientesFiltro] = useState<string[]>([]);
   const [rolesFiltro, setRolesFiltro] = useState<string[]>([]);
+  const [areasFiltro, setAreasFiltro] = useState<string[]>([]);
+  const [turnosFiltro, setTurnosFiltro] = useState<string[]>([]);
+  const [supervisoresFiltro, setSupervisoresFiltro] = useState<string[]>([]);
+  const [coordinadoresFiltro, setCoordinadoresFiltro] = useState<string[]>([]);
   const [acuse, setAcuse] = useState("");
   const [cuenta, setCuenta] = useState("");
   const [conAlertas, setConAlertas] = useState(false);
@@ -476,6 +517,11 @@ const TableroCampania: React.FC<{ id: string; onVolver: () => void; onCantidad?:
       .tiposDeContrato(id)
       .then((r) => setDatos((prev) => (prev ? { ...prev, invitaciones: prev.invitaciones.map((i) => ({ ...i, tipoContrato: r.tipos[String(i.userId)] ?? null })) } : prev)))
       .catch(() => undefined);
+    // Área, turno, supervisor y coordinador: también aparte. Si falla, las celdas quedan en «—».
+    campaniasVacacionesAPI
+      .equipo(id)
+      .then((r) => setDatos((prev) => (prev ? { ...prev, invitaciones: prev.invitaciones.map((i) => ({ ...i, equipo: r.equipo[String(i.userId)] ?? [] })) } : prev)))
+      .catch(() => setDatos((prev) => (prev ? { ...prev, invitaciones: prev.invitaciones.map((i) => ({ ...i, equipo: i.equipo ?? [] })) } : prev)));
   }, [id]);
   useEffect(() => {
     void cargar();
@@ -536,12 +582,14 @@ const TableroCampania: React.FC<{ id: string; onVolver: () => void; onCantidad?:
         if (proyectosFiltro.length && !(proyectosDeLaFila(i).length ? proyectosDeLaFila(i).map((p) => p.nombre) : [SIN_DATO]).some((p) => proyectosFiltro.includes(p))) return false;
         if (clientesFiltro.length && !(i.clientes?.length ? i.clientes : [SIN_DATO]).some((x) => clientesFiltro.includes(x))) return false;
         if (rolesFiltro.length && !(i.roles?.length ? i.roles : [SIN_DATO]).some((x) => rolesFiltro.includes(x))) return false;
+        const enEquipo = (filtro: string[], campo: (e: EquipoDeLaPersona) => string[]) => !filtro.length || (delEquipo(i, campo).length ? delEquipo(i, campo) : [SIN_DATO]).some((x) => filtro.includes(x));
+        if (!enEquipo(areasFiltro, AREA) || !enEquipo(turnosFiltro, TURNO) || !enEquipo(supervisoresFiltro, SUPERVISOR) || !enEquipo(coordinadoresFiltro, COORDINADOR)) return false;
         if (acuse && (acuse === "si") !== !!i.acuseInvitacionAt) return false;
         if (cuenta && i.tipoContrato !== undefined && (cuenta === "si") !== !!i.tipoContrato) return false;
         if (conAlertas && i.alertas.length === 0) return false;
         return fuzzyMatch(i.nombre, busqueda.trim());
       }),
-    [datos, participacion, estados, tiposFiltro, vigencia, empresasFiltro, proyectosFiltro, clientesFiltro, rolesFiltro, acuse, cuenta, conAlertas, busqueda],
+    [datos, participacion, estados, tiposFiltro, vigencia, empresasFiltro, proyectosFiltro, clientesFiltro, rolesFiltro, areasFiltro, turnosFiltro, supervisoresFiltro, coordinadoresFiltro, acuse, cuenta, conAlertas, busqueda],
   );
   /*
     PAGINADO (28/11/2026, pedido del usuario): de a 50 filas. Los filtros y el buscador miran SIEMPRE el total y el
@@ -550,7 +598,7 @@ const TableroCampania: React.FC<{ id: string; onVolver: () => void; onCantidad?:
   const [pagina, setPagina] = useState(1);
   useEffect(() => {
     setPagina(1);
-  }, [participacion, estados, tiposFiltro, vigencia, empresasFiltro, proyectosFiltro, clientesFiltro, rolesFiltro, acuse, cuenta, conAlertas, busqueda]);
+  }, [participacion, estados, tiposFiltro, vigencia, empresasFiltro, proyectosFiltro, clientesFiltro, rolesFiltro, areasFiltro, turnosFiltro, supervisoresFiltro, coordinadoresFiltro, acuse, cuenta, conAlertas, busqueda]);
   const paginas = Math.max(1, Math.ceil(filas.length / POR_PAGINA));
   const paginaActual = Math.min(pagina, paginas);
   const visibles = filas.slice((paginaActual - 1) * POR_PAGINA, paginaActual * POR_PAGINA);
@@ -586,6 +634,8 @@ const TableroCampania: React.FC<{ id: string; onVolver: () => void; onCantidad?:
       proyectos: contar(inv.flatMap((i) => (proyectosDeLaFila(i).length ? proyectosDeLaFila(i).map((p) => p.nombre) : [SIN_DATO]))),
       clientes: contar(inv.flatMap((i) => (i.clientes?.length ? i.clientes : [SIN_DATO]))),
       roles: contar(inv.flatMap((i) => (i.roles?.length ? i.roles : [SIN_DATO]))),
+      // Los del equipo, de quienes ya lo tienen (llega aparte del tablero).
+      ...delEquipoParaFiltros(inv.filter((i) => i.equipo !== undefined), contar),
     };
   }, [datos]);
   if (!datos) return <LoadingSpinner message="Cargando campaña..." />;
@@ -724,6 +774,10 @@ const TableroCampania: React.FC<{ id: string; onVolver: () => void; onCantidad?:
               { label: "Cliente", values: clientesFiltro, onChange: setClientesFiltro, options: opciones.clientes, placeholder: "Todos los clientes" },
               { label: "Proyecto", values: proyectosFiltro, onChange: setProyectosFiltro, options: opciones.proyectos, placeholder: "Todos los proyectos" },
               { label: "Rol empresa", values: rolesFiltro, onChange: setRolesFiltro, options: opciones.roles, placeholder: "Todos los roles" },
+              { label: "Área", values: areasFiltro, onChange: setAreasFiltro, options: opciones.areas, placeholder: "Todas las áreas" },
+              { label: "Turno", values: turnosFiltro, onChange: setTurnosFiltro, options: opciones.turnos, placeholder: "Todos los turnos" },
+              { label: "Supervisor", values: supervisoresFiltro, onChange: setSupervisoresFiltro, options: opciones.supervisores, placeholder: "Todos los supervisores" },
+              { label: "Coordinador", values: coordinadoresFiltro, onChange: setCoordinadoresFiltro, options: opciones.coordinadores, placeholder: "Todos los coordinadores" },
             ]}
             switchFilters={[{ label: "Sólo con alertas", value: conAlertas, onChange: setConAlertas }]}
           />
@@ -769,6 +823,10 @@ const TableroCampania: React.FC<{ id: string; onVolver: () => void; onCantidad?:
               <th className={th}>Días</th>
               <th className={th}>Cliente/s</th>
               <th className={th}>Proyecto/s</th>
+              <th className={th}>Área</th>
+              <th className={th}>Turno</th>
+              <th className={th}>Supervisor</th>
+              <th className={th}>Coordinador</th>
               <th className={th}>Rol/es empresa</th>
               <th className={th}>Tipo de contrato</th>
               <th className={th}>Estado</th>
@@ -783,7 +841,7 @@ const TableroCampania: React.FC<{ id: string; onVolver: () => void; onCantidad?:
           <tbody>
             {filas.length === 0 && (
               <tr>
-                <td colSpan={13} className="py-8 px-4 text-center text-sm text-gray-500 dark:text-gray-400">
+                <td colSpan={17} className="py-8 px-4 text-center text-sm text-gray-500 dark:text-gray-400">
                   Nadie coincide con {busqueda.trim() ? `«${busqueda.trim()}»` : "los filtros"}.
                 </td>
               </tr>
@@ -822,6 +880,18 @@ const TableroCampania: React.FC<{ id: string; onVolver: () => void; onCantidad?:
                   ) : (
                     <span className="text-xs text-gray-400 italic">Sin proyecto</span>
                   )}
+                </td>
+                <td className="py-3 px-4">
+                  <CeldaDelEquipo i={i} campo={AREA} />
+                </td>
+                <td className="py-3 px-4">
+                  <CeldaDelEquipo i={i} campo={TURNO} />
+                </td>
+                <td className="py-3 px-4">
+                  <CeldaDelEquipo i={i} campo={SUPERVISOR} />
+                </td>
+                <td className="py-3 px-4">
+                  <CeldaDelEquipo i={i} campo={COORDINADOR} />
                 </td>
                 {/* Los roles empresa de la ficha, con el badge de la ficha de Usuarios (24/11/2026). */}
                 <td className="py-3 px-4">

@@ -105,7 +105,18 @@ export interface Invitacion {
   clientes?: string[];
   /** Sus roles empresa (los de la ficha). */
   roles?: string[];
+  /** Área, turno, supervisor/es y coordinador en cada proyecto con contrato vigente (llega aparte del tablero). */
+  equipo?: EquipoDeLaPersona[];
   alertas: Alerta[];
+}
+
+/** Una combinación área × turno de la persona en un proyecto, con quién la supervisa y quién coordina el proyecto. */
+export interface EquipoDeLaPersona {
+  proyecto: string;
+  area: string;
+  turno: string;
+  supervisores: string[];
+  coordinador: string;
 }
 
 export interface Tablero {
@@ -146,6 +157,11 @@ class CampaniasVacacionesAPI {
   /** El tipo de contrato que cuenta para la campaña de cada invitada (aparte del tablero: es lo lento; el server lo guarda 10 min). */
   async tiposDeContrato(id: string): Promise<{ tipos: Record<string, { id: string; nombre: string; empresa: string } | null> }> {
     const { data } = await axios.get(`${BASE}/${id}/tipos-de-contrato`, { timeout: 3 * 60 * 1000 });
+    return data;
+  }
+  /** Área, turno, supervisor y coordinador de cada invitada (aparte del tablero). */
+  async equipo(id: string): Promise<{ equipo: Record<string, EquipoDeLaPersona[]> }> {
+    const { data } = await axios.get(`${BASE}/${id}/equipo`, { timeout: 2 * 60 * 1000 });
     return data;
   }
   async tablero(id: string): Promise<Tablero> {
