@@ -13,8 +13,8 @@ import { ViewType } from "../types";
 
 /**
  * «CONTRATOS» EN LA APP (29/11/2026, pedido del usuario), para todos los que usan la app:
- *  · «Solicitud de contratación»: la pantalla de siempre (pedir altas y renovar). Sólo con el permiso; sin él, la
- *    tarjeta se ve apagada.
+ *  · «Solicitud de contratación»: la pantalla de siempre (pedir altas y renovar). Sólo con el permiso; sin él
+ *    (los colaboradores) no se muestra, y como queda una sola opción se entra directo a «Mis contratos» (29/11/2026).
  *  · «Mis contratos»: todos los contratos de la persona, en todos sus proyectos, con si está vigente o no
  *    (`GET /profile/contratos`; la regla está en `compartido/misContratos.ts`).
  * Como el resto de la app, se elige con tarjetas: tocar una entra y la flecha vuelve a las tarjetas.
@@ -25,7 +25,7 @@ const INFO =
 type Parte = "menu" | "mis";
 
 export default function Contratos({ onNavigate, puedeSolicitar }: { onNavigate: (v: ViewType) => void; puedeSolicitar: boolean }) {
-  const [parte, setParte] = useState<Parte>("menu");
+  const [parte, setParte] = useState<Parte>(puedeSolicitar ? "menu" : "mis");
   const [contratos, setContratos] = useState<MiContrato[] | null>(null);
   const [error, setError] = useState(false);
 
@@ -60,13 +60,13 @@ export default function Contratos({ onNavigate, puedeSolicitar }: { onNavigate: 
 
   return (
     <div className="flex-1 pb-24">
-      <SectionHeader icon={parte === "mis" ? faFileContract : faUsers} titulo={parte === "mis" ? "Mis contratos" : "Contratos"} onBack={() => (parte === "mis" ? setParte("menu") : onNavigate("home"))} info={INFO} />
+      <SectionHeader icon={parte === "mis" && puedeSolicitar ? faFileContract : faUsers} titulo={parte === "mis" && puedeSolicitar ? "Mis contratos" : "Contratos"} onBack={() => (parte === "mis" && puedeSolicitar ? setParte("menu") : onNavigate("home"))} info={INFO} />
 
       {parte === "menu" && (
         <div className="px-4 pt-4">
           <MenuDeTarjetas
             opciones={[
-              { id: "solicitud", label: "Solicitud de contratación", icon: faUsers, disabled: !puedeSolicitar, contador: puedeSolicitar ? nuevas + porVencer : 0 },
+              { id: "solicitud", label: "Solicitud de contratación", icon: faUsers, contador: nuevas + porVencer },
               { id: "mis", label: "Mis contratos", icon: faFileContract },
             ]}
             onElegir={elegir}
