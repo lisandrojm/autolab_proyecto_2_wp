@@ -422,7 +422,7 @@ export default function Home({ onNavigate }: HomeProps) {
               <FontAwesomeIcon icon={action.icon} className={`h-4 w-4 shrink-0 ${action.disabled ? "text-slate-400 dark:text-slate-500" : "text-primary"}`} />
               {/* Con contador, el título deja libre la esquina: si no, un nombre largo le pasa por debajo. */}
               <div className="min-w-0 flex-1">
-                <h2 className={`min-w-0 break-words text-[15px] font-bold leading-tight sm:text-base text-slate-900 dark:text-slate-100 ${(action as any).badge ? "pr-8" : (action as any).nuevos > 0 || (action as any).contador > 0 ? "pr-5" : ""}`}>{action.title}</h2>
+                <h2 className={`min-w-0 break-words text-[15px] font-bold leading-tight sm:text-base text-slate-900 dark:text-slate-100 ${(action as any).badge || (action as any).nuevos > 0 || (action as any).contador > 0 ? "pr-5" : ""}`}>{action.title}</h2>
                 {/* Un renglón que dice qué hay que hacer y hasta cuándo (la campaña de goce): en ámbar cuando apura. */}
                 {(action as any).subtitulo && (
                   <p className={`mt-0.5 whitespace-pre-line text-[11px] leading-snug ${(action as any).subtitulo.urgente ? "font-semibold text-amber-700 dark:text-amber-300" : "text-slate-500 dark:text-slate-400"}`}>{(action as any).subtitulo.texto}</p>
