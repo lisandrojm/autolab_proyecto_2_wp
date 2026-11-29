@@ -261,10 +261,10 @@ export default function Home({ onNavigate }: HomeProps) {
 
   /*
     SIN NADA PENDIENTE DE LA CAMPAÑA, LA MISMA PANTALLA (29/11/2026, pedido del usuario): «Vacaciones» abre la de la
-    campaña también para quien no está invitado; ahí «Solicitar» se ve apagado y «Saldo y Solicitudes» lleva a la de
-    siempre.
+    campaña. QUIEN NO ESTÁ EN LA CAMPAÑA NO VE LA TARJETA (29/11/2026, pedido del usuario: «que ni aparezca»):
+    `campania` llega en null sin invitación (y mientras carga, así no aparece y desaparece).
   */
-  if (puede(MOBILE_VACATIONS) && !conCampania) {
+  if (puede(MOBILE_VACATIONS) && !conCampania && !!campania) {
     const vacacionesDeshabilitadas = sinContrato || profile?.vacationsEnabled === false;
     const accion = { ...vacationsAction, view: "campania" as ViewType };
     quickActions.push(vacacionesDeshabilitadas ? { ...accion, disabled: true } : accion);
