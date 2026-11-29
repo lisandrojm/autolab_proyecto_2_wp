@@ -233,7 +233,16 @@ export default function Campania({ onNavigate }: { onNavigate: (view: ViewType) 
     setCalendario({ tramo: tramos.length, modo: "start" });
   };
   // Borrar el único tramo lo deja vacío: siempre se puede borrar (pedido del 27/11/2026).
-  const borrarTramo = (i: number) => setTramos(tramos.length > 1 ? tramos.filter((_, k) => k !== i) : [TRAMO_VACIO]);
+  // Con fechas elegidas, pregunta antes de borrar (29/11/2026, pedido del usuario); un tramo agregado y vacío se va sin preguntar.
+  const borrarTramo = async (i: number) => {
+    const t = tramos[i];
+    if (t?.desde) {
+      const fechas = t.hasta ? `${fechaDeTarjeta(t.desde)} → ${fechaDeTarjeta(t.hasta)} (${contarDiasTramo(t, diasCorridos)} días)` : `desde el ${fechaDeTarjeta(t.desde)}`;
+      const r = await sweetAlert.confirm(`¿Eliminar el tramo ${numeroDelTramo(i)}?`, `Se borran las fechas elegidas: ${fechas}. Después podés elegirlas de nuevo.`, "Eliminar");
+      if (!r.isConfirmed) return;
+    }
+    setTramos((actuales) => (actuales.length > 1 ? actuales.filter((_, k) => k !== i) : [TRAMO_VACIO]));
+  };
 
   if (datos === undefined) return <LoadingSpinner message="Cargando..." />;
 
