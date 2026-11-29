@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { estadoDeMiContrato, fechaDelContrato, ordenarMisContratos, textoDiasSemana } from "./misContratos.js";
+import { estadoDeMiContrato, fechaDeSolicitud, fechaDelContrato, ordenarMisContratos, textoDiasSemana } from "./misContratos.js";
 
 const HOY = "2026-11-29";
 
@@ -22,6 +22,13 @@ test("no vigente: terminó, empieza más adelante o el estado no es VIGENTE", ()
   assert.deepEqual(estadoDeMiContrato({ estadoContrato: "VIGENTE", alta: "2026-12-01", baja: "" }, HOY), { vigente: false, detalle: "Empieza el 01/12/2026" });
   assert.equal(estadoDeMiContrato({ estadoContrato: "BORRADOR", alta: "2026-03-01", baja: "" }, HOY).vigente, false);
   assert.equal(estadoDeMiContrato({ alta: "", baja: "" }, HOY).vigente, false);
+});
+
+test("fecha de la solicitud: del ObjectId, en hora argentina", () => {
+  assert.equal(fechaDeSolicitud("6afd7b13942405da898d42e6"), "2026-11-18"); // 18/11 10:16 UTC
+  assert.equal(fechaDeSolicitud("6b009742b35b3add079d2abb"), "2026-11-20"); // 20/11 18:53 UTC
+  assert.equal(fechaDeSolicitud(null), "");
+  assert.equal(fechaDeSolicitud("no-es-un-id"), "");
 });
 
 test("días de la semana: corridos, sueltos, todos y ninguno", () => {

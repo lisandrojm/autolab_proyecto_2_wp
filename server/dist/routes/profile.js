@@ -8,7 +8,7 @@ import { requireTenant } from '../middleware/tenant.js';
 import { antiguedadArcaPorCuil } from '../services/arca/relacionesArcaStore.js';
 import { saldosDeVacaciones } from '../services/vacaciones/saldos.js';
 import { esContratoAnulado, esContratoVigente, hoyArgentina } from '../utils/contratoVigencia.js';
-import { estadoDeMiContrato, fechaDelContrato, ordenarMisContratos } from '../compartido/misContratos.js';
+import { estadoDeMiContrato, fechaDeSolicitud, fechaDelContrato, ordenarMisContratos } from '../compartido/misContratos.js';
 import { cargarCatalogoDeTipos, lectorDeTiposDeContrato, tiposSinVacacionesDe } from '../services/vacaciones/tiposDeContrato.js';
 const router = Router();
 router.use(requireTenant, authenticateToken);
@@ -355,6 +355,7 @@ router.get('/contratos', async (req, res) => {
                     jornadas: Number(c.cantidad_jornadas_laborales) > 0 ? Number(c.cantidad_jornadas_laborales) : null,
                     reemplazo: !!c.reemplazo,
                     cargado: fechaDelContrato(c.fecha_carga),
+                    solicitado: fechaDeSolicitud(c.solicitudId),
                 });
             }
         }

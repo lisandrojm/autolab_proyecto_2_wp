@@ -39,6 +39,20 @@ export interface MiContrato {
   reemplazo?: boolean;
   /** Cuándo se cargó en la plataforma (YYYY-MM-DD). */
   cargado?: string;
+  /** Cuándo se pidió (la solicitud de contratación), si salió de una (YYYY-MM-DD). */
+  solicitado?: string;
+}
+
+/**
+ * LA FECHA DE LA SOLICITUD, DE SU ID (29/11/2026, pedido del usuario: «falta la fecha de solicitud»). La solicitud
+ * es un documento que se borra al aprobarse (se funde con la persona), pero el contrato guarda su `solicitudId`, y un
+ * ObjectId lleva adentro el segundo en que se creó. Día en hora argentina (UTC−3), YYYY-MM-DD; "" si no es un id.
+ */
+export function fechaDeSolicitud(solicitudId: unknown): string {
+  const hex = String(solicitudId || "");
+  if (!/^[0-9a-f]{24}$/i.test(hex)) return "";
+  const ms = parseInt(hex.slice(0, 8), 16) * 1000 - 3 * 3600 * 1000;
+  return new Date(ms).toISOString().slice(0, 10);
 }
 
 const DIAS_CORTOS = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];

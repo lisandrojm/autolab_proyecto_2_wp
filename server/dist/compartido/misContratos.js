@@ -6,6 +6,18 @@
  * Vigente = la misma regla que `esContratoVigente` (estado VIGENTE, ya empezó y no terminó). Un contrato
  * anulado no se lista: es una lápida, no un contrato que la persona tuvo.
  */
+/**
+ * LA FECHA DE LA SOLICITUD, DE SU ID (29/11/2026, pedido del usuario: «falta la fecha de solicitud»). La solicitud
+ * es un documento que se borra al aprobarse (se funde con la persona), pero el contrato guarda su `solicitudId`, y un
+ * ObjectId lleva adentro el segundo en que se creó. Día en hora argentina (UTC−3), YYYY-MM-DD; "" si no es un id.
+ */
+export function fechaDeSolicitud(solicitudId) {
+    const hex = String(solicitudId || "");
+    if (!/^[0-9a-f]{24}$/i.test(hex))
+        return "";
+    const ms = parseInt(hex.slice(0, 8), 16) * 1000 - 3 * 3600 * 1000;
+    return new Date(ms).toISOString().slice(0, 10);
+}
 const DIAS_CORTOS = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
 /** «Lun a Sáb», «Lun, Mié y Vie» (en orden de lunes a domingo). */
 export function textoDiasSemana(dias) {
