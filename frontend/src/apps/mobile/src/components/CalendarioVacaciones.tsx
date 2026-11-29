@@ -291,29 +291,35 @@ export default function CalendarioVacaciones({ modo, setModo, desde, hasta, onCa
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
       <div className="bg-white dark:bg-slate-900 rounded-xl shadow-xl w-full max-w-sm overflow-hidden max-h-full overflow-y-auto" onClick={(e) => e.stopPropagation()}>
-        <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex justify-between items-center bg-slate-50 dark:bg-slate-800/50">
-          <div className="flex items-center gap-1">
-            <h3 className="whitespace-nowrap font-bold text-lg text-slate-900 dark:text-white capitalize">{format(viewDate, 'MMMM yyyy', { locale: es })}</h3>
-            {reglas.length > 0 && (
-              <button type="button" onClick={mostrarReglas} aria-label="Qué días se pueden elegir" className="flex h-7 w-7 items-center justify-center rounded-full text-slate-400 active:bg-slate-200 dark:active:bg-slate-700">
-                <FontAwesomeIcon icon={faCircleInfo} className="h-4 w-4" />
-              </button>
-            )}
+        {/*
+          EL ENCABEZADO EN DOS RENGLONES (29/11/2026, pedido del usuario): en uno solo, «Limpiar» quedaba pegado al borde
+          y la X se salía. Arriba el mes (con la ⓘ) y la X; abajo las flechas y «Limpiar», con su margen.
+        */}
+        <div className="space-y-2 border-b border-slate-200 bg-slate-50 p-4 dark:border-slate-800 dark:bg-slate-800/50">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-1">
+              <h3 className="whitespace-nowrap font-bold text-lg text-slate-900 dark:text-white capitalize">{format(viewDate, 'MMMM yyyy', { locale: es })}</h3>
+              {reglas.length > 0 && (
+                <button type="button" onClick={mostrarReglas} aria-label="Qué días se pueden elegir" className="flex h-7 w-7 items-center justify-center rounded-full text-slate-400 active:bg-slate-200 dark:active:bg-slate-700">
+                  <FontAwesomeIcon icon={faCircleInfo} className="h-4 w-4" />
+                </button>
+              )}
+            </div>
+            <button type="button" onClick={() => setModo(null)} aria-label="Cerrar" className="flex h-8 w-8 shrink-0 items-center justify-center rounded transition-colors hover:bg-slate-200 dark:hover:bg-slate-700">
+              <FontAwesomeIcon icon={faTimes} className="text-slate-500 dark:text-slate-400" />
+            </button>
           </div>
-          <div className="flex items-center gap-2">
-            <div className="flex items-center bg-slate-100 dark:bg-slate-800 rounded p-1">
-              <button type="button" onClick={() => setViewDate(subMonths(viewDate, 1))} className="p-2 hover:bg-slate-200 dark:hover:bg-slate-700 rounded transition-colors">
-                <FontAwesomeIcon icon={faChevronLeft} className="text-slate-600 dark:text-slate-400 w-4 h-4" />
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center rounded bg-slate-100 p-1 dark:bg-slate-800">
+              <button type="button" onClick={() => setViewDate(subMonths(viewDate, 1))} aria-label="Mes anterior" className="rounded p-2 transition-colors hover:bg-slate-200 dark:hover:bg-slate-700">
+                <FontAwesomeIcon icon={faChevronLeft} className="h-4 w-4 text-slate-600 dark:text-slate-400" />
               </button>
-              <button type="button" onClick={() => setViewDate(addMonths(viewDate, 1))} className="p-2 hover:bg-slate-200 dark:hover:bg-slate-700 rounded transition-colors">
-                <FontAwesomeIcon icon={faChevronRight} className="text-slate-600 dark:text-slate-400 w-4 h-4" />
+              <button type="button" onClick={() => setViewDate(addMonths(viewDate, 1))} aria-label="Mes siguiente" className="rounded p-2 transition-colors hover:bg-slate-200 dark:hover:bg-slate-700">
+                <FontAwesomeIcon icon={faChevronRight} className="h-4 w-4 text-slate-600 dark:text-slate-400" />
               </button>
             </div>
-            <button type="button" onClick={handleClearSelection} className="px-3 py-1.5 rounded bg-blue-50 dark:bg-blue-600 text-blue-600 dark:text-white hover:bg-blue-100 dark:hover:bg-blue-900/80 transition-colors ml-2 text-xs font-medium" title="Borrar selección">
+            <button type="button" onClick={handleClearSelection} className="rounded bg-blue-50 px-3 py-1.5 text-xs font-medium text-blue-600 transition-colors hover:bg-blue-100 dark:bg-blue-600 dark:text-white dark:hover:bg-blue-900/80" title="Borrar selección">
               Limpiar
-            </button>
-            <button type="button" onClick={() => setModo(null)} className="w-8 h-8 flex items-center justify-center rounded hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors ml-1">
-              <FontAwesomeIcon icon={faTimes} className="text-slate-500 dark:text-slate-400" />
             </button>
           </div>
         </div>
