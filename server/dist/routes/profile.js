@@ -7,7 +7,8 @@ import { authenticateToken } from '../middleware/auth.js';
 import { requireTenant } from '../middleware/tenant.js';
 import { antiguedadArcaPorCuil } from '../services/arca/relacionesArcaStore.js';
 import { saldosDeVacaciones } from '../services/vacaciones/saldos.js';
-import { esContratoVigente, hoyArgentina } from '../utils/contratoVigencia.js';
+import { esContratoAnulado, esContratoVigente, hoyArgentina } from '../utils/contratoVigencia.js';
+import { estadoDeMiContrato, fechaDelContrato, ordenarMisContratos } from '../compartido/misContratos.js';
 import { cargarCatalogoDeTipos, lectorDeTiposDeContrato, tiposSinVacacionesDe } from '../services/vacaciones/tiposDeContrato.js';
 const router = Router();
 router.use(requireTenant, authenticateToken);
@@ -296,6 +297,62 @@ router.put('/photo', async (req, res) => {
         }
         console.error('Update photo error:', error);
         res.status(500).json({ error: 'Internal server error' });
+    }
+});
+/*
+  «MIS CONTRATOS» (29/11/2026, pedido del usuario): todos los contratos de la persona logueada, en todos sus proyectos
+  del tenant —también los que ya no rigen, que `GET /profile` filtra—, con el tipo del catálogo y si está vigente.
+  La regla de vigente y el orden están en `compartido/misContratos.ts`.
+*/
+router.get('/contratos', async (req, res) => {
+    try {
+        const user = await User.findById(req.user.userId)
+            .select('metadata.projects')
+            .populate({
+            path: 'metadata.projects',
+            populate: [
+                { path: 'projectId', select: 'name clientId tenantId', populate: { path: 'clientId', select: 'name' } },
+                { path: 'contracts.areaId', select: 'name' },
+                { path: 'contracts.empresaContratoId', select: 'razonSocial' },
+            ],
+        })
+            .lean();
+        const hoy = hoyArgentina();
+        const cat = await cargarCatalogoDeTipos();
+        const tipoDe = await lectorDeTiposDeContrato(cat);
+        const nombreDelTipo = new Map(cat.tipos.map((t) => [t._id, t.name]));
+        const tenant = String(req.tenantObjectId || '');
+        const contratos = [];
+        for (const up of (user?.metadata?.projects || [])) {
+            if (!up || typeof up !== 'object' || !up.projectId)
+                continue;
+            if (up.projectId.tenantId && tenant && String(up.projectId.tenantId) !== tenant)
+                continue;
+            for (const c of (Array.isArray(up.contracts) ? up.contracts : [])) {
+                if (!c || esContratoAnulado(c))
+                    continue;
+                const alta = fechaDelContrato(c.fecha_alta_contrato);
+                const baja = fechaDelContrato(c.fecha_baja_contrato);
+                const idTipo = tipoDe(c);
+                contratos.push({
+                    id: String(c._id || `${up._id}-${alta}`),
+                    proyecto: String(up.nombre_proyecto || up.projectId.name || ''),
+                    cliente: String(up.nombre_cliente || up.projectId.clientId?.name || ''),
+                    tipo: String((idTipo && nombreDelTipo.get(idTipo)) || c.nombre_contrato || ''),
+                    empresa: String(c.empresaContratoId?.razonSocial || ''),
+                    rol: String(c.nombre_rol_frame || up.nombre_rol_frame || ''),
+                    area: String(c.nombre_area || c.areaId?.name || ''),
+                    alta,
+                    baja,
+                    ...estadoDeMiContrato({ estadoContrato: c.estadoContrato, alta, baja }, hoy),
+                });
+            }
+        }
+        res.json({ contratos: ordenarMisContratos(contratos) });
+    }
+    catch (e) {
+        console.error('Error en /profile/contratos:', e);
+        res.status(500).json({ error: 'No se pudieron cargar tus contratos' });
     }
 });
 router.get('/stats', async (req, res) => {
