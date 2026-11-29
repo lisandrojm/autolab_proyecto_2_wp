@@ -5,7 +5,7 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
   hace que la tarjeta y la pantalla se lean como la misma cosa; con íconos elegidos aparte, entrar a
   «Contratación» llevaba a una pantalla que arriba mostraba otro dibujo.
 */
-import { faBell, faCalendar, faCircleCheck, faLink, faShoppingCart, faSignOutAlt, faUmbrellaBeach, faUsers } from "@fortawesome/free-solid-svg-icons";
+import { faArrowRight, faBell, faCalendar, faCircleCheck, faLink, faShoppingCart, faSignOutAlt, faUmbrellaBeach, faUsers } from "@fortawesome/free-solid-svg-icons";
 import { ViewType } from "../types";
 import { useAuthStore } from "../../../../stores/authStore";
 import { salirDeLaApp } from "../utils/salirDeLaApp";
@@ -21,6 +21,7 @@ import { MOBILE_ACTIVITY_COMPLIANCE, MOBILE_ACTIVITY_LOGS, MOBILE_APPROVALS, MOB
 import { vacationsAPI } from "../../../../api/vacations";
 import { campaniasVacacionesAPI, type MiInvitacion } from "../../../../api/campaniasVacaciones";
 import { OTORGADOS } from "@compartido/vacaciones/campania";
+import { fechaCorta } from "@compartido/planVacaciones/fechas";
 import { esFechaBajaVigente } from "../../../../utils/contratoVigencia";
 
 /** La notificación destacada arriba de las tarjetas, apagada hasta que vivan en la campanita. Ver el render. */
@@ -364,6 +365,25 @@ export default function Home({ onNavigate }: HomeProps) {
         </div>
       )}
 
+      {/*
+        «TENÉS 21 DÍAS PARA PEDIR TUS VACACIONES» (28/11/2026, pedido del usuario): un aviso arriba de las tarjetas,
+        como el de novedades de contratación. Está mientras la persona puede proponer (`puedeProponer`: en plazo y
+        con el turno abierto); cuando manda la propuesta deja de poder, y el aviso se va solo. Tocarlo abre la campaña.
+      */}
+      {puede(MOBILE_VACATIONS) && campania?.puedeProponer && campania.diasDisponibles > 0 && (
+        <button type="button" onClick={() => onNavigate("campania" as ViewType)} className="mx-4 mt-4 flex w-[calc(100%-2rem)] items-center justify-between gap-3 rounded-xl border border-orange-300 bg-orange-50 px-3 py-2.5 text-left active:scale-[0.99] dark:border-orange-900 dark:bg-orange-950/30">
+          <span className="flex min-w-0 items-center gap-2 text-xs font-bold text-orange-700 dark:text-orange-300">
+            <FontAwesomeIcon icon={faBell} className="h-3.5 w-3.5 shrink-0" />
+            <span>
+              Tenés {campania.diasDisponibles} {campania.diasDisponibles === 1 ? "día" : "días"} para pedir tus vacaciones{campania.campania.fechaLimite ? `, hasta el ${fechaCorta(campania.campania.fechaLimite)}` : ""}
+            </span>
+          </span>
+          <span className="flex shrink-0 items-center gap-1.5 rounded-lg border border-orange-300 px-2 py-1 text-[11px] font-bold text-orange-700 dark:border-orange-800 dark:text-orange-300">
+            Pedir <FontAwesomeIcon icon={faArrowRight} className="h-3 w-3" />
+          </span>
+        </button>
+      )}
+
       {/* GRID */}
       <div className={`grid grid-cols-2 gap-3 p-4`}>
         {acciones.map((action, index) => {
@@ -402,14 +422,7 @@ export default function Home({ onNavigate }: HomeProps) {
               <FontAwesomeIcon icon={action.icon} className={`h-4 w-4 shrink-0 ${action.disabled ? "text-slate-400 dark:text-slate-500" : "text-primary"}`} />
               {/* Con contador, el título deja libre la esquina: si no, un nombre largo le pasa por debajo. */}
               <div className="min-w-0 flex-1">
-                <h2 className={`min-w-0 break-words text-[15px] font-bold leading-tight sm:text-base text-slate-900 dark:text-slate-100 ${!(action as any).badge && ((action as any).nuevos > 0 || (action as any).contador > 0) ? "pr-5" : ""}`}>{action.title}</h2>
-                {/*
-                  EL GLOBO DE TEXTO VA DEBAJO DEL NOMBRE (28/11/2026): en la esquina, «Pedir 21 d» le comía el ancho al
-                  nombre y «Vacaciones» se partía («Vacacione / s»). Debajo no le disputa el renglón a nadie.
-                */}
-                {(action as any).badge && (
-                  <span className="mt-1 inline-flex h-[18px] items-center rounded-full bg-amber-500/20 px-1.5 text-[10px] font-black leading-none text-amber-700 dark:bg-amber-400/20 dark:text-amber-300">{(action as any).badge}</span>
-                )}
+                <h2 className={`min-w-0 break-words text-[15px] font-bold leading-tight sm:text-base text-slate-900 dark:text-slate-100 ${(action as any).badge ? "pr-8" : (action as any).nuevos > 0 || (action as any).contador > 0 ? "pr-5" : ""}`}>{action.title}</h2>
                 {/* Un renglón que dice qué hay que hacer y hasta cuándo (la campaña de goce): en ámbar cuando apura. */}
                 {(action as any).subtitulo && (
                   <p className={`mt-0.5 whitespace-pre-line text-[11px] leading-snug ${(action as any).subtitulo.urgente ? "font-semibold text-amber-700 dark:text-amber-300" : "text-slate-500 dark:text-slate-400"}`}>{(action as any).subtitulo.texto}</p>
@@ -428,6 +441,13 @@ export default function Home({ onNavigate }: HomeProps) {
                 el globo pese más que el nombre de la tarjeta; el color fuerte lo pone el texto, que
                 es lo que hay que leer.
               */}
+              {/*
+                Un texto en vez de un número, en la esquina como «9+» (28/11/2026, pedido del usuario). Con «Pedir 21 d»
+                partía «Vacaciones»; con «21 d» entra.
+              */}
+              {(action as any).badge && (
+                <span className="absolute right-2 top-2 flex h-[18px] items-center justify-center rounded-full bg-amber-500/20 px-1.5 text-[10px] font-black leading-none text-amber-700 dark:bg-amber-400/20 dark:text-amber-300">{(action as any).badge}</span>
+              )}
               {!(action as any).badge && (action as any).nuevos > 0 && (
                 <span className="absolute right-2 top-2 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-emerald-500/20 px-1 text-[10px] font-black leading-none text-emerald-700 dark:bg-emerald-400/20 dark:text-emerald-300">
                   {(action as any).nuevos > 9 ? "9+" : (action as any).nuevos}
