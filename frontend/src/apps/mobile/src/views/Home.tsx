@@ -36,7 +36,7 @@ const MOSTRAR_NOTIFICACION_DESTACADA = false;
 // «Mis equipos» no está: vive en la barra de abajo (ver `components/BottomNav`), no en una tarjeta.
 // «Aprobaciones» va después de Vacaciones: lo propio y, al lado, lo de su gente (15/11/2026).
 // «Elegí tus vacaciones» (campaña de goce, 15/11/2026) va justo antes de Vacaciones: es lo mismo, con fecha límite.
-const ORDEN_DE_TARJETAS: ViewType[] = ["user_history", "registro", "activity_logs", "orders", "campania", "vacations", "approvals"];
+const ORDEN_DE_TARJETAS: ViewType[] = ["contratos", "registro", "activity_logs", "orders", "campania", "vacations", "approvals"];
 
 interface HomeProps {
   onNavigate: (view: ViewType) => void;
@@ -197,7 +197,11 @@ export default function Home({ onNavigate }: HomeProps) {
     // gente. El nombre viejo prometía una pantalla de usuarios que esta no es.
     icon: faUsers,
     title: "Contratos",
-    view: "user_history" as ViewType,
+    /*
+      «CONTRATOS» PARA TODOS (29/11/2026, pedido del usuario): la tarjeta abre una pantalla con dos, «Solicitud de
+      contratación» (la de siempre, con el permiso) y «Mis contratos» (los de la persona). Ver `views/Contratos`.
+    */
+    view: "contratos" as ViewType,
     disabled: false,
     /*
       EL NÚMERO CUENTA TAMBIÉN LOS CONTRATOS POR VENCER.
@@ -206,7 +210,7 @@ export default function Home({ onNavigate }: HomeProps) {
       es lo mismo que pide la tarjeta: algo que espera que alguien lo resuelva. Yendo sólo en el
       renglón de abajo, en gris, se perdía entre las tarjetas; el punto naranja es lo que se mira.
     */
-    nuevos: nuevasContrataciones + porVencer,
+    nuevos: puede(MOBILE_USERS) ? nuevasContrataciones + porVencer : 0,
   };
 
   /*
@@ -255,18 +259,19 @@ export default function Home({ onNavigate }: HomeProps) {
     quickActions.push({ icon: faUmbrellaBeach, title: "Vacaciones", view: "campania" as ViewType, disabled: false, badge: badgeDeCampania(campania!), contador: campania!.diasDisponibles });
   }
 
+  /*
+    SIN NADA PENDIENTE DE LA CAMPAÑA, LA MISMA PANTALLA (29/11/2026, pedido del usuario): «Vacaciones» abre la de la
+    campaña también para quien no está invitado; ahí «Solicitar» se ve apagado y «Saldo y Solicitudes» lleva a la de
+    siempre.
+  */
   if (puede(MOBILE_VACATIONS) && !conCampania) {
     const vacacionesDeshabilitadas = sinContrato || profile?.vacationsEnabled === false;
-    quickActions.push(
-      vacacionesDeshabilitadas
-        ? { ...vacationsAction, disabled: true }
-        : vacationsAction,
-    );
+    const accion = { ...vacationsAction, view: "campania" as ViewType };
+    quickActions.push(vacacionesDeshabilitadas ? { ...accion, disabled: true } : accion);
   }
 
-  if (puede(MOBILE_USERS)) {
-    quickActions.push(userCreateAction);
-  }
+  // «Contratos» es de todos los que usan la app (29/11/2026): adentro, «Solicitud de contratación» pide el permiso.
+  quickActions.push(userCreateAction);
 
   // Registro: el link para que la gente de su área y turno se registre sola, y quiénes lo hicieron.
   if (puede(MOBILE_REGISTRO)) {

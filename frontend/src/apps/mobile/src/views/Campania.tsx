@@ -250,11 +250,23 @@ export default function Campania({ onNavigate }: { onNavigate: (view: ViewType) 
     return (
       <div className="flex-1 pb-24">
         <SectionHeader icon={faUmbrellaBeach} titulo="Vacaciones" onBack={() => onNavigate("home")} info={INFO} />
-        <div className="px-4 pt-4">
-          <div className="flex flex-col items-center rounded-xl border bg-slate-50 p-10 text-center dark:bg-slate-800/50">
-            <FontAwesomeIcon icon={faUmbrellaBeach} className="mb-3 h-10 w-10 text-slate-300" />
-            <p className="text-sm text-slate-500 dark:text-slate-400">No tenés una invitación para elegir vacaciones.</p>
+        {/*
+          SIN INVITACIÓN, LA MISMA PANTALLA (29/11/2026, pedido del usuario): quien no está en la campaña (por ejemplo,
+          por su tipo de contrato) ve las mismas tarjetas que los demás, con «Solicitar» apagado, y llega a su saldo y
+          sus solicitudes como siempre.
+        */}
+        <div className="space-y-3 px-4 pt-4">
+          <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-medium text-slate-600 dark:border-slate-700 dark:bg-slate-900/70 dark:text-slate-300">
+            <FontAwesomeIcon icon={faCircleInfo} className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+            <span>No estás en la campaña de vacaciones: por ahora no podés solicitarlas desde acá.</span>
           </div>
+          <MenuDeTarjetas
+            opciones={[
+              { id: "solicitar" as const, label: "Solicitar", icon: faCalendarAlt, disabled: true },
+              { id: "vacations" as const, label: "Saldo y Solicitudes", icon: faUmbrellaBeach },
+            ]}
+            onElegir={(id) => id === "vacations" && onNavigate("vacations")}
+          />
         </div>
       </div>
     );

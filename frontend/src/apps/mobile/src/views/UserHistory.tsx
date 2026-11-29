@@ -687,7 +687,7 @@ export default function UserHistory({ onNavigate, pestanaInicial }: UserHistoryP
       <SectionHeader
         icon={pestana === "menu" ? faUsers : (SECCIONES.find((s) => s.id === pestana)?.icon ?? faUsers)}
         titulo={pestana === "menu" ? "Solicitud de Contratación" : (SECCIONES.find((s) => s.id === pestana)?.label ?? "Solicitud de Contratación")}
-        onBack={() => (pestana === "menu" ? onNavigate("home") : setPestana("menu"))}
+        onBack={() => (pestana === "menu" ? onNavigate("contratos") : setPestana("menu"))}
         info={"Pedí altas de personal. Con el + cargás una solicitud con los datos de la persona, el área y el turno donde va a trabajar.\n\nLa solicitud queda pendiente hasta que la aprueben. En «Enviados» están las solicitudes de contratación con el estado de cada una —pendiente, aprobada, rechazada o cancelada—; tocá una para ver el detalle. Quiénes se registraron con tu link no son solicitudes: eso se mira en Registro.\n\nEn «Vencimientos» aparecen los contratos de tu gente que terminan: renovalos —sale una solicitud con la etiqueta Renovación— o dejalos vencer. Con «Filtrar» elegís con cuánta anticipación verlos (7, 15, 30, 45 o 60 días, y queda guardado) y por qué tipo de contrato."}
       />
 

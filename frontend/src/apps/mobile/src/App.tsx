@@ -19,6 +19,7 @@ import Registro from "./views/Registro";
 import Notificaciones from "./views/Notificaciones";
 import Aprobaciones from "./views/Aprobaciones";
 import Campania from "./views/Campania";
+import Contratos from "./views/Contratos";
 import { useAuthStore } from "../../../stores/authStore";
 import { useThemeStore } from "../../../stores/themeStore";
 import { usePermisoInactivo } from "../../../stores/permisosInactivosStore";
@@ -155,6 +156,9 @@ function App() {
       // «Elegí tus vacaciones»: la campaña de goce (15/11/2026), con el mismo permiso que Vacaciones.
       case "campania":
         return puede(MOBILE_VACATIONS) ? <Campania onNavigate={setCurrentView} /> : inicio;
+      // «Contratos» (29/11/2026): de cualquiera que entre a la app; «Solicitud de contratación», adentro, pide MOBILE_USERS.
+      case "contratos":
+        return <Contratos onNavigate={setCurrentView} puedeSolicitar={puede(MOBILE_USERS)} />;
       // Las notificaciones son de cualquiera que entre a la app: avisan sobre lo que ya puede ver.
       case "notifications":
         return <Notificaciones onNavigate={setCurrentView} />;
