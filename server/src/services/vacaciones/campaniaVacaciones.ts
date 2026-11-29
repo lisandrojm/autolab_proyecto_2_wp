@@ -41,6 +41,7 @@ import {
 } from "../../compartido/vacaciones/campania.js";
 import { NOVEDAD_CAMPANIA_INVITACION, NOVEDAD_CAMPANIA_RECORDATORIO, NOVEDAD_VACACION_OTORGADA, notificar } from "../novedadesNotificaciones.js";
 import { saldosDeVacaciones } from "./saldos.js";
+import { equipoDeLasPersonas } from "./equipoDeLasPersonas.js";
 import { cargarCatalogoDeTipos, lectorDeTiposDeContrato, tiposSinVacacionesDe } from "./tiposDeContrato.js";
 import { ErrorVacacion, adjustBalanceOnRequestChange, configsEfectivasEnLote, crearVacacionParaPersona, preAprobarVacacion } from "./crearVacacion.js";
 import { aprobarComoAdmin, iniciarAprobacion } from "./aprobacionPorEtapas.js";
@@ -321,6 +322,16 @@ async function tiposDeContratoDe(tid: Types.ObjectId, anio: number, userIds: str
   return out;
 }
 
+/**
+ * ÁREA, TURNO, SUPERVISOR Y COORDINADOR DE CADA INVITADA (29/11/2026, pedido del usuario), aparte del tablero como
+ * el tipo de contrato: el tablero no espera por esto. `{ userId: [{ proyecto, area, turno, supervisores, coordinador }] }`.
+ */
+export async function equipoDeLaCampania(tid: Types.ObjectId, id: string) {
+  const c = await cargarCampania(tid, id);
+  const invitaciones = await InvitacionVacaciones.find({ tenantId: tid, campaniaId: c._id }).select("userId").lean();
+  const mapa = await equipoDeLasPersonas(tid, invitaciones.map((i) => String(i.userId)));
+  return { equipo: Object.fromEntries(mapa) };
+}
 
 /** Cuánta gente con días hay en cada tipo de contrato del catálogo (con su nombre del catálogo). */
 function agruparPorTipo(personas: any[], nombreDe: Map<string, string> = new Map()): PoblacionPorTipo {

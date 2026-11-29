@@ -34,6 +34,15 @@ export declare function tiposDeContratoDeLaCampania(tid: Types.ObjectId, id: str
     }>;
 }>;
 /**
+ * ÁREA, TURNO, SUPERVISOR Y COORDINADOR DE CADA INVITADA (29/11/2026, pedido del usuario), aparte del tablero como
+ * el tipo de contrato: el tablero no espera por esto. `{ userId: [{ proyecto, area, turno, supervisores, coordinador }] }`.
+ */
+export declare function equipoDeLaCampania(tid: Types.ObjectId, id: string): Promise<{
+    equipo: {
+        [k: string]: import("./equipoDeLasPersonas.js").EquipoDeLaPersona[];
+    };
+}>;
+/**
  * LA VISTA PREVIA DEL BORRADOR: cuánta gente con días hay por tipo de contrato y qué tipos están
  * deshabilitados. La pantalla hace la cuenta con `resumenDeInvitables` cada vez que cambia la selección,
  * sin volver a pedir nada: la misma regla (`motivoDeNoInvitar`) que usa el lanzamiento.

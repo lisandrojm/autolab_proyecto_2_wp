@@ -1,0 +1,149 @@
+import { Types } from "mongoose";
+import UserProject from "../../models/UserProject.js";
+import { Project } from "../../models/Project.js";
+import { User } from "../../models/User.js";
+import { Area } from "../../models/Area.js";
+import { Shift } from "../../models/Shift.js";
+import { claveAreaTurno, idDe, sedeEnArea, sedePrincipalDe } from "../../compartido/areaTurno.js";
+import { condicionVigenteExpr, fechaISOExpr } from "../../utils/contratosQueRigen.js";
+import { hoyArgentina } from "../../utils/contratoVigencia.js";
+import { filaSegunContratos } from "../equipoSegunContratos.js";
+import { nombreDePersona } from "../novedadesNotificaciones.js";
+
+/** Una combinación área × turno de la persona en un proyecto, con quién la supervisa y quién coordina el proyecto. */
+export interface EquipoDeLaPersona {
+  proyecto: string;
+  area: string;
+  turno: string;
+  supervisores: string[];
+  coordinador: string;
+}
+
+/**
+ * ÁREA, TURNO, SUPERVISOR Y COORDINADOR DE CADA PERSONA (29/11/2026, pedido del usuario para el tablero de la
+ * campaña de goce). Es la misma regla que `cadenaDeAprobacion` (quién aprueba sus vacaciones), en bloque:
+ *   · Por cada proyecto donde tiene un contrato VIGENTE HOY, su área/turno sale de sus contratos vigentes
+ *     (`filaSegunContratos`, como Equipos y contratos por vencer).
+ *   · Supervisores: los de `coordinatorAssignments` del proyecto con la misma combinación área × turno × sede.
+ *   · Coordinador: el responsable del proyecto (`metadata.responsableId`, el id de FRAME = `User.metadata.id`).
+ * A diferencia de la cadena, acá se muestra también a la persona si es la supervisora de su propia área: es para
+ * ver quién está a cargo, no para decidir quién aprueba.
+ *
+ * Por el peso (la latencia contra Atlas es de bytes): de `users_&_projects` viajan sólo los contratos vigentes y
+ * sólo los campos de área (se filtran en la base, por el índice proyecto + persona); de los proyectos, sólo las
+ * filas del equipo de estas personas.
+ */
+export async function equipoDeLasPersonas(tid: Types.ObjectId, userIds: string[], hoy: string = hoyArgentina()): Promise<Map<string, EquipoDeLaPersona[]>> {
+  const out = new Map<string, EquipoDeLaPersona[]>();
+  const ids = [...new Set(userIds.filter((id) => Types.ObjectId.isValid(id)))].map((id) => new Types.ObjectId(id));
+  if (ids.length === 0) return out;
+
+  const personas: any[] = await User.find({ _id: { $in: ids }, tenantId: tid }).select("projectIds").lean();
+  const idsProyectos = [...new Set(personas.flatMap((p) => (p.projectIds || []).map(String)))].filter((id) => Types.ObjectId.isValid(id)).map((id) => new Types.ObjectId(id));
+  if (idsProyectos.length === 0) return out;
+
+  const vinculos: any[] = await UserProject.aggregate([
+    { $match: { projectId: { $in: idsProyectos }, userId: { $in: ids } } },
+    {
+      $project: {
+        _id: 0,
+        projectId: 1,
+        userId: 1,
+        vigentes: {
+          $filter: {
+            input: {
+              $map: {
+                input: { $ifNull: ["$contracts", []] },
+                as: "c",
+                in: {
+                  estado: { $ifNull: ["$$c.estadoContrato", null] },
+                  alta: fechaISOExpr("$$c.fecha_alta_contrato"),
+                  baja: fechaISOExpr("$$c.fecha_baja_contrato"),
+                  contrato: {
+                    estadoContrato: "$$c.estadoContrato",
+                    fecha_alta_contrato: "$$c.fecha_alta_contrato",
+                    fecha_baja_contrato: "$$c.fecha_baja_contrato",
+                    fecha_carga: "$$c.fecha_carga",
+                    areaShiftAssignments: "$$c.areaShiftAssignments",
+                    areaId: "$$c.areaId",
+                    shiftId: "$$c.shiftId",
+                  },
+                },
+              },
+            },
+            as: "k",
+            cond: condicionVigenteExpr(hoy),
+          },
+        },
+      },
+    },
+    { $match: { "vigentes.0": { $exists: true } } },
+  ]);
+  if (vinculos.length === 0) return out;
+
+  const proyectos: any[] = await Project.aggregate([
+    { $match: { _id: { $in: [...new Set(vinculos.map((v) => String(v.projectId)))].map((id) => new Types.ObjectId(id)) }, tenantId: tid } },
+    {
+      $project: {
+        name: 1,
+        coordinatorAssignments: 1,
+        areasConfig: 1,
+        "metadata.sedeIds": 1,
+        "metadata.sedeId": 1,
+        "metadata.responsableId": 1,
+        teamConfig: { $filter: { input: { $ifNull: ["$teamConfig", []] }, as: "f", cond: { $in: ["$$f.userId", ids] } } },
+      },
+    },
+  ]);
+  const proyectoPorId = new Map(proyectos.map((p) => [String(p._id), p]));
+
+  // Los nombres de una vez: áreas, turnos, supervisores y responsables (por id de FRAME).
+  const valido = (lista: string[]) => [...new Set(lista)].filter((id) => Types.ObjectId.isValid(id)).map((id) => new Types.ObjectId(id));
+  const idsSupervisores = proyectos.flatMap((p) => ((p.coordinatorAssignments || []) as any[]).map((a) => idDe(a?.userId)));
+  const idsFrame = [...new Set(proyectos.map((p) => Number(p?.metadata?.responsableId)).filter((n) => Number.isFinite(n)))];
+  const [supervisores, responsables] = await Promise.all([
+    idsSupervisores.length ? User.find({ _id: { $in: valido(idsSupervisores) } }).select("firstName lastName email metadata.fullName").lean() : [],
+    idsFrame.length ? User.find({ tenantId: tid, "metadata.id": { $in: idsFrame } }).select("firstName lastName email metadata.fullName metadata.id").lean() : [],
+  ]);
+  const nombreDeUsuario = new Map((supervisores as any[]).map((u) => [String(u._id), nombreDePersona(u)]));
+  const coordinadorDeFrame = new Map((responsables as any[]).map((u) => [Number(u.metadata?.id), nombreDePersona(u)]));
+
+  // Las filas de área de cada persona en cada proyecto (contrato vigente, o la fila del equipo si el contrato no dice).
+  const filas = vinculos
+    .map((v) => {
+      const p = proyectoPorId.get(String(v.projectId));
+      if (!p) return null;
+      const yo = String(v.userId);
+      const filaEquipo = ((p.teamConfig || []) as any[]).find((f) => String(f?.userId) === yo) || { userId: yo };
+      const fila = filaSegunContratos(filaEquipo, (v.vigentes || []).map((k: any) => k.contrato), hoy);
+      return { yo, p, asignaciones: ((fila?.areaShiftAssignments || []) as any[]).filter((a) => idDe(a?.areaId)) };
+    })
+    .filter(Boolean) as { yo: string; p: any; asignaciones: any[] }[];
+  const [areas, turnos] = await Promise.all([
+    Area.find({ _id: { $in: valido(filas.flatMap((f) => f.asignaciones.map((a) => idDe(a.areaId)))) } }).select("name").lean(),
+    Shift.find({ _id: { $in: valido(filas.flatMap((f) => f.asignaciones.flatMap((a) => (a.shiftIds || []).map(idDe)))) } }).select("name").lean(),
+  ]);
+  const nombreArea = new Map((areas as any[]).map((a) => [String(a._id), String(a.name || "")]));
+  const nombreTurno = new Map((turnos as any[]).map((t) => [String(t._id), String(t.name || "")]));
+
+  for (const { yo, p, asignaciones } of filas) {
+    const coordinador = coordinadorDeFrame.get(Number(p?.metadata?.responsableId)) || "";
+    const sedePrincipal = sedePrincipalDe(p.metadata);
+    const lista = out.get(yo) || [];
+    if (asignaciones.length === 0) lista.push({ proyecto: String(p.name || ""), area: "", turno: "", supervisores: [], coordinador });
+    for (const a of asignaciones) {
+      const areaId = idDe(a.areaId);
+      const sede = sedeEnArea(p.areasConfig || [], areaId, a.sedeId, sedePrincipal);
+      const turnosDeLaFila: unknown[] = (a.shiftIds || []).length ? a.shiftIds : [null];
+      for (const t of turnosDeLaFila) {
+        const shiftId = t == null ? "" : idDe(t);
+        const clave = shiftId && sede !== undefined ? claveAreaTurno({ areaId, shiftId, sedeId: sede }) : null;
+        const sups = clave ? [...new Set(((p.coordinatorAssignments || []) as any[]).filter((x) => x?.userId && claveAreaTurno(x) === clave).map((x) => nombreDeUsuario.get(idDe(x.userId)) || "").filter(Boolean))] : [];
+        lista.push({ proyecto: String(p.name || ""), area: nombreArea.get(areaId) || "", turno: (shiftId && nombreTurno.get(shiftId)) || "", supervisores: sups.sort((x, y) => x.localeCompare(y, "es")), coordinador });
+      }
+    }
+    out.set(yo, lista);
+  }
+  for (const [id, lista] of out) out.set(id, lista.sort((a, b) => a.proyecto.localeCompare(b.proyecto, "es") || a.area.localeCompare(b.area, "es") || a.turno.localeCompare(b.turno, "es")));
+  return out;
+}

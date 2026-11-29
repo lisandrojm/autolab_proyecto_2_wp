@@ -20,6 +20,7 @@ import {
   eliminarInvitacion,
   resetearAcuse,
   tiposDeContratoDeLaCampania,
+  equipoDeLaCampania,
   guardarTiposContrato,
   lanzarCampania,
   listarCampanias,
@@ -77,6 +78,9 @@ campaniasVacacionesRoutes.get("/:id", soloAdmin, manejar(async (req) => tablero(
 // El tipo de contrato de cada invitada, aparte del tablero porque es lo lento (con caché de 10 min; ?refrescar=1 la saltea).
 campaniasVacacionesRoutes.get("/:id/tipos-de-contrato", soloAdmin, manejar(async (req) => tiposDeContratoDeLaCampania(tid(req), String(req.params.id), req.query.refrescar === "1")));
 campaniasVacacionesRoutes.get("/:id/vista-previa", soloAdmin, manejar(async (req) => vistaPreviaDeInvitacion(tid(req), String(req.params.id))));
+// Área, turno, supervisor y coordinador de cada invitada (aparte del tablero, como el tipo de contrato).
+campaniasVacacionesRoutes.get("/:id/equipo", soloAdmin, manejar(async (req) => equipoDeLaCampania(tid(req), String(req.params.id))));
+
 campaniasVacacionesRoutes.put("/:id/tipos-contrato", soloAdmin, manejar(async (req) => guardarTiposContrato(tid(req), String(req.params.id), req.body?.tiposContratoInvitar)));
 // Cambiar los tipos de contrato en borrador o lanzada (la lanzada retira e invita gente). `enSeco`: sólo la cuenta.
 campaniasVacacionesRoutes.post("/:id/tipos-contrato", soloAdmin, manejar(async (req) => cambiarTiposContrato(tid(req), String(req.params.id), { tiposContratoInvitar: req.body?.tiposContratoInvitar, usarGlobal: req.body?.usarGlobal === true, enSeco: req.body?.enSeco === true }, yo(req))));

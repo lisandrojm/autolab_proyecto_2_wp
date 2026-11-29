@@ -16,6 +16,7 @@ import { normalizarVentana, rangoPermitido } from "../../compartido/ventanaGoce.
 import { ETIQUETA_ESTADO, OTORGADOS, PUEDE_PROPONER, RESUELTOS, TEXTO_MOTIVO_NO_INVITAR, alertasDeInvitacion, alertasDeLanzamiento, contarDiasTramo, estadoVisible, fechaLimite as calcularFechaLimite, motivoDeNoInvitar, normalizarConfigCampania, normalizarDiasDeInicio, normalizarTiposContrato, textoDiasDeInicio, primerInicioPosible, primerInicioPropuesto, sugerirTramoUnico, validarOtorgamiento, validarPropuesta, ventanaDeLaTemporada, } from "../../compartido/vacaciones/campania.js";
 import { NOVEDAD_CAMPANIA_INVITACION, NOVEDAD_CAMPANIA_RECORDATORIO, NOVEDAD_VACACION_OTORGADA, notificar } from "../novedadesNotificaciones.js";
 import { saldosDeVacaciones } from "./saldos.js";
+import { equipoDeLasPersonas } from "./equipoDeLasPersonas.js";
 import { cargarCatalogoDeTipos, lectorDeTiposDeContrato, tiposSinVacacionesDe } from "./tiposDeContrato.js";
 import { ErrorVacacion, adjustBalanceOnRequestChange, configsEfectivasEnLote, crearVacacionParaPersona, preAprobarVacacion } from "./crearVacacion.js";
 import { aprobarComoAdmin, iniciarAprobacion } from "./aprobacionPorEtapas.js";
@@ -286,6 +287,16 @@ async function tiposDeContratoDe(tid, anio, userIds) {
         out.set(String(f.userId), ct?.tipoContratoId ? { id: ct.tipoContratoId, nombre: nombre.get(ct.tipoContratoId) || ct.nombre || "", empresa: ct.empresa || "" } : null);
     }
     return out;
+}
+/**
+ * ÁREA, TURNO, SUPERVISOR Y COORDINADOR DE CADA INVITADA (29/11/2026, pedido del usuario), aparte del tablero como
+ * el tipo de contrato: el tablero no espera por esto. `{ userId: [{ proyecto, area, turno, supervisores, coordinador }] }`.
+ */
+export async function equipoDeLaCampania(tid, id) {
+    const c = await cargarCampania(tid, id);
+    const invitaciones = await InvitacionVacaciones.find({ tenantId: tid, campaniaId: c._id }).select("userId").lean();
+    const mapa = await equipoDeLasPersonas(tid, invitaciones.map((i) => String(i.userId)));
+    return { equipo: Object.fromEntries(mapa) };
 }
 /** Cuánta gente con días hay en cada tipo de contrato del catálogo (con su nombre del catálogo). */
 function agruparPorTipo(personas, nombreDe = new Map()) {
