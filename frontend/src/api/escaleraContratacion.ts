@@ -53,6 +53,11 @@ export const escaleraContratacionAPI = {
     const { data } = await axios.get("/escalera-contratacion/sugerencia", { params: p });
     return data?.sugerencia ?? null;
   },
+  /** ¿Ya trabajó para esta empleadora? (la alerta del tipo «a prueba»). `visible: false` con todo apagado. */
+  async antiguedad(p: { userId: string; empresaId: string; inicio: string }): Promise<{ visible: boolean; yaTrabajo: boolean; dias: number; fuente: "arca" | "weprodu" | null; empresa: string }> {
+    const { data } = await axios.get("/escalera-contratacion/antiguedad", { params: p });
+    return data;
+  },
   /** `pruebas`: los contratos «a prueba» con la prueba en curso, hasta qué día (falta en un server viejo). */
   async persona(userId: string): Promise<{ activo: boolean; umbral: number; empresas: AntiguedadEnLaFicha[]; pruebas?: { empresa: string; alta: string; finPrueba: string }[] }> {
     const { data } = await axios.get(`/escalera-contratacion/persona/${userId}`);

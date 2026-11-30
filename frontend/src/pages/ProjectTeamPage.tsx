@@ -88,6 +88,7 @@ import { useSugerenciaEscalera } from '../hooks/useSugerenciaEscalera';
 import { usePrecargaEscalera } from '../hooks/usePrecargaEscalera';
 import { useConfigEscalera } from '../hooks/useConfigEscalera';
 import { AvisoPeriodoDePrueba, esTipoAPrueba } from '../components/contratos/AvisoPeriodoDePrueba';
+import { pruebasPrendidas } from '@compartido/escaleraContratacion';
 
 const HELP_KEY = 'projectTeam' as const;
 
@@ -5149,7 +5150,7 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                       ) : null}
                     </p>
                   )}
-                  {esTipoAPrueba(configEscalera, wizardData.contrato_id) && <AvisoPeriodoDePrueba className="md:col-span-2" alta={wizardData.fecha_alta_contrato} meses={configEscalera!.mesesDePrueba} />}
+                  {esTipoAPrueba(configEscalera, wizardData.contrato_id) && <AvisoPeriodoDePrueba className="md:col-span-2" alta={wizardData.fecha_alta_contrato} meses={configEscalera!.mesesDePrueba} userId={(selectedUserForWizard as any)?.metadata?.solicitudUserId || selectedUserForWizard?._id} empresaId={wizardData.empresaContratoId} />}
                   {sugerenciaWizard && <SugerenciaEscalera className="md:col-span-2" s={sugerenciaWizard} paraLaProximaRenovacion={editaContratoExistente} precarga={editaContratoExistente ? undefined : precargaWizard} />}
                 </div>
                 )}
@@ -6382,6 +6383,8 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                           options: [
                             { label: 'Vigentes', value: 'vigente' },
                             { label: 'No Vigentes', value: 'novigente' },
+                            // Pruebas por vencer (29/11/2026): el contrato que rige es el «a prueba» y la prueba no terminó.
+                            ...(configEscalera && pruebasPrendidas(configEscalera) ? [{ label: 'En período de prueba', value: 'prueba' }] : []),
                             { label: 'Todos los contratos', value: '' },
                           ],
                         },

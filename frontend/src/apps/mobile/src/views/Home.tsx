@@ -5,7 +5,7 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
   hace que la tarjeta y la pantalla se lean como la misma cosa; con íconos elegidos aparte, entrar a
   «Contratación» llevaba a una pantalla que arriba mostraba otro dibujo.
 */
-import { faArrowRight, faBell, faCalendar, faCircleCheck, faLink, faShoppingCart, faSignOutAlt, faUmbrellaBeach, faUsers } from "@fortawesome/free-solid-svg-icons";
+import { faArrowRight, faBell, faCalendar, faCircleCheck, faHourglassHalf, faLink, faShoppingCart, faSignOutAlt, faUmbrellaBeach, faUsers } from "@fortawesome/free-solid-svg-icons";
 import { ViewType } from "../types";
 import { useAuthStore } from "../../../../stores/authStore";
 import { salirDeLaApp } from "../utils/salirDeLaApp";
@@ -16,6 +16,7 @@ import { useProfile } from "../hooks/useProfile";
 import { usePermisoInactivo } from "../../../../stores/permisosInactivosStore";
 import { NOVEDADES_CONTRATACION, NOVEDAD_REGISTRO, ProfileData } from "../../../../api/personnel";
 import { contratosPorVencerAPI } from "../../../../api/contratosPorVencer";
+import { pruebasPorVencerAPI } from "../../../../api/pruebasPorVencer";
 // Una tarjeta = un permiso. El porqué y la contraparte del server están en ese módulo.
 import { MOBILE_ACTIVITY_COMPLIANCE, MOBILE_ACTIVITY_LOGS, MOBILE_APPROVALS, MOBILE_ORDERS, MOBILE_REGISTRO, MOBILE_USERS, MOBILE_VACATIONS } from "../../../../utils/permisosMobile";
 import { vacationsAPI } from "../../../../api/vacations";
@@ -89,6 +90,22 @@ export default function Home({ onNavigate }: HomeProps) {
     contarPorVencer();
   }, [contarPorVencer]);
   useRefrescoEnFoco(contarPorVencer);
+  /*
+    PRUEBAS POR VENCER (29/11/2026): tarjeta propia. El número son las urgentes y, para los Admin, las tareas de baja
+    abiertas. Si se ve lo decide el server (módulo prendido, y algo que mostrar o ser Admin). El inicio espera esta
+    respuesta para no dibujar la tarjeta tarde (ver `cargando`).
+  */
+  const [pruebas, setPruebas] = useState<{ count: number; visible: boolean } | null>(null);
+  const contarPruebas = useCallback(() => {
+    pruebasPorVencerAPI
+      .contar()
+      .then(setPruebas)
+      .catch(() => setPruebas({ count: 0, visible: false }));
+  }, []);
+  useEffect(() => {
+    contarPruebas();
+  }, [contarPruebas]);
+  useRefrescoEnFoco(contarPruebas);
   /*
     APROBACIONES (15/11/2026): cuántas vacaciones esperan MI aprobación. Al coordinador no le cuenta lo
     que todavía espera al supervisor —eso lo ve adentro, pero no es suyo para resolver—.
@@ -282,6 +299,10 @@ export default function Home({ onNavigate }: HomeProps) {
     quickActions.push({ icon: faLink, title: "Registro", view: "registro" as ViewType, disabled: false, nuevos: nuevosRegistros });
   }
 
+  if (pruebas?.visible) {
+    quickActions.push({ icon: faHourglassHalf, title: "Pruebas por vencer", view: "pruebas" as ViewType, disabled: false, nuevos: pruebas.count });
+  }
+
   // Aprobaciones: las vacaciones de su gente que esperan su aprobación (supervisor y coordinador).
   if (puede(MOBILE_APPROVALS)) {
     quickActions.push({ icon: faCircleCheck, title: "Aprobaciones", view: "approvals" as ViewType, disabled: false, nuevos: paraAprobar });
@@ -344,7 +365,7 @@ export default function Home({ onNavigate }: HomeProps) {
     apareciera después, empujando todo hacia abajo. Sólo la primera vez: al volver a la app se refresca sin spinner
     (los números de las tarjetas pueden llegar después: no mueven nada).
   */
-  const cargando = profileLoading || (puede(MOBILE_VACATIONS) && !campaniaRespondio);
+  const cargando = profileLoading || (puede(MOBILE_VACATIONS) && !campaniaRespondio) || pruebas === null;
 
   return (
     <div className="flex-1 pb-24">

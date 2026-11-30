@@ -161,6 +161,30 @@ export const EscaleraTab: React.FC = () => {
         <Interruptor activo={config.preavisoActivo} onCambiar={(v) => cambiar({ preavisoActivo: v })} titulo="Preaviso largo en Por vencer" detalle="Los contratos de más de un mes aparecen 60 días antes y son urgentes desde los 30. El número del inicio cuenta sólo los urgentes." />
       </div>
 
+      {/*
+        PRUEBAS POR VENCER (29/11/2026): módulo propio, independiente de la escalera. Sólo necesita el tipo «a prueba»
+        (abajo) y los meses de prueba.
+      */}
+      <div className={`${tarjeta} grid gap-4 md:grid-cols-3`}>
+        <div className="md:col-span-3">
+          <Interruptor
+            activo={config.pruebasActivo}
+            onCambiar={(v) => cambiar({ pruebasActivo: v })}
+            titulo="Pruebas por vencer"
+            detalle="Avisa de los contratos «a prueba» cuya prueba termina, pide «Sigue» / «No sigue» y arma la tarea de baja para los Admin. Independiente de la escalera: sólo necesita el tipo «a prueba» elegido."
+          />
+        </div>
+        <div>
+          <span className={label}>Aviso (días antes)</span>
+          <input type="number" min={1} max={120} className={input} value={config.avisoPruebaDias} onChange={(e) => cambiar({ avisoPruebaDias: Math.round(Number(e.target.value) || 0) })} />
+        </div>
+        <div>
+          <span className={label}>Urgente desde (días antes)</span>
+          <input type="number" min={1} max={120} className={input} value={config.urgentePruebaDias} onChange={(e) => cambiar({ urgentePruebaDias: Math.round(Number(e.target.value) || 0) })} />
+        </div>
+        <p className="self-end text-[11px] text-gray-500 dark:text-gray-400">Sólo las urgentes y las tareas de baja abiertas suman al número de la tarjeta del inicio.</p>
+      </div>
+
       <div className="grid gap-4 lg:grid-cols-2">
         <div className={`${tarjeta} space-y-4`}>
           <div>

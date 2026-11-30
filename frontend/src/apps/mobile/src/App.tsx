@@ -20,6 +20,7 @@ import Notificaciones from "./views/Notificaciones";
 import Aprobaciones from "./views/Aprobaciones";
 import Campania from "./views/Campania";
 import Contratos from "./views/Contratos";
+import PruebasPorVencer from "./views/PruebasPorVencer";
 import { useAuthStore } from "../../../stores/authStore";
 import { useThemeStore } from "../../../stores/themeStore";
 import { usePermisoInactivo } from "../../../stores/permisosInactivosStore";
@@ -159,6 +160,9 @@ function App() {
       // «Contratos» (29/11/2026): de cualquiera que entre a la app; «Solicitud de contratación», adentro, pide MOBILE_USERS.
       case "contratos":
         return <Contratos onNavigate={setCurrentView} puedeSolicitar={puede(MOBILE_USERS)} />;
+      // «Pruebas por vencer» (29/11/2026): qué ve cada uno lo decide el server (supervisor, coordinador, Admin).
+      case "pruebas":
+        return <PruebasPorVencer onNavigate={setCurrentView} />;
       // Las notificaciones son de cualquiera que entre a la app: avisan sobre lo que ya puede ver.
       case "notifications":
         return <Notificaciones onNavigate={setCurrentView} />;

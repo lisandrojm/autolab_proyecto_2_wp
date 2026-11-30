@@ -511,7 +511,7 @@ export function HojaPuntual({ equipo, x, fila, estado, onCerrar, onGuardar }: Ho
                     )}
                   </div>
                 )}
-                {esTipoAPrueba(configEscalera, contratoRige) && <AvisoPeriodoDePrueba className="mt-2" alta={desdePropio} meses={configEscalera!.mesesDePrueba} />}
+                {esTipoAPrueba(configEscalera, contratoRige) && <AvisoPeriodoDePrueba className="mt-2" alta={desdePropio} meses={configEscalera!.mesesDePrueba} userId={persona?._id} empresaId={empresaId || null} />}
                 {sugerencia && <SugerenciaEscalera className="mt-2" s={sugerencia} precarga={precarga} />}
               </section>
 

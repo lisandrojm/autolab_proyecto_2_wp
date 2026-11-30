@@ -2857,7 +2857,7 @@ export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ is
           {erroresJornadas.fechas && <p className="text-[11px] font-medium text-red-600 dark:text-red-400">{erroresJornadas.fechas}</p>}
           {sugerenciaDeLaRenovacion && <SugerenciaEscalera s={sugerenciaDeLaRenovacion} precargada />}
           {!sugerenciaDeLaRenovacion && sugerenciaDelAlta && <SugerenciaEscalera s={sugerenciaDelAlta} precarga={precargaDelAlta} />}
-          {esTipoAPrueba(configEscalera, formData.contratoId) && <AvisoPeriodoDePrueba alta={formData.startDate} meses={configEscalera!.mesesDePrueba} />}
+          {esTipoAPrueba(configEscalera, formData.contratoId) && <AvisoPeriodoDePrueba alta={formData.startDate} meses={configEscalera!.mesesDePrueba} userId={personaDelAlta} empresaId={formData.empresaContratoId} />}
         </div>
 
         {/*

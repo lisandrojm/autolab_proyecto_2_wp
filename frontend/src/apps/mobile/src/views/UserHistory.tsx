@@ -20,6 +20,7 @@ import { User, usersAPI } from "../../../../api/users";
 import SectionHeader from "../components/SectionHeader";
 import MenuDeTarjetas from "../components/MenuDeTarjetas";
 import { contratosPorVencerAPI, ContratoPorVencer, DIAS_DE_AVISO_OPCIONES } from "../../../../api/contratosPorVencer";
+import { PruebasQueTerminan } from "./PruebasPorVencer";
 import { SugerenciaEscalera } from "../../../../components/contratos/SugerenciaEscalera";
 import { sweetAlert } from "../utils/sweetAlert";
 import AvisoNovedades from "../components/AvisoNovedades";
@@ -719,7 +720,11 @@ export default function UserHistory({ onNavigate, pestanaInicial }: UserHistoryP
             se leían como si siguieran la barra en vez de colgar de ella. Ocho píxeles de aire a cada
             lado alcanzan para que se vean como una lista debajo de un título.
           */
-          renderPorVencer()
+          // «Termina la prueba» (Pruebas por vencer, 29/11/2026) arriba de los vencimientos, con sus propias acciones.
+          <>
+            <PruebasQueTerminan />
+            {renderPorVencer()}
+          </>
         ) : loading ? (
           <LoadingSpinner message="Cargando datos..." />
         ) : users.length > 0 ? (
