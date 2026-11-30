@@ -13,8 +13,8 @@ export interface TipoParaLaEscalera {
   activo: boolean;
   esTiempoIndeterminado: boolean;
   tramite: string | null;
-  /** Es un plazo fijo con alta temprana: le aplica la escalera. */
-  entra: boolean;
+  /** Es un plazo fijo con alta temprana: se puede tildar. Aplica sólo si además está tildado. */
+  elegible: boolean;
 }
 
 /** La sugerencia con lo que la explica: la antigüedad (de ARCA o de WeProdu) y el último plazo. */
@@ -49,7 +49,7 @@ export const escaleraContratacionAPI = {
     return data.config;
   },
   /** `null` si la escalera está apagada o el tipo no entra. */
-  async sugerencia(p: { userId?: string; cuil?: string; empresaId?: string; contratoId: string; inicio: string; projectId?: string }): Promise<SugerenciaConContexto | null> {
+  async sugerencia(p: { userId: string; empresaId?: string; contratoId: string; inicio: string; projectId?: string }): Promise<SugerenciaConContexto | null> {
     const { data } = await axios.get("/escalera-contratacion/sugerencia", { params: p });
     return data?.sugerencia ?? null;
   },

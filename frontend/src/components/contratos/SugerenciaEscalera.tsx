@@ -13,7 +13,8 @@ import type { SugerenciaConContexto } from '../../api/escaleraContratacion';
 
 const fecha = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
 const meses = (n: number) => (n === 1 ? '1 mes' : `${n} meses`);
-const ROJAS = new Set(['umbral', 'sin_hito_siguiente', 'fuentes_difieren', 'sin_tipo_indeterminado']);
+/** En rojo sólo lo que pide tiempo indeterminado; lo demás (también ARCA y WeProdu distintos) va en ámbar. */
+export const ALERTAS_ROJAS = new Set(['umbral', 'sin_hito_siguiente', 'sin_tipo_indeterminado']);
 
 export const tituloDeLaSugerencia = (s: SugerenciaConContexto): string =>
   s.resultado === 'indeterminado'
@@ -43,7 +44,7 @@ export const SugerenciaEscalera: React.FC<{ s: SugerenciaConContexto; onUsar?: (
           {s.alertas
             .filter((a) => a.codigo !== 'sin_datos' && !(indeterminado && a.codigo === 'umbral'))
             .map((a) => (
-              <li key={a.codigo} className={`flex items-start gap-1 ${ROJAS.has(a.codigo) ? 'font-semibold text-red-600 dark:text-red-400' : 'text-amber-700 dark:text-amber-400'}`}>
+              <li key={a.codigo} className={`flex items-start gap-1 ${ALERTAS_ROJAS.has(a.codigo) ? 'font-semibold text-red-600 dark:text-red-400' : 'text-amber-700 dark:text-amber-400'}`}>
                 <FontAwesomeIcon icon={faTriangleExclamation} className="mt-0.5 h-2.5 w-2.5 shrink-0" />
                 {a.texto}
               </li>

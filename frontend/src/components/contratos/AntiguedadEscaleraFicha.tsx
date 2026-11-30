@@ -46,7 +46,7 @@ export const AntiguedadEscaleraFicha: React.FC<{ userId: string }> = ({ userId }
           <span key={f.empresaId} title={`ARCA: ${f.arca ?? '—'} días · WeProdu: ${f.weprodu ?? '—'} días`}>
             {f.empresa}: <strong>{coma(f.meses)} meses</strong>
             {f.fuente && <span className="text-gray-400"> ({f.fuente === 'arca' ? 'ARCA' : 'WeProdu'})</span>}
-            {f.difieren && <span className="font-semibold text-red-600 dark:text-red-400"> · ARCA y WeProdu difieren</span>}
+            {f.difieren && <span className="font-semibold text-amber-600 dark:text-amber-400"> · ARCA y WeProdu difieren</span>}
           </span>
         ))}
       </p>

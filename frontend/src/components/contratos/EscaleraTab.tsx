@@ -4,6 +4,7 @@ import { faPlus, faTrash, faTriangleExclamation, faStairs } from '@fortawesome/f
 import { LoadingSpinner } from '../ui/LoadingSpinner';
 import { sweetAlert } from '../../utils/sweetAlert';
 import { escaleraContratacionAPI, type TipoParaLaEscalera } from '../../api/escaleraContratacion';
+import { ALERTAS_ROJAS } from './SugerenciaEscalera';
 import { CONFIG_ESCALERA_POR_DEFECTO, DIAS_POR_MES, TOPE_DURO_MESES, sugerirPlazo, validarConfigEscalera, type ConfigEscalera, type SugerenciaEscalera } from '@compartido/escaleraContratacion';
 
 /*
@@ -51,7 +52,7 @@ export const ResultadoDeLaEscalera: React.FC<{ s: SugerenciaEscalera; nombreDeTi
     {s.alertas.length > 0 && (
       <ul className="space-y-1">
         {s.alertas.map((a) => (
-          <li key={a.codigo} className={`flex items-start gap-1.5 text-xs ${a.codigo === 'umbral' || a.codigo === 'sin_hito_siguiente' || a.codigo === 'fuentes_difieren' ? 'text-red-600 dark:text-red-400 font-semibold' : 'text-amber-700 dark:text-amber-400'}`}>
+          <li key={a.codigo} className={`flex items-start gap-1.5 text-xs ${ALERTAS_ROJAS.has(a.codigo) ? 'text-red-600 dark:text-red-400 font-semibold' : 'text-amber-700 dark:text-amber-400'}`}>
             <FontAwesomeIcon icon={faTriangleExclamation} className="mt-0.5 h-3 w-3 shrink-0" />
             {a.texto}
           </li>
@@ -127,8 +128,20 @@ export const EscaleraTab: React.FC = () => {
   const hitos = config.hitosMeses;
   const umbral = hitos.length ? Math.max(...hitos) : 0;
   const ponerHito = (i: number, v: string) => cambiar({ hitosMeses: hitos.map((h, j) => (j === i ? Math.max(0, Math.round(Number(v) || 0)) : h)) });
-  const indeterminados = [...tipos].sort((a, b) => Number(b.esTiempoIndeterminado) - Number(a.esTiempoIndeterminado) || a.nombre.localeCompare(b.nombre, 'es'));
-  const entran = tipos.filter((t) => t.entra && t.activo);
+  /*
+    LO QUE SE OFRECE (revisión del 29/11/2026, el server valida lo mismo al guardar):
+     · «indeterminado» y «a prueba»: sólo tipos por tiempo indeterminado y activos;
+     · para tildar: sólo los elegibles (alta temprana, no indeterminados) y activos.
+    Lo ya guardado que dejó de cumplirlo se muestra igual, marcado, para poder sacarlo.
+  */
+  const indeterminados = tipos.filter((t) => t.esTiempoIndeterminado && t.activo).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+  const opcionGuardada = (id: string | null) => {
+    const t = id ? tipos.find((x) => x.id === id) : undefined;
+    return t && !indeterminados.includes(t) ? t : null;
+  };
+  const elegibles = tipos.filter((t) => t.elegible && t.activo).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+  const tildadosQueNoSirven = config.tiposIncluidosIds.filter((id) => !elegibles.some((t) => t.id === id)).map((id) => tipos.find((t) => t.id === id) || { id, nombre: 'Tipo que ya no existe' });
+  const tildar = (id: string, si: boolean) => cambiar({ tiposIncluidosIds: si ? [...new Set([...config.tiposIncluidosIds, id])] : config.tiposIncluidosIds.filter((x) => x !== id) });
 
   return (
     <div className="space-y-4 p-4">
@@ -224,10 +237,10 @@ export const EscaleraTab: React.FC = () => {
               <span className={label}>Tipo por tiempo indeterminado</span>
               <select className={input} value={config.tipoIndeterminadoId || ''} onChange={(e) => cambiar({ tipoIndeterminadoId: e.target.value || null })}>
                 <option value="">Elegir…</option>
+                {opcionGuardada(config.tipoIndeterminadoId) && <option value={config.tipoIndeterminadoId!}>{opcionGuardada(config.tipoIndeterminadoId)!.nombre} (no es indeterminado activo)</option>}
                 {indeterminados.map((t) => (
                   <option key={t.id} value={t.id}>
                     {t.nombre}
-                    {t.activo ? '' : ' (inactivo)'}
                   </option>
                 ))}
               </select>
@@ -237,10 +250,10 @@ export const EscaleraTab: React.FC = () => {
               <span className={label}>Tipo «a prueba»</span>
               <select className={input} value={config.tipoAPruebaId || ''} onChange={(e) => cambiar({ tipoAPruebaId: e.target.value || null })}>
                 <option value="">Ninguno</option>
+                {opcionGuardada(config.tipoAPruebaId) && <option value={config.tipoAPruebaId!}>{opcionGuardada(config.tipoAPruebaId)!.nombre} (no es indeterminado activo)</option>}
                 {indeterminados.map((t) => (
                   <option key={t.id} value={t.id}>
                     {t.nombre}
-                    {t.activo ? '' : ' (inactivo)'}
                   </option>
                 ))}
               </select>
@@ -249,18 +262,23 @@ export const EscaleraTab: React.FC = () => {
           </div>
 
           <div>
-            <span className={label}>Tipos a los que aplica hoy</span>
-            <div className="flex flex-wrap gap-1.5">
-              {entran.length ? (
-                entran.map((t) => (
-                  <span key={t.id} className="rounded-md border border-blue-100 dark:border-blue-800 bg-blue-50 dark:bg-blue-900/20 px-2 py-0.5 text-xs font-semibold text-blue-700 dark:text-blue-300">
-                    {t.nombre}
-                  </span>
-                ))
-              ) : (
-                <span className="text-xs text-gray-500">Ninguno.</span>
-              )}
+            <span className={label}>Tipos a los que aplica</span>
+            <p className="mb-1.5 text-[11px] text-gray-500 dark:text-gray-400">Sólo los tildados. Se ofrecen los de alta temprana que no son por tiempo indeterminado y están activos. La antigüedad cuenta todos los contratos con la empleadora, tildados o no.</p>
+            <div className="grid gap-1 sm:grid-cols-2">
+              {elegibles.map((t) => (
+                <label key={t.id} className="flex items-center gap-2 text-sm text-gray-800 dark:text-gray-200 cursor-pointer">
+                  <input type="checkbox" checked={config.tiposIncluidosIds.includes(t.id)} onChange={(e) => tildar(t.id, e.target.checked)} />
+                  {t.nombre}
+                </label>
+              ))}
+              {elegibles.length === 0 && <span className="text-xs text-gray-500">No hay tipos elegibles.</span>}
             </div>
+            {tildadosQueNoSirven.map((t) => (
+              <label key={t.id} className="mt-1 flex items-center gap-2 text-sm text-red-600 dark:text-red-400 cursor-pointer">
+                <input type="checkbox" checked onChange={() => tildar(t.id, false)} />
+                {t.nombre}: ya no es elegible, destildalo para poder guardar.
+              </label>
+            ))}
           </div>
         </div>
 
