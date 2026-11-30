@@ -160,6 +160,10 @@ function App() {
       // «Contratos» (29/11/2026): de cualquiera que entre a la app; «Solicitud de contratación», adentro, pide MOBILE_USERS.
       case "contratos":
         return <Contratos onNavigate={setCurrentView} puedeSolicitar={puede(MOBILE_USERS)} />;
+      // «Vencimientos» (30/11/2026): tarjeta propia en Contratos. Es la misma pantalla de Solicitud de contratación
+      // (ahí vive el formulario de la renovación), abierta directo en esa sección y volviendo a Contratos.
+      case "vencimientos":
+        return puede(MOBILE_USERS) ? <UserHistory key="vencimientos" onNavigate={setCurrentView} pestanaInicial="por_vencer" /> : inicio;
       // «Pruebas por vencer» (29/11/2026): qué ve cada uno lo decide el server (supervisor, coordinador, Admin).
       case "pruebas":
         return <PruebasPorVencer onNavigate={setCurrentView} />;

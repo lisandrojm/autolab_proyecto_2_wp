@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faFileContract, faUsers } from "@fortawesome/free-solid-svg-icons";
+import { faCalendarAlt, faFileContract, faUsers } from "@fortawesome/free-solid-svg-icons";
 import { textoDiasSemana, type MiContrato } from "@compartido/misContratos";
 import { personnelAPI, NOVEDADES_CONTRATACION } from "../../../../api/personnel";
 import { contratosPorVencerAPI } from "../../../../api/contratosPorVencer";
@@ -57,12 +57,14 @@ function DetalleDeContrato({ c, onCerrar }: { c: MiContrato; onCerrar: () => voi
  * «CONTRATOS» EN LA APP (29/11/2026, pedido del usuario), para todos los que usan la app:
  *  · «Solicitud de contratación»: la pantalla de siempre (pedir altas y renovar). Sólo con el permiso; sin él
  *    (los colaboradores) no se muestra, y como queda una sola opción se entra directo a «Mis contratos» (29/11/2026).
+ *  · «Vencimientos» (30/11/2026, pedido del usuario: antes estaba adentro de Solicitud de contratación): los contratos
+ *    de la gente a cargo que terminan, para renovarlos o dejarlos vencer. Con el mismo permiso que la solicitud.
  *  · «Mis contratos»: todos los contratos de la persona, en todos sus proyectos, con si está vigente o no
  *    (`GET /profile/contratos`; la regla está en `compartido/misContratos.ts`).
  * Como el resto de la app, se elige con tarjetas: tocar una entra y la flecha vuelve a las tarjetas.
  */
 const INFO =
-  "«Solicitud de contratación» es donde se piden altas y se renuevan contratos (si tu rol lo permite). «Mis contratos» muestra todos tus contratos, en todos tus proyectos: primero los vigentes y después los que ya terminaron o todavía no empezaron.";
+  "«Solicitud de contratación» es donde se piden altas (si tu rol lo permite). «Vencimientos» muestra los contratos de tu gente que terminan, para renovarlos o dejarlos vencer. «Mis contratos» muestra todos tus contratos, en todos tus proyectos: primero los vigentes y después los que ya terminaron o todavía no empezaron.";
 
 type Parte = "menu" | "mis";
 
@@ -99,7 +101,7 @@ export default function Contratos({ onNavigate, puedeSolicitar }: { onNavigate: 
     if (parte === "mis") cargar();
   }, [parte, cargar]);
 
-  const elegir = (id: "solicitud" | "mis") => (id === "solicitud" ? onNavigate("user_history") : setParte("mis"));
+  const elegir = (id: "solicitud" | "vencimientos" | "mis") => (id === "solicitud" ? onNavigate("user_history") : id === "vencimientos" ? onNavigate("vencimientos") : setParte("mis"));
 
   return (
     <div className="flex-1 pb-24">
@@ -109,8 +111,9 @@ export default function Contratos({ onNavigate, puedeSolicitar }: { onNavigate: 
         <div className="px-4 pt-4">
           <MenuDeTarjetas
             opciones={[
-              { id: "solicitud", label: "Solicitud de contratación", icon: faUsers, contador: nuevas + porVencer },
-              { id: "mis", label: "Mis contratos", icon: faFileContract },
+              { id: "solicitud" as const, label: "Solicitud de contratación", icon: faUsers, contador: nuevas },
+              { id: "vencimientos" as const, label: "Vencimientos", icon: faCalendarAlt, contador: porVencer },
+              { id: "mis" as const, label: "Mis contratos", icon: faFileContract },
             ]}
             onElegir={elegir}
           />

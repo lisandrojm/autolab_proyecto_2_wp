@@ -148,6 +148,8 @@ export default function UserHistory({ onNavigate, pestanaInicial }: UserHistoryP
       .catch(() => [] as ContratoPorVencer[]);
   };
   useEffect(() => {
+    // Sólo en Vencimientos (30/11/2026): su tarjeta pasó a Contratos y acá ya no hay número que mostrar.
+    if (pestana !== "por_vencer") return;
     let vigente = true; // cambiar el filtro rápido no tiene que dejar ganar a la respuesta vieja
     setPorVencer(null);
     cargarPorVencer(diasAviso, sentido).then((l) => vigente && setPorVencer(l));
@@ -155,7 +157,7 @@ export default function UserHistory({ onNavigate, pestanaInicial }: UserHistoryP
       vigente = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [diasAviso, sentido]);
+  }, [diasAviso, sentido, pestana]);
 
   const cambiarDias = (dias: number) => {
     setDiasAviso(dias);
@@ -692,7 +694,7 @@ export default function UserHistory({ onNavigate, pestanaInicial }: UserHistoryP
       <SectionHeader
         icon={pestana === "menu" ? faUsers : (SECCIONES.find((s) => s.id === pestana)?.icon ?? faUsers)}
         titulo={pestana === "menu" ? "Solicitud de Contratación" : (SECCIONES.find((s) => s.id === pestana)?.label ?? "Solicitud de Contratación")}
-        onBack={() => (pestana === "menu" ? onNavigate("contratos") : setPestana("menu"))}
+        onBack={() => (pestana === "menu" || pestana === "por_vencer" ? onNavigate("contratos") : setPestana("menu"))}
         info={"Pedí altas de personal. Con el + cargás una solicitud con los datos de la persona, el área y el turno donde va a trabajar.\n\nLa solicitud queda pendiente hasta que la aprueben. En «Enviados» están las solicitudes de contratación con el estado de cada una —pendiente, aprobada, rechazada o cancelada—; tocá una para ver el detalle. Quiénes se registraron con tu link no son solicitudes: eso se mira en Registro.\n\nEn «Vencimientos» aparecen los contratos de tu gente que terminan: renovalos —sale una solicitud con la etiqueta Renovación— o dejalos vencer. Con «Filtrar» elegís con cuánta anticipación verlos (7, 15, 30, 45 o 60 días, y queda guardado) y por qué tipo de contrato."}
       />
 
@@ -706,7 +708,8 @@ export default function UserHistory({ onNavigate, pestanaInicial }: UserHistoryP
           la pantalla del celular. Con lugar de tarjeta, «Vencimientos» va con su nombre entero.
         */}
         {pestana === "menu" && (
-          <MenuDeTarjetas className="mb-4" opciones={SECCIONES.map((t) => ({ ...t, contador: t.id === "por_vencer" ? porVencer?.length || 0 : 0 }))} onElegir={setPestana} />
+          // «Vencimientos» ya no es tarjeta de acá (30/11/2026): tiene la suya en Contratos y la flecha vuelve allá.
+          <MenuDeTarjetas className="mb-4" opciones={SECCIONES.filter((t) => t.id !== "por_vencer")} onElegir={setPestana} />
         )}
 
         {pestana === "menu" ? null : pestana === "plantillas" && puedePlantillas ? (
