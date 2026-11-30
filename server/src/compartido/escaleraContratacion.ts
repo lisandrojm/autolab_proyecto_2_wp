@@ -155,7 +155,8 @@ export type CodigoAlertaEscalera =
   | "fin_proyecto_vencido" // el proyecto tiene fecha de fin vencida: no se recortó
   | "anterior_no_cumplido" // el contrato anterior terminó antes: no se avanza
   | "sin_tipo_indeterminado" // corresponde indeterminado pero no hay tipo configurado
-  | "sin_datos"; // no se puede saber la antigüedad
+  | "sin_datos" // no se puede saber la antigüedad
+  | "fuentes_difieren"; // ARCA y WeProdu difieren en más de 30 días (la pone el server, que es quien las cruza)
 
 export interface AlertaEscalera {
   codigo: CodigoAlertaEscalera;

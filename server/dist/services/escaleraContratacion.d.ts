@@ -1,0 +1,76 @@
+import { Types } from "mongoose";
+import { type ConfigEscalera, type SugerenciaEscalera } from "../compartido/escaleraContratacion.js";
+import { type AntiguedadAlInicio } from "../utils/antiguedadEscalera.js";
+/** La configuración del tenant; sin documento guardado, la de fábrica (todo apagado). */
+export declare function leerConfigEscalera(tenantId: Types.ObjectId | string): Promise<ConfigEscalera>;
+export declare class ErrorEscalera extends Error {
+    status: number;
+    constructor(message: string, status?: number);
+}
+/** Guarda lo que manda la pantalla. Valida y exige que los tipos elegidos existan en el catálogo. */
+export declare function guardarConfigEscalera(tenantId: Types.ObjectId, body: any, userId: string): Promise<ConfigEscalera>;
+/** Los tipos de contrato para elegir en la pantalla, con su trámite y si entran en la escalera. */
+export declare function tiposParaLaEscalera(): Promise<{
+    id: string;
+    nombre: string;
+    activo: boolean;
+    esTiempoIndeterminado: boolean;
+    tramite: string | null;
+    entra: boolean;
+}[]>;
+export interface PedidoDeSugerencia {
+    /** Para encontrar la respuesta. */
+    clave: string;
+    userId?: string | null;
+    /** Si no hay usuario (o no tiene CUIL cargado): el de la solicitud. */
+    cuil?: string | null;
+    /** La empleadora del contrato (`companies._id`). */
+    empresaId?: string | null;
+    /** El tipo de contrato del catálogo (`contratos._id`). */
+    tipoId?: string | null;
+    /** "YYYY-MM-DD": inicio del contrato nuevo. */
+    inicio: string;
+    projectId?: string | null;
+    /** El contrato que se renueva (Por vencer): su duración es el último plazo, y se mira si se cumplió. */
+    anterior?: {
+        alta: string;
+        baja: string;
+        estadoContrato?: string | null;
+    } | null;
+}
+export interface SugerenciaConContexto extends SugerenciaEscalera {
+    antiguedad: AntiguedadAlInicio & {
+        empresa: string;
+        meses: number | null;
+    };
+    ultimoPlazoMeses: number | null;
+    /** Para mostrar: «Antigüedad con 2030 S.R.L.: 11,6 meses según ARCA (WeProdu: 10,2)». */
+    textoAntiguedad: string;
+}
+/**
+ * LAS SUGERENCIAS DE UN BLOQUE DE CONTRATOS. `null` para cada uno que no entra (escalera apagada, o el tipo no es
+ * un plazo fijo con alta temprana). Las que entran pero no tienen con qué calcular salen «sin_datos» con el motivo.
+ */
+export declare function sugerenciasEscalera(tenantId: Types.ObjectId | string, pedidos: PedidoDeSugerencia[], hoy?: string): Promise<Map<string, SugerenciaConContexto | null>>;
+export interface AntiguedadEnLaFicha {
+    empresaId: string;
+    empresa: string;
+    meses: number;
+    fuente: "arca" | "weprodu" | null;
+    arca: number | null;
+    weprodu: number | null;
+    difieren: boolean;
+    /** Tiene un plazo fijo de la escalera vigente con esa empleadora. */
+    plazoFijoVigente: boolean;
+    /** Pasó el umbral con un plazo fijo vigente: corresponde tiempo indeterminado. */
+    alerta: string | null;
+}
+/**
+ * LA ANTIGÜEDAD DE UNA PERSONA CON CADA EMPLEADORA, HOY, para la ficha. La alerta del umbral (24 meses) sale sólo si
+ * sigue con un plazo fijo vigente con esa empleadora: a quien ya es indeterminado no hay nada que avisarle.
+ */
+export declare function antiguedadParaLaFicha(tenantId: Types.ObjectId, userId: string, hoy?: string): Promise<{
+    activo: boolean;
+    umbral: number;
+    empresas: AntiguedadEnLaFicha[];
+}>;

@@ -1,0 +1,248 @@
+import { Types } from "mongoose";
+import { EscaleraContratacion } from "../models/EscaleraContratacion.js";
+import { Contrato } from "../models/Contrato.js";
+import { ContratoFrame } from "../models/ContratoFrame.js";
+import { Company } from "../models/Company.js";
+import { Project } from "../models/Project.js";
+import { User } from "../models/User.js";
+import UserProject from "../models/UserProject.js";
+import { CONFIG_ESCALERA_POR_DEFECTO, DIAS_POR_MES, entraEnLaEscalera, normalizarConfigEscalera, plazoEnMeses, sugerirPlazo, sumarDias, validarConfigEscalera, } from "../compartido/escaleraContratacion.js";
+import { tipoDelCatalogo } from "../compartido/vacaciones/tipoDeContrato.js";
+import { antiguedadAlInicio } from "../utils/antiguedadEscalera.js";
+import { cambioDeBajaSegunArca } from "../utils/bajasArcaContrato.js";
+import { fechaISO, hoyArgentina } from "../utils/contratoVigencia.js";
+import { fechaISOExpr } from "../utils/contratosQueRigen.js";
+import { relacionesArcaDe } from "./arca/altasVigentes.js";
+import { lectorDeTramites } from "./superposicion.js";
+/*
+  LA ESCALERA DE CONTRATACIÓN EN EL SERVER (29/11/2026): leer y guardar la configuración del tenant, y armar la
+  sugerencia de cada contrato con los datos de la base. El cálculo en sí es puro (`compartido/escaleraContratacion.ts`
+  y `utils/antiguedadEscalera.ts`); acá sólo se junta lo que necesita, EN BLOQUE: Por vencer pide la sugerencia de
+  todos sus contratos a la vez, y con ~90 KB/s desde Atlas una consulta por persona no se puede.
+*/
+/* ─── Configuración ─── */
+const CACHE_CONFIG_MS = 30_000;
+const cacheConfig = new Map();
+/** La configuración del tenant; sin documento guardado, la de fábrica (todo apagado). */
+export async function leerConfigEscalera(tenantId) {
+    const clave = String(tenantId);
+    const guardada = cacheConfig.get(clave);
+    if (guardada && guardada.hasta > Date.now())
+        return guardada.config;
+    const doc = await EscaleraContratacion.findOne({ tenantId: new Types.ObjectId(clave) }).lean();
+    const config = doc ? normalizarConfigEscalera({ ...doc, tipoAPruebaId: doc.tipoAPruebaId ? String(doc.tipoAPruebaId) : null, tipoIndeterminadoId: doc.tipoIndeterminadoId ? String(doc.tipoIndeterminadoId) : null }) : { ...CONFIG_ESCALERA_POR_DEFECTO };
+    cacheConfig.set(clave, { hasta: Date.now() + CACHE_CONFIG_MS, config });
+    return config;
+}
+export class ErrorEscalera extends Error {
+    status;
+    constructor(message, status = 400) {
+        super(message);
+        this.status = status;
+    }
+}
+/** Guarda lo que manda la pantalla. Valida y exige que los tipos elegidos existan en el catálogo. */
+export async function guardarConfigEscalera(tenantId, body, userId) {
+    const config = normalizarConfigEscalera(body);
+    const error = validarConfigEscalera(config);
+    if (error)
+        throw new ErrorEscalera(error);
+    const ids = [config.tipoAPruebaId, config.tipoIndeterminadoId].filter((x) => !!x);
+    if (ids.length) {
+        const existen = await Contrato.countDocuments({ _id: { $in: ids.map((id) => new Types.ObjectId(id)) } });
+        if (existen !== new Set(ids).size)
+            throw new ErrorEscalera("Alguno de los tipos de contrato elegidos ya no existe.");
+    }
+    await EscaleraContratacion.updateOne({ tenantId }, {
+        $set: {
+            ...config,
+            tipoAPruebaId: config.tipoAPruebaId ? new Types.ObjectId(config.tipoAPruebaId) : null,
+            tipoIndeterminadoId: config.tipoIndeterminadoId ? new Types.ObjectId(config.tipoIndeterminadoId) : null,
+            actualizadoPor: new Types.ObjectId(userId),
+        },
+    }, { upsert: true });
+    cacheConfig.delete(String(tenantId));
+    return config;
+}
+/** Los tipos de contrato para elegir en la pantalla, con su trámite y si entran en la escalera. */
+export async function tiposParaLaEscalera() {
+    const [tipos, tramiteDe] = await Promise.all([Contrato.find().select("name isActive orden data.esTiempoIndeterminado").sort({ orden: 1, name: 1 }).lean(), lectorDeTramites()]);
+    return tipos.map((t) => {
+        const tramite = tramiteDe({ contrato_id: String(t._id) });
+        return { id: String(t._id), nombre: String(t.name || ""), activo: t.isActive !== false, esTiempoIndeterminado: !!t.data?.esTiempoIndeterminado, tramite, entra: entraEnLaEscalera(t.data, tramite) };
+    });
+}
+const dig = (v) => String(v ?? "").replace(/\D/g, "");
+const coma = (n) => String(Math.round(n * 10) / 10).replace(".", ",");
+const valido = (ids) => [...new Set(ids.filter((x) => !!x && Types.ObjectId.isValid(x)))].map((x) => new Types.ObjectId(x));
+/** Lo que se lee de cada contrato de las personas: sólo fechas, empresa, estado y tipo. Pesa poco. */
+const contratosDeLasPersonas = (ids) => UserProject.aggregate([
+    { $match: { userId: { $in: ids } } },
+    {
+        $project: {
+            _id: 0,
+            userId: 1,
+            contratos: {
+                $map: {
+                    input: { $ifNull: ["$contracts", []] },
+                    as: "c",
+                    in: {
+                        alta: fechaISOExpr("$$c.fecha_alta_contrato"),
+                        baja: fechaISOExpr("$$c.fecha_baja_contrato"),
+                        empresa: "$$c.empresaContratoId",
+                        estadoContrato: "$$c.estadoContrato",
+                        contrato_id: "$$c.contrato_id",
+                        nombre_contrato: "$$c.nombre_contrato",
+                        tipo_contrato_id: "$$c.tipo_contrato_id",
+                    },
+                },
+            },
+        },
+    },
+]);
+/**
+ * LAS SUGERENCIAS DE UN BLOQUE DE CONTRATOS. `null` para cada uno que no entra (escalera apagada, o el tipo no es
+ * un plazo fijo con alta temprana). Las que entran pero no tienen con qué calcular salen «sin_datos» con el motivo.
+ */
+export async function sugerenciasEscalera(tenantId, pedidos, hoy = hoyArgentina()) {
+    const out = new Map(pedidos.map((p) => [p.clave, null]));
+    const tid = new Types.ObjectId(String(tenantId));
+    const config = await leerConfigEscalera(tid);
+    if (!config.activo || pedidos.length === 0)
+        return out;
+    const [catalogo, plantillas, tramiteDe] = await Promise.all([
+        Contrato.find().select("name data.esTiempoIndeterminado").lean(),
+        ContratoFrame.find().select("name data.id data.nombre contratoId contratoIds").lean(),
+        lectorDeTramites(),
+    ]);
+    const tipoPorId = new Map(catalogo.map((t) => [String(t._id), t]));
+    const catalogoPlano = catalogo.map((t) => ({ _id: String(t._id), name: String(t.name || "") }));
+    const entra = (tipoId) => !!tipoId && entraEnLaEscalera(tipoPorId.get(tipoId)?.data, tramiteDe({ contrato_id: tipoId }));
+    const enAlcance = pedidos.filter((p) => entra(p.tipoId) && /^\d{4}-\d{2}-\d{2}$/.test(p.inicio));
+    if (enAlcance.length === 0)
+        return out;
+    const idsPersonas = valido(enAlcance.map((p) => p.userId));
+    const [personas, empresas, proyectos, vinculos] = await Promise.all([
+        idsPersonas.length ? User.find({ _id: { $in: idsPersonas } }).select("metadata.cuit").lean() : [],
+        Company.find({ _id: { $in: valido(enAlcance.map((p) => p.empresaId)) } }).select("name cuit").lean(),
+        Project.find({ _id: { $in: valido(enAlcance.map((p) => p.projectId)) } }).select("metadata.fechaFin endDate").lean(),
+        idsPersonas.length ? contratosDeLasPersonas(idsPersonas) : [],
+    ]);
+    const cuilDeUsuario = new Map(personas.map((u) => [String(u._id), dig(u.metadata?.cuit)]));
+    const empresaPorId = new Map(empresas.map((e) => [String(e._id), { nombre: String(e.name || ""), cuit: dig(e.cuit) }]));
+    const finDeProyecto = new Map(proyectos.map((p) => [String(p._id), fechaISO(p.metadata?.fechaFin) || fechaISO(p.endDate) || ""]));
+    const contratosDe = new Map();
+    for (const v of vinculos)
+        contratosDe.set(String(v.userId), [...(contratosDe.get(String(v.userId)) || []), ...(v.contratos || [])]);
+    const cuilDe = (p) => (p.userId && cuilDeUsuario.get(p.userId)) || dig(p.cuil);
+    const relaciones = await relacionesArcaDe(tid, enAlcance.map(cuilDe).filter((c) => c.length === 11));
+    for (const p of enAlcance) {
+        const cuil = cuilDe(p);
+        const empresa = p.empresaId ? empresaPorId.get(p.empresaId) : undefined;
+        const base = { config, ultimoPlazoMeses: null, inicio: p.inicio, tipoActualId: p.tipoId || null };
+        const sinDatos = (motivo) => ({
+            ...sugerirPlazo({ ...base, antiguedadDias: null }),
+            motivo,
+            antiguedad: { dias: 0, fuente: null, arca: null, weprodu: null, difieren: false, empresa: empresa?.nombre || "", meses: null },
+            ultimoPlazoMeses: null,
+            textoAntiguedad: motivo,
+        });
+        // Sin CUIL no se sabe si estuvo antes (decisión del usuario, 29/11/2026): no se la trata como nueva.
+        if (cuil.length !== 11) {
+            out.set(p.clave, sinDatos("Sin datos de antigüedad: la persona no tiene CUIL cargado."));
+            continue;
+        }
+        if (!empresa) {
+            out.set(p.clave, sinDatos("Sin datos de antigüedad: el contrato no tiene empleadora."));
+            continue;
+        }
+        // Los contratos de WeProdu con ESA empleadora: no anulados, con alta, y que no sean Servicios (no es relación laboral).
+        const suyos = (contratosDe.get(String(p.userId)) || []).filter((c) => String(c.empresa || "") === p.empresaId && c.estadoContrato !== "ANULADO" && c.alta && tramiteDe(c) !== "constancia_cuit");
+        const rels = empresa.cuit.length === 11 ? relaciones.filter((r) => r.cuil === cuil && r.empleadoraCuit === empresa.cuit) : [];
+        const antiguedad = antiguedadAlInicio({
+            relacionesArca: rels.map((r) => ({ empleadoraCuit: r.empleadoraCuit, fechaInicio: r.inicio, fechaFin: r.fin || null })),
+            contratos: suyos.map((c) => ({ alta: c.alta, baja: c.baja || null })),
+            inicio: p.inicio,
+            medida: config.medida,
+        });
+        /*
+          EL CONTRATO ANTERIOR: el que se renueva, o en un alta el último plazo fijo (en la escalera) con esta empleadora
+          que ya terminó antes del inicio. «Se cumplió» = llegó a su fin pactado: si ARCA tiene una baja ANTERIOR a esa
+          fecha (renuncia, despido; no un vencimiento), no se cumplió y la sugerencia no avanza.
+        */
+        const anterior = p.anterior ||
+            suyos
+                .filter((c) => c.baja && c.baja < p.inicio && entra(tipoDelCatalogo(c, catalogoPlano, plantillas)))
+                .sort((a, b) => (a.baja < b.baja ? 1 : -1))
+                .map((c) => ({ alta: c.alta, baja: c.baja, estadoContrato: c.estadoContrato }))[0] ||
+            null;
+        const ultimoPlazoMeses = anterior?.alta && anterior?.baja ? plazoEnMeses(anterior.alta, anterior.baja) : null;
+        const otrasAltas = suyos.map((c) => c.alta).filter((a) => a !== anterior?.alta);
+        const cambio = anterior && empresa.cuit.length === 11 ? cambioDeBajaSegunArca({ fecha_alta_contrato: anterior.alta, fecha_baja_contrato: anterior.baja, estadoContrato: anterior.estadoContrato }, cuil, empresa.cuit, rels, hoy, otrasAltas) : null;
+        const anteriorCumplido = cambio?.tipo !== "baja_anterior";
+        const fin = p.projectId ? finDeProyecto.get(p.projectId) || null : null;
+        const s = sugerirPlazo({ ...base, antiguedadDias: antiguedad.dias, ultimoPlazoMeses, anteriorCumplido, finProyecto: fin });
+        const meses = antiguedad.fuente ? antiguedad.dias / DIAS_POR_MES : 0;
+        const otra = antiguedad.fuente === "arca" ? antiguedad.weprodu : antiguedad.arca;
+        const nombreFuente = (f) => (f === "arca" ? "ARCA" : "contratos de WeProdu");
+        const textoAntiguedad = antiguedad.fuente
+            ? `Antigüedad con ${empresa.nombre}: ${coma(meses)} meses según ${nombreFuente(antiguedad.fuente)}${otra !== null ? ` (${antiguedad.fuente === "arca" ? "WeProdu" : "ARCA"}: ${coma(otra / DIAS_POR_MES)})` : ""}.`
+            : `Sin antigüedad con ${empresa.nombre} (ni en ARCA ni en WeProdu).`;
+        if (antiguedad.difieren)
+            s.alertas.push({ codigo: "fuentes_difieren", texto: `ARCA y WeProdu difieren en más de 30 días (ARCA ${antiguedad.arca} días, WeProdu ${antiguedad.weprodu}): se usó la mayor.` });
+        out.set(p.clave, { ...s, antiguedad: { ...antiguedad, empresa: empresa.nombre, meses: antiguedad.fuente ? meses : 0 }, ultimoPlazoMeses, textoAntiguedad });
+    }
+    return out;
+}
+/**
+ * LA ANTIGÜEDAD DE UNA PERSONA CON CADA EMPLEADORA, HOY, para la ficha. La alerta del umbral (24 meses) sale sólo si
+ * sigue con un plazo fijo vigente con esa empleadora: a quien ya es indeterminado no hay nada que avisarle.
+ */
+export async function antiguedadParaLaFicha(tenantId, userId, hoy = hoyArgentina()) {
+    const config = await leerConfigEscalera(tenantId);
+    const umbral = Math.max(...config.hitosMeses);
+    if (!config.activo || !Types.ObjectId.isValid(userId))
+        return { activo: config.activo, umbral, empresas: [] };
+    const [persona, vinculos, catalogo, plantillas, tramiteDe] = await Promise.all([
+        User.findById(userId).select("metadata.cuit").lean(),
+        contratosDeLasPersonas([new Types.ObjectId(userId)]),
+        Contrato.find().select("name data.esTiempoIndeterminado").lean(),
+        ContratoFrame.find().select("name data.id data.nombre contratoId contratoIds").lean(),
+        lectorDeTramites(),
+    ]);
+    const cuil = dig(persona?.metadata?.cuit);
+    const contratos = vinculos.flatMap((v) => v.contratos || []).filter((c) => c.estadoContrato !== "ANULADO" && c.alta && c.empresa && tramiteDe(c) !== "constancia_cuit");
+    const relaciones = cuil.length === 11 ? await relacionesArcaDe(tenantId, [cuil]) : [];
+    const empresas = await Company.find({ $or: [{ _id: { $in: valido(contratos.map((c) => String(c.empresa))) } }, ...(relaciones.length ? [{ cuit: { $in: [...new Set(relaciones.map((r) => r.empleadoraCuit))] } }] : [])] }).select("name cuit").lean();
+    const tipoPorId = new Map(catalogo.map((t) => [String(t._id), t]));
+    const catalogoPlano = catalogo.map((t) => ({ _id: String(t._id), name: String(t.name || "") }));
+    const manana = sumarDias(hoy, 1);
+    const filas = [];
+    for (const e of empresas) {
+        const id = String(e._id);
+        const cuit = dig(e.cuit);
+        const suyos = contratos.filter((c) => String(c.empresa) === id);
+        const rels = cuit.length === 11 ? relaciones.filter((r) => r.empleadoraCuit === cuit) : [];
+        if (!suyos.length && !rels.length)
+            continue;
+        // «Mañana» como inicio: cuenta hasta hoy inclusive.
+        const a = antiguedadAlInicio({ relacionesArca: rels.map((r) => ({ empleadoraCuit: r.empleadoraCuit, fechaInicio: r.inicio, fechaFin: r.fin || null })), contratos: suyos.map((c) => ({ alta: c.alta, baja: c.baja || null })), inicio: manana, medida: config.medida });
+        const plazoFijoVigente = suyos.some((c) => c.alta <= hoy && (!c.baja || c.baja >= hoy) && (() => {
+            const tipo = tipoDelCatalogo(c, catalogoPlano, plantillas);
+            return !!tipo && entraEnLaEscalera(tipoPorId.get(tipo)?.data, tramiteDe({ contrato_id: tipo }));
+        })());
+        const meses = a.dias / DIAS_POR_MES;
+        filas.push({
+            empresaId: id,
+            empresa: String(e.name || ""),
+            meses,
+            fuente: a.fuente,
+            arca: a.arca,
+            weprodu: a.weprodu,
+            difieren: a.difieren,
+            plazoFijoVigente,
+            alerta: plazoFijoVigente && meses >= umbral ? `Pasó los ${umbral} meses con ${e.name} y sigue con plazo fijo: corresponde tiempo indeterminado.` : null,
+        });
+    }
+    return { activo: true, umbral, empresas: filas.sort((x, y) => y.meses - x.meses) };
+}

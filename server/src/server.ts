@@ -84,6 +84,7 @@ import { modalidadRoutes } from "./routes/modalidades.js";
 import { paisResidenciaRoutes } from "./routes/paisesResidencia.js";
 import { terminosCondicionesRoutes } from "./routes/terminosCondiciones.js";
 import { contratosPorVencerRoutes } from "./routes/contratosPorVencer.js";
+import { escaleraContratacionRoutes } from "./routes/escaleraContratacion.js";
 import { planillaJornalerosRoutes } from "./routes/planillaJornaleros.js";
 import { calificacionesRoutes } from "./routes/calificaciones.js";
 import { plantillasEquipoRoutes, plantillasGeneralesRoutes } from "./routes/plantillasEquipo.js";
@@ -321,6 +322,8 @@ app.use("/api/v1/modalidades", modalidadRoutes);
 app.use("/api/v1/paises-residencia", paisResidenciaRoutes);
 app.use("/api/v1/terminos-condiciones", terminosCondicionesRoutes);
 app.use("/api/v1/contratos-por-vencer", contratosPorVencerRoutes);
+// Escalera de contratación (29/11/2026): ver routes/escaleraContratacion.ts.
+app.use("/api/v1/escalera-contratacion", escaleraContratacionRoutes);
 app.use("/api/v1/planilla-jornaleros", planillaJornalerosRoutes);
 app.use("/api/v1/calificaciones", calificacionesRoutes);
 app.use("/api/v1/plantillas-equipo", plantillasEquipoRoutes);

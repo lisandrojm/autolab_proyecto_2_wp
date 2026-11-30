@@ -1,0 +1,114 @@
+/**
+ * ESCALERA DE CONTRATACIÓN (29/11/2026): QUÉ PLAZO SUGERIR PARA EL PRÓXIMO CONTRATO SEGÚN LA ANTIGÜEDAD.
+ *
+ * La empresa renovaba los plazos fijos mes a mes (18 vigentes en LN+): mucha carga operativa por nada. La escalera
+ * SUGIERE plazos crecientes a medida que la persona suma antigüedad —1, 3, 3, 5, 6 y 6 meses con los hitos de
+ * fábrica— hasta el umbral (24 meses), donde lo que corresponde es el tiempo indeterminado. Es una SUGERENCIA: se
+ * precarga o se ofrece, se puede cambiar, nunca se aplica sola y nunca frena a nadie.
+ *
+ * Puro, sin Mongo ni reloj: todo entra por parámetro. Lo usan el server (Por vencer, la sugerencia del alta, la
+ * ficha) y la vista previa de Configuración → Contratos → Escalera, con el mismo cálculo.
+ *
+ * CÓMO SE CALCULA (reglas del brief del 29/11/2026, con las correcciones del usuario del mismo día):
+ *   · Antigüedad en meses = días / 30,44, a la fecha de INICIO del contrato nuevo.
+ *   · Sin antigüedad (nunca estuvo): 1 mes, y el tipo «a prueba» como alternativa.
+ *   · En el umbral o más (el último hito, 24): tiempo indeterminado, con alerta. Nunca más plazo fijo.
+ *   · Si no: falta = próximo hito − antigüedad. Si falta menos de un mes se apunta al hito siguiente; si no hay
+ *     siguiente, tiempo indeterminado con alerta. Plazo = `falta` redondeado, entre 1 y `topeMeses`.
+ *   · «No bajar»: nunca menos que el último plazo (aunque pase el tope de 6), salvo que eso haga pasar el umbral.
+ *   · Tope de salto (opcional): no más de N meses sobre el último.
+ *   · TOPE DURO de 11 meses: ningún plazo sugerido llega a 12, ni por «no bajar». Un contrato de un año o más ya
+ *     no es una renovación: es otra conversación.
+ *   · Nunca se pasa el umbral: se recorta para llegar justo.
+ *   · Nunca se pasa el fin del proyecto. Salvo que ese fin ya haya pasado (LN+ figura con fin 22/02/2025): ahí el
+ *     dato está viejo, no se recorta y se avisa.
+ *   · Si el contrato anterior NO SE CUMPLIÓ (terminó antes de su fin pactado), no se avanza: mismo plazo que ese.
+ */
+export type MedidaAntiguedad = "diasTrabajados" | "antiguedadDesdePrimeraAlta";
+export interface ConfigEscalera {
+    /** La sugerencia en Por vencer, en la renovación, en el alta y en la ficha. Apagada por defecto. */
+    activo: boolean;
+    /**
+     * PREAVISO LARGO (interruptor propio, 29/11/2026, pedido del usuario: «poder prender el preaviso sin prender la
+     * escalera»): los contratos de más de un mes aparecen en Por vencer 60 días antes y son urgentes desde los 30.
+     * Apagado por defecto.
+     */
+    preavisoActivo: boolean;
+    /** Hitos de antigüedad en meses, crecientes. El ÚLTIMO es el umbral del tiempo indeterminado. */
+    hitosMeses: number[];
+    /** El plazo más largo que sale de los hitos. «No bajar» puede pasarlo; el tope duro (11) no. */
+    topeMeses: number;
+    /** Cuánto puede subir el plazo sobre el último, como mucho. `null` = sin tope. */
+    topeSaltoMeses: number | null;
+    medida: MedidaAntiguedad;
+    /** Tipo de contrato (`contratos._id`) «a prueba»: indeterminado con período de prueba. Se elige por id. */
+    tipoAPruebaId: string | null;
+    /** Tipo de contrato (`contratos._id`) por tiempo indeterminado. Se elige por id. */
+    tipoIndeterminadoId: string | null;
+}
+export declare const CONFIG_ESCALERA_POR_DEFECTO: ConfigEscalera;
+/** Días de un mes para medir antigüedad (365,25 / 12). */
+export declare const DIAS_POR_MES = 30.44;
+/** Ningún plazo sugerido llega a 12 meses (corrección del usuario, 29/11/2026). */
+export declare const TOPE_DURO_MESES = 11;
+/**
+ * ¿ESTE TIPO ENTRA EN LA ESCALERA? Sólo los que hacen alta temprana en ARCA y NO son por tiempo indeterminado. Nunca
+ * Servicios (constancia de CUIT): no es relación laboral y no hay antigüedad que cuidar.
+ */
+export declare const entraEnLaEscalera: (tipo: {
+    esTiempoIndeterminado?: boolean | null;
+} | null | undefined, tramite: string | null | undefined) => boolean;
+/** Lo guardado (o lo que manda la pantalla) con los valores de fábrica donde falte. No valida: ver `validarConfigEscalera`. */
+export declare function normalizarConfigEscalera(raw: any): ConfigEscalera;
+/** El primer problema de la configuración, o `null` si se puede guardar. */
+export declare function validarConfigEscalera(c: ConfigEscalera): string | null;
+export declare const diasEntre: (a: string, b: string) => number;
+export declare const sumarDias: (iso: string, dias: number) => string;
+/**
+ * EL ÚLTIMO DÍA DE UN PLAZO DE N MESES CALENDARIO: el día anterior al mismo día del mes, N meses después. Del 01/12
+ * por 2 meses, hasta el 31/01. Si ese día no existe (del 31/01 por 1 mes no hay 31/02), se toma el 1 del mes
+ * siguiente, así que termina el último día del mes: 28/02.
+ */
+export declare function finDePlazo(inicio: string, meses: number): string;
+/** Cuántos meses dura un contrato (alta y baja incluidas), redondeado y 1 como mínimo: uno de 28 a 31 días es de 1 mes. */
+export declare const plazoEnMeses: (alta: string, baja: string) => number;
+export type CodigoAlertaEscalera = "umbral" | "sin_hito_siguiente" | "llega_al_umbral" | "recorte_umbral" | "tope_duro" | "recorte_fin_proyecto" | "fin_proyecto_vencido" | "anterior_no_cumplido" | "sin_tipo_indeterminado" | "sin_datos" | "fuentes_difieren";
+export interface AlertaEscalera {
+    codigo: CodigoAlertaEscalera;
+    texto: string;
+}
+export interface EntradaEscalera {
+    config: ConfigEscalera;
+    /** Días de antigüedad con la empleadora del contrato, al inicio. `null` = no se puede saber (sin CUIL). */
+    antiguedadDias: number | null;
+    /** Cuánto duró el contrato anterior con esa empleadora, en meses (`plazoEnMeses`). `null` = no hubo. */
+    ultimoPlazoMeses: number | null;
+    /** ¿El anterior llegó a su fin pactado? Ausente = sí. */
+    anteriorCumplido?: boolean;
+    /** "YYYY-MM-DD": inicio del contrato nuevo. */
+    inicio: string;
+    /** "YYYY-MM-DD" del fin del proyecto, si tiene. */
+    finProyecto?: string | null;
+    /** El tipo del contrato (el que vence, o el elegido en el alta): es el que se sugiere mientras sea plazo fijo. */
+    tipoActualId: string | null;
+}
+export interface SugerenciaEscalera {
+    resultado: "plazo_fijo" | "indeterminado" | "sin_datos";
+    /** El tipo sugerido (`contratos._id`): el mismo del contrato, o el de tiempo indeterminado. */
+    tipoId: string | null;
+    plazoMeses: number | null;
+    /** "YYYY-MM-DD", o `null` si es indeterminado. */
+    fin: string | null;
+    /** El hito de antigüedad al que apunta este contrato. */
+    hito: number | null;
+    antiguedadMeses: number | null;
+    alertas: AlertaEscalera[];
+    /** Para mostrar: por qué ese plazo, en una o dos oraciones. */
+    motivo: string;
+    /** Otra opción válida: el tipo «a prueba» para quien nunca estuvo. */
+    alternativa: {
+        tipoId: string;
+        motivo: string;
+    } | null;
+}
+export declare function sugerirPlazo(e: EntradaEscalera): SugerenciaEscalera;
