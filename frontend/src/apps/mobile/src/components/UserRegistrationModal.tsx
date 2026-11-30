@@ -2855,10 +2855,20 @@ export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ is
           )}
           {/* Se dice apenas pasa, no al enviar: con el fin antes del inicio no hay jornadas que calcular. */}
           {erroresJornadas.fechas && <p className="text-[11px] font-medium text-red-600 dark:text-red-400">{erroresJornadas.fechas}</p>}
-          {sugerenciaDeLaRenovacion && <SugerenciaEscalera s={sugerenciaDeLaRenovacion} precargada />}
-          {!sugerenciaDeLaRenovacion && sugerenciaDelAlta && <SugerenciaEscalera s={sugerenciaDelAlta} precarga={precargaDelAlta} />}
-          {esTipoAPrueba(configEscalera, formData.contratoId) && <AvisoPeriodoDePrueba alta={formData.startDate} meses={configEscalera!.mesesDePrueba} userId={personaDelAlta} empresaId={formData.empresaContratoId} />}
         </div>
+
+        {/*
+          LA SUGERENCIA DE LA ESCALERA NO VA PEGADA (pedido del 30/11/2026, «el texto no debe ser sticky, solo
+          las fechas»): con cuatro renglones de explicación, el bloque fijo tapaba media pantalla al bajar.
+          Se lee una vez, debajo de las fechas, y scrollea con el resto.
+        */}
+        {(sugerenciaDeLaRenovacion || sugerenciaDelAlta || esTipoAPrueba(configEscalera, formData.contratoId)) && (
+          <div className="space-y-1">
+            {sugerenciaDeLaRenovacion && <SugerenciaEscalera s={sugerenciaDeLaRenovacion} precargada />}
+            {!sugerenciaDeLaRenovacion && sugerenciaDelAlta && <SugerenciaEscalera s={sugerenciaDelAlta} precarga={precargaDelAlta} />}
+            {esTipoAPrueba(configEscalera, formData.contratoId) && <AvisoPeriodoDePrueba alta={formData.startDate} meses={configEscalera!.mesesDePrueba} userId={personaDelAlta} empresaId={formData.empresaContratoId} />}
+          </div>
+        )}
 
         {/*
           HASTA QUE HAYA FECHAS NO SE MUESTRA NADA DE LO DE ABAJO (pedido del 09/10/2026).
