@@ -178,6 +178,8 @@ export interface PersonaCumple {
   edad: number;
   mes: number;
   dia: number;
+  /** Sus proyectos, con el centro de costo y el tipo del contrato que rige en cada uno (vigente o el último). */
+  proyectos: { nombre: string; centroCosto: string; contrato: string; vigente: boolean }[];
 }
 
 /** Fila de la página global "Contratos" (`GET /users/contracts-overview`): usuario × proyecto, con su contrato activo. */

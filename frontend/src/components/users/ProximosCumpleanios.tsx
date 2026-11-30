@@ -7,6 +7,7 @@ import { TablaConEncabezadoFijo } from '../ui/TablaConEncabezadoFijo';
 import { SearchAndFilters } from '../ui/SearchAndFilters';
 import { PaginacionNumerada } from '../ui/PaginacionNumerada';
 import { textoDeDias, tituloDelMes } from '@compartido/cumpleanios';
+import { CLASE_BADGE_CENTRO_COSTO } from '../../utils/centroCosto';
 
 /*
   PRÓXIMOS CUMPLEAÑOS (30/11/2026, pedido del usuario): la pestaña «Cumpleaños» de Usuarios. Una lista de las
@@ -150,6 +151,7 @@ export const ProximosCumpleanios: React.FC = () => {
               <th className={th}>Cumpleaños</th>
               <th className={th}>Falta</th>
               <th className={th}>Persona</th>
+              <th className={th}>Proyectos y contratos</th>
               <th className={th}>Cumple</th>
               <th className={th}>Nacimiento</th>
               <th className={th}>Estado</th>
@@ -159,7 +161,7 @@ export const ProximosCumpleanios: React.FC = () => {
             {conSeparadores.map((fila, i) =>
               fila.tipo === 'mes' ? (
                 <tr key={`mes-${i}`} className="bg-gray-50/80 dark:bg-gray-900/40">
-                  <td colSpan={6} className="px-4 py-2 text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
+                  <td colSpan={7} className="px-4 py-2 text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
                     {fila.titulo} <span className="font-normal normal-case text-gray-400">· {fila.cantidad}</span>
                   </td>
                 </tr>
@@ -172,6 +174,26 @@ export const ProximosCumpleanios: React.FC = () => {
                   <td className="px-4 py-3">
                     <p className="text-sm font-semibold text-gray-900 dark:text-white">{fila.p.nombre}</p>
                     <p className="text-xs text-gray-500 dark:text-gray-400">{fila.p.email}</p>
+                  </td>
+                  {/* Cada proyecto con su centro de costo (el badge de la tarjeta de usuario) y el tipo del contrato que rige en él. */}
+                  <td className="px-4 py-3">
+                    {fila.p.proyectos.length === 0 ? (
+                      <span className="text-xs text-gray-400">—</span>
+                    ) : (
+                      <div className="flex flex-col gap-1">
+                        {fila.p.proyectos.map((pr, k) => (
+                          <div key={k} className="flex flex-wrap items-center gap-1.5 text-xs" title={pr.centroCosto ? `${pr.nombre} · Centro de costo ${pr.centroCosto}` : pr.nombre}>
+                            {pr.centroCosto && <span className={`${CLASE_BADGE_CENTRO_COSTO} px-1.5 py-0.5 text-[10px]`}>{pr.centroCosto}</span>}
+                            <span className="font-semibold uppercase text-gray-800 dark:text-gray-200">{pr.nombre}</span>
+                            {pr.contrato && (
+                              <span className={pr.vigente ? 'text-gray-500 dark:text-gray-400' : 'text-gray-400 line-through dark:text-gray-500'} title={pr.vigente ? 'Contrato vigente' : 'El último contrato en este proyecto, ya no vigente'}>
+                                · {pr.contrato}
+                              </span>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </td>
                   <td className="whitespace-nowrap px-4 py-3 text-sm text-gray-700 dark:text-gray-300">{fila.p.edad} años</td>
                   <td className="whitespace-nowrap px-4 py-3 text-sm text-gray-500 dark:text-gray-400">{fechaDMA(fila.p.fechaNac)}</td>

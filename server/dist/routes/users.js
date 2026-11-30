@@ -218,23 +218,59 @@ const updatePasswordSchema = z.object({
  * Las solicitudes de contratación no son personas y no entran. Sólo las activas, salvo `todos=true`. La cuenta es
  * pura (`compartido/cumpleanios.ts`): el día argentino entra como «hoy».
  */
+/** La respuesta de /cumpleanios, un minuto por tenant: cambiar de pestaña o de filtro no vuelve a Atlas (unos 5 s). */
+const CACHE_CUMPLEANIOS_MS = 60_000;
+const cacheCumpleanios = new Map();
 router.get("/cumpleanios", requireTenant, authenticateToken, requirePermission("admin_users:view"), async (req, res) => {
     try {
-        const filtro = { tenantId: req.tenantObjectId, "metadata.isSolicitud": { $ne: true }, "metadata.fechaNac": { $nin: [null, ""] } };
-        if (req.query.todos !== "true")
-            filtro["metadata.activo"] = true;
-        const docs = await User.find(filtro).select("firstName lastName email metadata.fullName metadata.activo metadata.fechaNac").lean();
+        const todos = req.query.todos === "true";
         const hoy = hoyArgentina();
-        const personas = docs
-            .map((u) => {
-            const proximo = proximoCumple(u.metadata?.fechaNac, hoy);
-            if (!proximo)
-                return null;
-            return { userId: String(u._id), nombre: String(u.metadata?.fullName || `${u.firstName || ""} ${u.lastName || ""}`.trim() || u.email || ""), email: String(u.email || ""), activo: !!u.metadata?.activo, fechaNac: String(u.metadata.fechaNac).slice(0, 10), ...proximo };
-        })
-            .filter((p) => !!p)
-            .sort(compararPorCumple);
-        res.json({ hoy, personas });
+        const claveCache = `${String(req.tenantObjectId)}:${todos ? "todos" : "activos"}:${hoy}`;
+        const guardado = cacheCumpleanios.get(claveCache);
+        if (guardado && guardado.hasta > Date.now()) {
+            res.json(await guardado.promesa);
+            return;
+        }
+        const promesa = (async () => {
+            const filtro = { tenantId: req.tenantObjectId, "metadata.isSolicitud": { $ne: true }, "metadata.fechaNac": { $nin: [null, ""] } };
+            if (!todos)
+                filtro["metadata.activo"] = true;
+            const docs = await User.find(filtro).select("firstName lastName email metadata.fullName metadata.activo metadata.fechaNac").lean();
+            /*
+              LOS PROYECTOS Y EL TIPO DE CONTRATO DE CADA PERSONA (30/11/2026, pedido del usuario): una columna con cada
+              proyecto (con su centro de costo, como el badge de la tarjeta de usuario) y el tipo del contrato que rige
+              en él. El que rige lo elige MONGO, proyecto por proyecto y en paralelo (`contratosQueRigenDelProyecto`, la
+              misma regla que `getContratoActivo`): traer los 8165 contratos de las 1574 personas para quedarse con uno
+              por vínculo eran 1,4 MB y 16 s desde Atlas; así viaja una fila chica por persona y proyecto.
+            */
+            const proyectos = await Project.find({ tenantId: req.tenantObjectId }).select("name metadata.centroCostoId metadata.centroCostoEmpresaTangoId").lean();
+            const [, queRigen] = await Promise.all([resolverCentroCostoDeProyectos(proyectos), Promise.all(proyectos.map((p) => contratosQueRigenDelProyecto(String(p._id), hoy, ["nombre_contrato"])))]);
+            const proyectosDe = new Map();
+            proyectos.forEach((p, i) => {
+                const base = { nombre: String(p.name || ""), centroCosto: etiquetaCentroCostoDe(p) };
+                for (const [userId, c] of queRigen[i]) {
+                    if (!c)
+                        continue;
+                    const lista = proyectosDe.get(userId) || [];
+                    lista.push({ ...base, contrato: String(c.nombre_contrato || ""), vigente: esContratoVigente(c, hoy) });
+                    proyectosDe.set(userId, lista);
+                }
+            });
+            const personas = docs
+                .map((u) => {
+                const proximo = proximoCumple(u.metadata?.fechaNac, hoy);
+                if (!proximo)
+                    return null;
+                const proyectosDeLaPersona = (proyectosDe.get(String(u._id)) || []).sort((a, b) => a.nombre.localeCompare(b.nombre, "es", { sensitivity: "base" }));
+                return { userId: String(u._id), nombre: String(u.metadata?.fullName || `${u.firstName || ""} ${u.lastName || ""}`.trim() || u.email || ""), email: String(u.email || ""), activo: !!u.metadata?.activo, fechaNac: String(u.metadata.fechaNac).slice(0, 10), proyectos: proyectosDeLaPersona, ...proximo };
+            })
+                .filter((p) => !!p)
+                .sort(compararPorCumple);
+            return { hoy, personas };
+        })();
+        cacheCumpleanios.set(claveCache, { hasta: Date.now() + CACHE_CUMPLEANIOS_MS, promesa });
+        promesa.catch(() => cacheCumpleanios.delete(claveCache));
+        res.json(await promesa);
     }
     catch (error) {
         console.error("Cumpleaños error:", error);
