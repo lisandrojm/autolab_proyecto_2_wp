@@ -13,20 +13,25 @@ export const olvidarConfigEscalera = () => {
   pedido = null;
 };
 
+/** La misma config, esperándola: para quien la necesita en el momento (abrir el formulario de renovar), sin carrera. */
+export function leerConfigEscalera(): Promise<ConfigEscalera | null> {
+  if (!pedido) {
+    pedido = escaleraContratacionAPI
+      .config()
+      .then((r) => r.config)
+      .catch(() => {
+        pedido = null;
+        return null;
+      });
+  }
+  return pedido;
+}
+
 export function useConfigEscalera(): ConfigEscalera | null {
   const [config, setConfig] = useState<ConfigEscalera | null>(null);
   useEffect(() => {
     let vigente = true;
-    if (!pedido) {
-      pedido = escaleraContratacionAPI
-        .config()
-        .then((r) => r.config)
-        .catch(() => {
-          pedido = null;
-          return null;
-        });
-    }
-    pedido.then((c) => vigente && setConfig(c));
+    leerConfigEscalera().then((c) => vigente && setConfig(c));
     return () => {
       vigente = false;
     };

@@ -86,7 +86,7 @@ import { NombreArca, estadoNombreArca } from '../components/arca/NombreArca';
 import { SugerenciaEscalera } from '../components/contratos/SugerenciaEscalera';
 import { useSugerenciaEscalera } from '../hooks/useSugerenciaEscalera';
 import { usePrecargaEscalera } from '../hooks/usePrecargaEscalera';
-import { useConfigEscalera } from '../hooks/useConfigEscalera';
+import { leerConfigEscalera, useConfigEscalera } from '../hooks/useConfigEscalera';
 import { AvisoPeriodoDePrueba, esTipoAPrueba } from '../components/contratos/AvisoPeriodoDePrueba';
 import { pruebasPrendidas } from '@compartido/escaleraContratacion';
 
@@ -2370,6 +2370,24 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
     */
     const agregaNuevo = !approveSolicitudId && !renovar && !contractOverride && typeof contractIndex !== 'number' && !teamMembers.some((m) => m._id === userId);
     const sinFechasPrecargadas = renovar || precargaDeOtroProyecto || agregaNuevo;
+    /*
+      RENOVAR CON LA ESCALERA PRENDIDA (30/11/2026, pedido del usuario: «verificar que se esté sugiriendo y poniendo la
+      fecha»). Sin alta la escalera no tiene desde dónde calcular, y el formulario de renovar abre con las fechas vacías.
+      Con la escalera prendida, el alta arranca el día siguiente a la baja del vencido —como Vencimientos en el
+      celular—, u hoy si ese día ya pasó. Con eso la escalera sugiere y la baja se precarga sola (`usePrecargaEscalera`).
+      Las dos fechas se pueden cambiar. Con la escalera apagada, vacías como siempre.
+    */
+    // La config se espera acá (y no se lee del hook): abierto desde Renovaciones, el formulario puede ganarle a su carga.
+    const escaleraPrendida = renovar ? !!(await leerConfigEscalera())?.activo : false;
+    const altaDeLaRenovacion = (() => {
+      if (!renovar || !escaleraPrendida) return '';
+      const baja = String((lastContract as any)?.fecha_baja_contrato || '').slice(0, 10);
+      if (!/^d{4}-d{2}-d{2}$/.test(baja)) return '';
+      const siguiente = new Date(Date.parse(`${baja}T12:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+      const ahora = new Date();
+      const hoy = `${ahora.getFullYear()}-${String(ahora.getMonth() + 1).padStart(2, '0')}-${String(ahora.getDate()).padStart(2, '0')}`;
+      return siguiente > hoy ? siguiente : hoy;
+    })();
     textoCustomDeRenovacion.current = renovar && (lastContract as any)?.contenidoCustomContrato ? { nombreContrato: String(lastContract?.nombre_contrato || ''), texto: String((lastContract as any).contenidoCustomContrato) } : null;
 
     /*
@@ -2835,7 +2853,7 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
       hora_inicio: lastContract?.hora_inicio || (editaContratoExistente ? '' : metaHoraInicio || '09:00'),
       hora_fin: lastContract?.hora_fin || (editaContratoExistente ? '' : metaHoraFin || '18:00'),
       // Renovar deja el período vacío: es lo único que cambia, y precargar el vencido invita a guardarlo igual.
-      fecha_alta_contrato: sinFechasPrecargadas ? '' : formatDate(lastContract?.fecha_alta_contrato) || formatDate(new Date()),
+      fecha_alta_contrato: sinFechasPrecargadas ? altaDeLaRenovacion : formatDate(lastContract?.fecha_alta_contrato) || formatDate(new Date()),
       fecha_baja_contrato: sinFechasPrecargadas ? '' : formatDate(lastContract?.fecha_baja_contrato),
       cantidad_jornadas_laborales: lastContract?.cantidad_jornadas_laborales || 5,
       // Los contratos anteriores a este campo no traen días: se abren vacíos y hay que elegirlos,

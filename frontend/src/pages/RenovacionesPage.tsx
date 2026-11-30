@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { faRotateRight } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { PageLayout } from "../components/ui/PageLayout";
@@ -10,6 +10,8 @@ import { infoAPI, InfoItem } from "../api/info";
 import { EstadoImpositivoCell, Paginador } from "../components/contratos/ContractBulkTabs";
 import { ProjectTeamPage } from "./ProjectTeamPage";
 import { ContractActionsButtons, ContractActionsHeader } from "../components/contratos/ContractRowDocs";
+import { EditarContratoEnModalContext, type ContratoAEditar } from "../components/contratos/editarContratoEnModal";
+import { invalidateRefCache } from "../utils/refCache";
 import { EstadoBadge } from "../components/EstadoSelect";
 import { formatDate } from "../components/team/ContractCard";
 import { cuitDisplay } from "../components/contratos/ConstanciaBulk";
@@ -86,6 +88,12 @@ export const RenovacionesPage: React.FC = () => {
     recarga: la persona ya tiene un contrato vigente y sale de acá.
   */
   const [renovando, setRenovando] = useState<{ projectId: string; userId: string; contractIndex: number } | null>(null);
+  /*
+    EL LÁPIZ TAMBIÉN EDITA ACÁ (30/11/2026, pedido del usuario: «se va a Gestionar Equipo y marea»). Como en Contratos:
+    el mismo wizard encima, por el contexto que lee `ContractActionsButtons`, y al guardar se recarga la lista.
+  */
+  const [editando, setEditando] = useState<{ contrato: ContratoAEditar; alGuardar?: () => void } | null>(null);
+  const editarEnModal = useCallback((contrato: ContratoAEditar, alGuardar?: () => void) => setEditando({ contrato, alGuardar }), []);
   const ordenProps = { orden, onAlternar: alternar };
   /*
     LOS FILTROS DE CONTRATOS, hasta Proyecto, más el tipo de contrato. Sin «Contratos» (vigentes / no
@@ -167,6 +175,7 @@ export const RenovacionesPage: React.FC = () => {
   const th = "px-4 py-3 text-xs font-bold text-gray-500 uppercase tracking-wider whitespace-nowrap bg-gray-50 dark:bg-gray-900";
 
   return (
+    <EditarContratoEnModalContext.Provider value={editarEnModal}>
     <PageLayout
       title="Renovaciones"
       subtitle="Contratos vencidos, sin otro vigente en el proyecto: renovarlos desde acá."
@@ -364,6 +373,22 @@ export const RenovacionesPage: React.FC = () => {
           <Paginador pagina={pagina} totalPaginas={totalPaginas} total={total} desde={(pagina - 1) * porPagina} mostrados={filas.length} onPagina={setPagina} />
         </>
       )}
+      {editando && (
+        <ProjectTeamPage
+          soloAprobacion={{
+            projectId: editando.contrato.projectId,
+            solicitudId: "",
+            editarContrato: { userId: editando.contrato.userId, contractIndex: editando.contrato.contractIndex },
+            onCerrar: () => setEditando(null),
+            onAprobada: () => {
+              const alGuardar = editando.alGuardar;
+              setEditando(null);
+              invalidateRefCache("contracts-overview:");
+              alGuardar?.();
+            },
+          }}
+        />
+      )}
       {renovando && (
         <ProjectTeamPage
           soloAprobacion={{
@@ -379,6 +404,7 @@ export const RenovacionesPage: React.FC = () => {
         />
       )}
     </PageLayout>
+    </EditarContratoEnModalContext.Provider>
   );
 };
 
