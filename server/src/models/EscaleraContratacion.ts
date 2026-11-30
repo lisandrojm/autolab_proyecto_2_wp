@@ -28,6 +28,10 @@ export interface IEscaleraContratacion {
   terminarAFinDeMes: boolean;
   /** Meses del período de prueba del tipo «a prueba» (6 de fábrica). */
   mesesDePrueba: number;
+  /** «Pruebas por vencer» (29/11/2026): prendido, aviso y urgencia en días. Apagado de fábrica e independiente de `activo`. */
+  pruebasActivo: boolean;
+  avisoPruebaDias: number;
+  urgentePruebaDias: number;
   actualizadoPor?: Types.ObjectId;
 }
 
@@ -45,6 +49,9 @@ const escaleraContratacionSchema = new Schema<IEscaleraContratacion>(
     tiposIncluidosIds: { type: [Schema.Types.ObjectId], ref: "Contrato", default: [] },
     terminarAFinDeMes: { type: Boolean, default: true },
     mesesDePrueba: { type: Number, default: 6 },
+    pruebasActivo: { type: Boolean, default: false },
+    avisoPruebaDias: { type: Number, default: 45 },
+    urgentePruebaDias: { type: Number, default: 15 },
     actualizadoPor: { type: Schema.Types.ObjectId, ref: "User" },
   },
   { timestamps: true, collection: "config_escalera_contratacion" },

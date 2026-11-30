@@ -94,3 +94,16 @@ export declare function antiguedadParaLaFicha(tenantId: Types.ObjectId, userId: 
     empresas: AntiguedadEnLaFicha[];
     pruebas: PruebaEnLaFicha[];
 }>;
+/**
+ * ¿YA TRABAJÓ PARA ESTA EMPLEADORA? (29/11/2026, «Pruebas por vencer», punto e). Al elegir el tipo «a prueba» para
+ * alguien con antigüedad con esa empleadora, el período de prueba no aplica: el alta lo avisa en rojo (no bloquea).
+ * Es la misma antigüedad que la escalera —la mayor entre ARCA y los contratos de WeProdu, a la víspera del inicio—,
+ * en días trabajados: lo que importa es si estuvo, no cuánto. `visible: false` con el módulo y la escalera apagados.
+ */
+export declare function antiguedadConEmpleadora(tenantId: Types.ObjectId, userId: string, empresaId: string, inicio: string): Promise<{
+    visible: boolean;
+    yaTrabajo: boolean;
+    dias: number;
+    fuente: "arca" | "weprodu" | null;
+    empresa: string;
+}>;

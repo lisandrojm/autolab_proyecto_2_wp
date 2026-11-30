@@ -10,8 +10,6 @@ export declare const PREAVISO_LARGO_DIAS = 60;
 export declare const URGENTE_LARGO_DIAS = 30;
 /** Urgente para los demás (el rojo de siempre en el móvil). */
 export declare const URGENTE_CORTO_DIAS = 2;
-export declare const PRUEBA_AVISO_DIAS = 30;
-export declare const URGENTE_PRUEBA_DIAS = 7;
 export interface ContratoPorVencer {
     userProjectId: string;
     /**
@@ -41,8 +39,11 @@ export interface ContratoPorVencer {
     diasRestantes: number;
     motivo: "supervisa" | "coordina";
     renovacionRechazada: boolean;
-    /** «vencimiento»: un plazo que termina (renovar o dejar vencer). «prueba»: termina el período de prueba; `fechaBaja` es su último día. */
-    tipoAviso: "vencimiento" | "prueba";
+    /**
+     * Siempre «vencimiento» (renovar o dejar vencer). Las pruebas que terminan tienen su propio módulo, «Pruebas por
+     * vencer» (`services/pruebasPorVencer.ts`, 29/11/2026); el móvil las muestra en la misma pantalla.
+     */
+    tipoAviso: "vencimiento";
     /** Dura más de un mes y el preaviso largo está prendido: se avisa 60 días antes. */
     largo: boolean;
     /** Rojo en la lista: 30 días o menos para los largos, 2 o menos para el resto. */

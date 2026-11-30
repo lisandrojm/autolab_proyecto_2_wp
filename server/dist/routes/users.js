@@ -9,6 +9,7 @@ import { Tenant } from "../models/Tenant.js";
 import { getTenantAfipConfig, consultarPadron } from "../services/afipService.js";
 import { usuarioExistenteConCuit } from "../services/arca/consultaCuit.js";
 import { cuitEsValido, normalizarCuit } from "../utils/constanciaPdf.js";
+import { detectorDePruebaEnCurso } from "../services/pruebasPorVencer.js";
 import { MOBILE_ACTIVITY_LOGS, MOBILE_USERS, permisosDeRoles, permisosDeRolesIds, PROJECT_COORDINATOR, PROJECT_SUPERVISOR } from "../utils/permisosMobile.js";
 import { NOVEDAD_SOLICITUD, NOVEDAD_SOLICITUD_APROBADA, NOVEDAD_SOLICITUD_CANCELADA, NOVEDAD_SOLICITUD_REABIERTA, NOVEDAD_SOLICITUD_RECHAZADA, nombreDePersona, notificar, responsablesDeProyectos } from "../services/novedadesNotificaciones.js";
 import { filaSegunContratos, superponerContratos } from "../services/equipoSegunContratos.js";
@@ -83,7 +84,7 @@ const router = Router();
 */
 const estadoCanonico = claveEstado;
 async function resolveProjectTeamFilterIds(projectId, filtros) {
-    const project = await Project.findById(projectId).select("teamConfig coordinatorAssignments areasConfig metadata.sedeIds metadata.sedeId").lean();
+    const project = await Project.findById(projectId).select("tenantId teamConfig coordinatorAssignments areasConfig metadata.sedeIds metadata.sedeId").lean();
     if (!project)
         return [];
     /*
@@ -99,8 +100,10 @@ async function resolveProjectTeamFilterIds(projectId, filtros) {
     */
     const [members, contratoDe] = await Promise.all([
         User.find({ projectIds: projectId }).select("_id firstName lastName roles").populate({ path: "roles", select: "name permissions", model: Role }).lean(),
-        contratosQueRigenDelProyecto(projectId, hoyArgentina(), ["nombre_contrato", "nombre_estado_empleado", "reemplazo"]),
+        contratosQueRigenDelProyecto(projectId, hoyArgentina(), ["nombre_contrato", "nombre_estado_empleado", "reemplazo", "contrato_id", "tipo_contrato_id", "estadoContrato"]),
     ]);
+    // «En período de prueba» (Pruebas por vencer, 29/11/2026): el contrato que rige es del tipo «a prueba» y la prueba no terminó.
+    const enPrueba = filtros.vigencia === "prueba" ? await detectorDePruebaEnCurso(project.tenantId) : null;
     // El área de cada miembro, del contrato que rige (12/11/2026).
     const configByUser = new Map(superponerContratos(project.teamConfig, contratoDe).map((c) => [String(c.userId), c]));
     /*
@@ -124,7 +127,12 @@ async function resolveProjectTeamFilterIds(projectId, filtros) {
         // El contrato que representa su situación actual en ESTE proyecto, elegido en la base con la
         // regla de `getContratoActivo`. `undefined` = la persona no tiene ningún contrato acá.
         const contratoActivo = contratoDe.get(String(member._id));
-        if (filtros.vigencia) {
+        if (filtros.vigencia === "prueba") {
+            // Con el módulo apagado no hay nadie «en período de prueba».
+            if (!enPrueba || !enPrueba(contratoActivo))
+                continue;
+        }
+        else if (filtros.vigencia) {
             // Sin contratos se considera vigente, como se venía comportando el filtro.
             const vigente = !contratoActivo || esContratoVigente(contratoActivo);
             if (filtros.vigencia === "vigente" ? !vigente : vigente)

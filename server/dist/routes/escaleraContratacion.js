@@ -3,7 +3,7 @@ import { Types } from "mongoose";
 import { authenticateToken } from "../middleware/auth.js";
 import { requireTenant } from "../middleware/tenant.js";
 import { requireAnyPermission, requirePermission } from "../middleware/permissions.js";
-import { antiguedadParaLaFicha, ErrorEscalera, guardarConfigEscalera, leerConfigEscalera, sugerenciasEscalera, tiposParaLaEscalera } from "../services/escaleraContratacion.js";
+import { antiguedadConEmpleadora, antiguedadParaLaFicha, ErrorEscalera, guardarConfigEscalera, leerConfigEscalera, sugerenciasEscalera, tiposParaLaEscalera } from "../services/escaleraContratacion.js";
 import { olvidarContratosPorVencer } from "../services/contratosPorVencer.js";
 import { MOBILE_HIRING_TEMPLATES, MOBILE_USERS } from "../utils/permisosMobile.js";
 import { User } from "../models/User.js";
@@ -49,6 +49,19 @@ router.get("/sugerencia", requireAnyPermission("admin_users:view", MOBILE_USERS,
         throw new ErrorEscalera("La persona no existe.", 404);
     const mapa = await sugerenciasEscalera(tid(req), [{ clave: "x", userId: q.userId || null, empresaId: q.empresaId || null, tipoId: q.contratoId || null, inicio, projectId: q.projectId || null }]);
     return { sugerencia: mapa.get("x") ?? null };
+}));
+/**
+ * ¿Ya trabajó para esta empleadora? Para la alerta del tipo «a prueba» (29/11/2026). Query: userId, empresaId, inicio.
+ * Mismo permiso y mismo control de tenant que `/sugerencia`.
+ */
+router.get("/antiguedad", requireAnyPermission("admin_users:view", MOBILE_USERS, MOBILE_HIRING_TEMPLATES), manejar(async (req) => {
+    const q = req.query;
+    const inicio = String(q.inicio || "").slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(inicio))
+        throw new ErrorEscalera("Falta la fecha de inicio.");
+    if (!q.userId || !Types.ObjectId.isValid(q.userId) || !(await User.exists({ _id: new Types.ObjectId(q.userId), tenantId: tid(req) })))
+        throw new ErrorEscalera("La persona no existe.", 404);
+    return antiguedadConEmpleadora(tid(req), q.userId, String(q.empresaId || ""), inicio);
 }));
 // La antigüedad por empleadora y la alerta del umbral, para la ficha de la persona.
 router.get("/persona/:userId", requirePermission(["admin_users:view", "admin_contracts:view"]), manejar(async (req) => antiguedadParaLaFicha(tid(req), String(req.params.userId))));

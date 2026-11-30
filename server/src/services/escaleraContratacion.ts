@@ -11,6 +11,7 @@ import {
   DIAS_POR_MES,
   entraEnLaEscalera,
   tipoEnLaEscalera,
+  infoDePruebaVisible,
   normalizarConfigEscalera,
   plazoEnMeses,
   sugerirPlazo,
@@ -308,7 +309,8 @@ export async function antiguedadParaLaFicha(tenantId: Types.ObjectId, userId: st
   const config = await leerConfigEscalera(tenantId);
   const umbral = Math.max(...config.hitosMeses);
   if (!Types.ObjectId.isValid(userId) || !(await User.exists({ _id: new Types.ObjectId(userId), tenantId }))) throw new ErrorEscalera("La persona no existe.", 404);
-  if (!config.activo) return { activo: false, umbral, empresas: [], pruebas: [] };
+  // La antigüedad por empleadora es de la escalera; el período de prueba se ve también con «Pruebas por vencer» prendido.
+  if (!config.activo && !infoDePruebaVisible(config)) return { activo: false, umbral, empresas: [], pruebas: [] };
   const [persona, vinculos, catalogo, plantillas, tramiteDe]: [any, any[], any[], any[], Awaited<ReturnType<typeof lectorDeTramites>>] = await Promise.all([
     User.findById(userId).select("metadata.cuit").lean(),
     contratosDeLasPersonas([new Types.ObjectId(userId)]),
@@ -362,5 +364,30 @@ export async function antiguedadParaLaFicha(tenantId: Types.ObjectId, userId: st
         .map((c) => ({ empresa: nombreEmpresa.get(String(c.empresa || "")) || "", alta: c.alta as string, finPrueba: finDePrueba(c.alta, config.mesesDePrueba) }))
         .filter((x) => x.finPrueba >= hoy)
     : [];
-  return { activo: true, umbral, empresas: filas.sort((x, y) => y.meses - x.meses), pruebas };
+  return { activo: true, umbral, empresas: config.activo ? filas.sort((x, y) => y.meses - x.meses) : [], pruebas: infoDePruebaVisible(config) ? pruebas : [] };
+}
+
+/**
+ * ¿YA TRABAJÓ PARA ESTA EMPLEADORA? (29/11/2026, «Pruebas por vencer», punto e). Al elegir el tipo «a prueba» para
+ * alguien con antigüedad con esa empleadora, el período de prueba no aplica: el alta lo avisa en rojo (no bloquea).
+ * Es la misma antigüedad que la escalera —la mayor entre ARCA y los contratos de WeProdu, a la víspera del inicio—,
+ * en días trabajados: lo que importa es si estuvo, no cuánto. `visible: false` con el módulo y la escalera apagados.
+ */
+export async function antiguedadConEmpleadora(tenantId: Types.ObjectId, userId: string, empresaId: string, inicio: string): Promise<{ visible: boolean; yaTrabajo: boolean; dias: number; fuente: "arca" | "weprodu" | null; empresa: string }> {
+  const config = await leerConfigEscalera(tenantId);
+  const nada = { visible: false, yaTrabajo: false, dias: 0, fuente: null, empresa: "" };
+  if (!infoDePruebaVisible(config) || !Types.ObjectId.isValid(userId) || !Types.ObjectId.isValid(empresaId)) return nada;
+  const [persona, empresa, vinculos, tramiteDe]: [any, any, any[], Awaited<ReturnType<typeof lectorDeTramites>>] = await Promise.all([
+    User.findOne({ _id: new Types.ObjectId(userId), tenantId }).select("metadata.cuit").lean(),
+    Company.findById(empresaId).select("razonSocial cuit").lean(),
+    contratosDeLasPersonas([new Types.ObjectId(userId)]),
+    lectorDeTramites(),
+  ]);
+  if (!persona || !empresa) return nada;
+  const cuil = dig(persona.metadata?.cuit);
+  const cuit = dig(empresa.cuit);
+  const relaciones = cuil.length === 11 && cuit.length === 11 ? (await relacionesArcaDe(tenantId, [cuil])).filter((r) => r.empleadoraCuit === cuit) : [];
+  const suyos = vinculos.flatMap((v) => v.contratos || []).filter((c) => String(c.empresa || "") === empresaId && c.estadoContrato !== "ANULADO" && c.alta && tramiteDe(c) !== "constancia_cuit");
+  const a = antiguedadAlInicio({ relacionesArca: relaciones.map((r) => ({ empleadoraCuit: r.empleadoraCuit, fechaInicio: r.inicio, fechaFin: r.fin || null })), contratos: suyos.map((c) => ({ alta: c.alta, baja: c.baja || null })), inicio, medida: "diasTrabajados" });
+  return { visible: true, yaTrabajo: a.dias > 0, dias: a.dias, fuente: a.fuente, empresa: String(empresa.razonSocial || "") };
 }

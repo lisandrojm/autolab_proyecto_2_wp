@@ -1,5 +1,4 @@
 import { Types } from "mongoose";
-import { claveAreaTurno, clavesDelMiembro, sedePrincipalDe } from "../compartido/areaTurno.js";
 import UserProject from "../models/UserProject.js";
 import { Project } from "../models/Project.js";
 import { User } from "../models/User.js";
@@ -7,10 +6,9 @@ import { Area } from "../models/Area.js";
 import { Shift } from "../models/Shift.js";
 import { RoleFrame } from "../models/RoleFrame.js";
 import { RenovacionContrato } from "../models/RenovacionContrato.js";
-import { alcanceDeResponsable } from "../utils/visibilidadResponsable.js";
 import { fechaISO, hoyArgentina } from "../utils/contratoVigencia.js";
 import { leerConfigEscalera, sugerenciasEscalera, type SugerenciaConContexto } from "./escaleraContratacion.js";
-import { finDePrueba } from "../compartido/escaleraContratacion.js";
+import { alcanceDeQuienMira, combosDelMiembro } from "./alcancePorVencer.js";
 
 /** Con cuánta anticipación aparece un contrato, si no se pide otra cosa: una semana antes de su baja. */
 export const DIAS_DE_AVISO = 7;
@@ -32,15 +30,6 @@ export const PREAVISO_LARGO_DIAS = 60;
 export const URGENTE_LARGO_DIAS = 30;
 /** Urgente para los demás (el rojo de siempre en el móvil). */
 export const URGENTE_CORTO_DIAS = 2;
-
-/*
-  TERMINA LA PRUEBA (29/11/2026, pedido del usuario; con la escalera prendida y un tipo «a prueba» elegido): los
-  contratos de ese tipo cuyo período de prueba (`mesesDePrueba` desde el alta) termina en los próximos 30 días, urgentes
-  desde los 7. No tienen fecha de baja —son por tiempo indeterminado—: la fecha que se muestra es el último día de la
-  prueba. Las opciones son «Sigue» (no cambia nada, lo saca de la lista) o ir a la baja. A ARCA no va nada por esto.
-*/
-export const PRUEBA_AVISO_DIAS = 30;
-export const URGENTE_PRUEBA_DIAS = 7;
 
 /*
   CONTRATOS POR VENCER: QUÉ ENTRA Y QUIÉN LO VE.
@@ -99,8 +88,11 @@ export interface ContratoPorVencer {
   diasRestantes: number;
   motivo: "supervisa" | "coordina";
   renovacionRechazada: boolean;
-  /** «vencimiento»: un plazo que termina (renovar o dejar vencer). «prueba»: termina el período de prueba; `fechaBaja` es su último día. */
-  tipoAviso: "vencimiento" | "prueba";
+  /**
+   * Siempre «vencimiento» (renovar o dejar vencer). Las pruebas que terminan tienen su propio módulo, «Pruebas por
+   * vencer» (`services/pruebasPorVencer.ts`, 29/11/2026); el móvil las muestra en la misma pantalla.
+   */
+  tipoAviso: "vencimiento";
   /** Dura más de un mes y el preaviso largo está prendido: se avisa 60 días antes. */
   largo: boolean;
   /** Rojo en la lista: 30 días o menos para los largos, 2 o menos para el resto. */
@@ -138,23 +130,7 @@ export const variantesDMY = (desde: string, dias: number): string[] => {
   return [...formas];
 };
 
-/** Las combinaciones área/turno de un contrato. */
-const combosDeContrato = (c: any): { areaId: string; shiftIds: string[]; sedeId?: number }[] => {
-  const desdeAsignaciones = (c.areaShiftAssignments || [])
-    .map((a: any) => ({ areaId: idDe(a.areaId), shiftIds: (a.shiftIds || []).map(idDe).filter(Boolean), sedeId: a.sedeId }))
-    .filter((a: any) => a.areaId && a.shiftIds.length > 0);
-  if (desdeAsignaciones.length > 0) return desdeAsignaciones;
-  return idDe(c.areaId) && idDe(c.shiftId) ? [{ areaId: idDe(c.areaId), shiftIds: [idDe(c.shiftId)] }] : [];
-};
-
-/**
- * Las combinaciones área/turno de la PERSONA en el proyecto: las de su fila del equipo —el equipo es la
- * verdad (30/10/2026)— y las del contrato sólo si no tiene fila. Antes eran siempre las del contrato que
- * vence: a quien se había movido de área lo seguía viendo el coordinador del área vieja, y la renovación
- * le proponía esa área.
- */
-const combosDelMiembro = (fila: any, c: any): { areaId: string; shiftIds: string[]; sedeId?: number }[] =>
-  fila ? combosDeContrato({ areaShiftAssignments: fila.areaShiftAssignments || [] }) : combosDeContrato(c);
+// Quién ve a quién (supervisor / coordinador) y las áreas de cada persona: ver `alcancePorVencer.ts`.
 
 // Lo que se lee de cada contrato. Los contratos cargan documentación y firmas: traerlos enteros pesa.
 const CAMPOS_CONTRATO = ["fecha_alta_contrato", "fecha_baja_contrato", "estadoContrato", "contrato_id", "tipo_contrato_id", "nombre_contrato", "nombre_rol_frame", "rol_frame_id", "nombre_area", "nombre_turno", "modalidadId", "nombre_modalidad", "areaId", "shiftId", "areaShiftAssignments", "hora_inicio", "hora_fin", "sueldo_jornada", "dias_por_semana", "dias_semana", "dias_rotativos", "empresaContratoId", "sede_id"];
@@ -183,46 +159,23 @@ export async function listarContratosPorVencer(tenantId: Types.ObjectId | string
   const ahora = Date.now();
   for (const [k, v] of cache) if (v.hasta <= ahora) cache.delete(k);
   // La ventana, el sentido y los dos interruptores van en la clave: son listas distintas.
-  // El fin de la prueba sólo mira adelante, con la escalera prendida y un tipo «a prueba» elegido.
-  const prueba = config.activo && config.tipoAPruebaId && !vencidos ? { tipoId: config.tipoAPruebaId, meses: config.mesesDePrueba } : null;
-  const clave = `${tenantId}:${userId}:${hoy}:${ventana}:${vencidos ? "v" : "p"}:${config.preavisoActivo ? 1 : 0}${config.activo ? 1 : 0}:${prueba ? `${prueba.tipoId}/${prueba.meses}` : ""}`;
+  const clave = `${tenantId}:${userId}:${hoy}:${ventana}:${vencidos ? "v" : "p"}:${config.preavisoActivo ? 1 : 0}${config.activo ? 1 : 0}`;
   const guardado = cache.get(clave);
   if (guardado) return guardado.promesa;
-  const promesa = calcular(tenantId, userId, hoy, ventana, vencidos, config.preavisoActivo, config.activo, prueba);
+  const promesa = calcular(tenantId, userId, hoy, ventana, vencidos, config.preavisoActivo, config.activo);
   cache.set(clave, { hasta: ahora + CACHE_MS, promesa });
   // Un error no se guarda: el próximo pedido vuelve a intentar.
   promesa.catch(() => cache.delete(clave));
   return promesa;
 }
 
-async function calcular(tenantId: Types.ObjectId | string, userId: string, hoy: string, dias: number, vencidos = false, preaviso = false, escalera = false, prueba: { tipoId: string; meses: number } | null = null): Promise<ContratoPorVencer[]> {
+async function calcular(tenantId: Types.ObjectId | string, userId: string, hoy: string, dias: number, vencidos = false, preaviso = false, escalera = false): Promise<ContratoPorVencer[]> {
   const t0 = Date.now();
   const tenant = new Types.ObjectId(String(tenantId));
-  const yo = new Types.ObjectId(String(userId));
 
-  // 1. De qué proyectos: los que supervisa (enteros) y los que coordina (sus áreas/turnos). En paralelo.
-  const [{ proyectos: supervisados }, conCoordinacion] = await Promise.all([
-    alcanceDeResponsable(tenant, String(userId)),
-    Project.find({ tenantId: tenant, "coordinatorAssignments.userId": yo }).select("_id coordinatorAssignments areasConfig metadata.sedeIds metadata.sedeId").lean() as Promise<any[]>,
-  ]);
-  const supervisa = new Set(supervisados.map(String));
-  // Lo que coordina, con la sede de cada fila: el supervisor de «Edición · Libertador» no ve los contratos de «Edición · Huidobro».
-  const coordina = new Map<string, Set<string>>();
-  const areasDe = new Map<string, any[]>();
-  const principalDe = new Map<string, number | null>();
-  for (const p of conCoordinacion) {
-    const combos = new Set<string>();
-    for (const a of p.coordinatorAssignments || []) if (String(a.userId) === String(userId)) combos.add(claveAreaTurno(a));
-    coordina.set(String(p._id), combos);
-    areasDe.set(String(p._id), p.areasConfig || []);
-    principalDe.set(String(p._id), sedePrincipalDe(p.metadata));
-  }
-  const projectIds = [...new Set([...supervisa, ...coordina.keys()])];
+  // 1. De qué proyectos y a quién ve (el supervisor, todo el proyecto; el coordinador, sus áreas y turnos).
+  const { projectIds, supervisa, filaDelEquipo, loVe } = await alcanceDeQuienMira(tenant, String(userId));
   if (projectIds.length === 0) return [];
-  // La fila del equipo de cada persona en cada proyecto (sólo área/turno: es lo que se lee).
-  const filaDelEquipo = new Map<string, any>();
-  for (const p of (await Project.find({ _id: { $in: projectIds.map((id) => new Types.ObjectId(id)) } }).select("teamConfig.userId teamConfig.areaShiftAssignments").lean()) as any[])
-    for (const f of p.teamConfig || []) filaDelEquipo.set(`${p._id}:${f.userId}`, f);
   const t1 = Date.now();
 
   /*
@@ -248,14 +201,7 @@ async function calcular(tenantId: Types.ObjectId | string, userId: string, hoy: 
     .lean();
   const t2 = Date.now();
 
-  // ¿Quien mira ve a esta persona en este proyecto? El supervisor, todo; el coordinador, sus áreas y turnos.
-  const loVe = (pid: string, up: any, c: any): boolean => {
-    if (supervisa.has(pid)) return true;
-    const mios = coordina.get(pid);
-    const suyos = [...clavesDelMiembro(combosDelMiembro(filaDelEquipo.get(`${pid}:${up.userId}`), c), { areasConfig: areasDe.get(pid), sedePrincipal: principalDe.get(pid) })];
-    return !!mios && suyos.some((k) => mios.has(k));
-  };
-  const candidatos: { up: any; c: any; alta: string; baja: string; pid: string; indice: number; largo: boolean; prueba?: boolean }[] = [];
+  const candidatos: { up: any; c: any; alta: string; baja: string; pid: string; indice: number; largo: boolean }[] = [];
   for (const up of asignaciones) {
     const contratos: any[] = up.contracts || [];
     const pid = String(up.projectId);
@@ -271,25 +217,6 @@ async function calcular(tenantId: Types.ObjectId | string, userId: string, hoy: 
       if (contratos.some((o) => o !== c && fechaISO(o.fecha_alta_contrato) > baja)) continue;
       if (!loVe(pid, up, c)) continue;
       candidatos.push({ up, c, alta, baja, pid, indice, largo });
-    }
-  }
-  // Los «a prueba» cuya prueba termina en los próximos 30 días (no tienen baja: se buscan por el tipo).
-  if (prueba && Types.ObjectId.isValid(prueba.tipoId)) {
-    const hasta = sumarDias(hoy, PRUEBA_AVISO_DIAS);
-    const conPrueba: any[] = await UserProject.find({ projectId: { $in: projectIds.map((id) => new Types.ObjectId(id)) }, "contracts.contrato_id": new Types.ObjectId(prueba.tipoId) })
-      .select(seleccion)
-      .lean();
-    for (const up of conPrueba) {
-      const pid = String(up.projectId);
-      for (const [indice, c] of ((up.contracts || []) as any[]).entries()) {
-        if (String(c.contrato_id || "") !== prueba.tipoId || c.estadoContrato === "ANULADO") continue;
-        const alta = fechaISO(c.fecha_alta_contrato);
-        // Con fecha de baja ya no es un período de prueba abierto: se decidió otra cosa.
-        if (!alta || alta > hoy || fechaISO(c.fecha_baja_contrato)) continue;
-        const finP = finDePrueba(alta, prueba.meses);
-        if (finP < hoy || finP > hasta || !loVe(pid, up, c)) continue;
-        candidatos.push({ up, c, alta, baja: finP, pid, indice, largo: false, prueba: true });
-      }
     }
   }
   if (candidatos.length === 0) {
@@ -352,7 +279,6 @@ async function calcular(tenantId: Types.ObjectId | string, userId: string, hoy: 
   const contratoDeLaFila = new Map<ContratoPorVencer, any>();
   candidatos.forEach((x, i) => {
     const { up, c, alta, baja, pid, indice, largo } = x;
-    const esPrueba = !!x.prueba;
     /*
       Las renovaciones pedidas antes del 04/11/2026 se guardaron con posición 0 aunque el contrato fuera
       otro (ver `efectosDeSolicitudNueva`). Si el contrato 0 de la asignación no termina ese día, esa
@@ -361,10 +287,10 @@ async function calcular(tenantId: Types.ObjectId | string, userId: string, hoy: 
     const d =
       decisionDe.get(`${up._id}::${baja}::${indice}`) ??
       (indice !== 0 && fechaISO(up.contracts?.[0]?.fecha_baja_contrato) !== baja ? decisionDe.get(`${up._id}::${baja}::0`) : undefined);
-    if (d?.decision === "dejar_vencer" || d?.decision === "sigue_prueba") return;
+    if (d?.decision === "dejar_vencer") return;
     const estado = d ? estadoDe.get(String(d.solicitudId)) : undefined;
     if (d && (estado === "pendiente" || estado === "aprobada")) return;
-    if (!esPrueba && (pedidaDespuesDe.get(`${up.userId}:${pid}`) || []).some((inicio) => inicio >= baja)) return;
+    if ((pedidaDespuesDe.get(`${up.userId}:${pid}`) || []).some((inicio) => inicio >= baja)) return;
 
     const persona: any = personaDe.get(String(up.userId)) || {};
     const proyecto: any = proyectoDe.get(pid) || {};
@@ -395,10 +321,10 @@ async function calcular(tenantId: Types.ObjectId | string, userId: string, hoy: 
       diasRestantes,
       motivo: supervisa.has(pid) ? "supervisa" : "coordina",
       renovacionRechazada: !!d,
-      tipoAviso: esPrueba ? "prueba" : "vencimiento",
+      tipoAviso: "vencimiento",
       largo,
-      urgente: diasRestantes <= (esPrueba ? URGENTE_PRUEBA_DIAS : largo ? URGENTE_LARGO_DIAS : URGENTE_CORTO_DIAS),
-      cuentaEnElInicio: diasRestantes <= (esPrueba ? URGENTE_PRUEBA_DIAS : largo ? URGENTE_LARGO_DIAS : DIAS_DE_AVISO),
+      urgente: diasRestantes <= (largo ? URGENTE_LARGO_DIAS : URGENTE_CORTO_DIAS),
+      cuentaEnElInicio: diasRestantes <= (largo ? URGENTE_LARGO_DIAS : DIAS_DE_AVISO),
       sugerencia: null,
       plantilla: {
         firstName: persona.firstName || "",
@@ -430,7 +356,7 @@ async function calcular(tenantId: Types.ObjectId | string, userId: string, hoy: 
     renovación precargada con el tipo y la fecha de fin sugeridos —se pueden cambiar en el formulario—. La duración
     del contrato que vence es el «último plazo». Un «dejar vencer» ya no está en la lista: no lleva sugerencia.
   */
-  const aRenovar = resultado.filter((f) => f.tipoAviso === "vencimiento");
+  const aRenovar = resultado;
   if (escalera && aRenovar.length > 0) {
     try {
       const clave = (f: ContratoPorVencer) => `${f.userProjectId}::${f.indice}`;

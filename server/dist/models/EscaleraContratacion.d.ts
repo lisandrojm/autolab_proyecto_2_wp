@@ -27,6 +27,10 @@ export interface IEscaleraContratacion {
     terminarAFinDeMes: boolean;
     /** Meses del período de prueba del tipo «a prueba» (6 de fábrica). */
     mesesDePrueba: number;
+    /** «Pruebas por vencer» (29/11/2026): prendido, aviso y urgencia en días. Apagado de fábrica e independiente de `activo`. */
+    pruebasActivo: boolean;
+    avisoPruebaDias: number;
+    urgentePruebaDias: number;
     actualizadoPor?: Types.ObjectId;
 }
 export declare const EscaleraContratacion: mongoose.Model<IEscaleraContratacion, {}, {}, {}, mongoose.Document<unknown, {}, IEscaleraContratacion, {}, {}> & IEscaleraContratacion & {
