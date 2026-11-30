@@ -196,12 +196,12 @@ export async function sugerenciasEscalera(tenantId: Types.ObjectId | string, ped
   // Sólo personas y proyectos DEL TENANT: los contratos se leen de las personas encontradas, nunca del id pedido.
   const [personas, empresas, proyectos]: any[][] = await Promise.all([
     User.find({ _id: { $in: valido(enAlcance.map((p) => p.userId)) }, tenantId: tid }).select("metadata.cuit").lean(),
-    Company.find({ _id: { $in: valido(enAlcance.map((p) => p.empresaId)) } }).select("name cuit").lean(),
+    Company.find({ _id: { $in: valido(enAlcance.map((p) => p.empresaId)) } }).select("razonSocial cuit").lean(),
     Project.find({ _id: { $in: valido(enAlcance.map((p) => p.projectId)) }, tenantId: tid }).select("metadata.fechaFin endDate").lean(),
   ]);
   const vinculos: any[] = personas.length ? await contratosDeLasPersonas(personas.map((u) => u._id as Types.ObjectId)) : [];
   const cuilDeUsuario = new Map(personas.map((u) => [String(u._id), dig(u.metadata?.cuit)]));
-  const empresaPorId = new Map(empresas.map((e) => [String(e._id), { nombre: String(e.name || ""), cuit: dig(e.cuit) }]));
+  const empresaPorId = new Map(empresas.map((e) => [String(e._id), { nombre: String(e.razonSocial || "la empleadora"), cuit: dig(e.cuit) }]));
   const finDeProyecto = new Map(proyectos.map((p) => [String(p._id), fechaISO(p.metadata?.fechaFin) || fechaISO(p.endDate) || ""]));
   const contratosDe = new Map<string, any[]>();
   for (const v of vinculos) contratosDe.set(String(v.userId), [...(contratosDe.get(String(v.userId)) || []), ...(v.contratos || [])]);
@@ -311,7 +311,7 @@ export async function antiguedadParaLaFicha(tenantId: Types.ObjectId, userId: st
   const cuil = dig(persona?.metadata?.cuit);
   const contratos = vinculos.flatMap((v) => v.contratos || []).filter((c) => c.estadoContrato !== "ANULADO" && c.alta && c.empresa && tramiteDe(c) !== "constancia_cuit");
   const relaciones = cuil.length === 11 ? await relacionesArcaDe(tenantId, [cuil]) : [];
-  const empresas: any[] = await Company.find({ $or: [{ _id: { $in: valido(contratos.map((c) => String(c.empresa))) } }, ...(relaciones.length ? [{ cuit: { $in: [...new Set(relaciones.map((r) => r.empleadoraCuit))] } }] : [])] }).select("name cuit").lean();
+  const empresas: any[] = await Company.find({ $or: [{ _id: { $in: valido(contratos.map((c) => String(c.empresa))) } }, ...(relaciones.length ? [{ cuit: { $in: [...new Set(relaciones.map((r) => r.empleadoraCuit))] } }] : [])] }).select("razonSocial cuit").lean();
   const tipoPorId = new Map(catalogo.map((t) => [String(t._id), t]));
   const catalogoPlano = catalogo.map((t) => ({ _id: String(t._id), name: String(t.name || "") }));
   const manana = sumarDias(hoy, 1);
@@ -332,14 +332,14 @@ export async function antiguedadParaLaFicha(tenantId: Types.ObjectId, userId: st
     const meses = a.dias / DIAS_POR_MES;
     filas.push({
       empresaId: id,
-      empresa: String(e.name || ""),
+      empresa: String(e.razonSocial || ""),
       meses,
       fuente: a.fuente,
       arca: a.arca,
       weprodu: a.weprodu,
       difieren: a.difieren,
       plazoFijoVigente,
-      alerta: plazoFijoVigente && meses >= umbral ? `Pasó los ${umbral} meses con ${e.name} y sigue con plazo fijo: corresponde tiempo indeterminado.` : null,
+      alerta: plazoFijoVigente && meses >= umbral ? `Pasó los ${umbral} meses con ${e.razonSocial || "esta empleadora"} y sigue con plazo fijo: corresponde tiempo indeterminado.` : null,
     });
   }
   return { activo: true, umbral, empresas: filas.sort((x, y) => y.meses - x.meses) };
