@@ -15,6 +15,7 @@ import { LoadingSpinner } from '../components/ui/LoadingSpinner';
 import { EmptyState } from '../components/ui/EmptyState';
 import { UserCard } from '../components/users/UserCard';
 import { Modal } from '../components/ui/Modal';
+import { SelectorBadges } from '../components/ui/SelectorBadges';
 import { InfoModal } from '../components/ui/InfoModal';
 import { SearchAndFilters } from '../components/ui/SearchAndFilters';
 
@@ -365,6 +366,8 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
   const [filterRole, setFilterRole] = useState(''); // Filter by Role
   const [filterRoleFrame, setFilterRoleFrame] = useState(''); // Filter by Role Frame
   const [filterProject, setFilterProject] = useState(''); // Filter by Project
+  // Tipos de contrato (29/11/2026, pedido del usuario): varios a la vez, por el nombre que muestra la columna «Contrato».
+  const [filterTiposContrato, setFilterTiposContrato] = useState<string[]>([]);
   const [showFilters, setShowFilters] = useState(false); // Toggle filters UI
   const [searchTermTeam, setSearchTermTeam] = useState(''); // For Equipo Actual
   const [filterUserStatus, setFilterUserStatus] = useState<string>('');
@@ -1632,7 +1635,26 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
     return Array.from(new Set(fromProject));
   }, [project, projectId]);
 
-  const activeAddFiltersCount = useMemo(() => [filterRole, filterRoleFrame, filterProject].filter(Boolean).length, [filterRole, filterRoleFrame, filterProject]);
+  const activeAddFiltersCount = useMemo(() => [filterRole, filterRoleFrame, filterProject].filter(Boolean).length + (filterTiposContrato.length > 0 ? 1 : 0), [filterRole, filterRoleFrame, filterProject, filterTiposContrato]);
+
+  /*
+    FILTRO POR TIPO DE CONTRATO (29/11/2026, pedido del usuario: «poder seleccionar varios en un modal con los badges
+    de los que muestra, con multicheck»). Es el nombre del contrato que rige de cada candidato —lo mismo que dice la
+    columna «Contrato»—, o «Sin contrato». Las opciones son los que aparecen en la lista cargada, con cuántos hay de
+    cada uno; lo ya elegido queda aunque no aparezca en esta página. Como los otros filtros de este modal, filtra
+    la página cargada.
+  */
+  const tipoDeContratoDelCandidato = (u: User): string => (u.contratoQueRige ? u.contratoQueRige.nombre_contrato || 'Contrato' : 'Sin contrato');
+  const opcionesTipoContrato = useMemo(() => {
+    const cuenta = new Map<string, number>();
+    for (const u of showAddModal ? candidateUsers : allUsers) {
+      if (assignedUserIds.includes(u._id)) continue;
+      const t = tipoDeContratoDelCandidato(u);
+      cuenta.set(t, (cuenta.get(t) || 0) + 1);
+    }
+    for (const t of filterTiposContrato) if (!cuenta.has(t)) cuenta.set(t, 0);
+    return [...cuenta.entries()].sort((a, b) => (a[0] === 'Sin contrato' ? 1 : b[0] === 'Sin contrato' ? -1 : a[0].localeCompare(b[0], 'es'))).map(([nombre, n]) => ({ id: nombre, nombre, insignia: String(n) }));
+  }, [candidateUsers, allUsers, showAddModal, assignedUserIds, filterTiposContrato]);
 
   // Filtered Users (candidates to add) - only search by name or email
   const filteredCandidates = useMemo(() => {
@@ -1664,9 +1686,13 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
         if (!hasProject) return false;
       }
 
+      // 6. Tipo de contrato: cualquiera de los elegidos.
+      if (filterTiposContrato.length > 0 && !filterTiposContrato.includes(tipoDeContratoDelCandidato(user))) return false;
+
       return true;
     });
-  }, [allUsers, candidateUsers, showAddModal, assignedUserIds, filterRole, filterRoleFrame, filterProject, allRoleFrames]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [allUsers, candidateUsers, showAddModal, assignedUserIds, filterRole, filterRoleFrame, filterProject, filterTiposContrato, allRoleFrames]);
 
   // El equipo real es lo que devuelve la consulta por projectId (allUsers, versión liviana);
   // no depende de project.assignedUsers (que puede quedar desincronizado).
@@ -4067,11 +4093,20 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                     </button>
                   </span>
                 )}
+                {filterTiposContrato.map((t) => (
+                  <span key={t} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-medium bg-indigo-50 dark:bg-indigo-900/20 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
+                    <span className="opacity-60">Contrato:</span> {t}
+                    <button onClick={() => setFilterTiposContrato((prev) => prev.filter((x) => x !== t))} className="hover:text-indigo-900 dark:hover:text-indigo-100 transition-colors">
+                      <FontAwesomeIcon icon={faXmark} className="text-[10px]" />
+                    </button>
+                  </span>
+                ))}
                 <button
                   onClick={() => {
                     setFilterRole('');
                     setFilterRoleFrame('');
                     setFilterProject('');
+                    setFilterTiposContrato([]);
                   }}
                   className="text-[10px] text-gray-500 hover:text-red-500 font-bold ml-1 transition-colors uppercase tracking-wider"
                 >
@@ -4263,6 +4298,7 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                 setFilterRole('');
                 setFilterRoleFrame('');
                 setFilterProject('');
+                setFilterTiposContrato([]);
                 setShowFilters(false);
               }}
               className="btn-secondary"
@@ -4325,6 +4361,19 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
               <FontAwesomeIcon icon={faChevronDown} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 h-3 w-3 text-gray-400" />
             </div>
           </div>
+
+          <SelectorBadges
+            etiqueta="Filtrar por tipo de contrato"
+            items={opcionesTipoContrato}
+            value={filterTiposContrato}
+            onChange={setFilterTiposContrato}
+            tituloModal="Tipos de contrato"
+            descripcion="Los que muestra la columna «Contrato»; el número es cuántos candidatos hay de cada uno"
+            placeholder="Buscar tipo de contrato…"
+            textoVacio="Todos los tipos de contrato"
+            permitirTodos
+            zIndex={120}
+          />
 
           {activeAddFiltersCount > 0 && (
             <div className="p-3 bg-blue-50 dark:bg-blue-900/20 rounded border border-blue-200 dark:border-blue-800">
