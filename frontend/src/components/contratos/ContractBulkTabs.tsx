@@ -189,7 +189,7 @@ interface FiltrosDeContrato {
 const pasaFiltrosDeContrato = (r: ContractOverviewRow, f: FiltrosDeContrato): boolean => {
   if (f.usuarios && r.userActivo !== (f.usuarios === 'active')) return false;
   if (f.vigencia) {
-    const vig = isContractVigente(r.fecha_alta_contrato, r.fecha_baja_contrato);
+    const vig = isContractVigente(r.fecha_alta_contrato, r.fecha_baja_contrato, r.estadoContrato);
     if (f.vigencia === 'vigente' ? !vig : vig) return false;
   }
   if (f.novedades) {
@@ -2443,7 +2443,7 @@ export const ContractBulkAfipTab: React.FC<{
                   <td className="px-4 py-3 text-sm text-gray-500 whitespace-nowrap" title={r.ultimoContrato ? [r.ultimoContrato.nombre, r.ultimoContrato.proyecto].filter(Boolean).join(' · ') : 'Sin contratos anteriores a éste'}>
                     {r.ultimoContrato ? (
                       (() => {
-                        const vigenteAnterior = isContractVigente(r.ultimoContrato.alta, r.ultimoContrato.baja || undefined);
+                        const vigenteAnterior = isContractVigente(r.ultimoContrato.alta, r.ultimoContrato.baja || undefined, r.ultimoContrato.estadoContrato);
                         return (
                           <div className="flex flex-col gap-1">
                             <span className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] uppercase font-bold w-fit ${vigenteAnterior ? 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400' : 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400'}`}>{vigenteAnterior ? 'VIGENTE' : 'NO VIGENTE'}</span>
@@ -2460,7 +2460,7 @@ export const ContractBulkAfipTab: React.FC<{
                   </td>
                   <td className="px-4 py-3 text-sm text-gray-500 dark:text-gray-500 whitespace-nowrap">
                     {(() => {
-                      const vigente = isContractVigente(r.fecha_alta_contrato, r.fecha_baja_contrato);
+                      const vigente = isContractVigente(r.fecha_alta_contrato, r.fecha_baja_contrato, r.estadoContrato);
                       return (
                         <div className="flex flex-col gap-1">
                           {/* En Alta temprana todavía no se presentó: no es un contrato vigente o vencido sino la
@@ -4062,7 +4062,7 @@ export const ContractBulkFirmaTab: React.FC<{
                     </td>
                     <td className="px-4 py-3 text-sm text-gray-500 dark:text-gray-500 whitespace-nowrap">
                       {(() => {
-                        const vigente = isContractVigente(r.fecha_alta_contrato, r.fecha_baja_contrato);
+                        const vigente = isContractVigente(r.fecha_alta_contrato, r.fecha_baja_contrato, r.estadoContrato);
                         return (
                           <div className="flex flex-col gap-1">
                             <span className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] uppercase font-bold w-fit ${vigente ? 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400' : 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400'}`}>{vigente ? 'VIGENTE' : 'NO VIGENTE'}</span>
@@ -4498,7 +4498,7 @@ export const ContractBulkContratadosTab: React.FC<{
             </thead>
             <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
               {pag.visibles.map((r) => {
-                const vigente = isContractVigente(r.fecha_alta_contrato, r.fecha_baja_contrato);
+                const vigente = isContractVigente(r.fecha_alta_contrato, r.fecha_baja_contrato, r.estadoContrato);
                 const pendiente = !!r.solicitudPendienteId;
                 // La solicitud todavía no tiene contrato que abrir: lleva a Solicitudes, ya buscada.
                 const alTocar = (e: React.MouseEvent<HTMLElement>) => {

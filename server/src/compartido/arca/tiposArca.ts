@@ -95,7 +95,7 @@ export interface ContractOverviewRow {
   /** Quién cargó la solicitud que lo originó, con sus roles (columna «Solicitó», como en Solicitudes). */
   solicitante?: { nombre: string; roles: string[] } | null;
   /** El último contrato de la persona ANTERIOR a éste, en cualquier proyecto (columna «Último contrato»). */
-  ultimoContrato?: { alta: string; baja: string | null; nombre: string; proyecto: string } | null;
+  ultimoContrato?: { alta: string; baja: string | null; nombre: string; proyecto: string; estadoContrato?: string } | null;
   /** El centro de costo del proyecto, ya resuelto (badge violeta de «Proyecto»). */
   centroCosto?: string;
   userActivo: boolean;
@@ -126,6 +126,8 @@ export interface ContractOverviewRow {
   nombre_reemplazado?: string;
   fecha_alta_contrato: string;
   fecha_baja_contrato: string;
+  /** VIGENTE, FINALIZADO, SIN_DETERMINAR…: la vigencia sale de acá (etapa 3), no de las fechas. */
+  estadoContrato?: string;
   /** Cuándo se cargó el contrato en el sistema: ISO completo o "YYYY-MM-DD" según quién lo creó; vacío en los importados. */
   fecha_carga?: string;
   sueldo_mano?: number;

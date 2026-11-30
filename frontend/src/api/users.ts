@@ -238,7 +238,7 @@ export interface SolicitudOverviewRow {
   /** Sólo las aprobadas: la obra social del contrato que dejó la aprobación. */
   obraSocial?: ObraSocialDeSolicitud | null;
   /** El último contrato de la persona, en cualquier proyecto (fechas YYYY-MM-DD). null = no tiene. */
-  ultimoContrato?: { alta: string; baja: string | null; nombre: string; proyecto: string } | null;
+  ultimoContrato?: { alta: string; baja: string | null; nombre: string; proyecto: string; estadoContrato?: string } | null;
   /** Con qué se superpone lo pedido: la foto `metadata.avisosSuperposicion` (lo mismo que muestra el detalle). */
   superposiciones?: Array<{ tipo: "horario" | "fechas"; mensaje: string }>;
 }

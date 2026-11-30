@@ -72,6 +72,7 @@ interface EmployeeStats {
   contractType?: string;
   contractAlta?: string;
   contractBaja?: string;
+  contractEstado?: string;
   /**
    * LAS ÁREAS Y LOS TURNOS EN QUE ESTA FILA TRABAJÓ EL PERÍODO.
    *
@@ -1194,6 +1195,7 @@ export const NewsReportsModal: React.FC<NewsReportsModalProps> = ({ isOpen, onCl
         let contractType = "";
         let contractAlta = "";
         let contractBaja = "";
+        let contractEstado = "";
 
         if (targetList.length > 0) {
           // El que RIGE, no el último cargado: entre los vigentes gana el tiempo indeterminado, y
@@ -1214,6 +1216,7 @@ export const NewsReportsModal: React.FC<NewsReportsModalProps> = ({ isOpen, onCl
           contractType = last.nombre_contrato || nombreTipoPorId.get(String(last.tipo_contrato_id ?? "")) || "";
           contractAlta = last.fecha_alta_contrato || "";
           contractBaja = last.fecha_baja_contrato || "";
+          contractEstado = last.estadoContrato || "";
 
           // REVISED: Calculate overlap days instead of taking static value
           cantidadJornadasLaborales = countContractOverlaps(targetList);
@@ -1246,6 +1249,7 @@ export const NewsReportsModal: React.FC<NewsReportsModalProps> = ({ isOpen, onCl
           contractType,
           contractAlta,
           contractBaja,
+          contractEstado,
           /* De los MISMOS contratos que el resto de la fila (ver `areaTurnoDeContratos`), igual que
              la columna Horario Base: son varios cuando la persona trabaja en dos áreas o turnos. */
           ...areaTurnoDeFila(userIdStr, projectId, targetList),
@@ -1345,6 +1349,7 @@ export const NewsReportsModal: React.FC<NewsReportsModalProps> = ({ isOpen, onCl
           let contractType = "";
           let contractAlta = "";
           let contractBaja = "";
+          let contractEstado = "";
 
           if (targets.length > 0) {
             // Ídem: el que rige, no el último del array (ver arriba).
@@ -1358,6 +1363,7 @@ export const NewsReportsModal: React.FC<NewsReportsModalProps> = ({ isOpen, onCl
           contractType = last.nombre_contrato || nombreTipoPorId.get(String(last.tipo_contrato_id ?? "")) || "";
             contractAlta = last.fecha_alta_contrato || "";
             contractBaja = last.fecha_baja_contrato || "";
+            contractEstado = last.estadoContrato || "";
 
             // REVISED: Calculate overlap days
             cantidadJornadasLaborales = countContractOverlaps(targets);
@@ -1391,6 +1397,7 @@ export const NewsReportsModal: React.FC<NewsReportsModalProps> = ({ isOpen, onCl
             contractType,
             contractAlta,
             contractBaja,
+            contractEstado,
             // Ídem arriba: esta rama también crea filas, así que también tiene que traerlos.
             ...areaTurnoDeFila(empIdStr, report.projectIdRaw, targets),
             dailyAttendance: {},
@@ -3001,7 +3008,7 @@ export const NewsReportsModal: React.FC<NewsReportsModalProps> = ({ isOpen, onCl
                             <div className="flex items-center gap-2">
                               <div className="flex flex-col gap-0.5">
                                 {(() => {
-                                  const vigente = isContractVigente(s.contractAlta, s.contractBaja);
+                                  const vigente = isContractVigente(s.contractAlta, s.contractBaja, s.contractEstado);
                                   return <span className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] uppercase font-bold w-fit ${vigente ? "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400" : "bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400"}`}>{vigente ? "VIGENTE" : "NO VIGENTE"}</span>;
                                 })()}
                                 <span className="text-[10px] leading-tight text-gray-500 dark:text-gray-400">

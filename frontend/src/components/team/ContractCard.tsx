@@ -13,7 +13,7 @@ import { EstadoBadge, estadoImpositivoDe, EstadoSecundarioBadge, claveEstado } f
 import { useEstadoCatalogStore } from "../../stores/estadoCatalogStore";
 import { getImageUrl, downloadFileFromUrl } from "../../utils/imageHelpers";
 import { sweetAlert } from "../../utils/sweetAlert";
-import { esContratoVigente } from "../../utils/contratoVigencia";
+import { esContratoVigente, fechaISO, hoyISO } from "../../utils/contratoVigencia";
 import { LinkSiPuede } from "../LinkSiPuede";
 
 /** Empresa vinculada al proyecto (id + razón social) para elegir con cuál descargar. */
@@ -115,7 +115,21 @@ export const formatDate = (s?: string): string => {
  * Un contrato está vigente si ya arrancó (Alta <= hoy) y no terminó (sin Baja, o Baja >= hoy).
  * Delega en el criterio único de la plataforma (`utils/contratoVigencia.ts`) para no duplicarlo.
  */
-export const isContractVigente = (alta?: string, baja?: string): boolean => esContratoVigente({ fecha_alta_contrato: alta, fecha_baja_contrato: baja });
+/**
+ * Vigencia para filas que traen el contrato desarmado (alta, baja y estado sueltos).
+ *
+ * Antes recibía sólo las fechas y armaba un contrato SIN `estadoContrato`: desde que la vigencia sale
+ * del estado (19/11/2026) eso daba «No vigente» en todo el panel de Contratos (lo vio el usuario el
+ * 30/11 con un contrato del 12/10 al 18/12). Ahora se pasa el estado. Si no llega —un server que todavía
+ * no lo manda—, se decide por las fechas como antes del 19/11, en vez de marcar todo como no vigente.
+ */
+export const isContractVigente = (alta?: string, baja?: string, estado?: string | null): boolean => {
+  if (estado) return esContratoVigente({ fecha_alta_contrato: alta, fecha_baja_contrato: baja, estadoContrato: estado });
+  const hoy = hoyISO();
+  const a = fechaISO(alta);
+  const b = fechaISO(baja);
+  return !!a && a <= hoy && (!b || b >= hoy);
+};
 
 /** Ver `plantillaDelContrato`: la misma búsqueda que usa el server para saber el trámite de un contrato. */
 export const findTemplate = (contract: Contract, contratoFrames: ContratoFrameItem[]): ContratoFrameItem | null => plantillaDelContrato(contract, contratoFrames);
