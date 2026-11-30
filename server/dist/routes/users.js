@@ -55,6 +55,7 @@ import { toObjectIdArray } from "../utils/mongoIds.js";
 import { createUserSchema, normalizarRolesFrame } from "../validators/usuarioSchemas.js";
 import { createFuzzySearchRegex } from "../utils/searchHelpers.js";
 import { esContratoVigente, fechaISO, getContratoActivo, hoyArgentina } from "../utils/contratoVigencia.js";
+import { compararPorCumple, proximoCumple } from "../compartido/cumpleanios.js";
 import { contratosQueRigenDeLasPersonas, contratosQueRigenDelProyecto, fechaISOExpr } from "../utils/contratosQueRigen.js";
 import { momentoDeCarga } from "../utils/archivoDeContrato.js";
 import { claveEstado } from "../utils/estadoClave.js";
@@ -211,6 +212,35 @@ const updatePasswordSchema = z.object({
     password: z.string().min(6),
 });
 // GET /users/count - Contar usuarios
+/*
+ * GET /users/cumpleanios - Los próximos cumpleaños (30/11/2026, pedido del usuario): la pestaña «Cumpleaños» de
+ * Usuarios. Una fila por persona con fecha de nacimiento (`metadata.fechaNac`), ordenada por cuántos días faltan.
+ * Las solicitudes de contratación no son personas y no entran. Sólo las activas, salvo `todos=true`. La cuenta es
+ * pura (`compartido/cumpleanios.ts`): el día argentino entra como «hoy».
+ */
+router.get("/cumpleanios", requireTenant, authenticateToken, requirePermission("admin_users:view"), async (req, res) => {
+    try {
+        const filtro = { tenantId: req.tenantObjectId, "metadata.isSolicitud": { $ne: true }, "metadata.fechaNac": { $nin: [null, ""] } };
+        if (req.query.todos !== "true")
+            filtro["metadata.activo"] = true;
+        const docs = await User.find(filtro).select("firstName lastName email metadata.fullName metadata.activo metadata.fechaNac").lean();
+        const hoy = hoyArgentina();
+        const personas = docs
+            .map((u) => {
+            const proximo = proximoCumple(u.metadata?.fechaNac, hoy);
+            if (!proximo)
+                return null;
+            return { userId: String(u._id), nombre: String(u.metadata?.fullName || `${u.firstName || ""} ${u.lastName || ""}`.trim() || u.email || ""), email: String(u.email || ""), activo: !!u.metadata?.activo, fechaNac: String(u.metadata.fechaNac).slice(0, 10), ...proximo };
+        })
+            .filter((p) => !!p)
+            .sort(compararPorCumple);
+        res.json({ hoy, personas });
+    }
+    catch (error) {
+        console.error("Cumpleaños error:", error);
+        res.status(500).json({ error: "No se pudieron leer los cumpleaños." });
+    }
+});
 router.get("/count", requireTenant, authenticateToken, requirePermission("admin_users:view"), async (req, res) => {
     try {
         const { isActive } = req.query;

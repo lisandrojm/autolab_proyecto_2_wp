@@ -162,6 +162,24 @@ export interface Contract {
   }[];
 }
 
+/** Una persona en la lista de próximos cumpleaños (`GET /users/cumpleanios`). */
+export interface PersonaCumple {
+  userId: string;
+  nombre: string;
+  email: string;
+  activo: boolean;
+  /** "YYYY-MM-DD" de nacimiento. */
+  fechaNac: string;
+  /** "YYYY-MM-DD" del próximo cumpleaños (hoy incluido). */
+  fecha: string;
+  /** Cuántos días faltan: 0 = hoy. */
+  dias: number;
+  /** Los años que cumple. */
+  edad: number;
+  mes: number;
+  dia: number;
+}
+
 /** Fila de la página global "Contratos" (`GET /users/contracts-overview`): usuario × proyecto, con su contrato activo. */
 
 
@@ -865,6 +883,12 @@ class UsersAPI {
    * Lo cuenta el server con una agregación: antes se contaba en el cliente recorriendo la lista
    * completa de personas, que es justamente lo que el buscador dejó de bajarse.
    */
+  /** Los próximos cumpleaños (pestaña «Cumpleaños» de Usuarios), ya ordenados por cuántos días faltan. */
+  async cumpleanios(todos = false): Promise<{ hoy: string; personas: PersonaCumple[] }> {
+    const { data } = await axios.get(`/users/cumpleanios${todos ? "?todos=true" : ""}`, { headers: this.getHeaders() });
+    return { hoy: String(data?.hoy || ""), personas: Array.isArray(data?.personas) ? data.personas : [] };
+  }
+
   async rolesFrameCounts(): Promise<{ name: string; count: number }[]> {
     const { data } = await axios.get(`/users/roles-frame-counts`, { headers: this.getHeaders() });
     return Array.isArray(data) ? data : [];
