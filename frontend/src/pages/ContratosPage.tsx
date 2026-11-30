@@ -6,11 +6,12 @@ import { faFileContract, faFilePdf, faPlus } from '@fortawesome/free-solid-svg-i
 import { ContractTypesTab, type ContractTypesTabHandle } from '../components/contratos/ContractTypesTab';
 import { ContractStatesTab } from '../components/contratos/ContractStatesTab';
 import { DependencyFlowEditor } from '../components/contratos/DependencyFlowEditor';
+import { EscaleraTab } from '../components/contratos/EscaleraTab';
 import { usePuedeAbrir } from '../hooks/usePuedeAbrir';
 
-type TabKey = 'types' | 'states' | 'dependencies';
+type TabKey = 'types' | 'states' | 'dependencies' | 'escalera';
 
-const TAB_DE_PARAM: Record<string, TabKey> = { types: 'types', states: 'states', dependencies: 'dependencies' };
+const TAB_DE_PARAM: Record<string, TabKey> = { types: 'types', states: 'states', dependencies: 'dependencies', escalera: 'escalera' };
 
 const GUIA_CONTRATOS = (
   <div className="space-y-4 text-gray-400">
@@ -77,6 +78,22 @@ const GUIA_DEPENDENCIAS = (
   </div>
 );
 
+const GUIA_ESCALERA = (
+  <div className="space-y-4 text-gray-400">
+    <p>
+      La <strong>escalera</strong> sugiere el plazo del próximo contrato según la antigüedad de la persona con la empleadora del contrato: con los hitos de fábrica (1, 4, 7, 12, 18 y 24 meses), plazos de 1, 3, 3, 5, 6 y 6 meses, y al llegar a 24 meses, tiempo indeterminado.
+    </p>
+    <div className="space-y-2">
+      <h4 className="text-white font-medium">Cómo calcula</h4>
+      <p className="text-sm">Antigüedad en meses = días / 30,44 a la fecha de inicio del contrato nuevo, la mayor entre ARCA y los contratos de WeProdu. Falta = próximo hito − antigüedad; si falta menos de un mes se apunta al siguiente. El plazo nunca baja del anterior, nunca llega a 12 meses, nunca pasa el umbral ni el fin del proyecto (salvo que ese fin ya haya pasado).</p>
+    </div>
+    <div className="space-y-2">
+      <h4 className="text-white font-medium">Dónde se ve</h4>
+      <p className="text-sm">En Por vencer, precargada en la renovación, al agregar o configurar un miembro y en la ficha de la persona. Nunca se aplica sola.</p>
+    </div>
+  </div>
+);
+
 export const ContratosPage: React.FC = () => {
   const navigate = useNavigate();
   const puedeAbrir = usePuedeAbrir();
@@ -99,8 +116,9 @@ export const ContratosPage: React.FC = () => {
     navigate(`/contratos?tab=${tab}`, { replace: true });
   };
 
-  const subtitle = activeTab === 'types' ? 'Tipos de contrato: jornadas, multiplicador y vigencia' : activeTab === 'states' ? 'Estados del contrato que se eligen al agregar o configurar un miembro' : 'Flujo de pasos y transición automática por Dropbox';
-  const guia = activeTab === 'types' ? GUIA_CONTRATOS : activeTab === 'states' ? GUIA_ESTADOS : GUIA_DEPENDENCIAS;
+  const subtitle =
+    activeTab === 'types' ? 'Tipos de contrato: jornadas, multiplicador y vigencia' : activeTab === 'states' ? 'Estados del contrato que se eligen al agregar o configurar un miembro' : activeTab === 'escalera' ? 'Plazo sugerido del próximo contrato según la antigüedad' : 'Flujo de pasos y transición automática por Dropbox';
+  const guia = activeTab === 'types' ? GUIA_CONTRATOS : activeTab === 'states' ? GUIA_ESTADOS : activeTab === 'escalera' ? GUIA_ESCALERA : GUIA_DEPENDENCIAS;
 
   return (
     <PageLayout
@@ -127,7 +145,7 @@ export const ContratosPage: React.FC = () => {
         isOpen: showInfoModal,
         onOpen: () => setShowInfoModal(true),
         onClose: () => setShowInfoModal(false),
-        title: activeTab === 'types' ? 'Guía de Contratos' : activeTab === 'states' ? 'Guía de Estados' : 'Guía de Dependencias',
+        title: activeTab === 'types' ? 'Guía de Contratos' : activeTab === 'states' ? 'Guía de Estados' : activeTab === 'escalera' ? 'Guía de la Escalera' : 'Guía de Dependencias',
         content: guia,
       }}
       searchAndFilters={
@@ -143,6 +161,9 @@ export const ContratosPage: React.FC = () => {
             <button className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${activeTab === 'dependencies' ? 'border-blue-600 text-blue-600 dark:text-blue-400 dark:border-blue-400' : 'border-transparent text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-300'}`} onClick={() => cambiarTab('dependencies')}>
               Dependencias
             </button>
+            <button className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${activeTab === 'escalera' ? 'border-blue-600 text-blue-600 dark:text-blue-400 dark:border-blue-400' : 'border-transparent text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-300'}`} onClick={() => cambiarTab('escalera')}>
+              Escalera
+            </button>
           </div>
 
           {/* Tab Content */}
@@ -150,6 +171,7 @@ export const ContratosPage: React.FC = () => {
             {activeTab === 'types' && <ContractTypesTab ref={tiposRef} />}
             {activeTab === 'states' && <ContractStatesTab />}
             {activeTab === 'dependencies' && <DependencyFlowEditor />}
+            {activeTab === 'escalera' && <EscaleraTab />}
           </div>
         </div>
       }
