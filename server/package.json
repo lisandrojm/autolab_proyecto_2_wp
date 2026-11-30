@@ -245,7 +245,7 @@
     "test:vigencia-alta": "tsx --test src/compartido/arca/vigenciaAltaPresentada.test.ts",
     "test:contadores-contratacion": "tsx --test src/utils/contadoresContratacion.test.ts",
     "test:antiguedad-arca": "tsx --test src/utils/antiguedadArca.test.ts",
-    "test:escalera": "tsx --test src/compartido/escaleraContratacion.test.ts src/utils/antiguedadEscalera.test.ts",
+    "test:escalera": "tsx --test src/compartido/escaleraContratacion.test.ts src/compartido/pruebasPorVencer.test.ts src/utils/antiguedadEscalera.test.ts",
     "test:etapa-vacaciones": "tsx --test src/compartido/vacaciones/etapaDeAprobacion.test.ts",
     "test:alta-vigente": "tsx --test src/compartido/altaVigente.test.ts src/utils/superposicionContratos.test.ts src/services/superposicion.bajasArca.test.ts",
     "test:campania-vacaciones": "tsx --test src/compartido/vacaciones/campania.test.ts src/compartido/vacaciones/tipoDeContrato.test.ts src/utils/contratoDeComputo.test.ts",

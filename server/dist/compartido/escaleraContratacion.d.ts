@@ -62,6 +62,16 @@ export interface ConfigEscalera {
      * avisar cuándo termina: el contrato no lleva fecha de baja y a ARCA no se manda nada por esto.
      */
     mesesDePrueba: number;
+    /**
+     * PRUEBAS POR VENCER (29/11/2026, módulo propio, apagado de fábrica): avisa de los contratos «a prueba» cuya prueba
+     * termina, pide «Sigue» / «No sigue» y arma la tarea de baja para los Admin. Independiente de `activo`: sólo
+     * necesita el tipo «a prueba» elegido. Ver `compartido/pruebasPorVencer.ts`.
+     */
+    pruebasActivo: boolean;
+    /** Con cuántos días de anticipación aparece una prueba que termina (45 de fábrica). */
+    avisoPruebaDias: number;
+    /** Desde cuántos días antes es urgente (15 de fábrica): sólo las urgentes suman al número del inicio. */
+    urgentePruebaDias: number;
 }
 export declare const CONFIG_ESCALERA_POR_DEFECTO: ConfigEscalera;
 /** Días de un mes para medir antigüedad (365,25 / 12). */
@@ -75,6 +85,10 @@ export declare const TOPE_DURO_MESES = 11;
 export declare const entraEnLaEscalera: (tipo: {
     esTiempoIndeterminado?: boolean | null;
 } | null | undefined, tramite: string | null | undefined) => boolean;
+/** ¿Está prendido el módulo «Pruebas por vencer»? Sólo necesita el tipo «a prueba», no la escalera. */
+export declare const pruebasPrendidas: (c: Pick<ConfigEscalera, "pruebasActivo" | "tipoAPruebaId">) => boolean;
+/** ¿Se informa el período de prueba (la caja del alta, la ficha)? Con la escalera o con «Pruebas por vencer» prendidas. */
+export declare const infoDePruebaVisible: (c: Pick<ConfigEscalera, "pruebasActivo" | "activo" | "tipoAPruebaId">) => boolean;
 /** ¿Este tipo entra? Tiene que estar tildado en la configuración Y seguir siendo elegible. */
 export declare const tipoEnLaEscalera: (config: Pick<ConfigEscalera, "tiposIncluidosIds">, tipoId: string | null | undefined, elegible: boolean) => boolean;
 /** Lo guardado (o lo que manda la pantalla) con los valores de fábrica donde falte. No valida: ver `validarConfigEscalera`. */

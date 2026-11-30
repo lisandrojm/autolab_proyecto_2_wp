@@ -64,6 +64,16 @@ export interface ConfigEscalera {
    * avisar cuándo termina: el contrato no lleva fecha de baja y a ARCA no se manda nada por esto.
    */
   mesesDePrueba: number;
+  /**
+   * PRUEBAS POR VENCER (29/11/2026, módulo propio, apagado de fábrica): avisa de los contratos «a prueba» cuya prueba
+   * termina, pide «Sigue» / «No sigue» y arma la tarea de baja para los Admin. Independiente de `activo`: sólo
+   * necesita el tipo «a prueba» elegido. Ver `compartido/pruebasPorVencer.ts`.
+   */
+  pruebasActivo: boolean;
+  /** Con cuántos días de anticipación aparece una prueba que termina (45 de fábrica). */
+  avisoPruebaDias: number;
+  /** Desde cuántos días antes es urgente (15 de fábrica): sólo las urgentes suman al número del inicio. */
+  urgentePruebaDias: number;
 }
 
 export const CONFIG_ESCALERA_POR_DEFECTO: ConfigEscalera = {
@@ -78,6 +88,9 @@ export const CONFIG_ESCALERA_POR_DEFECTO: ConfigEscalera = {
   tiposIncluidosIds: [],
   terminarAFinDeMes: true,
   mesesDePrueba: 6,
+  pruebasActivo: false,
+  avisoPruebaDias: 45,
+  urgentePruebaDias: 15,
 };
 
 /** Días de un mes para medir antigüedad (365,25 / 12). */
@@ -101,6 +114,12 @@ const ALTA_TEMPRANA = "alta_temprana_afip";
  */
 export const entraEnLaEscalera = (tipo: { esTiempoIndeterminado?: boolean | null } | null | undefined, tramite: string | null | undefined): boolean =>
   !!tipo && tramite === ALTA_TEMPRANA && !tipo.esTiempoIndeterminado;
+
+/** ¿Está prendido el módulo «Pruebas por vencer»? Sólo necesita el tipo «a prueba», no la escalera. */
+export const pruebasPrendidas = (c: Pick<ConfigEscalera, "pruebasActivo" | "tipoAPruebaId">): boolean => c.pruebasActivo && !!c.tipoAPruebaId;
+
+/** ¿Se informa el período de prueba (la caja del alta, la ficha)? Con la escalera o con «Pruebas por vencer» prendidas. */
+export const infoDePruebaVisible = (c: Pick<ConfigEscalera, "pruebasActivo" | "activo" | "tipoAPruebaId">): boolean => !!c.tipoAPruebaId && (c.pruebasActivo || c.activo);
 
 /** ¿Este tipo entra? Tiene que estar tildado en la configuración Y seguir siendo elegible. */
 export const tipoEnLaEscalera = (config: Pick<ConfigEscalera, "tiposIncluidosIds">, tipoId: string | null | undefined, elegible: boolean): boolean =>
@@ -130,6 +149,9 @@ export function normalizarConfigEscalera(raw: any): ConfigEscalera {
     tipoIndeterminadoId: idOnull(raw?.tipoIndeterminadoId),
     terminarAFinDeMes: raw?.terminarAFinDeMes !== false,
     mesesDePrueba: entero(raw?.mesesDePrueba) ?? d.mesesDePrueba,
+    pruebasActivo: raw?.pruebasActivo === true,
+    avisoPruebaDias: entero(raw?.avisoPruebaDias) ?? d.avisoPruebaDias,
+    urgentePruebaDias: entero(raw?.urgentePruebaDias) ?? d.urgentePruebaDias,
     tiposIncluidosIds: Array.isArray(raw?.tiposIncluidosIds) ? [...new Set((raw.tiposIncluidosIds as unknown[]).map((x) => idOnull(x === null || x === undefined ? x : String(x))).filter((x): x is string => !!x))] : [],
   };
 }
@@ -142,6 +164,9 @@ export function validarConfigEscalera(c: ConfigEscalera): string | null {
   if (c.topeMeses < 1 || c.topeMeses > TOPE_DURO_MESES) return `El tope de plazo va de 1 a ${TOPE_DURO_MESES} meses.`;
   if (c.topeSaltoMeses !== null && c.topeSaltoMeses < 1) return "El tope de salto es de 1 mes o más (o vacío, sin tope).";
   if (c.mesesDePrueba < 1 || c.mesesDePrueba > 12) return "El período de prueba va de 1 a 12 meses.";
+  if (c.avisoPruebaDias < 1 || c.avisoPruebaDias > 120) return "El aviso de las pruebas va de 1 a 120 días.";
+  if (c.urgentePruebaDias < 1 || c.urgentePruebaDias > c.avisoPruebaDias) return "Las pruebas son urgentes desde 1 día hasta los días del aviso.";
+  if (c.pruebasActivo && !c.tipoAPruebaId) return "Para prender «Pruebas por vencer» hay que elegir el tipo «a prueba».";
   if (c.tipoAPruebaId && c.tipoAPruebaId === c.tipoIndeterminadoId) return "El tipo «a prueba» y el de tiempo indeterminado tienen que ser distintos.";
   if (c.activo && !c.tipoIndeterminadoId) return "Para prender la escalera hay que elegir el tipo de tiempo indeterminado: es lo que sugiere al llegar al umbral.";
   if (c.activo && c.tiposIncluidosIds.length === 0) return "Para prender la escalera hay que tildar al menos un tipo de contrato al que aplique.";

@@ -36,6 +36,9 @@ export const CONFIG_ESCALERA_POR_DEFECTO = {
     tiposIncluidosIds: [],
     terminarAFinDeMes: true,
     mesesDePrueba: 6,
+    pruebasActivo: false,
+    avisoPruebaDias: 45,
+    urgentePruebaDias: 15,
 };
 /** Días de un mes para medir antigüedad (365,25 / 12). */
 export const DIAS_POR_MES = 30.44;
@@ -55,6 +58,10 @@ const ALTA_TEMPRANA = "alta_temprana_afip";
  * y NO son por tiempo indeterminado. Nunca Servicios (constancia de CUIT): no es relación laboral.
  */
 export const entraEnLaEscalera = (tipo, tramite) => !!tipo && tramite === ALTA_TEMPRANA && !tipo.esTiempoIndeterminado;
+/** ¿Está prendido el módulo «Pruebas por vencer»? Sólo necesita el tipo «a prueba», no la escalera. */
+export const pruebasPrendidas = (c) => c.pruebasActivo && !!c.tipoAPruebaId;
+/** ¿Se informa el período de prueba (la caja del alta, la ficha)? Con la escalera o con «Pruebas por vencer» prendidas. */
+export const infoDePruebaVisible = (c) => !!c.tipoAPruebaId && (c.pruebasActivo || c.activo);
 /** ¿Este tipo entra? Tiene que estar tildado en la configuración Y seguir siendo elegible. */
 export const tipoEnLaEscalera = (config, tipoId, elegible) => !!tipoId && elegible && config.tiposIncluidosIds.includes(tipoId);
 /* ─── Configuración ─── */
@@ -79,6 +86,9 @@ export function normalizarConfigEscalera(raw) {
         tipoIndeterminadoId: idOnull(raw?.tipoIndeterminadoId),
         terminarAFinDeMes: raw?.terminarAFinDeMes !== false,
         mesesDePrueba: entero(raw?.mesesDePrueba) ?? d.mesesDePrueba,
+        pruebasActivo: raw?.pruebasActivo === true,
+        avisoPruebaDias: entero(raw?.avisoPruebaDias) ?? d.avisoPruebaDias,
+        urgentePruebaDias: entero(raw?.urgentePruebaDias) ?? d.urgentePruebaDias,
         tiposIncluidosIds: Array.isArray(raw?.tiposIncluidosIds) ? [...new Set(raw.tiposIncluidosIds.map((x) => idOnull(x === null || x === undefined ? x : String(x))).filter((x) => !!x))] : [],
     };
 }
@@ -97,6 +107,12 @@ export function validarConfigEscalera(c) {
         return "El tope de salto es de 1 mes o más (o vacío, sin tope).";
     if (c.mesesDePrueba < 1 || c.mesesDePrueba > 12)
         return "El período de prueba va de 1 a 12 meses.";
+    if (c.avisoPruebaDias < 1 || c.avisoPruebaDias > 120)
+        return "El aviso de las pruebas va de 1 a 120 días.";
+    if (c.urgentePruebaDias < 1 || c.urgentePruebaDias > c.avisoPruebaDias)
+        return "Las pruebas son urgentes desde 1 día hasta los días del aviso.";
+    if (c.pruebasActivo && !c.tipoAPruebaId)
+        return "Para prender «Pruebas por vencer» hay que elegir el tipo «a prueba».";
     if (c.tipoAPruebaId && c.tipoAPruebaId === c.tipoIndeterminadoId)
         return "El tipo «a prueba» y el de tiempo indeterminado tienen que ser distintos.";
     if (c.activo && !c.tipoIndeterminadoId)
