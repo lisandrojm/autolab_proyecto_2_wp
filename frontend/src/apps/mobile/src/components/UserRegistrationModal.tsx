@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef } from "react";
+import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { claveFilaArea, sedeDe, sedePrincipalDe } from "@compartido/areaTurno";
 import { valoracionesDeCategoria } from "@compartido/valoracionesDeCategoria";
 import { Modal } from "./Modal";
@@ -9,7 +9,7 @@ import { BloqueReemplazo } from "./contratacion/BloqueReemplazo";
 import { CampoComentarios } from "./contratacion/CampoComentarios";
 import { AyudaImportes, PROPS_IMPORTES_MOVIL } from "./contratacion/AyudaImportes";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faCheck, faTimes, faBriefcase, faClock, faArrowRight, faSearch, faFilter, faPlus, faBuilding, faFileContract, faLink, faSpinner, faCircleQuestion, faChevronDown, faChevronRight } from "@fortawesome/free-solid-svg-icons";
+import { faCheck, faTimes, faBriefcase, faClock, faArrowRight, faSearch, faFilter, faPlus, faBuilding, faFileContract, faLink, faSpinner, faCircleQuestion, faChevronDown, faChevronRight, faUser } from "@fortawesome/free-solid-svg-icons";
 import { AvisoSuperposicion, usersAPI } from "../../../../api/users";
 import { reglaDelAlta, useAltaEnFechas } from "../../../../hooks/useContratoEnFechas";
 import { ContratoDeLaPersona } from "../../../../components/contratos/ContratoDeLaPersona";
@@ -427,6 +427,21 @@ export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ is
   const nombreLegado = !!editingUser && !personaRegistrada && !!formData.fullName;
   const sinPersona = !personaRegistrada && !nombreLegado;
 
+
+  /**
+   * ¿Se ve el bloque de la persona? Cuando sale de la vista al bajar, su nombre aparece en la franja
+   * fija de las fechas; con el bloque a la vista no se repite. IntersectionObserver ya descuenta el
+   * recorte del contenedor que scrollea, así que no hace falta conocerlo.
+   */
+  const [personaFueraDeVista, setPersonaFueraDeVista] = useState(false);
+  const observadorPersona = useRef<IntersectionObserver | null>(null);
+  const refPersona = useCallback((el: HTMLDivElement | null) => {
+    observadorPersona.current?.disconnect();
+    observadorPersona.current = null;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    observadorPersona.current = new IntersectionObserver(([e]) => setPersonaFueraDeVista(!e.isIntersecting));
+    observadorPersona.current.observe(el);
+  }, []);
 
   // Quien tiene «Registro» puede mandarle su link a la persona que no encuentra, sin salir de acá.
   const { user: yo } = useAuthStore();
@@ -2542,7 +2557,7 @@ export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ is
           LA PERSONA YA NO QUEDA PEGADA (30/11/2026): desde el 09/10 se pegaba debajo del título con su
           contrato, y sumada a las fechas tapaba el formulario en el celular. Ahora sólo se pegan las fechas.
         */}
-        <div className="space-y-1">
+        <div ref={refPersona} className="space-y-1">
           <label className="text-xs font-bold text-slate-500 uppercase tracking-wider flex items-center gap-2">
             <FontAwesomeIcon icon={faSearch} className="text-blue-500 text-[10px]" />
             Persona <span className="text-red-500">*</span>
@@ -2774,6 +2789,13 @@ export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ is
           tapaban media pantalla y no se veía el formulario.
         */}
         <div id="bloque-fechas" className="sticky -top-6 z-20 -mx-6 space-y-1 border-b border-slate-200 bg-white px-6 py-2 shadow-sm dark:border-slate-700 dark:bg-gray-800">
+          {/* EL NOMBRE, PEGADO CON LAS FECHAS (30/11/2026): al bajar se sigue viendo a quién se está cargando, en una línea. Sólo cuando su bloque ya no se ve, para no repetirlo. */}
+          {formData.fullName && personaFueraDeVista && (
+            <p className="truncate text-xs font-bold uppercase tracking-wide text-blue-600 dark:text-blue-300">
+              <FontAwesomeIcon icon={faUser} className="mr-1.5 text-[10px]" />
+              {formData.fullName}
+            </p>
+          )}
           {/*
             EL CALENDARIO LO DECIDE EL TIPO DE CONTRATO (ver `modoFechas` en su ABM).
 
