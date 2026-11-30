@@ -99,7 +99,7 @@ export interface SolicitudVista {
   empresaContratoId?: string | null;
   obraSocial?: ObraSocialDeSolicitud | null;
   /** El último contrato de la persona, en cualquier proyecto. null = no tiene (alguien nuevo). */
-  ultimoContrato?: { alta: string; baja: string | null; nombre: string; proyecto: string } | null;
+  ultimoContrato?: { alta: string; baja: string | null; nombre: string; proyecto: string; estadoContrato?: string } | null;
   /** Con qué se superpone lo pedido (contratos en cualquier proyecto u otras solicitudes), la foto del server. */
   superposiciones?: Array<{ tipo: "horario" | "fechas"; mensaje: string }>;
 }

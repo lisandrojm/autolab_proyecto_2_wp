@@ -1100,7 +1100,7 @@ router.get("/roles-frame-counts", requireTenant, authenticateToken, requireAnyPe
  */
 const CAMPOS_FILA_CONTRATO = [
     "_id", "nombre_contrato", "nombre_estado_empleado", "nombre_sede", "areaShiftAssignments", "areaId", "shiftId", "nombre_area", "nombre_turno", "reemplazo", "empleado_id_reemplezado",
-    "fecha_alta_contrato", "fecha_baja_contrato", "fecha_carga", "sueldo_mano", "cantidad_jornadas_laborales", "hora_inicio", "hora_fin",
+    "fecha_alta_contrato", "fecha_baja_contrato", "estadoContrato", "fecha_carga", "sueldo_mano", "cantidad_jornadas_laborales", "hora_inicio", "hora_fin",
     "altaDocumentoUrl", "altaDocumentoNombre", "altaArcaPresentada",
     // Las operaciones sobre la relación en ARCA (Modificaciones y Bajas): la columna «ARCA» las muestra.
     "bajaArcaPresentada", "modificacionArcaPresentada", "anulacionArcaPresentada",
@@ -1725,7 +1725,7 @@ router.get("/contracts-overview", requireTenant, authenticateToken, requirePermi
                         { $match: { userId: { $in: [...new Set(consultasUltimo.map((q) => q.userId))].map((id) => new Types.ObjectId(id)) } } },
                         { $unwind: { path: "$contracts", includeArrayIndex: "i" } },
                         // sin-estado: busca el contrato ANTERIOR por fecha; no decide vigencia.
-                        { $project: { _id: 0, up: "$_id", i: 1, u: "$userId", alta: fechaISOExpr("$contracts.fecha_alta_contrato"), baja: fechaISOExpr("$contracts.fecha_baja_contrato"), nombre: "$contracts.nombre_contrato", proyecto: "$nombre_proyecto" } },
+                        { $project: { _id: 0, up: "$_id", i: 1, u: "$userId", alta: fechaISOExpr("$contracts.fecha_alta_contrato"), baja: fechaISOExpr("$contracts.fecha_baja_contrato"), nombre: "$contracts.nombre_contrato", proyecto: "$nombre_proyecto", estado: "$contracts.estadoContrato" } },
                         { $match: { alta: { $ne: "" } } },
                         { $set: { dia: { $dateFromString: { dateString: "$alta", format: "%Y-%m-%d", onError: null, onNull: null } } } },
                         { $match: { dia: { $ne: null } } },
@@ -1733,7 +1733,7 @@ router.get("/contracts-overview", requireTenant, authenticateToken, requirePermi
                             $setWindowFields: {
                                 partitionBy: "$u",
                                 sortBy: { dia: 1 },
-                                output: { previo: { $last: { alta: "$alta", baja: "$baja", nombre: "$nombre", proyecto: "$proyecto" }, window: { range: ["unbounded", -1], unit: "day" } } },
+                                output: { previo: { $last: { alta: "$alta", baja: "$baja", nombre: "$nombre", proyecto: "$proyecto", estado: "$estado" }, window: { range: ["unbounded", -1], unit: "day" } } },
                             },
                         },
                         { $match: { $or: consultasUltimo.map((q) => ({ up: new Types.ObjectId(q.upId), i: q.idx })) } },
@@ -1741,7 +1741,7 @@ router.get("/contracts-overview", requireTenant, authenticateToken, requirePermi
                     ]);
                     for (const x of previos) {
                         if (x.previo?.alta)
-                            ultimoPorFila.set(claveFila(String(x.up), Number(x.i)), { alta: x.previo.alta, baja: x.previo.baja || null, nombre: String(x.previo.nombre || ""), proyecto: String(x.previo.proyecto || "") });
+                            ultimoPorFila.set(claveFila(String(x.up), Number(x.i)), { alta: x.previo.alta, baja: x.previo.baja || null, nombre: String(x.previo.nombre || ""), proyecto: String(x.previo.proyecto || ""), estadoContrato: x.previo.estado || "" });
                     }
                 }
                 catch (e) {
@@ -1826,6 +1826,8 @@ router.get("/contracts-overview", requireTenant, authenticateToken, requirePermi
                 nombre_reemplazado: c.reemplazo && c.empleado_id_reemplezado != null ? nombreReemplazado.get(String(c.empleado_id_reemplezado)) || "" : "",
                 fecha_alta_contrato: c.fecha_alta_contrato || "",
                 fecha_baja_contrato: c.fecha_baja_contrato || "",
+                // La vigencia sale del estado (etapa 3): sin él, el badge del panel decía «No vigente» en todo.
+                estadoContrato: c.estadoContrato || "",
                 // Cuándo se cargó el contrato en el sistema (columna «Fecha de creación»).
                 fecha_carga: c.fecha_carga || "",
                 sueldo_mano: c.sueldo_mano,
@@ -2343,7 +2345,7 @@ router.get("/solicitudes-overview", requireTenant, authenticateToken, requirePer
                 if (!mejor || claveContrato(x.c) > claveContrato(mejor.c))
                     mejor = x;
             }
-            return mejor ? { alta: fechaISO(mejor.c.fecha_alta_contrato), baja: fechaISO(mejor.c.fecha_baja_contrato) || null, nombre: String(mejor.c.nombre_contrato || ""), proyecto: mejor.proyecto } : null;
+            return mejor ? { alta: fechaISO(mejor.c.fecha_alta_contrato), baja: fechaISO(mejor.c.fecha_baja_contrato) || null, nombre: String(mejor.c.nombre_contrato || ""), proyecto: mejor.proyecto, estadoContrato: String(mejor.c.estadoContrato || "") } : null;
         };
         const rows = docs.map((u) => {
             const m = u.metadata || {};

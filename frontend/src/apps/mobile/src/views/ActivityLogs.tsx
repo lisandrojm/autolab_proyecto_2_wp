@@ -1157,7 +1157,7 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
             isActive: (u.metadata as any)?.activo !== false,
             hasActiveContract: !!u.metadata?.projects?.some((p) =>
               // Una lápida (contrato anulado, sin fechas) no es un contrato activo (etapa 2b).
-              p.contracts?.some((c: any) => c?.estadoContrato !== "ANULADO" && isContractVigente(c.fecha_alta_contrato, c.fecha_baja_contrato, c.estadoContrato)),
+              p.contracts?.some((c: any) => c?.estadoContrato !== "ANULADO" && isContractVigente(c.fecha_baja_contrato)),
             ),
             metadataProjects:
               u.metadata?.projects?.map((p: any) => {
