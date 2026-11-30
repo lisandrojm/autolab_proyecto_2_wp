@@ -177,11 +177,12 @@ export const ProximosCumpleanios: React.FC = () => {
                   </td>
                   {/* Cada proyecto con su centro de costo (el badge de la tarjeta de usuario) y el tipo del contrato que rige en él. */}
                   <td className="px-4 py-3">
-                    {fila.p.proyectos.length === 0 ? (
+                    {/* `|| []`: un server anterior a esta columna no manda `proyectos`; la pestaña no se cae por eso. */}
+                    {(fila.p.proyectos || []).length === 0 ? (
                       <span className="text-xs text-gray-400">—</span>
                     ) : (
                       <div className="flex flex-col gap-1">
-                        {fila.p.proyectos.map((pr, k) => (
+                        {(fila.p.proyectos || []).map((pr, k) => (
                           <div key={k} className="flex flex-wrap items-center gap-1.5 text-xs" title={pr.centroCosto ? `${pr.nombre} · Centro de costo ${pr.centroCosto}` : pr.nombre}>
                             {pr.centroCosto && <span className={`${CLASE_BADGE_CENTRO_COSTO} px-1.5 py-0.5 text-[10px]`}>{pr.centroCosto}</span>}
                             <span className="font-semibold uppercase text-gray-800 dark:text-gray-200">{pr.nombre}</span>
