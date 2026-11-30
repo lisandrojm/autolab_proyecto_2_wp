@@ -373,6 +373,9 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({ isOpen, onClose, u
   const rolesPlataforma = rolesVisibles.filter(esRolPlataforma);
   /** Prendida a mano (true/false) o, si nadie la tocó, según tenga roles tildados. Se olvida al abrir el modal. */
   const [seccionForzada, setSeccionForzada] = useState<{ mobile?: boolean; plataforma?: boolean }>({});
+  // Estado del formulario. Va ANTES de las secciones: `tildadosDe` lo lee al renderizar y, declarado más abajo,
+  // tiraba «Cannot access 'formData' before initialization» y dejaba la pantalla en negro al editar (30/11/2026).
+  const [formData, setFormData] = useState<UserFormData>(emptyForm());
   const tildadosDe = (lista: Role[]) => lista.filter((r) => formData.roles.includes(r._id));
   const seccionMobile = seccionForzada.mobile ?? tildadosDe(rolesMobile).length > 0;
   const seccionPlataforma = seccionForzada.plataforma ?? tildadosDe(rolesPlataforma).length > 0;
@@ -437,8 +440,6 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({ isOpen, onClose, u
   // El catálogo de obras sociales ya no se carga acá: el campo se mudó al contrato.
   const [catalogsLoaded, setCatalogsLoaded] = useState(false);
 
-  // Estado del formulario
-  const [formData, setFormData] = useState<UserFormData>(emptyForm());
   /** Un CBU argentino tiene exactamente 22 dígitos. */
   // La regla del CBU —22 dígitos, sin guiones— vive en `utils/cbu.ts` y tiene tests: la comparten
   // este modal («Nuevo Usuario» y «Editar Usuario») y el link de registro público.
