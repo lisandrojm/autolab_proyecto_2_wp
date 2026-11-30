@@ -68,7 +68,7 @@ export interface TareaParaCerrar {
  * CERRAR LA TAREA: la cierra el PRIMER admin que la marca hecha, para todos. Si ya estaba cerrada, el error dice quién
  * y cuándo (el server lo hace atómico: sólo actualiza si sigue abierta; esto decide qué contestar).
  */
-export function cerrarTarea<T extends TareaParaCerrar>(tarea: T, quien: { id: string; nombre: string }, ahora: Date): { ok: true; tarea: T } | { ok: false; error: string } {
+export function cerrarTarea(tarea: TareaParaCerrar, quien: { id: string; nombre: string }, ahora: Date): { ok: true; tarea: TareaParaCerrar } | { ok: false; error: string } {
   if (tarea.estado === "hecha") {
     const cuando = tarea.cerradaEl ? new Date(tarea.cerradaEl).toISOString().slice(0, 10) : "";
     const fecha = cuando ? ` el ${cuando.slice(8, 10)}/${cuando.slice(5, 7)}/${cuando.slice(0, 4)}` : "";

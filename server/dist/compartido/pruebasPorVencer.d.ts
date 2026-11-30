@@ -59,12 +59,12 @@ export interface TareaParaCerrar {
  * CERRAR LA TAREA: la cierra el PRIMER admin que la marca hecha, para todos. Si ya estaba cerrada, el error dice quién
  * y cuándo (el server lo hace atómico: sólo actualiza si sigue abierta; esto decide qué contestar).
  */
-export declare function cerrarTarea<T extends TareaParaCerrar>(tarea: T, quien: {
+export declare function cerrarTarea(tarea: TareaParaCerrar, quien: {
     id: string;
     nombre: string;
 }, ahora: Date): {
     ok: true;
-    tarea: T;
+    tarea: TareaParaCerrar;
 } | {
     ok: false;
     error: string;
