@@ -47,6 +47,12 @@ export interface ConfigEscalera {
   tipoAPruebaId: string | null;
   /** Tipo de contrato (`contratos._id`) por tiempo indeterminado. Se elige por id. */
   tipoIndeterminadoId: string | null;
+  /**
+   * LOS TIPOS A LOS QUE APLICA (revisión del usuario, 29/11/2026): explícito, con tilde. Un tipo entra sólo si está
+   * acá —y sigue siendo elegible: alta temprana, no indeterminado—; de fábrica, ninguno. Antes entraba todo tipo
+   * elegible, Jornada incluida. La antigüedad NO mira esta lista: cuenta todos los contratos con la empleadora.
+   */
+  tiposIncluidosIds: string[];
 }
 
 export const CONFIG_ESCALERA_POR_DEFECTO: ConfigEscalera = {
@@ -58,6 +64,7 @@ export const CONFIG_ESCALERA_POR_DEFECTO: ConfigEscalera = {
   medida: "diasTrabajados",
   tipoAPruebaId: null,
   tipoIndeterminadoId: null,
+  tiposIncluidosIds: [],
 };
 
 /** Días de un mes para medir antigüedad (365,25 / 12). */
@@ -65,8 +72,10 @@ export const DIAS_POR_MES = 30.44;
 /** Ningún plazo sugerido llega a 12 meses (corrección del usuario, 29/11/2026). */
 export const TOPE_DURO_MESES = 11;
 /**
- * Cuánto se tolera pasar el umbral por redondeo, en días. Medir en meses de 30,44 días es una aproximación: con 18
- * meses «justos» (548 días) y 6 de plazo se llega a 24 meses y 0,08 días, que no es pasarse.
+ * LA TOLERANCIA DEL REDONDEO, en días. Medir en meses de 30,44 días es una aproximación, y los días de ARCA son
+ * enteros: con 18 meses «justos» (548 días) y 6 de plazo se llega a 24 meses y 0,08 días, que no es pasarse; con 11
+ * meses justos (335 días) al hito de 12 le faltan 30,3 días, que es un mes y no «menos de un mes». Se usa igual en
+ * los tres bordes: pasar el umbral, «falta menos de un mes» y estar antes del primer hito.
  */
 const TOLERANCIA_DIAS = 1;
 
@@ -74,11 +83,15 @@ const TOLERANCIA_DIAS = 1;
 const ALTA_TEMPRANA = "alta_temprana_afip";
 
 /**
- * ¿ESTE TIPO ENTRA EN LA ESCALERA? Sólo los que hacen alta temprana en ARCA y NO son por tiempo indeterminado. Nunca
- * Servicios (constancia de CUIT): no es relación laboral y no hay antigüedad que cuidar.
+ * ¿ESTE TIPO PUEDE ENTRAR EN LA ESCALERA? (es lo que se ofrece para tildar). Sólo los que hacen alta temprana en ARCA
+ * y NO son por tiempo indeterminado. Nunca Servicios (constancia de CUIT): no es relación laboral.
  */
 export const entraEnLaEscalera = (tipo: { esTiempoIndeterminado?: boolean | null } | null | undefined, tramite: string | null | undefined): boolean =>
   !!tipo && tramite === ALTA_TEMPRANA && !tipo.esTiempoIndeterminado;
+
+/** ¿Este tipo entra? Tiene que estar tildado en la configuración Y seguir siendo elegible. */
+export const tipoEnLaEscalera = (config: Pick<ConfigEscalera, "tiposIncluidosIds">, tipoId: string | null | undefined, elegible: boolean): boolean =>
+  !!tipoId && elegible && config.tiposIncluidosIds.includes(tipoId);
 
 /* ─── Configuración ─── */
 
@@ -102,6 +115,7 @@ export function normalizarConfigEscalera(raw: any): ConfigEscalera {
     medida: raw?.medida === "antiguedadDesdePrimeraAlta" ? "antiguedadDesdePrimeraAlta" : "diasTrabajados",
     tipoAPruebaId: idOnull(raw?.tipoAPruebaId),
     tipoIndeterminadoId: idOnull(raw?.tipoIndeterminadoId),
+    tiposIncluidosIds: Array.isArray(raw?.tiposIncluidosIds) ? [...new Set((raw.tiposIncluidosIds as unknown[]).map((x) => idOnull(x === null || x === undefined ? x : String(x))).filter((x): x is string => !!x))] : [],
   };
 }
 
@@ -114,6 +128,7 @@ export function validarConfigEscalera(c: ConfigEscalera): string | null {
   if (c.topeSaltoMeses !== null && c.topeSaltoMeses < 1) return "El tope de salto es de 1 mes o más (o vacío, sin tope).";
   if (c.tipoAPruebaId && c.tipoAPruebaId === c.tipoIndeterminadoId) return "El tipo «a prueba» y el de tiempo indeterminado tienen que ser distintos.";
   if (c.activo && !c.tipoIndeterminadoId) return "Para prender la escalera hay que elegir el tipo de tiempo indeterminado: es lo que sugiere al llegar al umbral.";
+  if (c.activo && c.tiposIncluidosIds.length === 0) return "Para prender la escalera hay que tildar al menos un tipo de contrato al que aplique.";
   return null;
 }
 
@@ -243,6 +258,15 @@ export function sugerirPlazo(e: EntradaEscalera): SugerenciaEscalera {
     hito = hitos[0];
     partes.push("Sin antigüedad con esta empleadora: arranca con 1 mes.");
     if (config.tipoAPruebaId) alternativa = { tipoId: config.tipoAPruebaId, motivo: "También puede entrar por tiempo indeterminado con período de prueba." };
+  } else if (dias < hitos[0] * DIAS_POR_MES - TOLERANCIA_DIAS) {
+    /*
+      ANTES DEL PRIMER HITO (revisión del usuario, 29/11/2026): 1 mes, apuntando al primer hito, sin saltar al
+      siguiente y sin la alternativa «a prueba» (ya estuvo). Antes la regla de «falta menos de un mes» corría también
+      acá: con 1 día se apuntaba al hito de 4 y sugería 4 meses.
+    */
+    plazo = 1;
+    hito = hitos[0];
+    partes.push(`Con ${dias === 1 ? "1 día" : `${dias} días`} de antigüedad todavía no llega al primer hito (${meses(hitos[0])}): 1 mes.`);
   } else if (e.anteriorCumplido === false && ultimo !== null) {
     // El anterior terminó antes de lo pactado: no se sube de escalón.
     plazo = ultimo;
@@ -253,7 +277,8 @@ export function sugerirPlazo(e: EntradaEscalera): SugerenciaEscalera {
     if (proximo === undefined) return indeterminado(`Con ${coma(antig)} meses de antigüedad no queda hito por delante.`, "sin_hito_siguiente");
     let falta = proximo - antig;
     hito = proximo;
-    if (falta < 1) {
+    // «Falta menos de un mes», con la misma tolerancia de un día (11 meses justos → al hito de 12 le falta un mes).
+    if (falta * DIAS_POR_MES < DIAS_POR_MES - TOLERANCIA_DIAS) {
       const siguiente = hitos.find((h) => h > proximo);
       if (siguiente === undefined) return indeterminado(`Con ${coma(antig)} meses de antigüedad, a los ${umbral} le falta menos de un mes.`, "sin_hito_siguiente");
       partes.push(`Con ${coma(antig)} meses de antigüedad, el hito de ${proximo} queda a menos de un mes: se apunta al de ${siguiente}.`);

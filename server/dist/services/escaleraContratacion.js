@@ -6,7 +6,7 @@ import { Company } from "../models/Company.js";
 import { Project } from "../models/Project.js";
 import { User } from "../models/User.js";
 import UserProject from "../models/UserProject.js";
-import { CONFIG_ESCALERA_POR_DEFECTO, DIAS_POR_MES, entraEnLaEscalera, normalizarConfigEscalera, plazoEnMeses, sugerirPlazo, sumarDias, validarConfigEscalera, } from "../compartido/escaleraContratacion.js";
+import { CONFIG_ESCALERA_POR_DEFECTO, DIAS_POR_MES, entraEnLaEscalera, tipoEnLaEscalera, normalizarConfigEscalera, plazoEnMeses, sugerirPlazo, sumarDias, validarConfigEscalera, } from "../compartido/escaleraContratacion.js";
 import { tipoDelCatalogo } from "../compartido/vacaciones/tipoDeContrato.js";
 import { antiguedadAlInicio } from "../utils/antiguedadEscalera.js";
 import { cambioDeBajaSegunArca } from "../utils/bajasArcaContrato.js";
@@ -30,7 +30,9 @@ export async function leerConfigEscalera(tenantId) {
     if (guardada && guardada.hasta > Date.now())
         return guardada.config;
     const doc = await EscaleraContratacion.findOne({ tenantId: new Types.ObjectId(clave) }).lean();
-    const config = doc ? normalizarConfigEscalera({ ...doc, tipoAPruebaId: doc.tipoAPruebaId ? String(doc.tipoAPruebaId) : null, tipoIndeterminadoId: doc.tipoIndeterminadoId ? String(doc.tipoIndeterminadoId) : null }) : { ...CONFIG_ESCALERA_POR_DEFECTO };
+    const config = doc
+        ? normalizarConfigEscalera({ ...doc, tipoAPruebaId: doc.tipoAPruebaId ? String(doc.tipoAPruebaId) : null, tipoIndeterminadoId: doc.tipoIndeterminadoId ? String(doc.tipoIndeterminadoId) : null, tiposIncluidosIds: (doc.tiposIncluidosIds || []).map(String) })
+        : { ...CONFIG_ESCALERA_POR_DEFECTO, tiposIncluidosIds: [] };
     cacheConfig.set(clave, { hasta: Date.now() + CACHE_CONFIG_MS, config });
     return config;
 }
@@ -41,35 +43,50 @@ export class ErrorEscalera extends Error {
         this.status = status;
     }
 }
-/** Guarda lo que manda la pantalla. Valida y exige que los tipos elegidos existan en el catálogo. */
+/**
+ * Guarda lo que manda la pantalla. Además de la regla pura, lo que sólo se sabe con el catálogo (revisión del
+ * 29/11/2026): los tipos «indeterminado» y «a prueba» tienen que ser de tiempo indeterminado y estar activos, y los
+ * tildados, elegibles (alta temprana, no indeterminados) y activos — lo mismo que ofrecen los selectores.
+ */
 export async function guardarConfigEscalera(tenantId, body, userId) {
     const config = normalizarConfigEscalera(body);
     const error = validarConfigEscalera(config);
     if (error)
         throw new ErrorEscalera(error);
-    const ids = [config.tipoAPruebaId, config.tipoIndeterminadoId].filter((x) => !!x);
-    if (ids.length) {
-        const existen = await Contrato.countDocuments({ _id: { $in: ids.map((id) => new Types.ObjectId(id)) } });
-        if (existen !== new Set(ids).size)
-            throw new ErrorEscalera("Alguno de los tipos de contrato elegidos ya no existe.");
+    const tipos = new Map((await tiposParaLaEscalera()).map((t) => [t.id, t]));
+    for (const [id, cual] of [
+        [config.tipoIndeterminadoId, "de tiempo indeterminado"],
+        [config.tipoAPruebaId, "«a prueba»"],
+    ]) {
+        if (!id)
+            continue;
+        const t = tipos.get(id);
+        if (!t)
+            throw new ErrorEscalera(`El tipo ${cual} elegido ya no existe.`);
+        if (!t.esTiempoIndeterminado || !t.activo)
+            throw new ErrorEscalera(`El tipo ${cual} tiene que ser por tiempo indeterminado y estar activo («${t.nombre}» no lo es).`);
     }
+    const noValidos = config.tiposIncluidosIds.map((id) => ({ id, t: tipos.get(id) })).filter((x) => !x.t || !x.t.elegible || !x.t.activo);
+    if (noValidos.length)
+        throw new ErrorEscalera(`Estos tipos tildados ya no pueden entrar en la escalera (tienen que ser de alta temprana, no indeterminados y activos): ${noValidos.map((x) => x.t?.nombre || "uno que ya no existe").join(", ")}. Destildalos.`);
     await EscaleraContratacion.updateOne({ tenantId }, {
         $set: {
             ...config,
             tipoAPruebaId: config.tipoAPruebaId ? new Types.ObjectId(config.tipoAPruebaId) : null,
             tipoIndeterminadoId: config.tipoIndeterminadoId ? new Types.ObjectId(config.tipoIndeterminadoId) : null,
+            tiposIncluidosIds: config.tiposIncluidosIds.map((id) => new Types.ObjectId(id)),
             actualizadoPor: new Types.ObjectId(userId),
         },
     }, { upsert: true });
     cacheConfig.delete(String(tenantId));
     return config;
 }
-/** Los tipos de contrato para elegir en la pantalla, con su trámite y si entran en la escalera. */
+/** Los tipos de contrato para elegir en la pantalla, con su trámite y si se pueden tildar (`elegible`). */
 export async function tiposParaLaEscalera() {
     const [tipos, tramiteDe] = await Promise.all([Contrato.find().select("name isActive orden data.esTiempoIndeterminado").sort({ orden: 1, name: 1 }).lean(), lectorDeTramites()]);
     return tipos.map((t) => {
         const tramite = tramiteDe({ contrato_id: String(t._id) });
-        return { id: String(t._id), nombre: String(t.name || ""), activo: t.isActive !== false, esTiempoIndeterminado: !!t.data?.esTiempoIndeterminado, tramite, entra: entraEnLaEscalera(t.data, tramite) };
+        return { id: String(t._id), nombre: String(t.name || ""), activo: t.isActive !== false, esTiempoIndeterminado: !!t.data?.esTiempoIndeterminado, tramite, elegible: entraEnLaEscalera(t.data, tramite) };
     });
 }
 const dig = (v) => String(v ?? "").replace(/\D/g, "");
@@ -117,20 +134,21 @@ export async function sugerenciasEscalera(tenantId, pedidos, hoy = hoyArgentina(
     ]);
     const tipoPorId = new Map(catalogo.map((t) => [String(t._id), t]));
     const catalogoPlano = catalogo.map((t) => ({ _id: String(t._id), name: String(t.name || "") }));
-    const entra = (tipoId) => !!tipoId && entraEnLaEscalera(tipoPorId.get(tipoId)?.data, tramiteDe({ contrato_id: tipoId }));
+    // Entra sólo lo tildado (y que siga siendo elegible). Vale para el contrato nuevo y para buscar el anterior.
+    const entra = (tipoId) => tipoEnLaEscalera(config, tipoId, !!tipoId && entraEnLaEscalera(tipoPorId.get(tipoId)?.data, tramiteDe({ contrato_id: tipoId })));
     for (const p of pedidos)
         if (!p.tipoId && p.contrato)
             p.tipoId = tipoDelCatalogo(p.contrato, catalogoPlano, plantillas);
     const enAlcance = pedidos.filter((p) => entra(p.tipoId) && /^\d{4}-\d{2}-\d{2}$/.test(p.inicio));
     if (enAlcance.length === 0)
         return out;
-    const idsPersonas = valido(enAlcance.map((p) => p.userId));
-    const [personas, empresas, proyectos, vinculos] = await Promise.all([
-        idsPersonas.length ? User.find({ _id: { $in: idsPersonas } }).select("metadata.cuit").lean() : [],
+    // Sólo personas y proyectos DEL TENANT: los contratos se leen de las personas encontradas, nunca del id pedido.
+    const [personas, empresas, proyectos] = await Promise.all([
+        User.find({ _id: { $in: valido(enAlcance.map((p) => p.userId)) }, tenantId: tid }).select("metadata.cuit").lean(),
         Company.find({ _id: { $in: valido(enAlcance.map((p) => p.empresaId)) } }).select("name cuit").lean(),
-        Project.find({ _id: { $in: valido(enAlcance.map((p) => p.projectId)) } }).select("metadata.fechaFin endDate").lean(),
-        idsPersonas.length ? contratosDeLasPersonas(idsPersonas) : [],
+        Project.find({ _id: { $in: valido(enAlcance.map((p) => p.projectId)) }, tenantId: tid }).select("metadata.fechaFin endDate").lean(),
     ]);
+    const vinculos = personas.length ? await contratosDeLasPersonas(personas.map((u) => u._id)) : [];
     const cuilDeUsuario = new Map(personas.map((u) => [String(u._id), dig(u.metadata?.cuit)]));
     const empresaPorId = new Map(empresas.map((e) => [String(e._id), { nombre: String(e.name || ""), cuit: dig(e.cuit) }]));
     const finDeProyecto = new Map(proyectos.map((p) => [String(p._id), fechaISO(p.metadata?.fechaFin) || fechaISO(p.endDate) || ""]));
@@ -140,6 +158,9 @@ export async function sugerenciasEscalera(tenantId, pedidos, hoy = hoyArgentina(
     const cuilDe = (p) => (p.userId && cuilDeUsuario.get(p.userId)) || dig(p.cuil);
     const relaciones = await relacionesArcaDe(tid, enAlcance.map(cuilDe).filter((c) => c.length === 11));
     for (const p of enAlcance) {
+        // Una persona que no es del tenant no tiene sugerencia (la ruta ya responde 404; esto es por si llega de otro lado).
+        if (p.userId && !cuilDeUsuario.has(p.userId))
+            continue;
         const cuil = cuilDe(p);
         const empresa = p.empresaId ? empresaPorId.get(p.empresaId) : undefined;
         const base = { config, ultimoPlazoMeses: null, inicio: p.inicio, tipoActualId: p.tipoId || null };
@@ -207,8 +228,10 @@ export async function sugerenciasEscalera(tenantId, pedidos, hoy = hoyArgentina(
 export async function antiguedadParaLaFicha(tenantId, userId, hoy = hoyArgentina()) {
     const config = await leerConfigEscalera(tenantId);
     const umbral = Math.max(...config.hitosMeses);
-    if (!config.activo || !Types.ObjectId.isValid(userId))
-        return { activo: config.activo, umbral, empresas: [] };
+    if (!Types.ObjectId.isValid(userId) || !(await User.exists({ _id: new Types.ObjectId(userId), tenantId })))
+        throw new ErrorEscalera("La persona no existe.", 404);
+    if (!config.activo)
+        return { activo: false, umbral, empresas: [] };
     const [persona, vinculos, catalogo, plantillas, tramiteDe] = await Promise.all([
         User.findById(userId).select("metadata.cuit").lean(),
         contratosDeLasPersonas([new Types.ObjectId(userId)]),
@@ -235,7 +258,8 @@ export async function antiguedadParaLaFicha(tenantId, userId, hoy = hoyArgentina
         const a = antiguedadAlInicio({ relacionesArca: rels.map((r) => ({ empleadoraCuit: r.empleadoraCuit, fechaInicio: r.inicio, fechaFin: r.fin || null })), contratos: suyos.map((c) => ({ alta: c.alta, baja: c.baja || null })), inicio: manana, medida: config.medida });
         const plazoFijoVigente = suyos.some((c) => c.alta <= hoy && (!c.baja || c.baja >= hoy) && (() => {
             const tipo = tipoDelCatalogo(c, catalogoPlano, plantillas);
-            return !!tipo && entraEnLaEscalera(tipoPorId.get(tipo)?.data, tramiteDe({ contrato_id: tipo }));
+            // La misma lista que la sugerencia: un plazo fijo de un tipo no tildado no dispara la alerta.
+            return tipoEnLaEscalera(config, tipo, !!tipo && entraEnLaEscalera(tipoPorId.get(tipo)?.data, tramiteDe({ contrato_id: tipo })));
         })());
         const meses = a.dias / DIAS_POR_MES;
         filas.push({

@@ -7,16 +7,20 @@ export declare class ErrorEscalera extends Error {
     status: number;
     constructor(message: string, status?: number);
 }
-/** Guarda lo que manda la pantalla. Valida y exige que los tipos elegidos existan en el catálogo. */
+/**
+ * Guarda lo que manda la pantalla. Además de la regla pura, lo que sólo se sabe con el catálogo (revisión del
+ * 29/11/2026): los tipos «indeterminado» y «a prueba» tienen que ser de tiempo indeterminado y estar activos, y los
+ * tildados, elegibles (alta temprana, no indeterminados) y activos — lo mismo que ofrecen los selectores.
+ */
 export declare function guardarConfigEscalera(tenantId: Types.ObjectId, body: any, userId: string): Promise<ConfigEscalera>;
-/** Los tipos de contrato para elegir en la pantalla, con su trámite y si entran en la escalera. */
+/** Los tipos de contrato para elegir en la pantalla, con su trámite y si se pueden tildar (`elegible`). */
 export declare function tiposParaLaEscalera(): Promise<{
     id: string;
     nombre: string;
     activo: boolean;
     esTiempoIndeterminado: boolean;
     tramite: string | null;
-    entra: boolean;
+    elegible: boolean;
 }[]>;
 export interface PedidoDeSugerencia {
     /** Para encontrar la respuesta. */

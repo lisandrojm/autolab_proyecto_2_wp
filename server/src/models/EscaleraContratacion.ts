@@ -22,6 +22,8 @@ export interface IEscaleraContratacion {
   medida: "diasTrabajados" | "antiguedadDesdePrimeraAlta";
   tipoAPruebaId: Types.ObjectId | null;
   tipoIndeterminadoId: Types.ObjectId | null;
+  /** Los tipos a los que aplica, tildados (revisión del 29/11/2026). De fábrica, ninguno. */
+  tiposIncluidosIds: Types.ObjectId[];
   actualizadoPor?: Types.ObjectId;
 }
 
@@ -36,6 +38,7 @@ const escaleraContratacionSchema = new Schema<IEscaleraContratacion>(
     medida: { type: String, enum: ["diasTrabajados", "antiguedadDesdePrimeraAlta"], default: "diasTrabajados" },
     tipoAPruebaId: { type: Schema.Types.ObjectId, ref: "Contrato", default: null },
     tipoIndeterminadoId: { type: Schema.Types.ObjectId, ref: "Contrato", default: null },
+    tiposIncluidosIds: { type: [Schema.Types.ObjectId], ref: "Contrato", default: [] },
     actualizadoPor: { type: Schema.Types.ObjectId, ref: "User" },
   },
   { timestamps: true, collection: "config_escalera_contratacion" },

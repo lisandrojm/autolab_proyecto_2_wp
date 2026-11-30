@@ -10,6 +10,7 @@ import {
   entraEnLaEscalera,
   finDePlazo,
   normalizarConfigEscalera,
+  tipoEnLaEscalera,
   plazoEnMeses,
   sugerirPlazo,
   validarConfigEscalera,
@@ -20,7 +21,7 @@ import {
 const TIPO = "aaaaaaaaaaaaaaaaaaaaaaaa";
 const INDETERMINADO = "bbbbbbbbbbbbbbbbbbbbbbbb";
 const A_PRUEBA = "cccccccccccccccccccccccc";
-const CONFIG: ConfigEscalera = { ...CONFIG_ESCALERA_POR_DEFECTO, activo: true, tipoIndeterminadoId: INDETERMINADO, tipoAPruebaId: A_PRUEBA };
+const CONFIG: ConfigEscalera = { ...CONFIG_ESCALERA_POR_DEFECTO, activo: true, tipoIndeterminadoId: INDETERMINADO, tipoAPruebaId: A_PRUEBA, tiposIncluidosIds: [TIPO] };
 const INICIO = "2026-12-01";
 
 const sugerir = (antiguedadDias: number | null, ultimoPlazoMeses: number | null, extra: Partial<EntradaEscalera> = {}) =>
@@ -60,6 +61,45 @@ describe("casos reales del brief (hitos de fábrica, tope 6)", () => {
       assert.equal(s.fin, finDePlazo(INICIO, esperado));
     });
   }
+});
+
+/*
+  REVISIÓN DEL USUARIO (29/11/2026): antes del primer hito no se salta al siguiente, y «falta menos de un mes» usa la
+  misma tolerancia de un día que el umbral.
+*/
+describe("antes del primer hito", () => {
+  for (const dias of [1, 15, 29]) {
+    it(`${dias} días → 1 mes, al primer hito, sin alternativa «a prueba»`, () => {
+      const s = sugerir(dias, null);
+      assert.equal(s.resultado, "plazo_fijo");
+      assert.equal(s.plazoMeses, 1, s.motivo);
+      assert.equal(s.hito, 1);
+      assert.equal(s.alternativa, null);
+      assert.equal(s.fin, "2026-12-31");
+    });
+  }
+  it("31 días → 3 meses (ya pasó el primer hito: al de 4)", () => {
+    const s = sugerir(31, 1);
+    assert.equal(s.plazoMeses, 3, s.motivo);
+    assert.equal(s.hito, 4);
+  });
+  it("30 días, a menos de un día del primer hito, cuenta como alcanzado → 3", () => {
+    assert.equal(sugerir(30, 1).plazoMeses, 3);
+  });
+});
+
+describe("«falta menos de un mes» con la tolerancia de un día", () => {
+  it("11 meses justos y hito 12 → 1 mes, sin saltar a 18", () => {
+    const s = sugerir(mesesJustos(11), 1);
+    assert.equal(s.plazoMeses, 1, s.motivo);
+    assert.equal(s.hito, 12);
+  });
+  it("con dos días menos de lo que falta para un mes, sí salta", () => {
+    // Al hito de 12 le faltan 28,3 días: menos de un mes → al de 18.
+    const s = sugerir(Math.round(12 * DIAS_POR_MES) - 28, 1);
+    assert.equal(s.hito, 18);
+    assert.equal(s.plazoMeses, 6);
+  });
 });
 
 describe("bordes de los hitos", () => {
@@ -207,6 +247,21 @@ describe("fechas", () => {
 });
 
 describe("alcance y configuración", () => {
+  it("un tipo entra sólo si está tildado y sigue siendo elegible; de fábrica, ninguno", () => {
+    assert.deepEqual(CONFIG_ESCALERA_POR_DEFECTO.tiposIncluidosIds, []);
+    assert.equal(tipoEnLaEscalera(CONFIG_ESCALERA_POR_DEFECTO, TIPO, true), false);
+    assert.equal(tipoEnLaEscalera(CONFIG, TIPO, true), true);
+    assert.equal(tipoEnLaEscalera(CONFIG, TIPO, false), false);
+    assert.equal(tipoEnLaEscalera(CONFIG, A_PRUEBA, true), false);
+    assert.equal(tipoEnLaEscalera(CONFIG, null, true), false);
+  });
+  it("la lista de tipos se normaliza: ids válidos, sin repetir", () => {
+    assert.deepEqual(normalizarConfigEscalera({ tiposIncluidosIds: [TIPO, TIPO, "x", null, A_PRUEBA] }).tiposIncluidosIds, [TIPO, A_PRUEBA]);
+  });
+  it("para prender hay que tildar al menos un tipo", () => {
+    assert.match(validarConfigEscalera({ ...CONFIG, tiposIncluidosIds: [] })!, /al menos un tipo/);
+    assert.equal(validarConfigEscalera({ ...CONFIG, activo: false, tiposIncluidosIds: [] }), null);
+  });
   it("sólo alta temprana que no es tiempo indeterminado", () => {
     assert.equal(entraEnLaEscalera({ esTiempoIndeterminado: false }, "alta_temprana_afip"), true);
     assert.equal(entraEnLaEscalera({ esTiempoIndeterminado: true }, "alta_temprana_afip"), false);

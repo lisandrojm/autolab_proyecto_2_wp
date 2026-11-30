@@ -45,6 +45,12 @@ export interface ConfigEscalera {
     tipoAPruebaId: string | null;
     /** Tipo de contrato (`contratos._id`) por tiempo indeterminado. Se elige por id. */
     tipoIndeterminadoId: string | null;
+    /**
+     * LOS TIPOS A LOS QUE APLICA (revisión del usuario, 29/11/2026): explícito, con tilde. Un tipo entra sólo si está
+     * acá —y sigue siendo elegible: alta temprana, no indeterminado—; de fábrica, ninguno. Antes entraba todo tipo
+     * elegible, Jornada incluida. La antigüedad NO mira esta lista: cuenta todos los contratos con la empleadora.
+     */
+    tiposIncluidosIds: string[];
 }
 export declare const CONFIG_ESCALERA_POR_DEFECTO: ConfigEscalera;
 /** Días de un mes para medir antigüedad (365,25 / 12). */
@@ -52,12 +58,14 @@ export declare const DIAS_POR_MES = 30.44;
 /** Ningún plazo sugerido llega a 12 meses (corrección del usuario, 29/11/2026). */
 export declare const TOPE_DURO_MESES = 11;
 /**
- * ¿ESTE TIPO ENTRA EN LA ESCALERA? Sólo los que hacen alta temprana en ARCA y NO son por tiempo indeterminado. Nunca
- * Servicios (constancia de CUIT): no es relación laboral y no hay antigüedad que cuidar.
+ * ¿ESTE TIPO PUEDE ENTRAR EN LA ESCALERA? (es lo que se ofrece para tildar). Sólo los que hacen alta temprana en ARCA
+ * y NO son por tiempo indeterminado. Nunca Servicios (constancia de CUIT): no es relación laboral.
  */
 export declare const entraEnLaEscalera: (tipo: {
     esTiempoIndeterminado?: boolean | null;
 } | null | undefined, tramite: string | null | undefined) => boolean;
+/** ¿Este tipo entra? Tiene que estar tildado en la configuración Y seguir siendo elegible. */
+export declare const tipoEnLaEscalera: (config: Pick<ConfigEscalera, "tiposIncluidosIds">, tipoId: string | null | undefined, elegible: boolean) => boolean;
 /** Lo guardado (o lo que manda la pantalla) con los valores de fábrica donde falte. No valida: ver `validarConfigEscalera`. */
 export declare function normalizarConfigEscalera(raw: any): ConfigEscalera;
 /** El primer problema de la configuración, o `null` si se puede guardar. */

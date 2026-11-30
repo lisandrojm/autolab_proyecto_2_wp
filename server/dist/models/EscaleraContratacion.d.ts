@@ -21,6 +21,8 @@ export interface IEscaleraContratacion {
     medida: "diasTrabajados" | "antiguedadDesdePrimeraAlta";
     tipoAPruebaId: Types.ObjectId | null;
     tipoIndeterminadoId: Types.ObjectId | null;
+    /** Los tipos a los que aplica, tildados (revisión del 29/11/2026). De fábrica, ninguno. */
+    tiposIncluidosIds: Types.ObjectId[];
     actualizadoPor?: Types.ObjectId;
 }
 export declare const EscaleraContratacion: mongoose.Model<IEscaleraContratacion, {}, {}, {}, mongoose.Document<unknown, {}, IEscaleraContratacion, {}, {}> & IEscaleraContratacion & {
