@@ -238,7 +238,7 @@ export const EscaleraTab: React.FC = () => {
                 <input type="checkbox" className="mt-1" checked={config.terminarAFinDeMes} onChange={(e) => cambiar({ terminarAFinDeMes: e.target.checked })} />
                 <span>
                   <span className="font-medium text-gray-900 dark:text-white">Terminar a fin de mes</span>
-                  <span className="block text-xs text-gray-500 dark:text-gray-400">El vencimiento sugerido se corre al último día del mes en que cae (alta 29/11 por 2 meses → 31/01, no 28/01). Nunca si eso pasa el umbral; el fin del proyecto se respeta igual.</span>
+                  <span className="block text-xs text-gray-500 dark:text-gray-400">El vencimiento sugerido va al fin de mes más cercano: si cae del 1 al 15, el último día del mes anterior; del 16 en adelante, el de ese mes (alta 10/12 + 1 mes → 31/12; alta 20/12 + 1 mes → 31/01). Nunca antes del alta ni con menos de 15 días en el mes del alta, nunca si pasa el umbral; el fin del proyecto se respeta igual.</span>
                 </span>
               </label>
             </div>

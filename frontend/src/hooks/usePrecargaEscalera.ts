@@ -6,7 +6,10 @@ export type EstadoPrecarga = 'precargada' | 'cambiada' | 'distinta';
 export interface PrecargaEscalera {
   /** precargada: la baja es la sugerida · cambiada: la escalera la puso y la persona la cambió · distinta: ya había otra. */
   estado: EstadoPrecarga | null;
-  /** La fecha sugerida, o la que la escalera había puesto antes de que la cambiaran. */
+  /**
+   * La sugerencia VIGENTE: la que repone `volver`. Aunque la escalera hubiera puesto otra antes (y la persona la
+   * cambió, y después cambió el alta), se muestra la de ahora (30/11/2026, pedido del usuario).
+   */
   sugerida: string | null;
   volver: () => void;
 }
@@ -57,7 +60,7 @@ export function usePrecargaEscalera(p: { activa: boolean; sugerencia: Sugerencia
   const estado: EstadoPrecarga | null = !fin ? null : baja === fin ? 'precargada' : puesta.current ? 'cambiada' : 'distinta';
   return {
     estado,
-    sugerida: estado === 'cambiada' ? puesta.current : fin,
+    sugerida: fin,
     volver: () => {
       if (!fin) return;
       puesta.current = fin;
