@@ -32,6 +32,8 @@ import { PASOS_CONTRATAR } from "./Pasos";
 import { AIRE, MARGEN, Rotulo, pastillaDe } from "./piezas";
 import { CLASE_HORA, fechaCorta, pesos, Pill, textoHorario } from "./comun";
 import { cambiosDeContrato } from "./Condiciones";
+import { SugerenciaEscalera } from "../../../../../components/contratos/SugerenciaEscalera";
+import { useSugerenciaEscalera } from "../../../../../hooks/useSugerenciaEscalera";
 
 /*
   CONTRATAR · PASO 2 DE 3 · LAS PERSONAS, CADA UNA SÓLO PARA ESTA VEZ.
@@ -346,6 +348,12 @@ export function HojaPuntual({ equipo, x, fila, estado, onCerrar, onGuardar }: Ho
   const periodo = periodoDeCalculo(desde, hasta, indeterminado);
   // Con un contrato de ARCA en SUS fechas, sólo Servicios (la regla del alta individual; el server la revisa al contratar).
   // Con la empresa del equipo: un alta por jornada con OTRA empresa no traba (ver `compartido/altaVigente.ts` del server).
+  /*
+    LA ESCALERA DE CONTRATACIÓN (29/11/2026): con un plazo fijo de alta temprana, qué plazo conviene para ESTA persona
+    según su antigüedad con la empresa del equipo. Se ofrece «Usar fecha sugerida» (el período viaja entero, como al
+    editarlo a mano); nunca se aplica sola. Con días sueltos no hay plazo que sugerir.
+  */
+  const sugerencia = useSugerenciaEscalera({ activo: !d.excluido && !sueltos, userId: persona?._id, empresaId: empresaId || null, contratoId: contratoRige, inicio: desdePropio, projectId: equipo.projectId || null });
   const altaEnFechas = useAltaEnFechas({ activo: !d.excluido, userId: persona?._id, desde, hasta: sueltos ? hasta : indeterminado ? "" : hasta || desde, fechas: sueltos ? fechas : undefined, empresaId: empresaId || null });
   const soloServicios = reglaDelAlta(altaEnFechas).soloServicios;
   const mult = Number(contratoDoc?.data?.multiplicadorDiario) > 0 ? Number(contratoDoc.data.multiplicadorDiario) : 1;
@@ -496,6 +504,14 @@ export function HojaPuntual({ equipo, x, fila, estado, onCerrar, onGuardar }: Ho
                       </div>
                     )}
                   </div>
+                )}
+                {sugerencia && (
+                  <SugerenciaEscalera
+                    className="mt-2"
+                    s={sugerencia}
+                    textoUsar="Usar fecha sugerida"
+                    onUsar={sugerencia.resultado === "plazo_fijo" && sugerencia.fin ? () => cambiar({ desde: desdePropio, hasta: sugerencia.fin! }) : undefined}
+                  />
                 )}
               </section>
 

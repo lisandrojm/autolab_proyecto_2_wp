@@ -82,6 +82,8 @@ import { ContratoDeLaPersona } from '../components/contratos/ContratoDeLaPersona
 import { LinkSiPuede } from '../components/LinkSiPuede';
 import { TablaConEncabezadoFijo } from '../components/ui/TablaConEncabezadoFijo';
 import { NombreArca, estadoNombreArca } from '../components/arca/NombreArca';
+import { SugerenciaEscalera } from '../components/contratos/SugerenciaEscalera';
+import { useSugerenciaEscalera } from '../hooks/useSugerenciaEscalera';
 
 const HELP_KEY = 'projectTeam' as const;
 
@@ -1299,6 +1301,20 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
       const siguiente = campo === 'fecha_alta_contrato' ? { ...prev, fecha_alta_contrato: valor } : { ...prev, fecha_baja_contrato: valor };
       return rangoConDiasWizard ? { ...siguiente, ...fechasDeRango(siguiente.fecha_alta_contrato, siguiente.fecha_baja_contrato, siguiente.dias_semana) } : siguiente;
     });
+  /*
+    LA ESCALERA DE CONTRATACIÓN (29/11/2026): al agregar o configurar un miembro con un plazo fijo de alta temprana,
+    qué plazo conviene según su antigüedad con la empresa elegida. Se ofrece («Usar fecha sugerida»), nunca se aplica
+    sola. Si corresponde tiempo indeterminado no hay botón: el tipo se cambia a mano, con lo que eso arrastra.
+  */
+  const sugerenciaWizard = useSugerenciaEscalera({
+    activo: !!selectedUserForWizard,
+    // Al aprobar una solicitud, la persona es la de la solicitud, no el documento de la solicitud.
+    userId: (selectedUserForWizard as any)?.metadata?.solicitudUserId || selectedUserForWizard?._id,
+    empresaId: wizardData.empresaContratoId,
+    contratoId: wizardData.contrato_id,
+    inicio: wizardData.fecha_alta_contrato,
+    projectId,
+  });
   /*
     LOS TRES PASOS DE LA SOLICITUD DE CONTRATACIÓN DE LA APP (27/11/2026, pedido del usuario): la persona,
     el tipo de contrato con sus fechas, y recién después el resto. Hasta que no estén el tipo y las fechas,
@@ -5055,6 +5071,14 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                         <span className="font-medium text-amber-600 dark:text-amber-400">Ningún día de la semana elegido cae entre esas fechas.</span>
                       ) : null}
                     </p>
+                  )}
+                  {sugerenciaWizard && (
+                    <SugerenciaEscalera
+                      className="md:col-span-2"
+                      s={sugerenciaWizard}
+                      textoUsar="Usar fecha sugerida"
+                      onUsar={sugerenciaWizard.resultado === 'plazo_fijo' && sugerenciaWizard.fin ? () => cambiarFechaWizard('fecha_baja_contrato', sugerenciaWizard.fin!) : undefined}
+                    />
                   )}
                 </div>
                 )}
