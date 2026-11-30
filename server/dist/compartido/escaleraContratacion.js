@@ -34,6 +34,8 @@ export const CONFIG_ESCALERA_POR_DEFECTO = {
     tipoAPruebaId: null,
     tipoIndeterminadoId: null,
     tiposIncluidosIds: [],
+    terminarAFinDeMes: true,
+    mesesDePrueba: 6,
 };
 /** Días de un mes para medir antigüedad (365,25 / 12). */
 export const DIAS_POR_MES = 30.44;
@@ -75,6 +77,8 @@ export function normalizarConfigEscalera(raw) {
         medida: raw?.medida === "antiguedadDesdePrimeraAlta" ? "antiguedadDesdePrimeraAlta" : "diasTrabajados",
         tipoAPruebaId: idOnull(raw?.tipoAPruebaId),
         tipoIndeterminadoId: idOnull(raw?.tipoIndeterminadoId),
+        terminarAFinDeMes: raw?.terminarAFinDeMes !== false,
+        mesesDePrueba: entero(raw?.mesesDePrueba) ?? d.mesesDePrueba,
         tiposIncluidosIds: Array.isArray(raw?.tiposIncluidosIds) ? [...new Set(raw.tiposIncluidosIds.map((x) => idOnull(x === null || x === undefined ? x : String(x))).filter((x) => !!x))] : [],
     };
 }
@@ -91,6 +95,8 @@ export function validarConfigEscalera(c) {
         return `El tope de plazo va de 1 a ${TOPE_DURO_MESES} meses.`;
     if (c.topeSaltoMeses !== null && c.topeSaltoMeses < 1)
         return "El tope de salto es de 1 mes o más (o vacío, sin tope).";
+    if (c.mesesDePrueba < 1 || c.mesesDePrueba > 12)
+        return "El período de prueba va de 1 a 12 meses.";
     if (c.tipoAPruebaId && c.tipoAPruebaId === c.tipoIndeterminadoId)
         return "El tipo «a prueba» y el de tiempo indeterminado tienen que ser distintos.";
     if (c.activo && !c.tipoIndeterminadoId)
@@ -110,6 +116,16 @@ export const sumarDias = (iso, dias) => isoDe(utc(iso) + dias * MS_DIA);
  * por 2 meses, hasta el 31/01. Si ese día no existe (del 31/01 por 1 mes no hay 31/02), se toma el 1 del mes
  * siguiente, así que termina el último día del mes: 28/02.
  */
+/** El último día del mes de una fecha: 28/01/2027 → 31/01/2027. */
+export function ultimoDiaDelMes(iso) {
+    const [y, m] = iso.split("-").map(Number);
+    return isoDe(Date.UTC(y, m, 0));
+}
+/**
+ * EL ÚLTIMO DÍA DEL PERÍODO DE PRUEBA: N meses calendario desde el alta (alta 01/12 con 6 meses → 31/05). No se corre
+ * a fin de mes: es un plazo legal, no un vencimiento que se elige.
+ */
+export const finDePrueba = (alta, meses) => finDePlazo(alta, meses);
 export function finDePlazo(inicio, meses) {
     const [y, m, d] = inicio.split("-").map(Number);
     const mesDestino = m - 1 + meses;
@@ -232,6 +248,19 @@ export function sugerirPlazo(e) {
         alertas.push({ codigo: "llega_al_umbral", texto: `Con este contrato llega a los ${umbral} meses: el próximo corresponde por tiempo indeterminado.` });
     }
     let fin = finDePlazo(e.inicio, plazo);
+    // Fin de mes (si está prendido), salvo que correrlo pase el umbral: ahí queda la fecha del plazo.
+    if (config.terminarAFinDeMes) {
+        const finMes = ultimoDiaDelMes(fin);
+        if (finMes !== fin) {
+            if (dias + diasEntre(e.inicio, finMes) + 1 > umbral * DIAS_POR_MES + TOLERANCIA_DIAS) {
+                partes.push(`No se corre a fin de mes (${fecha(finMes)}): pasaría los ${umbral} meses.`);
+            }
+            else {
+                fin = finMes;
+                partes.push(`Termina a fin de mes: ${fecha(finMes)}.`);
+            }
+        }
+    }
     let plazoFinal = plazo;
     if (e.finProyecto) {
         if (e.finProyecto < e.inicio) {

@@ -53,6 +53,17 @@ export interface ConfigEscalera {
    * elegible, Jornada incluida. La antigüedad NO mira esta lista: cuenta todos los contratos con la empleadora.
    */
   tiposIncluidosIds: string[];
+  /**
+   * TERMINAR A FIN DE MES (29/11/2026, pedido del usuario; prendido de fábrica): el vencimiento sugerido se corre al
+   * último día del mes en que cae (alta 29/11 por 2 meses → 31/01, no 28/01). Nunca si eso pasa el umbral; el fin
+   * del proyecto se aplica después, igual que siempre.
+   */
+  terminarAFinDeMes: boolean;
+  /**
+   * PERÍODO DE PRUEBA del tipo «a prueba», en meses (6 de fábrica; un convenio puede llevarlo a 8 o 12). Sólo para
+   * avisar cuándo termina: el contrato no lleva fecha de baja y a ARCA no se manda nada por esto.
+   */
+  mesesDePrueba: number;
 }
 
 export const CONFIG_ESCALERA_POR_DEFECTO: ConfigEscalera = {
@@ -65,6 +76,8 @@ export const CONFIG_ESCALERA_POR_DEFECTO: ConfigEscalera = {
   tipoAPruebaId: null,
   tipoIndeterminadoId: null,
   tiposIncluidosIds: [],
+  terminarAFinDeMes: true,
+  mesesDePrueba: 6,
 };
 
 /** Días de un mes para medir antigüedad (365,25 / 12). */
@@ -115,6 +128,8 @@ export function normalizarConfigEscalera(raw: any): ConfigEscalera {
     medida: raw?.medida === "antiguedadDesdePrimeraAlta" ? "antiguedadDesdePrimeraAlta" : "diasTrabajados",
     tipoAPruebaId: idOnull(raw?.tipoAPruebaId),
     tipoIndeterminadoId: idOnull(raw?.tipoIndeterminadoId),
+    terminarAFinDeMes: raw?.terminarAFinDeMes !== false,
+    mesesDePrueba: entero(raw?.mesesDePrueba) ?? d.mesesDePrueba,
     tiposIncluidosIds: Array.isArray(raw?.tiposIncluidosIds) ? [...new Set((raw.tiposIncluidosIds as unknown[]).map((x) => idOnull(x === null || x === undefined ? x : String(x))).filter((x): x is string => !!x))] : [],
   };
 }
@@ -126,6 +141,7 @@ export function validarConfigEscalera(c: ConfigEscalera): string | null {
   for (let i = 1; i < c.hitosMeses.length; i++) if (c.hitosMeses[i] <= c.hitosMeses[i - 1]) return "Los hitos tienen que ir de menor a mayor, sin repetirse.";
   if (c.topeMeses < 1 || c.topeMeses > TOPE_DURO_MESES) return `El tope de plazo va de 1 a ${TOPE_DURO_MESES} meses.`;
   if (c.topeSaltoMeses !== null && c.topeSaltoMeses < 1) return "El tope de salto es de 1 mes o más (o vacío, sin tope).";
+  if (c.mesesDePrueba < 1 || c.mesesDePrueba > 12) return "El período de prueba va de 1 a 12 meses.";
   if (c.tipoAPruebaId && c.tipoAPruebaId === c.tipoIndeterminadoId) return "El tipo «a prueba» y el de tiempo indeterminado tienen que ser distintos.";
   if (c.activo && !c.tipoIndeterminadoId) return "Para prender la escalera hay que elegir el tipo de tiempo indeterminado: es lo que sugiere al llegar al umbral.";
   if (c.activo && c.tiposIncluidosIds.length === 0) return "Para prender la escalera hay que tildar al menos un tipo de contrato al que aplique.";
@@ -145,6 +161,18 @@ export const sumarDias = (iso: string, dias: number): string => isoDe(utc(iso) +
  * por 2 meses, hasta el 31/01. Si ese día no existe (del 31/01 por 1 mes no hay 31/02), se toma el 1 del mes
  * siguiente, así que termina el último día del mes: 28/02.
  */
+/** El último día del mes de una fecha: 28/01/2027 → 31/01/2027. */
+export function ultimoDiaDelMes(iso: string): string {
+  const [y, m] = iso.split("-").map(Number);
+  return isoDe(Date.UTC(y, m, 0));
+}
+
+/**
+ * EL ÚLTIMO DÍA DEL PERÍODO DE PRUEBA: N meses calendario desde el alta (alta 01/12 con 6 meses → 31/05). No se corre
+ * a fin de mes: es un plazo legal, no un vencimiento que se elige.
+ */
+export const finDePrueba = (alta: string, meses: number): string => finDePlazo(alta, meses);
+
 export function finDePlazo(inicio: string, meses: number): string {
   const [y, m, d] = inicio.split("-").map(Number);
   const mesDestino = m - 1 + meses;
@@ -322,6 +350,18 @@ export function sugerirPlazo(e: EntradaEscalera): SugerenciaEscalera {
   }
 
   let fin = finDePlazo(e.inicio, plazo);
+  // Fin de mes (si está prendido), salvo que correrlo pase el umbral: ahí queda la fecha del plazo.
+  if (config.terminarAFinDeMes) {
+    const finMes = ultimoDiaDelMes(fin);
+    if (finMes !== fin) {
+      if (dias + diasEntre(e.inicio, finMes) + 1 > umbral * DIAS_POR_MES + TOLERANCIA_DIAS) {
+        partes.push(`No se corre a fin de mes (${fecha(finMes)}): pasaría los ${umbral} meses.`);
+      } else {
+        fin = finMes;
+        partes.push(`Termina a fin de mes: ${fecha(finMes)}.`);
+      }
+    }
+  }
   let plazoFinal = plazo;
   if (e.finProyecto) {
     if (e.finProyecto < e.inicio) {

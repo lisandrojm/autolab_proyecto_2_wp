@@ -10,6 +10,8 @@ const escaleraContratacionSchema = new Schema({
     tipoAPruebaId: { type: Schema.Types.ObjectId, ref: "Contrato", default: null },
     tipoIndeterminadoId: { type: Schema.Types.ObjectId, ref: "Contrato", default: null },
     tiposIncluidosIds: { type: [Schema.Types.ObjectId], ref: "Contrato", default: [] },
+    terminarAFinDeMes: { type: Boolean, default: true },
+    mesesDePrueba: { type: Number, default: 6 },
     actualizadoPor: { type: Schema.Types.ObjectId, ref: "User" },
 }, { timestamps: true, collection: "config_escalera_contratacion" });
 export const EscaleraContratacion = mongoose.model("EscaleraContratacion", escaleraContratacionSchema);

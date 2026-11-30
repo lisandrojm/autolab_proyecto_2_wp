@@ -10,6 +10,7 @@ import { RenovacionContrato } from "../models/RenovacionContrato.js";
 import { alcanceDeResponsable } from "../utils/visibilidadResponsable.js";
 import { fechaISO, hoyArgentina } from "../utils/contratoVigencia.js";
 import { leerConfigEscalera, sugerenciasEscalera, type SugerenciaConContexto } from "./escaleraContratacion.js";
+import { finDePrueba } from "../compartido/escaleraContratacion.js";
 
 /** Con cuánta anticipación aparece un contrato, si no se pide otra cosa: una semana antes de su baja. */
 export const DIAS_DE_AVISO = 7;
@@ -31,6 +32,15 @@ export const PREAVISO_LARGO_DIAS = 60;
 export const URGENTE_LARGO_DIAS = 30;
 /** Urgente para los demás (el rojo de siempre en el móvil). */
 export const URGENTE_CORTO_DIAS = 2;
+
+/*
+  TERMINA LA PRUEBA (29/11/2026, pedido del usuario; con la escalera prendida y un tipo «a prueba» elegido): los
+  contratos de ese tipo cuyo período de prueba (`mesesDePrueba` desde el alta) termina en los próximos 30 días, urgentes
+  desde los 7. No tienen fecha de baja —son por tiempo indeterminado—: la fecha que se muestra es el último día de la
+  prueba. Las opciones son «Sigue» (no cambia nada, lo saca de la lista) o ir a la baja. A ARCA no va nada por esto.
+*/
+export const PRUEBA_AVISO_DIAS = 30;
+export const URGENTE_PRUEBA_DIAS = 7;
 
 /*
   CONTRATOS POR VENCER: QUÉ ENTRA Y QUIÉN LO VE.
@@ -89,6 +99,8 @@ export interface ContratoPorVencer {
   diasRestantes: number;
   motivo: "supervisa" | "coordina";
   renovacionRechazada: boolean;
+  /** «vencimiento»: un plazo que termina (renovar o dejar vencer). «prueba»: termina el período de prueba; `fechaBaja` es su último día. */
+  tipoAviso: "vencimiento" | "prueba";
   /** Dura más de un mes y el preaviso largo está prendido: se avisa 60 días antes. */
   largo: boolean;
   /** Rojo en la lista: 30 días o menos para los largos, 2 o menos para el resto. */
@@ -171,17 +183,19 @@ export async function listarContratosPorVencer(tenantId: Types.ObjectId | string
   const ahora = Date.now();
   for (const [k, v] of cache) if (v.hasta <= ahora) cache.delete(k);
   // La ventana, el sentido y los dos interruptores van en la clave: son listas distintas.
-  const clave = `${tenantId}:${userId}:${hoy}:${ventana}:${vencidos ? "v" : "p"}:${config.preavisoActivo ? 1 : 0}${config.activo ? 1 : 0}`;
+  // El fin de la prueba sólo mira adelante, con la escalera prendida y un tipo «a prueba» elegido.
+  const prueba = config.activo && config.tipoAPruebaId && !vencidos ? { tipoId: config.tipoAPruebaId, meses: config.mesesDePrueba } : null;
+  const clave = `${tenantId}:${userId}:${hoy}:${ventana}:${vencidos ? "v" : "p"}:${config.preavisoActivo ? 1 : 0}${config.activo ? 1 : 0}:${prueba ? `${prueba.tipoId}/${prueba.meses}` : ""}`;
   const guardado = cache.get(clave);
   if (guardado) return guardado.promesa;
-  const promesa = calcular(tenantId, userId, hoy, ventana, vencidos, config.preavisoActivo, config.activo);
+  const promesa = calcular(tenantId, userId, hoy, ventana, vencidos, config.preavisoActivo, config.activo, prueba);
   cache.set(clave, { hasta: ahora + CACHE_MS, promesa });
   // Un error no se guarda: el próximo pedido vuelve a intentar.
   promesa.catch(() => cache.delete(clave));
   return promesa;
 }
 
-async function calcular(tenantId: Types.ObjectId | string, userId: string, hoy: string, dias: number, vencidos = false, preaviso = false, escalera = false): Promise<ContratoPorVencer[]> {
+async function calcular(tenantId: Types.ObjectId | string, userId: string, hoy: string, dias: number, vencidos = false, preaviso = false, escalera = false, prueba: { tipoId: string; meses: number } | null = null): Promise<ContratoPorVencer[]> {
   const t0 = Date.now();
   const tenant = new Types.ObjectId(String(tenantId));
   const yo = new Types.ObjectId(String(userId));
@@ -234,7 +248,14 @@ async function calcular(tenantId: Types.ObjectId | string, userId: string, hoy: 
     .lean();
   const t2 = Date.now();
 
-  const candidatos: { up: any; c: any; alta: string; baja: string; pid: string; indice: number; largo: boolean }[] = [];
+  // ¿Quien mira ve a esta persona en este proyecto? El supervisor, todo; el coordinador, sus áreas y turnos.
+  const loVe = (pid: string, up: any, c: any): boolean => {
+    if (supervisa.has(pid)) return true;
+    const mios = coordina.get(pid);
+    const suyos = [...clavesDelMiembro(combosDelMiembro(filaDelEquipo.get(`${pid}:${up.userId}`), c), { areasConfig: areasDe.get(pid), sedePrincipal: principalDe.get(pid) })];
+    return !!mios && suyos.some((k) => mios.has(k));
+  };
+  const candidatos: { up: any; c: any; alta: string; baja: string; pid: string; indice: number; largo: boolean; prueba?: boolean }[] = [];
   for (const up of asignaciones) {
     const contratos: any[] = up.contracts || [];
     const pid = String(up.projectId);
@@ -248,12 +269,27 @@ async function calcular(tenantId: Types.ObjectId | string, userId: string, hoy: 
       const largo = preaviso && diasEntre(alta, baja) + 1 > DURACION_LARGA_DIAS;
       if (!largo && baja > limiteCortos) continue;
       if (contratos.some((o) => o !== c && fechaISO(o.fecha_alta_contrato) > baja)) continue;
-      if (!supervisa.has(pid)) {
-        const mios = coordina.get(pid);
-        const suyos = [...clavesDelMiembro(combosDelMiembro(filaDelEquipo.get(`${pid}:${up.userId}`), c), { areasConfig: areasDe.get(pid), sedePrincipal: principalDe.get(pid) })];
-        if (!mios || !suyos.some((k) => mios.has(k))) continue;
-      }
+      if (!loVe(pid, up, c)) continue;
       candidatos.push({ up, c, alta, baja, pid, indice, largo });
+    }
+  }
+  // Los «a prueba» cuya prueba termina en los próximos 30 días (no tienen baja: se buscan por el tipo).
+  if (prueba && Types.ObjectId.isValid(prueba.tipoId)) {
+    const hasta = sumarDias(hoy, PRUEBA_AVISO_DIAS);
+    const conPrueba: any[] = await UserProject.find({ projectId: { $in: projectIds.map((id) => new Types.ObjectId(id)) }, "contracts.contrato_id": new Types.ObjectId(prueba.tipoId) })
+      .select(seleccion)
+      .lean();
+    for (const up of conPrueba) {
+      const pid = String(up.projectId);
+      for (const [indice, c] of ((up.contracts || []) as any[]).entries()) {
+        if (String(c.contrato_id || "") !== prueba.tipoId || c.estadoContrato === "ANULADO") continue;
+        const alta = fechaISO(c.fecha_alta_contrato);
+        // Con fecha de baja ya no es un período de prueba abierto: se decidió otra cosa.
+        if (!alta || alta > hoy || fechaISO(c.fecha_baja_contrato)) continue;
+        const finP = finDePrueba(alta, prueba.meses);
+        if (finP < hoy || finP > hasta || !loVe(pid, up, c)) continue;
+        candidatos.push({ up, c, alta, baja: finP, pid, indice, largo: false, prueba: true });
+      }
     }
   }
   if (candidatos.length === 0) {
@@ -316,6 +352,7 @@ async function calcular(tenantId: Types.ObjectId | string, userId: string, hoy: 
   const contratoDeLaFila = new Map<ContratoPorVencer, any>();
   candidatos.forEach((x, i) => {
     const { up, c, alta, baja, pid, indice, largo } = x;
+    const esPrueba = !!x.prueba;
     /*
       Las renovaciones pedidas antes del 04/11/2026 se guardaron con posición 0 aunque el contrato fuera
       otro (ver `efectosDeSolicitudNueva`). Si el contrato 0 de la asignación no termina ese día, esa
@@ -324,10 +361,10 @@ async function calcular(tenantId: Types.ObjectId | string, userId: string, hoy: 
     const d =
       decisionDe.get(`${up._id}::${baja}::${indice}`) ??
       (indice !== 0 && fechaISO(up.contracts?.[0]?.fecha_baja_contrato) !== baja ? decisionDe.get(`${up._id}::${baja}::0`) : undefined);
-    if (d?.decision === "dejar_vencer") return;
+    if (d?.decision === "dejar_vencer" || d?.decision === "sigue_prueba") return;
     const estado = d ? estadoDe.get(String(d.solicitudId)) : undefined;
     if (d && (estado === "pendiente" || estado === "aprobada")) return;
-    if ((pedidaDespuesDe.get(`${up.userId}:${pid}`) || []).some((inicio) => inicio >= baja)) return;
+    if (!esPrueba && (pedidaDespuesDe.get(`${up.userId}:${pid}`) || []).some((inicio) => inicio >= baja)) return;
 
     const persona: any = personaDe.get(String(up.userId)) || {};
     const proyecto: any = proyectoDe.get(pid) || {};
@@ -358,9 +395,10 @@ async function calcular(tenantId: Types.ObjectId | string, userId: string, hoy: 
       diasRestantes,
       motivo: supervisa.has(pid) ? "supervisa" : "coordina",
       renovacionRechazada: !!d,
+      tipoAviso: esPrueba ? "prueba" : "vencimiento",
       largo,
-      urgente: diasRestantes <= (largo ? URGENTE_LARGO_DIAS : URGENTE_CORTO_DIAS),
-      cuentaEnElInicio: diasRestantes <= (largo ? URGENTE_LARGO_DIAS : DIAS_DE_AVISO),
+      urgente: diasRestantes <= (esPrueba ? URGENTE_PRUEBA_DIAS : largo ? URGENTE_LARGO_DIAS : URGENTE_CORTO_DIAS),
+      cuentaEnElInicio: diasRestantes <= (esPrueba ? URGENTE_PRUEBA_DIAS : largo ? URGENTE_LARGO_DIAS : DIAS_DE_AVISO),
       sugerencia: null,
       plantilla: {
         firstName: persona.firstName || "",
@@ -392,18 +430,19 @@ async function calcular(tenantId: Types.ObjectId | string, userId: string, hoy: 
     renovación precargada con el tipo y la fecha de fin sugeridos —se pueden cambiar en el formulario—. La duración
     del contrato que vence es el «último plazo». Un «dejar vencer» ya no está en la lista: no lleva sugerencia.
   */
-  if (escalera && resultado.length > 0) {
+  const aRenovar = resultado.filter((f) => f.tipoAviso === "vencimiento");
+  if (escalera && aRenovar.length > 0) {
     try {
       const clave = (f: ContratoPorVencer) => `${f.userProjectId}::${f.indice}`;
       const sugerencias = await sugerenciasEscalera(
         tenant,
-        resultado.map((f) => {
+        aRenovar.map((f) => {
           const c = contratoDeLaFila.get(f);
           return { clave: clave(f), userId: f.userId, empresaId: c?.empresaContratoId ? String(c.empresaContratoId) : null, contrato: c, inicio: String(f.plantilla.metadata.startDate), projectId: f.projectId, anterior: { alta: f.fechaAlta, baja: f.fechaBaja, estadoContrato: c?.estadoContrato } };
         }),
         hoy,
       );
-      for (const f of resultado) {
+      for (const f of aRenovar) {
         const s = sugerencias.get(clave(f)) ?? null;
         f.sugerencia = s;
         f.plantilla.sugerencia = s;

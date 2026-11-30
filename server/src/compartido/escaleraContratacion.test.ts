@@ -9,6 +9,8 @@ import {
   DIAS_POR_MES,
   entraEnLaEscalera,
   finDePlazo,
+  finDePrueba,
+  ultimoDiaDelMes,
   normalizarConfigEscalera,
   tipoEnLaEscalera,
   plazoEnMeses,
@@ -225,6 +227,61 @@ describe("contrato anterior que no se cumplió", () => {
   });
   it("igual nunca pasa el umbral", () => {
     assert.equal(sugerir(mesesJustos(22), 5, { anteriorCumplido: false }).plazoMeses, 2);
+  });
+});
+
+/* FIN DE MES (29/11/2026, prendido de fábrica): el vencimiento sugerido se corre al último día del mes en que cae. */
+describe("terminar a fin de mes", () => {
+  const con = (finDeMes: boolean, extra: Partial<EntradaEscalera>) => sugerirPlazo({ config: { ...CONFIG, terminarAFinDeMes: finDeMes }, antiguedadDias: 156, ultimoPlazoMeses: 1, inicio: "2026-11-29", tipoActualId: TIPO, ...extra });
+  it("alta 29/11 y 2 meses → 31/01 en vez de 28/01", () => {
+    const s = con(true, {});
+    assert.equal(s.plazoMeses, 2);
+    assert.equal(s.fin, "2027-01-31");
+    assert.match(s.motivo, /fin de mes/);
+  });
+  it("apagado, queda el día anterior al mismo día: 28/01", () => {
+    assert.equal(con(false, {}).fin, "2027-01-28");
+  });
+  it("prendido de fábrica", () => {
+    assert.equal(CONFIG_ESCALERA_POR_DEFECTO.terminarAFinDeMes, true);
+    assert.equal(normalizarConfigEscalera({}).terminarAFinDeMes, true);
+    assert.equal(normalizarConfigEscalera({ terminarAFinDeMes: false }).terminarAFinDeMes, false);
+  });
+  it("con alta un día 1 no cambia nada (ya termina a fin de mes)", () => {
+    assert.equal(sugerir(353, 1).fin, "2027-05-31");
+  });
+  it("el fin del proyecto se respeta igual", () => {
+    const s = con(true, { finProyecto: "2027-01-20" });
+    assert.equal(s.fin, "2027-01-20");
+    assert.ok(s.alertas.some((a) => a.codigo === "recorte_fin_proyecto"));
+  });
+  it("un fin de proyecto entre el plazo y el fin de mes también recorta", () => {
+    assert.equal(con(true, { finProyecto: "2027-01-30" }).fin, "2027-01-30");
+  });
+  it("no se corre si eso pasa los 24 meses", () => {
+    // 22 meses justos y último plazo 5 → 2 meses; desde el 15/11 termina el 14/01 y correrlo al 31/01 pasaría los 24.
+    const s = sugerirPlazo({ config: CONFIG, antiguedadDias: mesesJustos(22), ultimoPlazoMeses: 5, inicio: "2026-11-15", tipoActualId: TIPO });
+    assert.equal(s.plazoMeses, 2);
+    assert.equal(s.fin, "2027-01-14");
+    assert.match(s.motivo, /No se corre a fin de mes/);
+  });
+});
+
+describe("período de prueba", () => {
+  it("termina N meses calendario después del alta, sin correrse a fin de mes", () => {
+    assert.equal(finDePrueba("2026-12-01", 6), "2027-05-31");
+    assert.equal(finDePrueba("2026-11-15", 6), "2027-05-14");
+    assert.equal(finDePrueba("2026-11-15", 12), "2027-11-14");
+  });
+  it("6 meses de fábrica; de 1 a 12", () => {
+    assert.equal(normalizarConfigEscalera({}).mesesDePrueba, 6);
+    assert.equal(normalizarConfigEscalera({ mesesDePrueba: 8 }).mesesDePrueba, 8);
+    assert.match(validarConfigEscalera({ ...CONFIG, mesesDePrueba: 13 })!, /1 a 12/);
+    assert.match(validarConfigEscalera({ ...CONFIG, mesesDePrueba: 0 })!, /1 a 12/);
+  });
+  it("el último día del mes", () => {
+    assert.equal(ultimoDiaDelMes("2027-01-28"), "2027-01-31");
+    assert.equal(ultimoDiaDelMes("2028-02-03"), "2028-02-29");
   });
 });
 

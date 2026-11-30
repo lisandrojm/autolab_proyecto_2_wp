@@ -6,7 +6,7 @@ import { Company } from "../models/Company.js";
 import { Project } from "../models/Project.js";
 import { User } from "../models/User.js";
 import UserProject from "../models/UserProject.js";
-import { CONFIG_ESCALERA_POR_DEFECTO, DIAS_POR_MES, entraEnLaEscalera, tipoEnLaEscalera, normalizarConfigEscalera, plazoEnMeses, sugerirPlazo, sumarDias, validarConfigEscalera, } from "../compartido/escaleraContratacion.js";
+import { CONFIG_ESCALERA_POR_DEFECTO, DIAS_POR_MES, entraEnLaEscalera, tipoEnLaEscalera, normalizarConfigEscalera, plazoEnMeses, sugerirPlazo, sumarDias, finDePrueba, validarConfigEscalera, } from "../compartido/escaleraContratacion.js";
 import { tipoDelCatalogo } from "../compartido/vacaciones/tipoDeContrato.js";
 import { antiguedadAlInicio } from "../utils/antiguedadEscalera.js";
 import { cambioDeBajaSegunArca } from "../utils/bajasArcaContrato.js";
@@ -231,7 +231,7 @@ export async function antiguedadParaLaFicha(tenantId, userId, hoy = hoyArgentina
     if (!Types.ObjectId.isValid(userId) || !(await User.exists({ _id: new Types.ObjectId(userId), tenantId })))
         throw new ErrorEscalera("La persona no existe.", 404);
     if (!config.activo)
-        return { activo: false, umbral, empresas: [] };
+        return { activo: false, umbral, empresas: [], pruebas: [] };
     const [persona, vinculos, catalogo, plantillas, tramiteDe] = await Promise.all([
         User.findById(userId).select("metadata.cuit").lean(),
         contratosDeLasPersonas([new Types.ObjectId(userId)]),
@@ -274,5 +274,17 @@ export async function antiguedadParaLaFicha(tenantId, userId, hoy = hoyArgentina
             alerta: plazoFijoVigente && meses >= umbral ? `Pasó los ${umbral} meses con ${e.razonSocial || "esta empleadora"} y sigue con plazo fijo: corresponde tiempo indeterminado.` : null,
         });
     }
-    return { activo: true, umbral, empresas: filas.sort((x, y) => y.meses - x.meses) };
+    /*
+      EL PERÍODO DE PRUEBA EN CURSO (29/11/2026): los contratos del tipo «a prueba», sin fecha de baja, cuya prueba todavía
+      no terminó. Se muestra hasta qué día; pasado ese día ya es tiempo indeterminado y no se muestra más.
+    */
+    const nombreEmpresa = new Map(empresas.map((e) => [String(e._id), String(e.razonSocial || "")]));
+    const pruebas = config.tipoAPruebaId
+        ? vinculos
+            .flatMap((v) => v.contratos || [])
+            .filter((c) => c.estadoContrato !== "ANULADO" && c.alta && c.alta <= hoy && !c.baja && tipoDelCatalogo(c, catalogoPlano, plantillas) === config.tipoAPruebaId)
+            .map((c) => ({ empresa: nombreEmpresa.get(String(c.empresa || "")) || "", alta: c.alta, finPrueba: finDePrueba(c.alta, config.mesesDePrueba) }))
+            .filter((x) => x.finPrueba >= hoy)
+        : [];
+    return { activo: true, umbral, empresas: filas.sort((x, y) => y.meses - x.meses), pruebas };
 }

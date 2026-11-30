@@ -128,6 +128,45 @@ router.post("/dejar-vencer", requireTenant, authenticateToken, async (req, res) 
     }
 });
 /*
+  TERMINA LA PRUEBA › «SIGUE» (29/11/2026): el contrato «a prueba» sigue por tiempo indeterminado. No cambia nada en
+  el contrato ni va nada a ARCA; sólo se anota la decisión para sacarlo de la lista. Sin calificación: no se decide
+  sobre una renovación.
+*/
+router.post("/seguir-prueba", requireTenant, authenticateToken, async (req, res) => {
+    try {
+        const lista = await listaParaDecidir(req.tenantObjectId, req.user.userId);
+        const elegido = contratoPedido(lista, req.body);
+        if ("error" in elegido) {
+            res.status(elegido.codigo).json({ error: elegido.error });
+            return;
+        }
+        const contrato = elegido.contrato;
+        if (contrato.tipoAviso !== "prueba") {
+            res.status(400).json({ error: "Ese contrato no está terminando un período de prueba." });
+            return;
+        }
+        const quien = await User.findById(req.user.userId).select("firstName lastName").lean();
+        await RenovacionContrato.updateOne({ tenantId: req.tenantObjectId, userProjectId: new Types.ObjectId(contrato.userProjectId), fechaBajaContrato: contrato.fechaBaja, indiceContrato: contrato.indice }, {
+            $set: {
+                userId: new Types.ObjectId(contrato.userId),
+                projectId: new Types.ObjectId(contrato.projectId),
+                decision: "sigue_prueba",
+                contratoKey: await claveDeContrato(contrato.userProjectId, contrato.indice),
+                decididoPor: new Types.ObjectId(req.user.userId),
+                decididoPorNombre: `${quien?.firstName || ""} ${quien?.lastName || ""}`.trim(),
+                decididoEl: new Date(),
+            },
+            $unset: { solicitudId: "" },
+        }, { upsert: true });
+        olvidarContratosPorVencer();
+        res.json({ ok: true });
+    }
+    catch (error) {
+        console.error("Seguir prueba error:", error);
+        res.status(500).json({ error: "No se pudo guardar la decisión." });
+    }
+});
+/*
   Calificar al RENOVAR. Va antes de abrir el formulario de renovación, que es otro pedido (`POST /users`).
   Si el formulario se cierra sin mandar, el contrato sigue en la lista y la próxima vez se corrige esta
   misma calificación en lugar de sumar otra (una por contrato).

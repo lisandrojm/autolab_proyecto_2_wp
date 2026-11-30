@@ -19,6 +19,8 @@ import mongoose, { Schema, Types } from "mongoose";
  * - `renovar`: se pidió una solicitud de contratación con la etiqueta «Renovación» (`solicitudId`). Si
  *   esa solicitud después se RECHAZA o se CANCELA, el contrato vuelve a la lista: la renovación no pasó.
  * - `dejar_vencer`: no se renueva; el contrato termina en su fecha. Queda quién lo decidió y cuándo.
+ * - `sigue_prueba` (29/11/2026): un contrato «a prueba» cuya prueba termina; sigue por tiempo indeterminado. No
+ *   cambia nada en el contrato: sólo lo saca de «Por vencer». `fechaBajaContrato` es el último día de la prueba.
  *
  * Una decisión nueva sobre el mismo contrato pisa a la anterior (se guarda con upsert).
  */
@@ -33,7 +35,7 @@ export interface IRenovacionContrato {
   indiceContrato: number;
   /** La `contratoKey` del contrato (etapa 2c): la identidad que no depende de la posición. `null` en lo viejo sin backfill. */
   contratoKey?: Types.ObjectId | null;
-  decision: "renovar" | "dejar_vencer";
+  decision: "renovar" | "dejar_vencer" | "sigue_prueba";
   /** La solicitud de renovación, cuando `decision` es "renovar". */
   solicitudId?: Types.ObjectId;
   decididoPor?: Types.ObjectId;
@@ -50,7 +52,7 @@ const renovacionContratoSchema = new Schema<IRenovacionContrato>(
     fechaBajaContrato: { type: String, required: true },
     indiceContrato: { type: Number, required: true, default: 0 },
     contratoKey: { type: Schema.Types.ObjectId, default: null, index: true },
-    decision: { type: String, enum: ["renovar", "dejar_vencer"], required: true },
+    decision: { type: String, enum: ["renovar", "dejar_vencer", "sigue_prueba"], required: true },
     solicitudId: { type: Schema.Types.ObjectId, ref: "User" },
     decididoPor: { type: Schema.Types.ObjectId, ref: "User" },
     decididoPorNombre: { type: String },

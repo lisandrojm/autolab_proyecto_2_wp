@@ -15,6 +15,7 @@ import {
   plazoEnMeses,
   sugerirPlazo,
   sumarDias,
+  finDePrueba,
   validarConfigEscalera,
   type ConfigEscalera,
   type SugerenciaEscalera,
@@ -292,15 +293,22 @@ export interface AntiguedadEnLaFicha {
   alerta: string | null;
 }
 
+/** Un contrato «a prueba» con la prueba en curso: hasta qué día (`finPrueba`, inclusive). */
+export interface PruebaEnLaFicha {
+  empresa: string;
+  alta: string;
+  finPrueba: string;
+}
+
 /**
  * LA ANTIGÜEDAD DE UNA PERSONA CON CADA EMPLEADORA, HOY, para la ficha. La alerta del umbral (24 meses) sale sólo si
  * sigue con un plazo fijo vigente con esa empleadora: a quien ya es indeterminado no hay nada que avisarle.
  */
-export async function antiguedadParaLaFicha(tenantId: Types.ObjectId, userId: string, hoy: string = hoyArgentina()): Promise<{ activo: boolean; umbral: number; empresas: AntiguedadEnLaFicha[] }> {
+export async function antiguedadParaLaFicha(tenantId: Types.ObjectId, userId: string, hoy: string = hoyArgentina()): Promise<{ activo: boolean; umbral: number; empresas: AntiguedadEnLaFicha[]; pruebas: PruebaEnLaFicha[] }> {
   const config = await leerConfigEscalera(tenantId);
   const umbral = Math.max(...config.hitosMeses);
   if (!Types.ObjectId.isValid(userId) || !(await User.exists({ _id: new Types.ObjectId(userId), tenantId }))) throw new ErrorEscalera("La persona no existe.", 404);
-  if (!config.activo) return { activo: false, umbral, empresas: [] };
+  if (!config.activo) return { activo: false, umbral, empresas: [], pruebas: [] };
   const [persona, vinculos, catalogo, plantillas, tramiteDe]: [any, any[], any[], any[], Awaited<ReturnType<typeof lectorDeTramites>>] = await Promise.all([
     User.findById(userId).select("metadata.cuit").lean(),
     contratosDeLasPersonas([new Types.ObjectId(userId)]),
@@ -342,5 +350,17 @@ export async function antiguedadParaLaFicha(tenantId: Types.ObjectId, userId: st
       alerta: plazoFijoVigente && meses >= umbral ? `Pasó los ${umbral} meses con ${e.razonSocial || "esta empleadora"} y sigue con plazo fijo: corresponde tiempo indeterminado.` : null,
     });
   }
-  return { activo: true, umbral, empresas: filas.sort((x, y) => y.meses - x.meses) };
+  /*
+    EL PERÍODO DE PRUEBA EN CURSO (29/11/2026): los contratos del tipo «a prueba», sin fecha de baja, cuya prueba todavía
+    no terminó. Se muestra hasta qué día; pasado ese día ya es tiempo indeterminado y no se muestra más.
+  */
+  const nombreEmpresa = new Map(empresas.map((e) => [String(e._id), String(e.razonSocial || "")]));
+  const pruebas: PruebaEnLaFicha[] = config.tipoAPruebaId
+    ? vinculos
+        .flatMap((v) => v.contratos || [])
+        .filter((c) => c.estadoContrato !== "ANULADO" && c.alta && c.alta <= hoy && !c.baja && tipoDelCatalogo(c, catalogoPlano, plantillas) === config.tipoAPruebaId)
+        .map((c) => ({ empresa: nombreEmpresa.get(String(c.empresa || "")) || "", alta: c.alta as string, finPrueba: finDePrueba(c.alta, config.mesesDePrueba) }))
+        .filter((x) => x.finPrueba >= hoy)
+    : [];
+  return { activo: true, umbral, empresas: filas.sort((x, y) => y.meses - x.meses), pruebas };
 }

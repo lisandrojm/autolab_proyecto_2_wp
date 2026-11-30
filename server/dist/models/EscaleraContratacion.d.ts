@@ -23,6 +23,10 @@ export interface IEscaleraContratacion {
     tipoIndeterminadoId: Types.ObjectId | null;
     /** Los tipos a los que aplica, tildados (revisión del 29/11/2026). De fábrica, ninguno. */
     tiposIncluidosIds: Types.ObjectId[];
+    /** El vencimiento sugerido se corre a fin de mes (prendido de fábrica). */
+    terminarAFinDeMes: boolean;
+    /** Meses del período de prueba del tipo «a prueba» (6 de fábrica). */
+    mesesDePrueba: number;
     actualizadoPor?: Types.ObjectId;
 }
 export declare const EscaleraContratacion: mongoose.Model<IEscaleraContratacion, {}, {}, {}, mongoose.Document<unknown, {}, IEscaleraContratacion, {}, {}> & IEscaleraContratacion & {

@@ -78,6 +78,12 @@ export interface AntiguedadEnLaFicha {
     /** Pasó el umbral con un plazo fijo vigente: corresponde tiempo indeterminado. */
     alerta: string | null;
 }
+/** Un contrato «a prueba» con la prueba en curso: hasta qué día (`finPrueba`, inclusive). */
+export interface PruebaEnLaFicha {
+    empresa: string;
+    alta: string;
+    finPrueba: string;
+}
 /**
  * LA ANTIGÜEDAD DE UNA PERSONA CON CADA EMPLEADORA, HOY, para la ficha. La alerta del umbral (24 meses) sale sólo si
  * sigue con un plazo fijo vigente con esa empleadora: a quien ya es indeterminado no hay nada que avisarle.
@@ -86,4 +92,5 @@ export declare function antiguedadParaLaFicha(tenantId: Types.ObjectId, userId: 
     activo: boolean;
     umbral: number;
     empresas: AntiguedadEnLaFicha[];
+    pruebas: PruebaEnLaFicha[];
 }>;

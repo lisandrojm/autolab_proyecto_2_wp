@@ -51,6 +51,17 @@ export interface ConfigEscalera {
      * elegible, Jornada incluida. La antigüedad NO mira esta lista: cuenta todos los contratos con la empleadora.
      */
     tiposIncluidosIds: string[];
+    /**
+     * TERMINAR A FIN DE MES (29/11/2026, pedido del usuario; prendido de fábrica): el vencimiento sugerido se corre al
+     * último día del mes en que cae (alta 29/11 por 2 meses → 31/01, no 28/01). Nunca si eso pasa el umbral; el fin
+     * del proyecto se aplica después, igual que siempre.
+     */
+    terminarAFinDeMes: boolean;
+    /**
+     * PERÍODO DE PRUEBA del tipo «a prueba», en meses (6 de fábrica; un convenio puede llevarlo a 8 o 12). Sólo para
+     * avisar cuándo termina: el contrato no lleva fecha de baja y a ARCA no se manda nada por esto.
+     */
+    mesesDePrueba: number;
 }
 export declare const CONFIG_ESCALERA_POR_DEFECTO: ConfigEscalera;
 /** Días de un mes para medir antigüedad (365,25 / 12). */
@@ -77,6 +88,13 @@ export declare const sumarDias: (iso: string, dias: number) => string;
  * por 2 meses, hasta el 31/01. Si ese día no existe (del 31/01 por 1 mes no hay 31/02), se toma el 1 del mes
  * siguiente, así que termina el último día del mes: 28/02.
  */
+/** El último día del mes de una fecha: 28/01/2027 → 31/01/2027. */
+export declare function ultimoDiaDelMes(iso: string): string;
+/**
+ * EL ÚLTIMO DÍA DEL PERÍODO DE PRUEBA: N meses calendario desde el alta (alta 01/12 con 6 meses → 31/05). No se corre
+ * a fin de mes: es un plazo legal, no un vencimiento que se elige.
+ */
+export declare const finDePrueba: (alta: string, meses: number) => string;
 export declare function finDePlazo(inicio: string, meses: number): string;
 /** Cuántos meses dura un contrato (alta y baja incluidas), redondeado y 1 como mínimo: uno de 28 a 31 días es de 1 mes. */
 export declare const plazoEnMeses: (alta: string, baja: string) => number;

@@ -24,6 +24,10 @@ export interface IEscaleraContratacion {
   tipoIndeterminadoId: Types.ObjectId | null;
   /** Los tipos a los que aplica, tildados (revisión del 29/11/2026). De fábrica, ninguno. */
   tiposIncluidosIds: Types.ObjectId[];
+  /** El vencimiento sugerido se corre a fin de mes (prendido de fábrica). */
+  terminarAFinDeMes: boolean;
+  /** Meses del período de prueba del tipo «a prueba» (6 de fábrica). */
+  mesesDePrueba: number;
   actualizadoPor?: Types.ObjectId;
 }
 
@@ -39,6 +43,8 @@ const escaleraContratacionSchema = new Schema<IEscaleraContratacion>(
     tipoAPruebaId: { type: Schema.Types.ObjectId, ref: "Contrato", default: null },
     tipoIndeterminadoId: { type: Schema.Types.ObjectId, ref: "Contrato", default: null },
     tiposIncluidosIds: { type: [Schema.Types.ObjectId], ref: "Contrato", default: [] },
+    terminarAFinDeMes: { type: Boolean, default: true },
+    mesesDePrueba: { type: Number, default: 6 },
     actualizadoPor: { type: Schema.Types.ObjectId, ref: "User" },
   },
   { timestamps: true, collection: "config_escalera_contratacion" },
