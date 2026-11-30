@@ -4,7 +4,7 @@
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { CONFIG_ESCALERA_POR_DEFECTO, DIAS_POR_MES, entraEnLaEscalera, finDePlazo, finDePrueba, ultimoDiaDelMes, normalizarConfigEscalera, tipoEnLaEscalera, plazoEnMeses, sugerirPlazo, validarConfigEscalera, } from "./escaleraContratacion.js";
+import { CONFIG_ESCALERA_POR_DEFECTO, DIAS_POR_MES, entraEnLaEscalera, finDePlazo, finDePrueba, finDeMesMasCercano, ultimoDiaDelMes, normalizarConfigEscalera, tipoEnLaEscalera, plazoEnMeses, sugerirPlazo, validarConfigEscalera, } from "./escaleraContratacion.js";
 const TIPO = "aaaaaaaaaaaaaaaaaaaaaaaa";
 const INDETERMINADO = "bbbbbbbbbbbbbbbbbbbbbbbb";
 const A_PRUEBA = "cccccccccccccccccccccccc";
@@ -231,12 +231,49 @@ describe("terminar a fin de mes", () => {
     it("un fin de proyecto entre el plazo y el fin de mes también recorta", () => {
         assert.equal(con(true, { finProyecto: "2027-01-30" }).fin, "2027-01-30");
     });
-    it("no se corre si eso pasa los 24 meses", () => {
-        // 22 meses justos y último plazo 5 → 2 meses; desde el 15/11 termina el 14/01 y correrlo al 31/01 pasaría los 24.
-        const s = sugerirPlazo({ config: CONFIG, antiguedadDias: mesesJustos(22), ultimoPlazoMeses: 5, inicio: "2026-11-15", tipoActualId: TIPO });
+    it("no se lleva a fin de mes si eso pasa los 24 meses", () => {
+        // 22 meses justos y último plazo 5 → 2 meses; desde el 20/11 vence el 19/01 y llevarlo al 31/01 pasaría los 24.
+        const s = sugerirPlazo({ config: CONFIG, antiguedadDias: mesesJustos(22), ultimoPlazoMeses: 5, inicio: "2026-11-20", tipoActualId: TIPO });
         assert.equal(s.plazoMeses, 2);
-        assert.equal(s.fin, "2027-01-14");
-        assert.match(s.motivo, /No se corre a fin de mes/);
+        assert.equal(s.fin, "2027-01-19");
+        assert.match(s.motivo, /No se lleva a fin de mes/);
+    });
+    it("redondear para abajo nunca pasa los 24 meses: desde el 15/11 vence el 14/01 y queda el 31/12", () => {
+        const s = sugerirPlazo({ config: CONFIG, antiguedadDias: mesesJustos(22), ultimoPlazoMeses: 5, inicio: "2026-11-15", tipoActualId: TIPO });
+        assert.equal(s.fin, "2026-12-31");
+    });
+});
+/* FIN DE MES MÁS CERCANO (30/11/2026): del 1 al 15 al mes anterior, del 16 en adelante a ese mes. */
+describe("fin de mes más cercano", () => {
+    const con = (inicio, plazo) => sugerirPlazo({ config: CONFIG, antiguedadDias: 0, ultimoPlazoMeses: null, inicio, tipoActualId: TIPO, ...(plazo > 1 ? { antiguedadDias: 156, ultimoPlazoMeses: plazo } : {}) });
+    it("alta 10/12 + 1 mes → 31/12 (vence el 09/01: al mes anterior)", () => {
+        assert.equal(finDeMesMasCercano("2026-12-10", "2027-01-09"), "2026-12-31");
+        assert.equal(con("2026-12-10", 1).fin, "2026-12-31");
+    });
+    it("alta 29/11 + 2 meses → 31/01 (vence el 28/01)", () => {
+        assert.equal(finDeMesMasCercano("2026-11-29", "2027-01-28"), "2027-01-31");
+        assert.equal(con("2026-11-29", 2).fin, "2027-01-31");
+    });
+    it("alta 20/12 + 1 mes → 31/01 (vence el 19/01)", () => {
+        assert.equal(finDeMesMasCercano("2026-12-20", "2027-01-19"), "2027-01-31");
+        assert.equal(con("2026-12-20", 1).fin, "2027-01-31");
+    });
+    it("alta 01/12 + 1 mes → 31/12 (ya vence a fin de mes)", () => {
+        assert.equal(finDeMesMasCercano("2026-12-01", "2026-12-31"), "2026-12-31");
+        assert.equal(con("2026-12-01", 1).fin, "2026-12-31");
+    });
+    it("el día 15 va para abajo, el 16 para arriba", () => {
+        assert.equal(finDeMesMasCercano("2026-11-16", "2026-12-15"), "2026-11-30");
+        assert.equal(finDeMesMasCercano("2026-11-17", "2026-12-16"), "2026-12-31");
+    });
+    it("nunca en el mes del alta con menos de 15 días: alta 16/02 + 1 mes → 31/03, no 28/02", () => {
+        assert.equal(finDeMesMasCercano("2027-02-16", "2027-03-15"), "2027-03-31");
+        // Con 15 días o más en el mes del alta, sí: alta 14/02 → 28/02 son 15 días.
+        assert.equal(finDeMesMasCercano("2027-02-14", "2027-03-13"), "2027-02-28");
+    });
+    it("nunca antes del alta", () => {
+        assert.ok(finDeMesMasCercano("2026-12-31", "2027-01-05") >= "2026-12-31");
+        assert.equal(finDeMesMasCercano("2026-12-31", "2027-01-05"), "2027-01-31");
     });
 });
 describe("período de prueba", () => {

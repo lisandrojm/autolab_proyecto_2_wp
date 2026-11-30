@@ -54,9 +54,10 @@ export interface ConfigEscalera {
    */
   tiposIncluidosIds: string[];
   /**
-   * TERMINAR A FIN DE MES (29/11/2026, pedido del usuario; prendido de fábrica): el vencimiento sugerido se corre al
-   * último día del mes en que cae (alta 29/11 por 2 meses → 31/01, no 28/01). Nunca si eso pasa el umbral; el fin
-   * del proyecto se aplica después, igual que siempre.
+   * TERMINAR A FIN DE MES (29/11/2026, pedido del usuario; prendido de fábrica): el vencimiento sugerido va al fin de
+   * mes MÁS CERCANO (30/11/2026: antes iba siempre al del mes en que caía): del 1 al 15, el último día del mes anterior;
+   * del 16 en adelante, el de ese mes. Ver `finDeMesMasCercano`. Nunca si eso pasa el umbral; el fin del proyecto se
+   * aplica después, igual que siempre.
    */
   terminarAFinDeMes: boolean;
   /**
@@ -190,6 +191,23 @@ export const sumarDias = (iso: string, dias: number): string => isoDe(utc(iso) +
 export function ultimoDiaDelMes(iso: string): string {
   const [y, m] = iso.split("-").map(Number);
   return isoDe(Date.UTC(y, m, 0));
+}
+
+/** Con el fin de mes, el contrato no puede quedar con menos que esto en el mes del alta. */
+export const DIAS_MINIMOS_EN_EL_MES_DEL_ALTA = 15;
+
+/**
+ * EL FIN DE MES MÁS CERCANO A UN VENCIMIENTO (30/11/2026, pedido del usuario después de probarlo). Si el vencimiento
+ * calendario cae del 1 al 15, el último día del mes anterior; del 16 en adelante, el último día de ese mes. Nunca
+ * antes del alta, ni en el mismo mes del alta si eso deja menos de 15 días: en ese caso, el fin del mes siguiente.
+ *   alta 10/12 + 1 mes (vence 09/01) → 31/12 · alta 29/11 + 2 (28/01) → 31/01 · alta 20/12 + 1 (19/01) → 31/01
+ *   alta 01/12 + 1 (31/12) → 31/12 · alta 16/02 + 1 (15/03 → 28/02, 13 días en febrero) → 31/03
+ */
+export function finDeMesMasCercano(alta: string, vencimiento: string): string {
+  let fin = Number(vencimiento.slice(8, 10)) <= 15 ? sumarDias(`${vencimiento.slice(0, 8)}01`, -1) : ultimoDiaDelMes(vencimiento);
+  const corto = (f: string) => f < alta || (f.slice(0, 7) === alta.slice(0, 7) && diasEntre(alta, f) + 1 < DIAS_MINIMOS_EN_EL_MES_DEL_ALTA);
+  while (corto(fin)) fin = ultimoDiaDelMes(sumarDias(fin, 1));
+  return fin;
 }
 
 /**
@@ -375,12 +393,12 @@ export function sugerirPlazo(e: EntradaEscalera): SugerenciaEscalera {
   }
 
   let fin = finDePlazo(e.inicio, plazo);
-  // Fin de mes (si está prendido), salvo que correrlo pase el umbral: ahí queda la fecha del plazo.
+  // Al fin de mes más cercano (si está prendido), salvo que eso pase el umbral: ahí queda la fecha del plazo.
   if (config.terminarAFinDeMes) {
-    const finMes = ultimoDiaDelMes(fin);
+    const finMes = finDeMesMasCercano(e.inicio, fin);
     if (finMes !== fin) {
       if (dias + diasEntre(e.inicio, finMes) + 1 > umbral * DIAS_POR_MES + TOLERANCIA_DIAS) {
-        partes.push(`No se corre a fin de mes (${fecha(finMes)}): pasaría los ${umbral} meses.`);
+        partes.push(`No se lleva a fin de mes (${fecha(finMes)}): pasaría los ${umbral} meses.`);
       } else {
         fin = finMes;
         partes.push(`Termina a fin de mes: ${fecha(finMes)}.`);

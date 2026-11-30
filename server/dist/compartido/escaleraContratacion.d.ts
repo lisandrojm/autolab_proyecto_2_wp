@@ -52,9 +52,10 @@ export interface ConfigEscalera {
      */
     tiposIncluidosIds: string[];
     /**
-     * TERMINAR A FIN DE MES (29/11/2026, pedido del usuario; prendido de fábrica): el vencimiento sugerido se corre al
-     * último día del mes en que cae (alta 29/11 por 2 meses → 31/01, no 28/01). Nunca si eso pasa el umbral; el fin
-     * del proyecto se aplica después, igual que siempre.
+     * TERMINAR A FIN DE MES (29/11/2026, pedido del usuario; prendido de fábrica): el vencimiento sugerido va al fin de
+     * mes MÁS CERCANO (30/11/2026: antes iba siempre al del mes en que caía): del 1 al 15, el último día del mes anterior;
+     * del 16 en adelante, el de ese mes. Ver `finDeMesMasCercano`. Nunca si eso pasa el umbral; el fin del proyecto se
+     * aplica después, igual que siempre.
      */
     terminarAFinDeMes: boolean;
     /**
@@ -104,6 +105,16 @@ export declare const sumarDias: (iso: string, dias: number) => string;
  */
 /** El último día del mes de una fecha: 28/01/2027 → 31/01/2027. */
 export declare function ultimoDiaDelMes(iso: string): string;
+/** Con el fin de mes, el contrato no puede quedar con menos que esto en el mes del alta. */
+export declare const DIAS_MINIMOS_EN_EL_MES_DEL_ALTA = 15;
+/**
+ * EL FIN DE MES MÁS CERCANO A UN VENCIMIENTO (30/11/2026, pedido del usuario después de probarlo). Si el vencimiento
+ * calendario cae del 1 al 15, el último día del mes anterior; del 16 en adelante, el último día de ese mes. Nunca
+ * antes del alta, ni en el mismo mes del alta si eso deja menos de 15 días: en ese caso, el fin del mes siguiente.
+ *   alta 10/12 + 1 mes (vence 09/01) → 31/12 · alta 29/11 + 2 (28/01) → 31/01 · alta 20/12 + 1 (19/01) → 31/01
+ *   alta 01/12 + 1 (31/12) → 31/12 · alta 16/02 + 1 (15/03 → 28/02, 13 días en febrero) → 31/03
+ */
+export declare function finDeMesMasCercano(alta: string, vencimiento: string): string;
 /**
  * EL ÚLTIMO DÍA DEL PERÍODO DE PRUEBA: N meses calendario desde el alta (alta 01/12 con 6 meses → 31/05). No se corre
  * a fin de mes: es un plazo legal, no un vencimiento que se elige.
