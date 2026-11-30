@@ -9,6 +9,8 @@ import type { SugerenciaConContexto } from '../../api/escaleraContratacion';
   plazo y las alertas. Al llegar al umbral (24 meses) la caja va en rojo: corresponde tiempo indeterminado.
 
   `onUsar`: si viene, la caja ofrece «Usar sugerencia» (en el alta). En la renovación ya va precargada: sin botón.
+  `paraLaProximaRenovacion`: al editar un contrato que ya existe la caja es sólo información —es lo que conviene
+  cuando ese contrato se renueve— y lo dice arriba, para que nadie la lea como una fecha para este.
 */
 
 const fecha = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
@@ -23,11 +25,12 @@ export const tituloDeLaSugerencia = (s: SugerenciaConContexto): string =>
       ? 'Sin sugerencia'
       : `Sugiere ${meses(s.plazoMeses || 0)}${s.fin ? `, hasta el ${fecha(s.fin)}` : ''}${s.tipoNombre ? ` · ${s.tipoNombre}` : ''}`;
 
-export const SugerenciaEscalera: React.FC<{ s: SugerenciaConContexto; onUsar?: () => void; textoUsar?: string; precargada?: boolean; className?: string }> = ({ s, onUsar, textoUsar = 'Usar sugerencia', precargada, className = '' }) => {
+export const SugerenciaEscalera: React.FC<{ s: SugerenciaConContexto; onUsar?: () => void; textoUsar?: string; precargada?: boolean; paraLaProximaRenovacion?: boolean; className?: string }> = ({ s, onUsar, textoUsar = 'Usar sugerencia', precargada, paraLaProximaRenovacion, className = '' }) => {
   const indeterminado = s.resultado === 'indeterminado';
   const marco = indeterminado ? 'border-red-200 bg-red-50 dark:border-red-900/60 dark:bg-red-950/30' : 'border-blue-100 bg-blue-50/60 dark:border-blue-900/50 dark:bg-blue-950/20';
   return (
     <div className={`rounded-lg border p-2.5 text-[11px] leading-snug ${marco} ${className}`}>
+      {paraLaProximaRenovacion && <p className="mb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Para la próxima renovación · este contrato no se cambia</p>}
       <p className={`flex items-center gap-1.5 text-xs font-bold ${indeterminado ? 'text-red-700 dark:text-red-300' : 'text-blue-800 dark:text-blue-200'}`}>
         <FontAwesomeIcon icon={indeterminado ? faTriangleExclamation : faStairs} className="h-3 w-3 shrink-0" />
         {tituloDeLaSugerencia(s)}

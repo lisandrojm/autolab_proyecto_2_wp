@@ -1314,13 +1314,20 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
     qué plazo conviene según su antigüedad con la empresa elegida. Se ofrece («Usar fecha sugerida»), nunca se aplica
     sola. Si corresponde tiempo indeterminado no hay botón: el tipo se cambia a mano, con lo que eso arrastra.
   */
+  /*
+    EDITAR UN CONTRATO QUE YA EXISTE (29/11/2026, probado por el usuario: «Usar fecha sugerida» estiraba el mismo
+    contrato). La sugerencia es para la PRÓXIMA renovación: se calcula desde el día siguiente a su baja —con este
+    contrato como el anterior— y se muestra sólo como información, sin botón. El botón queda en altas y renovaciones.
+  */
+  const editaContratoExistente = !esAltaNueva;
+  const diaSiguiente = (iso: string) => (/^\d{4}-\d{2}-\d{2}/.test(iso) ? new Date(Date.parse(`${iso.slice(0, 10)}T12:00:00Z`) + 86_400_000).toISOString().slice(0, 10) : '');
   const sugerenciaWizard = useSugerenciaEscalera({
     activo: !!selectedUserForWizard,
     // Al aprobar una solicitud, la persona es la de la solicitud, no el documento de la solicitud.
     userId: (selectedUserForWizard as any)?.metadata?.solicitudUserId || selectedUserForWizard?._id,
     empresaId: wizardData.empresaContratoId,
     contratoId: wizardData.contrato_id,
-    inicio: wizardData.fecha_alta_contrato,
+    inicio: editaContratoExistente ? diaSiguiente(wizardData.fecha_baja_contrato || '') : wizardData.fecha_alta_contrato,
     projectId,
   });
   /*
@@ -5131,7 +5138,8 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                       className="md:col-span-2"
                       s={sugerenciaWizard}
                       textoUsar="Usar fecha sugerida"
-                      onUsar={sugerenciaWizard.resultado === 'plazo_fijo' && sugerenciaWizard.fin ? () => cambiarFechaWizard('fecha_baja_contrato', sugerenciaWizard.fin!) : undefined}
+                      paraLaProximaRenovacion={editaContratoExistente}
+                      onUsar={!editaContratoExistente && sugerenciaWizard.resultado === 'plazo_fijo' && sugerenciaWizard.fin ? () => cambiarFechaWizard('fecha_baja_contrato', sugerenciaWizard.fin!) : undefined}
                     />
                   )}
                 </div>
