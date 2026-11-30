@@ -1,16 +1,19 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faCakeCandles, faSearch } from '@fortawesome/free-solid-svg-icons';
+import { faCakeCandles } from '@fortawesome/free-solid-svg-icons';
 import { usersAPI, type PersonaCumple } from '../../api/users';
 import { LoadingSpinner } from '../ui/LoadingSpinner';
 import { TablaConEncabezadoFijo } from '../ui/TablaConEncabezadoFijo';
+import { SearchAndFilters } from '../ui/SearchAndFilters';
 import { textoDeDias, tituloDelMes } from '@compartido/cumpleanios';
 
 /*
   PRÓXIMOS CUMPLEAÑOS (30/11/2026, pedido del usuario): la pestaña «Cumpleaños» de Usuarios. Una lista de las
   personas con fecha de nacimiento, ordenada por cuántos días faltan y agrupada por mes, con la edad que cumplen.
-  La cuenta la hace el server con el día argentino (`compartido/cumpleanios.ts`); acá sólo se busca por nombre y se
-  elige si entran también las personas inactivas (de fábrica, sólo las activas).
+  La cuenta la hace el server con el día argentino (`compartido/cumpleanios.ts`). Los filtros van como en el resto
+  de las pantallas (pedido del usuario, 30/11/2026): el buscador y el embudo de «Filtros Avanzados», con el estado
+  (de fábrica sólo las activas), los próximos (hoy, esta semana, 30 días) y un rango de fechas del cumpleaños. Se
+  traen todas las personas una vez y se filtra acá: son pocas y livianas.
 */
 
 const fechaDMA = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
@@ -21,14 +24,16 @@ export const ProximosCumpleanios: React.FC = () => {
   const [hoy, setHoy] = useState('');
   const [error, setError] = useState('');
   const [busqueda, setBusqueda] = useState('');
-  const [incluirInactivos, setIncluirInactivos] = useState(false);
+  // Los filtros del embudo: estado (como en la lista de usuarios), próximos y el rango de fechas del cumpleaños.
+  const [filtroEstado, setFiltroEstado] = useState('active');
+  const [filtroProximos, setFiltroProximos] = useState('');
+  const [desde, setDesde] = useState('');
+  const [hasta, setHasta] = useState('');
 
   useEffect(() => {
     let cancelado = false;
-    setPersonas(null);
-    setError('');
     usersAPI
-      .cumpleanios(incluirInactivos)
+      .cumpleanios(true)
       .then((r) => {
         if (cancelado) return;
         setPersonas(r.personas);
@@ -38,13 +43,22 @@ export const ProximosCumpleanios: React.FC = () => {
     return () => {
       cancelado = true;
     };
-  }, [incluirInactivos]);
+  }, []);
 
   const filtradas = useMemo(() => {
-    const q = busqueda.trim().toLowerCase();
     if (!personas) return [];
-    return q ? personas.filter((p) => p.nombre.toLowerCase().includes(q) || p.email.toLowerCase().includes(q)) : personas;
-  }, [personas, busqueda]);
+    const q = busqueda.trim().toLowerCase();
+    const topeDias = filtroProximos === 'hoy' ? 0 : filtroProximos === 'semana' ? 7 : filtroProximos === 'mes' ? 30 : null;
+    return personas.filter((p) => {
+      if (filtroEstado === 'active' && !p.activo) return false;
+      if (filtroEstado === 'inactive' && p.activo) return false;
+      if (topeDias !== null && p.dias > topeDias) return false;
+      if (desde && p.fecha < desde) return false;
+      if (hasta && p.fecha > hasta) return false;
+      if (q && !p.nombre.toLowerCase().includes(q) && !p.email.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [personas, busqueda, filtroEstado, filtroProximos, desde, hasta]);
 
   // Las filas por mes, en el orden en que vienen (ya ordenadas por días): el título va una vez por mes.
   const conSeparadores = useMemo(() => {
@@ -66,23 +80,42 @@ export const ProximosCumpleanios: React.FC = () => {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-        <div className="relative w-full md:max-w-md">
-          <FontAwesomeIcon icon={faSearch} className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
-          <input type="text" value={busqueda} onChange={(e) => setBusqueda(e.target.value)} placeholder="Buscar por nombre o email..." className="w-full rounded-lg border border-gray-200 bg-white py-2 pl-10 pr-3 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500/40 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-100" />
-        </div>
-        <div className="flex items-center gap-4 text-sm text-gray-600 dark:text-gray-300">
-          <label className="inline-flex cursor-pointer items-center gap-2">
-            <input type="checkbox" checked={incluirInactivos} onChange={(e) => setIncluirInactivos(e.target.checked)} className="h-4 w-4 rounded border-gray-300" />
-            Incluir inactivos
-          </label>
-          {personas && (
+      <SearchAndFilters
+        searchTerm={busqueda}
+        onSearchChange={setBusqueda}
+        searchPlaceholder="Buscar por nombre o email..."
+        dateFilter={{ label: 'Cumpleaños entre', startDate: desde, endDate: hasta, onStartDateChange: setDesde, onEndDateChange: setHasta }}
+        selectFilters={[
+          {
+            label: 'Estado de usuarios',
+            value: filtroEstado,
+            onChange: setFiltroEstado,
+            options: [
+              { label: 'Usuarios Activos', value: 'active' },
+              { label: 'Usuarios Inactivos', value: 'inactive' },
+              { label: 'Todos los usuarios (Activos e Inactivos)', value: '' },
+            ],
+          },
+          {
+            label: 'Próximos',
+            value: filtroProximos,
+            onChange: setFiltroProximos,
+            options: [
+              { label: 'Todos los próximos', value: '' },
+              { label: 'Hoy', value: 'hoy' },
+              { label: 'Esta semana', value: 'semana' },
+              { label: 'Próximos 30 días', value: 'mes' },
+            ],
+          },
+        ]}
+        extraActions={
+          personas ? (
             <span className="whitespace-nowrap text-xs text-gray-500 dark:text-gray-400" title={hoy ? `Contado desde el ${fechaDMA(hoy)}` : undefined}>
               {filtradas.length} personas · hoy {hoyCumplen} · esta semana {estaSemana}
             </span>
-          )}
-        </div>
-      </div>
+          ) : null
+        }
+      />
 
       {error ? (
         <p className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300">{error}</p>
@@ -93,7 +126,7 @@ export const ProximosCumpleanios: React.FC = () => {
       ) : filtradas.length === 0 ? (
         <div className="flex flex-col items-center rounded-xl border border-gray-100 bg-white p-10 text-center dark:border-gray-800 dark:bg-gray-800/50">
           <FontAwesomeIcon icon={faCakeCandles} className="mb-3 h-8 w-8 text-gray-300" />
-          <p className="text-sm text-gray-500 dark:text-gray-400">{busqueda ? 'Nadie coincide con la búsqueda.' : 'No hay personas con fecha de nacimiento cargada.'}</p>
+          <p className="text-sm text-gray-500 dark:text-gray-400">{busqueda || filtroProximos || desde || hasta || filtroEstado !== 'active' ? 'Nadie coincide con los filtros.' : 'No hay personas con fecha de nacimiento cargada.'}</p>
         </div>
       ) : (
         <TablaConEncabezadoFijo className="rounded-xl border border-gray-100 bg-white shadow-sm dark:border-gray-800 dark:bg-gray-800/50" tabla="w-full text-left" exportar="Cumpleaños">
