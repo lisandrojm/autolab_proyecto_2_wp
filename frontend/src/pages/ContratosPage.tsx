@@ -89,7 +89,7 @@ const GUIA_ESCALERA = (
     </div>
     <div className="space-y-2">
       <h4 className="text-white font-medium">Dónde se ve</h4>
-      <p className="text-sm">En Por vencer, precargada en la renovación, al agregar o configurar un miembro y en la ficha de la persona. Nunca se aplica sola.</p>
+      <p className="text-sm">En Por vencer, precargada en la renovación, al agregar o configurar un miembro y en la ficha de la persona. En las altas nuevas la fecha de baja se precarga sola, pero nunca pisa una que alguien escribió a mano; al editar un contrato existente es sólo información.</p>
     </div>
   </div>
 );

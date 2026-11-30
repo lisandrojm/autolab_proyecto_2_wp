@@ -34,6 +34,9 @@ import { CLASE_HORA, fechaCorta, pesos, Pill, textoHorario } from "./comun";
 import { cambiosDeContrato } from "./Condiciones";
 import { SugerenciaEscalera } from "../../../../../components/contratos/SugerenciaEscalera";
 import { useSugerenciaEscalera } from "../../../../../hooks/useSugerenciaEscalera";
+import { usePrecargaEscalera } from "../../../../../hooks/usePrecargaEscalera";
+import { useConfigEscalera } from "../../../../../hooks/useConfigEscalera";
+import { AvisoPeriodoDePrueba, esTipoAPrueba } from "../../../../../components/contratos/AvisoPeriodoDePrueba";
 
 /*
   CONTRATAR · PASO 2 DE 3 · LAS PERSONAS, CADA UNA SÓLO PARA ESTA VEZ.
@@ -354,6 +357,9 @@ export function HojaPuntual({ equipo, x, fila, estado, onCerrar, onGuardar }: Ho
     editarlo a mano); nunca se aplica sola. Con días sueltos no hay plazo que sugerir.
   */
   const sugerencia = useSugerenciaEscalera({ activo: !d.excluido && !sueltos, userId: persona?._id, empresaId: empresaId || null, contratoId: contratoRige, inicio: desdePropio, projectId: equipo.projectId || null });
+  // La baja sugerida se precarga sola (29/11/2026) si está vacía o la puso la escalera; la del equipo o una escrita a mano no se toca.
+  const precarga = usePrecargaEscalera({ activa: !d.excluido && !sueltos, sugerencia, baja: hastaPropio, ponerBaja: (f) => cambiar({ desde: desdePropio, hasta: f }) });
+  const configEscalera = useConfigEscalera();
   const altaEnFechas = useAltaEnFechas({ activo: !d.excluido, userId: persona?._id, desde, hasta: sueltos ? hasta : indeterminado ? "" : hasta || desde, fechas: sueltos ? fechas : undefined, empresaId: empresaId || null });
   const soloServicios = reglaDelAlta(altaEnFechas).soloServicios;
   const mult = Number(contratoDoc?.data?.multiplicadorDiario) > 0 ? Number(contratoDoc.data.multiplicadorDiario) : 1;
@@ -505,14 +511,8 @@ export function HojaPuntual({ equipo, x, fila, estado, onCerrar, onGuardar }: Ho
                     )}
                   </div>
                 )}
-                {sugerencia && (
-                  <SugerenciaEscalera
-                    className="mt-2"
-                    s={sugerencia}
-                    textoUsar="Usar fecha sugerida"
-                    onUsar={sugerencia.resultado === "plazo_fijo" && sugerencia.fin ? () => cambiar({ desde: desdePropio, hasta: sugerencia.fin! }) : undefined}
-                  />
-                )}
+                {esTipoAPrueba(configEscalera, contratoRige) && <AvisoPeriodoDePrueba className="mt-2" alta={desdePropio} meses={configEscalera!.mesesDePrueba} />}
+                {sugerencia && <SugerenciaEscalera className="mt-2" s={sugerencia} precarga={precarga} />}
               </section>
 
               {/* ── Horario ── */}

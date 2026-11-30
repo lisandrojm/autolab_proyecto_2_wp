@@ -85,6 +85,9 @@ import { TablaConEncabezadoFijo } from '../components/ui/TablaConEncabezadoFijo'
 import { NombreArca, estadoNombreArca } from '../components/arca/NombreArca';
 import { SugerenciaEscalera } from '../components/contratos/SugerenciaEscalera';
 import { useSugerenciaEscalera } from '../hooks/useSugerenciaEscalera';
+import { usePrecargaEscalera } from '../hooks/usePrecargaEscalera';
+import { useConfigEscalera } from '../hooks/useConfigEscalera';
+import { AvisoPeriodoDePrueba, esTipoAPrueba } from '../components/contratos/AvisoPeriodoDePrueba';
 
 const HELP_KEY = 'projectTeam' as const;
 
@@ -1330,6 +1333,19 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
     inicio: editaContratoExistente ? diaSiguiente(wizardData.fecha_baja_contrato || '') : wizardData.fecha_alta_contrato,
     projectId,
   });
+  /*
+    EN ALTAS NUEVAS LA BAJA SUGERIDA SE PRECARGA SOLA (29/11/2026, pedido del usuario): vacía o puesta por la escalera,
+    se completa y se sigue actualizando; escrita a mano, no se toca (ver `usePrecargaEscalera`). Editar un contrato
+    existente no toca fechas.
+  */
+  const precargaWizard = usePrecargaEscalera({
+    activa: !!selectedUserForWizard && !editaContratoExistente && !porDiasSueltosWizard,
+    sugerencia: sugerenciaWizard,
+    baja: wizardData.fecha_baja_contrato,
+    ponerBaja: (f) => cambiarFechaWizard('fecha_baja_contrato', f),
+  });
+  // El tipo «a prueba» de la escalera: no lleva baja, se avisa cuándo termina la prueba.
+  const configEscalera = useConfigEscalera();
   /*
     LOS TRES PASOS DE LA SOLICITUD DE CONTRATACIÓN DE LA APP (27/11/2026, pedido del usuario): la persona,
     el tipo de contrato con sus fechas, y recién después el resto. Hasta que no estén el tipo y las fechas,
@@ -5133,15 +5149,8 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                       ) : null}
                     </p>
                   )}
-                  {sugerenciaWizard && (
-                    <SugerenciaEscalera
-                      className="md:col-span-2"
-                      s={sugerenciaWizard}
-                      textoUsar="Usar fecha sugerida"
-                      paraLaProximaRenovacion={editaContratoExistente}
-                      onUsar={!editaContratoExistente && sugerenciaWizard.resultado === 'plazo_fijo' && sugerenciaWizard.fin ? () => cambiarFechaWizard('fecha_baja_contrato', sugerenciaWizard.fin!) : undefined}
-                    />
-                  )}
+                  {esTipoAPrueba(configEscalera, wizardData.contrato_id) && <AvisoPeriodoDePrueba className="md:col-span-2" alta={wizardData.fecha_alta_contrato} meses={configEscalera!.mesesDePrueba} />}
+                  {sugerenciaWizard && <SugerenciaEscalera className="md:col-span-2" s={sugerenciaWizard} paraLaProximaRenovacion={editaContratoExistente} precarga={editaContratoExistente ? undefined : precargaWizard} />}
                 </div>
                 )}
 

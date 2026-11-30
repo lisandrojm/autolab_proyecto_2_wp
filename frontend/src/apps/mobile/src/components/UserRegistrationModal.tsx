@@ -43,6 +43,9 @@ import { fuzzyMatch } from "../../../../utils/searchHelpers";
 import { estadosImpositivos, estadoImpositivoPorTipo, esTipoImpositivo, TipoImpositivo, tipoImpositivoDeContrato } from "../../../../utils/tramiteImpositivo";
 import { escaleraContratacionAPI, type SugerenciaConContexto } from "../../../../api/escaleraContratacion";
 import { SugerenciaEscalera } from "../../../../components/contratos/SugerenciaEscalera";
+import { usePrecargaEscalera } from "../../../../hooks/usePrecargaEscalera";
+import { useConfigEscalera } from "../../../../hooks/useConfigEscalera";
+import { AvisoPeriodoDePrueba, esTipoAPrueba } from "../../../../components/contratos/AvisoPeriodoDePrueba";
 import { claveOrdenTurno, textoDeDias } from "../../../../utils/jerarquiaTurnos";
 import { SelectorHora } from "../../../../components/contratacion/SelectorHora";
 import { ImportesDelContrato } from "../../../../components/contratacion/ImportesDelContrato";
@@ -1979,7 +1982,15 @@ export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ is
       clearTimeout(t);
     };
   }, [isOpen, sugerenciaDeLaRenovacion, personaDelAlta, formData.contratoId, formData.empresaContratoId, formData.startDate, formData.projectIds]);
-  const usarSugerencia = (s: SugerenciaConContexto) => setFormData((p) => ({ ...p, contratoId: s.tipoId || p.contratoId, dueDate: s.fin || "" }));
+  // En el alta la baja sugerida se precarga sola (29/11/2026): vacía o puesta por la escalera; escrita a mano, no se toca.
+  const precargaDelAlta = usePrecargaEscalera({
+    activa: isOpen && !sugerenciaDeLaRenovacion && !porDiasSueltos,
+    sugerencia: sugerenciaDelAlta,
+    baja: formData.dueDate,
+    ponerBaja: (f) => setFormData((p) => ({ ...p, dueDate: f })),
+  });
+  // El tipo «a prueba» de la escalera: no lleva baja, se avisa cuándo termina la prueba.
+  const configEscalera = useConfigEscalera();
 
   const hayFechasParaContrato = !!(diasMarcados?.length || formData.startDate);
   const altaEnFechas = useAltaEnFechas({
@@ -2845,7 +2856,8 @@ export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ is
           {/* Se dice apenas pasa, no al enviar: con el fin antes del inicio no hay jornadas que calcular. */}
           {erroresJornadas.fechas && <p className="text-[11px] font-medium text-red-600 dark:text-red-400">{erroresJornadas.fechas}</p>}
           {sugerenciaDeLaRenovacion && <SugerenciaEscalera s={sugerenciaDeLaRenovacion} precargada />}
-          {!sugerenciaDeLaRenovacion && sugerenciaDelAlta && <SugerenciaEscalera s={sugerenciaDelAlta} onUsar={() => usarSugerencia(sugerenciaDelAlta)} />}
+          {!sugerenciaDeLaRenovacion && sugerenciaDelAlta && <SugerenciaEscalera s={sugerenciaDelAlta} precarga={precargaDelAlta} />}
+          {esTipoAPrueba(configEscalera, formData.contratoId) && <AvisoPeriodoDePrueba alta={formData.startDate} meses={configEscalera!.mesesDePrueba} />}
         </div>
 
         {/*

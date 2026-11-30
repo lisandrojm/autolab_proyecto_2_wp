@@ -5,6 +5,7 @@ import { LoadingSpinner } from '../ui/LoadingSpinner';
 import { sweetAlert } from '../../utils/sweetAlert';
 import { escaleraContratacionAPI, type TipoParaLaEscalera } from '../../api/escaleraContratacion';
 import { ALERTAS_ROJAS } from './SugerenciaEscalera';
+import { olvidarConfigEscalera } from '../../hooks/useConfigEscalera';
 import { CONFIG_ESCALERA_POR_DEFECTO, DIAS_POR_MES, TOPE_DURO_MESES, sugerirPlazo, validarConfigEscalera, type ConfigEscalera, type SugerenciaEscalera } from '@compartido/escaleraContratacion';
 
 /*
@@ -108,6 +109,8 @@ export const EscaleraTab: React.FC = () => {
     setGuardando(true);
     try {
       setConfig(await escaleraContratacionAPI.guardar(config));
+      // Los formularios de alta la leen de una caché: que la próxima vez lean la nueva.
+      olvidarConfigEscalera();
       setCambiado(false);
       sweetAlert.success('Guardado', 'La escalera se guardó.');
     } catch (e: any) {
@@ -148,7 +151,7 @@ export const EscaleraTab: React.FC = () => {
       <div className="flex items-start gap-3">
         <FontAwesomeIcon icon={faStairs} className="mt-1 h-5 w-5 text-blue-600 dark:text-blue-400" />
         <p className="text-sm text-gray-600 dark:text-gray-300">
-          Sugiere el plazo del próximo contrato según la antigüedad de la persona con la empleadora del contrato, para pasar de renovaciones mensuales a plazos crecientes. Es una sugerencia: se precarga o se ofrece, se puede cambiar y nunca se aplica sola. Sólo para tipos con alta temprana de ARCA que no son por tiempo
+          Sugiere el plazo del próximo contrato según la antigüedad de la persona con la empleadora del contrato, para pasar de renovaciones mensuales a plazos crecientes. Es una sugerencia: en las altas nuevas la fecha de baja se precarga sola (nunca pisa una escrita a mano) y siempre se puede cambiar. Sólo para tipos con alta temprana de ARCA que no son por tiempo
           indeterminado.
         </p>
       </div>
@@ -206,6 +209,15 @@ export const EscaleraTab: React.FC = () => {
               <input type="number" min={1} max={TOPE_DURO_MESES} className={input} value={config.topeMeses} onChange={(e) => cambiar({ topeMeses: Math.round(Number(e.target.value) || 0) })} />
               <p className="mt-1 text-[11px] text-gray-500 dark:text-gray-400">«No bajar del último plazo» puede pasarlo, pero ningún plazo sugerido llega a 12 meses ({TOPE_DURO_MESES} como mucho).</p>
             </div>
+            <div className="sm:col-span-2">
+              <label className="flex items-start gap-2 text-sm cursor-pointer">
+                <input type="checkbox" className="mt-1" checked={config.terminarAFinDeMes} onChange={(e) => cambiar({ terminarAFinDeMes: e.target.checked })} />
+                <span>
+                  <span className="font-medium text-gray-900 dark:text-white">Terminar a fin de mes</span>
+                  <span className="block text-xs text-gray-500 dark:text-gray-400">El vencimiento sugerido se corre al último día del mes en que cae (alta 29/11 por 2 meses → 31/01, no 28/01). Nunca si eso pasa el umbral; el fin del proyecto se respeta igual.</span>
+                </span>
+              </label>
+            </div>
             <div>
               <span className={label}>Tope de salto (meses)</span>
               <input type="number" min={1} placeholder="Sin tope" className={input} value={config.topeSaltoMeses ?? ''} onChange={(e) => cambiar({ topeSaltoMeses: e.target.value === '' ? null : Math.round(Number(e.target.value) || 0) })} />
@@ -258,6 +270,11 @@ export const EscaleraTab: React.FC = () => {
                 ))}
               </select>
               <p className="mt-1 text-[11px] text-gray-500 dark:text-gray-400">Indeterminado con período de prueba: la alternativa para quien nunca estuvo.</p>
+            </div>
+            <div>
+              <span className={label}>Meses de prueba</span>
+              <input type="number" min={1} max={12} className={input} value={config.mesesDePrueba} onChange={(e) => cambiar({ mesesDePrueba: Math.round(Number(e.target.value) || 0) })} />
+              <p className="mt-1 text-[11px] text-gray-500 dark:text-gray-400">Cuánto dura el período de prueba del tipo «a prueba» (6 de fábrica; un convenio puede llevarlo a 8 o 12). Sólo para avisar cuándo termina: el contrato no lleva baja y a ARCA no va nada.</p>
             </div>
           </div>
 

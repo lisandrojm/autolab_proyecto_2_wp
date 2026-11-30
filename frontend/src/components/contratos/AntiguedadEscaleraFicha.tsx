@@ -14,12 +14,19 @@ const coma = (n: number) => String(Math.round(n * 10) / 10).replace('.', ',');
 
 export const AntiguedadEscaleraFicha: React.FC<{ userId: string }> = ({ userId }) => {
   const [filas, setFilas] = useState<AntiguedadEnLaFicha[]>([]);
+  // El período de prueba en curso (29/11/2026): hasta qué día, mientras no termine.
+  const [pruebas, setPruebas] = useState<{ empresa: string; alta: string; finPrueba: string }[]>([]);
   useEffect(() => {
     let vigente = true;
     setFilas([]);
+    setPruebas([]);
     escaleraContratacionAPI
       .persona(userId)
-      .then((r) => vigente && setFilas(r.activo ? r.empresas : []))
+      .then((r) => {
+        if (!vigente) return;
+        setFilas(r.activo ? r.empresas : []);
+        setPruebas(r.activo ? r.pruebas || [] : []);
+      })
       // Sin permiso o con la escalera apagada: la ficha sigue igual.
       .catch(() => undefined);
     return () => {
@@ -27,8 +34,9 @@ export const AntiguedadEscaleraFicha: React.FC<{ userId: string }> = ({ userId }
     };
   }, [userId]);
 
-  if (filas.length === 0) return null;
+  if (filas.length === 0 && pruebas.length === 0) return null;
   const alertas = filas.filter((f) => f.alerta);
+  const fecha = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
   return (
     <div className="shrink-0 border-b border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900/40 px-6 py-2 text-xs">
       {alertas.map((f) => (
@@ -37,6 +45,13 @@ export const AntiguedadEscaleraFicha: React.FC<{ userId: string }> = ({ userId }
           {f.alerta}
         </p>
       ))}
+      {pruebas.map((p) => (
+        <p key={`${p.empresa}-${p.alta}`} className="mb-1 font-semibold text-sky-700 dark:text-sky-300">
+          Período de prueba hasta el {fecha(p.finPrueba)}
+          {p.empresa ? ` (${p.empresa})` : ''}: hasta ese día se puede extinguir sin causa ni indemnización.
+        </p>
+      ))}
+      {filas.length > 0 && (
       <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-gray-600 dark:text-gray-300">
         <span className="flex items-center gap-1.5 font-semibold text-gray-500 dark:text-gray-400">
           <FontAwesomeIcon icon={faStairs} className="h-3 w-3" />
@@ -50,6 +65,7 @@ export const AntiguedadEscaleraFicha: React.FC<{ userId: string }> = ({ userId }
           </span>
         ))}
       </p>
+      )}
     </div>
   );
 };

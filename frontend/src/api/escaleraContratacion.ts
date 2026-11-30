@@ -53,7 +53,8 @@ export const escaleraContratacionAPI = {
     const { data } = await axios.get("/escalera-contratacion/sugerencia", { params: p });
     return data?.sugerencia ?? null;
   },
-  async persona(userId: string): Promise<{ activo: boolean; umbral: number; empresas: AntiguedadEnLaFicha[] }> {
+  /** `pruebas`: los contratos «a prueba» con la prueba en curso, hasta qué día (falta en un server viejo). */
+  async persona(userId: string): Promise<{ activo: boolean; umbral: number; empresas: AntiguedadEnLaFicha[]; pruebas?: { empresa: string; alta: string; finPrueba: string }[] }> {
     const { data } = await axios.get(`/escalera-contratacion/persona/${userId}`);
     return data;
   },
