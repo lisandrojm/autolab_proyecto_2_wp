@@ -5,6 +5,7 @@ import { usersAPI, type PersonaCumple } from '../../api/users';
 import { LoadingSpinner } from '../ui/LoadingSpinner';
 import { TablaConEncabezadoFijo } from '../ui/TablaConEncabezadoFijo';
 import { SearchAndFilters } from '../ui/SearchAndFilters';
+import { Paginador } from '../contratos/ContractBulkTabs';
 import { textoDeDias, tituloDelMes } from '@compartido/cumpleanios';
 
 /*
@@ -17,6 +18,8 @@ import { textoDeDias, tituloDelMes } from '@compartido/cumpleanios';
 */
 
 const fechaDMA = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
+/** Cuántas filas por página se pueden elegir (como en Renovaciones). */
+const TAMANIOS_PAGINA = [25, 50, 100];
 const th = 'px-4 py-3 text-xs font-bold text-gray-500 uppercase tracking-wider whitespace-nowrap bg-gray-50 dark:bg-gray-900';
 
 export const ProximosCumpleanios: React.FC = () => {
@@ -29,6 +32,12 @@ export const ProximosCumpleanios: React.FC = () => {
   const [filtroProximos, setFiltroProximos] = useState('');
   const [desde, setDesde] = useState('');
   const [hasta, setHasta] = useState('');
+  // Paginado en memoria (pedido del usuario, 30/11/2026): la lista completa está cargada, se recorta lo que se dibuja.
+  const [pagina, setPagina] = useState(1);
+  const [porPagina, setPorPagina] = useState(25);
+  useEffect(() => {
+    setPagina(1);
+  }, [busqueda, filtroEstado, filtroProximos, desde, hasta, porPagina]);
 
   useEffect(() => {
     let cancelado = false;
@@ -60,20 +69,26 @@ export const ProximosCumpleanios: React.FC = () => {
     });
   }, [personas, busqueda, filtroEstado, filtroProximos, desde, hasta]);
 
-  // Las filas por mes, en el orden en que vienen (ya ordenadas por días): el título va una vez por mes.
+  const totalPaginas = Math.max(1, Math.ceil(filtradas.length / porPagina));
+  const paginaActual = Math.min(pagina, totalPaginas);
+  const desdeFila = (paginaActual - 1) * porPagina;
+  const enPagina = useMemo(() => filtradas.slice(desdeFila, desdeFila + porPagina), [filtradas, desdeFila, porPagina]);
+
+  // Las filas de la página por mes, en el orden en que vienen (ya ordenadas por días): el título va una vez por mes,
+  // con cuántos cumplen ese mes en TODA la lista filtrada (no sólo en la página).
   const conSeparadores = useMemo(() => {
-    const out: { tipo: 'mes'; titulo: string; cantidad: number }[] | { tipo: 'persona'; p: PersonaCumple }[] = [] as any;
+    const out: ({ tipo: 'mes'; titulo: string; cantidad: number } | { tipo: 'persona'; p: PersonaCumple })[] = [];
     let ultimo = '';
-    for (const p of filtradas) {
+    for (const p of enPagina) {
       const mes = p.fecha.slice(0, 7);
       if (mes !== ultimo) {
         ultimo = mes;
-        (out as any[]).push({ tipo: 'mes', titulo: tituloDelMes(p.fecha), cantidad: filtradas.filter((x) => x.fecha.slice(0, 7) === mes).length });
+        out.push({ tipo: 'mes', titulo: tituloDelMes(p.fecha), cantidad: filtradas.filter((x) => x.fecha.slice(0, 7) === mes).length });
       }
-      (out as any[]).push({ tipo: 'persona', p });
+      out.push({ tipo: 'persona', p });
     }
-    return out as ({ tipo: 'mes'; titulo: string; cantidad: number } | { tipo: 'persona'; p: PersonaCumple })[];
-  }, [filtradas]);
+    return out;
+  }, [enPagina, filtradas]);
 
   const hoyCumplen = filtradas.filter((p) => p.dias === 0).length;
   const estaSemana = filtradas.filter((p) => p.dias <= 7).length;
@@ -129,6 +144,22 @@ export const ProximosCumpleanios: React.FC = () => {
           <p className="text-sm text-gray-500 dark:text-gray-400">{busqueda || filtroProximos || desde || hasta || filtroEstado !== 'active' ? 'Nadie coincide con los filtros.' : 'No hay personas con fecha de nacimiento cargada.'}</p>
         </div>
       ) : (
+        <>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <span className="text-xs text-gray-500 dark:text-gray-400">
+              {desdeFila + 1}–{desdeFila + enPagina.length} de {filtradas.length}
+            </span>
+            <label className="flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
+              Por página
+              <select value={porPagina} onChange={(e) => setPorPagina(Number(e.target.value))} className="rounded border border-gray-200 bg-white px-2 py-1 text-xs dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200">
+                {TAMANIOS_PAGINA.map((n) => (
+                  <option key={n} value={n}>
+                    {n}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
         <TablaConEncabezadoFijo className="rounded-xl border border-gray-100 bg-white shadow-sm dark:border-gray-800 dark:bg-gray-800/50" tabla="w-full text-left" exportar="Cumpleaños">
           <thead>
             <tr className="border-b border-gray-100 dark:border-gray-800">
@@ -168,6 +199,8 @@ export const ProximosCumpleanios: React.FC = () => {
             )}
           </tbody>
         </TablaConEncabezadoFijo>
+          <Paginador pagina={paginaActual} totalPaginas={totalPaginas} total={filtradas.length} desde={desdeFila} mostrados={enPagina.length} onPagina={setPagina} />
+        </>
       )}
     </div>
   );
