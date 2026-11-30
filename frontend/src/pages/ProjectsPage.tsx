@@ -178,6 +178,37 @@ export const ProjectsPage: React.FC = () => {
   const valoraciones = useValoraciones();
   const temaOscuro = useThemeStore((s) => s.theme) === 'dark';
   const [filtroValoracion, setFiltroValoracion] = useState('');
+  /*
+    LOS FILTROS AVANZADOS DE PROYECTOS (30/11/2026, pedido del usuario): el embudo del buscador, como en el resto
+    de las pantallas. Estado, cliente, coordinador, empresa (del contrato o del release), valoración, sede, si
+    tiene miembros y el fin del proyecto entre dos fechas. Todo del lado del cliente: la página ya tiene los
+    proyectos completos (son decenas, no miles).
+  */
+  const [filtroEstado, setFiltroEstado] = useState('');
+  const [filtroCliente, setFiltroCliente] = useState('');
+  const [filtroCoordinador, setFiltroCoordinador] = useState('');
+  const [filtroEmpresa, setFiltroEmpresa] = useState('');
+  const [filtroSede, setFiltroSede] = useState('');
+  const [filtroMiembros, setFiltroMiembros] = useState('');
+  const [finDesde, setFinDesde] = useState('');
+  const [finHasta, setFinHasta] = useState('');
+  const idDelCliente = (p: Project) => (typeof p.clientId === 'object' ? p.clientId._id : p.clientId);
+  const porNombre = (a: { label: string }, b: { label: string }) => a.label.localeCompare(b.label, 'es', { sensitivity: 'base' });
+  // Las opciones salen de lo cargado: clientes y empresas del ABM, sedes del catálogo, y los coordinadores que tienen proyectos.
+  const opcionesCliente = useMemo(() => clients.map((c) => ({ value: c._id, label: c.name || '' })).sort(porNombre), [clients]);
+  const opcionesEmpresa = useMemo(() => companies.map((c) => ({ value: c._id, label: c.razonSocial || '' })).sort(porNombre), [companies]);
+  const opcionesSede = useMemo(() => availableSedes.map((s: any) => ({ value: String(s.data?.id ?? s.id ?? ''), label: String(s.name || '') })).filter((o) => o.value).sort(porNombre), [availableSedes]);
+  const opcionesCoordinador = useMemo(() => {
+    const porId = new Map<string, string>();
+    for (const p of projects) {
+      const id = p.metadata?.responsableId;
+      if (id === undefined || id === null || id === '') continue;
+      const r: any = p.metadataResolutions?.responsable;
+      const nombre = r ? `${r.firstName || ''} ${r.lastName || ''}`.trim() || String(r.name || '') : '';
+      porId.set(String(id), nombre || `ID: ${id}`);
+    }
+    return [...porId].map(([value, label]) => ({ value, label })).sort(porNombre);
+  }, [projects]);
 
   const clientMap = useMemo(() => {
     const map = new Map<string, Client>();
@@ -186,8 +217,22 @@ export const ProjectsPage: React.FC = () => {
   }, [clients]);
 
   const filteredProjects = useMemo(() => {
-    // El filtro por valoración va ANTES del buscador: es un recorte del conjunto, no una búsqueda.
-    const base = filtroValoracion ? projects.filter((p) => idValoracionDe(p.valoracionId) === filtroValoracion) : projects;
+    // Los filtros van ANTES del buscador: son un recorte del conjunto, no una búsqueda.
+    const fin = (p: Project) => String(p.endDate || '').slice(0, 10);
+    const base = projects.filter((p) => {
+      if (filtroValoracion && idValoracionDe(p.valoracionId) !== filtroValoracion) return false;
+      if (filtroEstado && p.status !== filtroEstado) return false;
+      if (filtroCliente && idDelCliente(p) !== filtroCliente) return false;
+      if (filtroCoordinador && String(p.metadata?.responsableId ?? '') !== filtroCoordinador) return false;
+      if (filtroEmpresa && !(p.contratoEmpresas || []).includes(filtroEmpresa) && !(p.releaseEmpresas || []).includes(filtroEmpresa)) return false;
+      if (filtroSede && !sedesDelForm(p.metadata).map(String).includes(filtroSede)) return false;
+      const miembros = Number(p.metadataUserCount ?? 0);
+      if (filtroMiembros === 'con' && miembros <= 0) return false;
+      if (filtroMiembros === 'sin' && miembros > 0) return false;
+      if (finDesde && (!fin(p) || fin(p) < finDesde)) return false;
+      if (finHasta && (!fin(p) || fin(p) > finHasta)) return false;
+      return true;
+    });
     if (!searchTerm) return base;
     const lowerSearch = searchTerm.toLowerCase();
     return base.filter((p) => {
@@ -208,7 +253,7 @@ export const ProjectsPage: React.FC = () => {
         fuzzyMatch(centro, lowerSearch)
       );
     });
-  }, [projects, searchTerm, clientMap, filtroValoracion]);
+  }, [projects, searchTerm, clientMap, filtroValoracion, filtroEstado, filtroCliente, filtroCoordinador, filtroEmpresa, filtroSede, filtroMiembros, finDesde, finHasta]);
 
   const handleProjectClick = (project: Project) => {
     const cId = typeof project.clientId === 'object' ? project.clientId._id : project.clientId;
@@ -387,24 +432,43 @@ export const ProjectsPage: React.FC = () => {
       searchAndFilters={
         <div className="flex flex-col md:flex-row gap-4 items-center justify-between w-full">
           <div className="flex-1 w-full">
-            <SearchAndFilters searchTerm={searchTerm} onSearchChange={setSearchTerm} searchPlaceholder="Buscar por nombre, cliente o centro de costo..." />
+            <SearchAndFilters
+              searchTerm={searchTerm}
+              onSearchChange={setSearchTerm}
+              searchPlaceholder="Buscar por nombre, cliente o centro de costo..."
+              dateFilter={{ label: 'Fin del proyecto entre', startDate: finDesde, endDate: finHasta, onStartDateChange: setFinDesde, onEndDateChange: setFinHasta }}
+              selectFilters={[
+                {
+                  label: 'Estado',
+                  value: filtroEstado,
+                  onChange: setFiltroEstado,
+                  options: [
+                    { label: 'Todos los estados', value: '' },
+                    { label: 'Activo', value: 'active' },
+                    { label: 'En espera', value: 'on_hold' },
+                    { label: 'Completado', value: 'completed' },
+                    { label: 'Archivado', value: 'archived' },
+                  ],
+                },
+                { label: 'Cliente', value: filtroCliente, onChange: setFiltroCliente, options: [{ label: 'Todos los clientes', value: '' }, ...opcionesCliente] },
+                { label: 'Coordinador', value: filtroCoordinador, onChange: setFiltroCoordinador, options: [{ label: 'Todos los coordinadores', value: '' }, ...opcionesCoordinador] },
+                { label: 'Empresa (del contrato o del release)', value: filtroEmpresa, onChange: setFiltroEmpresa, options: [{ label: 'Todas las empresas', value: '' }, ...opcionesEmpresa] },
+                // Sólo si hay valoraciones cargadas: un filtro de una sola opción no es una elección.
+                ...(valoraciones.length > 0 ? [{ label: 'Valoración', value: filtroValoracion, onChange: setFiltroValoracion, options: [{ label: 'Todas las valoraciones', value: '' }, ...valoraciones.map((v) => ({ label: String(v.name), value: v._id }))] }] : []),
+                ...(opcionesSede.length > 0 ? [{ label: 'Sede', value: filtroSede, onChange: setFiltroSede, options: [{ label: 'Todas las sedes', value: '' }, ...opcionesSede] }] : []),
+                {
+                  label: 'Miembros',
+                  value: filtroMiembros,
+                  onChange: setFiltroMiembros,
+                  options: [
+                    { label: 'Con o sin miembros', value: '' },
+                    { label: 'Con miembros', value: 'con' },
+                    { label: 'Sin miembros', value: 'sin' },
+                  ],
+                },
+              ]}
+            />
           </div>
-          {/* Sólo si hay valoraciones cargadas: un filtro de una sola opción no es una elección. */}
-          {valoraciones.length > 0 && (
-            <select
-              value={filtroValoracion}
-              onChange={(e) => setFiltroValoracion(e.target.value)}
-              title="Filtrar por valoración"
-              className="shrink-0 px-3 py-2 rounded-md text-sm border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-700 dark:text-gray-200"
-            >
-              <option value="">Todas las valoraciones</option>
-              {valoraciones.map((v) => (
-                <option key={v._id} value={v._id}>
-                  {String(v.name)}
-                </option>
-              ))}
-            </select>
-          )}
           {isXXL && (
             <div className="flex items-center gap-2 shrink-0">
               <button onClick={() => setViewMode('cards')} className={`px-4 py-2 rounded-md transition-all border dark:border-gray-700 ${viewMode === 'cards' ? 'bg-blue-500 text-white shadow-sm border-blue-500' : 'text-gray-600 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-700'}`} title="Vista de tarjetas">
