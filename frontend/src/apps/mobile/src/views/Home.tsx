@@ -404,10 +404,8 @@ export default function Home({ onNavigate }: HomeProps) {
       )}
 
       {cargando && (
-        <div className="flex flex-col items-center gap-3 py-16 text-sm text-slate-500 dark:text-slate-400">
-          <LoadingSpinner />
-          Cargando…
-        </div>
+        // El spinner ya trae su «Cargando...»: no se le suma otro texto abajo (salía dos veces).
+        <LoadingSpinner />
       )}
 
       {/*
