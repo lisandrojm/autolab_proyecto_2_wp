@@ -1,0 +1,236 @@
+/**
+ *   npm run test:escalera
+ *   (= npx tsx --test src/compartido/escaleraContratacion.test.ts src/utils/antiguedadEscalera.test.ts)
+ */
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import {
+  CONFIG_ESCALERA_POR_DEFECTO,
+  DIAS_POR_MES,
+  entraEnLaEscalera,
+  finDePlazo,
+  normalizarConfigEscalera,
+  plazoEnMeses,
+  sugerirPlazo,
+  validarConfigEscalera,
+  type ConfigEscalera,
+  type EntradaEscalera,
+} from "./escaleraContratacion.js";
+
+const TIPO = "aaaaaaaaaaaaaaaaaaaaaaaa";
+const INDETERMINADO = "bbbbbbbbbbbbbbbbbbbbbbbb";
+const A_PRUEBA = "cccccccccccccccccccccccc";
+const CONFIG: ConfigEscalera = { ...CONFIG_ESCALERA_POR_DEFECTO, activo: true, tipoIndeterminadoId: INDETERMINADO, tipoAPruebaId: A_PRUEBA };
+const INICIO = "2026-12-01";
+
+const sugerir = (antiguedadDias: number | null, ultimoPlazoMeses: number | null, extra: Partial<EntradaEscalera> = {}) =>
+  sugerirPlazo({ config: CONFIG, antiguedadDias, ultimoPlazoMeses, inicio: INICIO, tipoActualId: TIPO, ...extra });
+const codigos = (s: ReturnType<typeof sugerir>) => s.alertas.map((a) => a.codigo);
+/** Días de N meses «justos», como los cuenta ARCA (días enteros). */
+const mesesJustos = (n: number) => Math.round(n * DIAS_POR_MES);
+
+/*
+  LOS 15 CASOS REALES DEL BRIEF (días de antigüedad al inicio / último plazo → plazo sugerido). Van uno por uno y con
+  nombre para compararlos contra «Por vencer» cuando se prenda la escalera.
+*/
+describe("casos reales del brief (hitos de fábrica, tope 6)", () => {
+  const casos: [number, number, number][] = [
+    [156, 1, 2],
+    [353, 1, 6],
+    [416, 1, 4],
+    [105, 1, 4],
+    [399, 1, 5],
+    [203, 1, 5],
+    [296, 1, 2],
+    [192, 1, 6],
+    [310, 1, 2],
+    [393, 1, 5],
+    [302, 3, 3],
+    [464, 3, 3],
+    [413, 3, 4],
+    [398, 3, 5],
+    [478, 3, 3],
+  ];
+  for (const [dias, ultimo, esperado] of casos) {
+    it(`${dias} días / último ${ultimo} → ${esperado}`, () => {
+      const s = sugerir(dias, ultimo);
+      assert.equal(s.resultado, "plazo_fijo");
+      assert.equal(s.tipoId, TIPO);
+      assert.equal(s.plazoMeses, esperado, s.motivo);
+      assert.equal(s.fin, finDePlazo(INICIO, esperado));
+    });
+  }
+});
+
+describe("bordes de los hitos", () => {
+  it("16 meses justos → 2 (al hito de 18)", () => {
+    const s = sugerir(mesesJustos(16), 1);
+    assert.equal(s.plazoMeses, 2);
+    assert.equal(s.hito, 18);
+  });
+  it("18 meses justos → 6 (al de 24; el redondeo no cuenta como pasarse)", () => {
+    const s = sugerir(mesesJustos(18), 1);
+    assert.equal(s.plazoMeses, 6);
+    assert.equal(s.hito, 24);
+    assert.ok(!codigos(s).includes("recorte_umbral"));
+    assert.ok(codigos(s).includes("llega_al_umbral"));
+  });
+  it("también con un día menos de 18 meses: el hito de 18 queda a menos de un mes", () => {
+    assert.equal(sugerir(mesesJustos(18) - 1, 1).plazoMeses, 6);
+  });
+});
+
+describe("sin antigüedad", () => {
+  it("0 días → plazo fijo de 1 mes, con el «a prueba» como alternativa", () => {
+    const s = sugerir(0, null);
+    assert.equal(s.resultado, "plazo_fijo");
+    assert.equal(s.plazoMeses, 1);
+    assert.equal(s.tipoId, TIPO);
+    assert.equal(s.fin, "2026-12-31");
+    assert.equal(s.alternativa?.tipoId, A_PRUEBA);
+  });
+  it("sin tipo «a prueba» configurado, no hay alternativa", () => {
+    const s = sugerirPlazo({ config: { ...CONFIG, tipoAPruebaId: null }, antiguedadDias: 0, ultimoPlazoMeses: null, inicio: INICIO, tipoActualId: TIPO });
+    assert.equal(s.alternativa, null);
+  });
+  it("sin datos (sin CUIL) → no hay sugerencia", () => {
+    const s = sugerir(null, null);
+    assert.equal(s.resultado, "sin_datos");
+    assert.equal(s.plazoMeses, null);
+    assert.deepEqual(codigos(s), ["sin_datos"]);
+  });
+});
+
+describe("el umbral de 24 meses", () => {
+  it(">= 24 meses → indeterminado con alerta", () => {
+    for (const dias of [mesesJustos(24), 800, 2000]) {
+      const s = sugerir(dias, 3);
+      assert.equal(s.resultado, "indeterminado");
+      assert.equal(s.tipoId, INDETERMINADO);
+      assert.equal(s.plazoMeses, null);
+      assert.equal(s.fin, null);
+      assert.ok(codigos(s).includes("umbral"));
+    }
+  });
+  it("23,5 meses → indeterminado con alerta (al último hito le falta menos de un mes)", () => {
+    const s = sugerir(Math.round(23.5 * DIAS_POR_MES), 3);
+    assert.equal(s.resultado, "indeterminado");
+    assert.equal(s.tipoId, INDETERMINADO);
+    assert.ok(codigos(s).includes("sin_hito_siguiente"));
+  });
+  it("sin tipo indeterminado configurado, avisa", () => {
+    const s = sugerirPlazo({ config: { ...CONFIG, tipoIndeterminadoId: null }, antiguedadDias: 800, ultimoPlazoMeses: 3, inicio: INICIO, tipoActualId: TIPO });
+    assert.equal(s.tipoId, null);
+    assert.ok(codigos(s).includes("sin_tipo_indeterminado"));
+  });
+  it("último plazo 5 con antigüedad 22 → se recorta a 2 (no pasa de 24)", () => {
+    const s = sugerir(mesesJustos(22), 5);
+    assert.equal(s.plazoMeses, 2);
+    assert.ok(codigos(s).includes("recorte_umbral"));
+    assert.ok(codigos(s).includes("llega_al_umbral"));
+  });
+  it("el redondeo tampoco pasa el umbral: 18,5 meses → 5, no 6", () => {
+    assert.equal(sugerir(Math.round(18.5 * DIAS_POR_MES), 1).plazoMeses, 5);
+  });
+});
+
+describe("no bajar, topes", () => {
+  it("no baja del último plazo aunque pase el tope de 6", () => {
+    // 5,1 meses: al hito de 7 faltan 1,9 → 2; el último fue de 8 → 8.
+    assert.equal(sugerir(156, 8).plazoMeses, 8);
+  });
+  it("tope duro de 11: con un anterior de 12 o más se sugieren 11, con alerta", () => {
+    for (const ultimo of [12, 14]) {
+      const s = sugerir(100, ultimo);
+      assert.equal(s.plazoMeses, 11);
+      assert.ok(codigos(s).includes("tope_duro"));
+    }
+  });
+  it("tope de salto: no sube más de N sobre el último", () => {
+    const s = sugerirPlazo({ config: { ...CONFIG, topeSaltoMeses: 2 }, antiguedadDias: 353, ultimoPlazoMeses: 1, inicio: INICIO, tipoActualId: TIPO });
+    assert.equal(s.plazoMeses, 3);
+  });
+  it("sin tope de salto, salta lo que diga el hito", () => {
+    assert.equal(sugerir(353, 1).plazoMeses, 6);
+  });
+});
+
+describe("fin del proyecto", () => {
+  it("fin de proyecto anterior al vencimiento sugerido → se recorta al fin de proyecto", () => {
+    const s = sugerir(353, 1, { finProyecto: "2027-02-15" });
+    assert.equal(s.fin, "2027-02-15");
+    assert.equal(s.plazoMeses, 3);
+    assert.ok(codigos(s).includes("recorte_fin_proyecto"));
+  });
+  it("fin de proyecto vencido (anterior al inicio, como LN+ con 22/02/2025) → no se recorta y se avisa", () => {
+    const s = sugerir(353, 1, { finProyecto: "2025-02-22" });
+    assert.equal(s.plazoMeses, 6);
+    assert.equal(s.fin, finDePlazo(INICIO, 6));
+    assert.ok(codigos(s).includes("fin_proyecto_vencido"));
+    assert.ok(!codigos(s).includes("recorte_fin_proyecto"));
+  });
+  it("fin de proyecto después del vencimiento: no cambia nada", () => {
+    const s = sugerir(353, 1, { finProyecto: "2030-01-01" });
+    assert.equal(s.plazoMeses, 6);
+    assert.deepEqual(codigos(s), []);
+  });
+});
+
+describe("contrato anterior que no se cumplió", () => {
+  it("mismo plazo que el anterior, sin avanzar, y el motivo lo dice", () => {
+    const s = sugerir(353, 3, { anteriorCumplido: false });
+    assert.equal(s.plazoMeses, 3);
+    assert.ok(codigos(s).includes("anterior_no_cumplido"));
+    assert.match(s.motivo, /no se avanza/);
+  });
+  it("igual nunca pasa el umbral", () => {
+    assert.equal(sugerir(mesesJustos(22), 5, { anteriorCumplido: false }).plazoMeses, 2);
+  });
+});
+
+describe("fechas", () => {
+  it("meses calendario: el día anterior al mismo día N meses después", () => {
+    assert.equal(finDePlazo("2026-12-01", 2), "2027-01-31");
+    assert.equal(finDePlazo("2026-12-15", 1), "2027-01-14");
+    assert.equal(finDePlazo("2026-06-01", 6), "2026-11-30");
+  });
+  it("si ese día no existe, termina el último día del mes", () => {
+    assert.equal(finDePlazo("2027-01-31", 1), "2027-02-28");
+    assert.equal(finDePlazo("2028-01-30", 1), "2028-02-29");
+  });
+  it("el plazo de un contrato en meses, redondeado y 1 como mínimo", () => {
+    assert.equal(plazoEnMeses("2026-10-01", "2026-10-31"), 1);
+    assert.equal(plazoEnMeses("2026-02-01", "2026-02-28"), 1);
+    assert.equal(plazoEnMeses("2026-01-01", "2026-03-31"), 3);
+    assert.equal(plazoEnMeses("2026-01-01", "2026-01-05"), 1);
+  });
+});
+
+describe("alcance y configuración", () => {
+  it("sólo alta temprana que no es tiempo indeterminado", () => {
+    assert.equal(entraEnLaEscalera({ esTiempoIndeterminado: false }, "alta_temprana_afip"), true);
+    assert.equal(entraEnLaEscalera({ esTiempoIndeterminado: true }, "alta_temprana_afip"), false);
+    assert.equal(entraEnLaEscalera({ esTiempoIndeterminado: false }, "constancia_cuit"), false);
+    assert.equal(entraEnLaEscalera({ esTiempoIndeterminado: false }, null), false);
+    assert.equal(entraEnLaEscalera(null, "alta_temprana_afip"), false);
+  });
+  it("lo que falta se completa con los valores de fábrica, todo apagado", () => {
+    const c = normalizarConfigEscalera({});
+    assert.deepEqual(c, CONFIG_ESCALERA_POR_DEFECTO);
+    assert.equal(c.activo, false);
+    assert.equal(c.preavisoActivo, false);
+  });
+  it("el preaviso se prende sin la escalera", () => {
+    const c = normalizarConfigEscalera({ preavisoActivo: true });
+    assert.equal(c.preavisoActivo, true);
+    assert.equal(c.activo, false);
+    assert.equal(validarConfigEscalera(c), null);
+  });
+  it("valida hitos, topes y tipos", () => {
+    assert.match(validarConfigEscalera({ ...CONFIG, hitosMeses: [1, 4, 4] })!, /menor a mayor/);
+    assert.match(validarConfigEscalera({ ...CONFIG, topeMeses: 12 })!, /1 a 11/);
+    assert.match(validarConfigEscalera({ ...CONFIG, tipoIndeterminadoId: null })!, /tiempo indeterminado/);
+    assert.match(validarConfigEscalera({ ...CONFIG, tipoAPruebaId: INDETERMINADO })!, /distintos/);
+    assert.equal(validarConfigEscalera(CONFIG), null);
+  });
+});
