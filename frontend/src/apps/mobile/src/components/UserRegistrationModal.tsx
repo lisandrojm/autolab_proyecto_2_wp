@@ -427,19 +427,6 @@ export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ is
   const nombreLegado = !!editingUser && !personaRegistrada && !!formData.fullName;
   const sinPersona = !personaRegistrada && !nombreLegado;
 
-  /** El alto del bloque de la persona, pegado arriba: las fechas se pegan justo debajo. */
-  const [altoPersona, setAltoPersona] = useState(0);
-  const observadorPersona = useRef<ResizeObserver | null>(null);
-  // Ref de callback: se mide cuando el bloque se monta (el Modal lo monta después de abrir), no al abrir.
-  const refPersona = useCallback((el: HTMLDivElement | null) => {
-    observadorPersona.current?.disconnect();
-    observadorPersona.current = null;
-    if (!el) return;
-    setAltoPersona(el.offsetHeight);
-    if (typeof ResizeObserver === "undefined") return;
-    observadorPersona.current = new ResizeObserver(() => setAltoPersona(el.offsetHeight));
-    observadorPersona.current.observe(el);
-  }, []);
 
   // Quien tiene «Registro» puede mandarle su link a la persona que no encuentra, sin salir de acá.
   const { user: yo } = useAuthStore();
@@ -2552,12 +2539,10 @@ export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ is
           formulario porque el formulario no está debajo.
         */}
         {/*
-          ELEGIDA LA PERSONA, QUEDA PEGADA DEBAJO DEL TÍTULO (pedido del 09/10/2026), con un borde de lado
-          a lado: al bajar por el formulario se sigue viendo de quién se está pidiendo el alta. Mismo
-          recurso que el bloque de fechas (`-top-6` y `-mx-6` por el padding del cuerpo del Modal); las
-          fechas se pegan justo debajo, a la altura que mide `refPersona`.
+          LA PERSONA YA NO QUEDA PEGADA (30/11/2026): desde el 09/10 se pegaba debajo del título con su
+          contrato, y sumada a las fechas tapaba el formulario en el celular. Ahora sólo se pegan las fechas.
         */}
-        <div ref={refPersona} className={formData.fullName ? "sticky -top-6 z-30 -mx-6 space-y-1 border-b border-slate-200 bg-white px-6 py-3 dark:border-slate-700 dark:bg-gray-800" : "space-y-1"}>
+        <div className="space-y-1">
           <label className="text-xs font-bold text-slate-500 uppercase tracking-wider flex items-center gap-2">
             <FontAwesomeIcon icon={faSearch} className="text-blue-500 text-[10px]" />
             Persona <span className="text-red-500">*</span>
@@ -2783,7 +2768,12 @@ export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ is
           contenedor que scrollea, o sea 24 px más abajo por el `p-6`, y en ese hueco se veía pasar el
           formulario entre el título y las fechas.
         */}
-        <div id="bloque-fechas" style={formData.fullName && altoPersona > 0 ? { top: altoPersona - 24 } : undefined} className="sticky -top-6 z-20 -mx-6 space-y-1 border-b border-slate-200 bg-white px-6 py-3 shadow-sm dark:border-slate-700 dark:bg-gray-800">
+        {/*
+          SÓLO LAS FECHAS QUEDAN PEGADAS (pedido del 30/11/2026): la persona y su contrato ya no se pegan
+          arriba, y desde/hasta van en una fila compacta, también en el celular. Pegados los tres bloques
+          tapaban media pantalla y no se veía el formulario.
+        */}
+        <div id="bloque-fechas" className="sticky -top-6 z-20 -mx-6 space-y-1 border-b border-slate-200 bg-white px-6 py-2 shadow-sm dark:border-slate-700 dark:bg-gray-800">
           {/*
             EL CALENDARIO LO DECIDE EL TIPO DE CONTRATO (ver `modoFechas` en su ABM).
 
@@ -2825,10 +2815,11 @@ export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ is
               </p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="space-y-1">
+            <div className="grid grid-cols-2 gap-2">
+              <div>
                 {/* Servicios por día (ver `rangoConDias`): desde y hasta como un período; la lista de días se rearma con cada cambio. */}
-                <CustomDatePicker label="Desde" value={formData.startDate} onChange={(date) => setFormData((p) => ({ ...p, startDate: date, ...(rangoConDias ? fechasDeRango(date, p.dueDate, p.diasSemana) : {}) }))} />
+                <p className="mb-1 text-[11px] font-bold uppercase tracking-wider text-slate-500">Desde</p>
+                <CustomDatePicker triggerClassName="h-9 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 hover:border-blue-400 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100" value={formData.startDate} onChange={(date) => setFormData((p) => ({ ...p, startDate: date, ...(rangoConDias ? fechasDeRango(date, p.dueDate, p.diasSemana) : {}) }))} />
               </div>
               {/*
                 TIEMPO INDETERMINADO: NO HAY «HASTA».
@@ -2842,13 +2833,14 @@ export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ is
                 panel hace lo mismo desde siempre.
               */}
               {indeterminado ? (
-                <div className="space-y-1">
-                  <p className="text-xs font-bold text-slate-500 uppercase tracking-wider">Hasta</p>
-                  <p className="flex h-12 items-center rounded-xl bg-slate-100 px-4 text-sm font-medium text-slate-500 dark:bg-slate-800 dark:text-slate-400">Sin fecha de baja</p>
+                <div>
+                  <p className="mb-1 text-[11px] font-bold uppercase tracking-wider text-slate-500">Hasta</p>
+                  <p className="flex h-9 items-center rounded-lg bg-slate-100 px-3 text-sm font-medium text-slate-500 dark:bg-slate-800 dark:text-slate-400">Sin fecha de baja</p>
                 </div>
               ) : (
-                <div className="space-y-1">
-                  <CustomDatePicker label="Hasta" value={formData.dueDate} onChange={(date) => setFormData((p) => ({ ...p, dueDate: date, ...(rangoConDias ? fechasDeRango(p.startDate, date, p.diasSemana) : {}) }))} />
+                <div>
+                  <p className="mb-1 text-[11px] font-bold uppercase tracking-wider text-slate-500">Hasta</p>
+                  <CustomDatePicker triggerClassName="h-9 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 hover:border-blue-400 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100" value={formData.dueDate} onChange={(date) => setFormData((p) => ({ ...p, dueDate: date, ...(rangoConDias ? fechasDeRango(p.startDate, date, p.diasSemana) : {}) }))} />
                 </div>
               )}
             </div>
