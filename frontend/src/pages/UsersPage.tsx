@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { AntiguedadEscaleraFicha } from '../components/contratos/AntiguedadEscaleraFicha';
 import { useAuthStore } from '../stores/authStore';
 import { usersAPI, User } from '../api/users';
 import { formatDate } from '../components/team/ContractCard';
@@ -1148,6 +1149,8 @@ export const UsersPage: React.FC = () => {
                 )}
               </div>
             </div>
+            {/* Escalera de contratación (29/11/2026): la antigüedad por empleadora y, en rojo, el umbral de 24 meses con plazo fijo. */}
+            {!viewUser.metadata?.isSolicitud && <AntiguedadEscaleraFicha userId={viewUser._id} />}
 
             <div className="flex-1 overflow-y-auto px-8 py-7 space-y-6">
               {viewActiveTab === 'general' && (
