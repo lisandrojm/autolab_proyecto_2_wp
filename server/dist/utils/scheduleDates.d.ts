@@ -46,11 +46,18 @@ export declare function expandExpectedDates(opts: ExpandOptions): string[];
  * Réplica exacta del criterio del mobile (`isDayAllowedForReporting`): la ventana NO son
  * N días corridos, son los últimos N días de reporte activos.
  */
+/** Los días en que todavía se puede cargar: una lista cerrada, o «cualquier día esperado hasta hoy» con Libre. */
+export interface VentanaDeCarga {
+    has(fecha: string): boolean;
+    /** Con «Libre» (sin límite de días hacia atrás): no hay lista que enumerar. */
+    ilimitada: boolean;
+}
 export declare function computeOpenWindow(opts: {
     scheduleType?: ScheduleType;
     scheduleDays?: number[];
+    /** Días hacia atrás, o `SIN_LIMITE` (-1) = Libre. */
     allowedPastDays: number;
     today?: string;
-}): Set<string>;
+}): VentanaDeCarga;
 /** "YYYY-MM-DD" de hoy en horario local del server. */
 export declare function todayStr(): string;

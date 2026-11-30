@@ -191,7 +191,7 @@ const helpResources = {
       // Novedades (Configuración)
       'requestsConfig.title': 'Información de Configuración de Novedades',
       'requestsConfig.description': 'Parámetros que controlan cómo se cargan y validan las novedades de los proyectos.',
-      'requestsConfig.items': ['**Tipos de novedad**: Motivos de ausencia/presencia disponibles al cargar una novedad.', '**Reglas**: Días permitidos para cargar hacia atrás, personal adicional y carga rápida.', '**Alcance**: La configuración aplica globalmente o puede ajustarse por proyecto.'],
+      'requestsConfig.items': ['**Tipos de novedad**: Motivos de ausencia/presencia disponibles al cargar una novedad.', '**Reglas**: Días permitidos para cargar y para editar hacia atrás (un número, o «Libre» para cualquier fecha), personal adicional y carga rápida.', '**Alcance**: La configuración aplica globalmente o puede ajustarse por proyecto.'],
 
       // Obras Sociales
       'obrasSociales.title': 'Información de Obras Sociales',

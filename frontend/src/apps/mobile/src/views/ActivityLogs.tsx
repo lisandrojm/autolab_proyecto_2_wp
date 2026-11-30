@@ -30,6 +30,7 @@ import { coordinaAreas, MOBILE_ACTIVITY_COMPLIANCE } from "../../../../utils/per
 import { useAuthStore } from "../../../../stores/authStore";
 import { filasPorContrato, idReal, novedadesASuFila, type TurnoDeFila } from "../utils/filasPorContrato";
 import { usePermisoInactivo } from "../../../../stores/permisosInactivosStore";
+import { dentroDeLaVentana, esSinLimite } from "@compartido/diasPermitidos";
 
 /** De quién son las novedades del historial: las que cargó la persona, o las de su equipo. */
 type AlcanceHistorial = "mias" | "supervisadas";
@@ -369,6 +370,8 @@ const isDayAllowedForReporting = (project: Project, day: Date): boolean => {
   if (isAfter(day, today)) return false;
 
   const allowedPastDays = project.activityLogConfig?.allowedPastDays ?? 3;
+  // «Libre» (30/11/2026): cualquier día esperado, de hoy para atrás.
+  if (esSinLimite(allowedPastDays)) return true;
 
   // Compute the last allowedPastDays active reporting days from today going backward
   const allowedDates: string[] = [];
@@ -2514,7 +2517,7 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
   const handleConfirmSubmit = async () => {
     const confirmRes = await sweetAlert.confirm(
       "Importante",
-      `Recordá que vas a poder editarlo hasta ${Math.max(0, (selectedProject?.activityLogConfig?.allowedEditPastDays ?? 2) - 1)} día(s) después de la fecha del reporte.`,
+      esSinLimite(selectedProject?.activityLogConfig?.allowedEditPastDays ?? 2) ? "Recordá que vas a poder editarlo en cualquier momento." : `Recordá que vas a poder editarlo hasta ${Math.max(0, (selectedProject?.activityLogConfig?.allowedEditPastDays ?? 2) - 1)} día(s) después de la fecha del reporte.`,
       "Confirmar",
       "Volver"
     );
@@ -2776,7 +2779,7 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
   const diasDesdeLaNovedad = (report: ActivityReport): number => Math.round((startOfDay(new Date()).getTime() - startOfDay(parseISO(report.date)).getTime()) / (1000 * 60 * 60 * 24));
 
   /** `true` si todavía está dentro de la ventana de edición. Es lo que mira el botón Y el bloqueo. */
-  const sePuedeEditar = (report: ActivityReport | null): boolean => (report ? diasDesdeLaNovedad(report) <= diasParaEditar(report) - 1 : false);
+  const sePuedeEditar = (report: ActivityReport | null): boolean => (report ? dentroDeLaVentana(diasDesdeLaNovedad(report), diasParaEditar(report)) : false);
 
   const handleEditFromDetail = () => {
     if (viewingReport) {

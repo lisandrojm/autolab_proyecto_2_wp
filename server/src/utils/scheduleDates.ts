@@ -1,3 +1,4 @@
+import { esSinLimite } from "../compartido/diasPermitidos.js";
 /**
  * Utilidades de fechas para el cálculo de "días esperados" de novedades.
  *
@@ -104,24 +105,35 @@ export function expandExpectedDates(opts: ExpandOptions): string[] {
  * Réplica exacta del criterio del mobile (`isDayAllowedForReporting`): la ventana NO son
  * N días corridos, son los últimos N días de reporte activos.
  */
+/** Los días en que todavía se puede cargar: una lista cerrada, o «cualquier día esperado hasta hoy» con Libre. */
+export interface VentanaDeCarga {
+  has(fecha: string): boolean;
+  /** Con «Libre» (sin límite de días hacia atrás): no hay lista que enumerar. */
+  ilimitada: boolean;
+}
+
 export function computeOpenWindow(opts: {
   scheduleType?: ScheduleType;
   scheduleDays?: number[];
+  /** Días hacia atrás, o `SIN_LIMITE` (-1) = Libre. */
   allowedPastDays: number;
   today?: string;
-}): Set<string> {
+}): VentanaDeCarga {
   const { scheduleType, scheduleDays, allowedPastDays } = opts;
   const out = new Set<string>();
   const days = resolveScheduleDays(scheduleType, scheduleDays);
-  if (days.length === 0 || !allowedPastDays || allowedPastDays <= 0) return out;
+  const hoy = opts.today || todayStr();
+  // «LIBRE» (30/11/2026): cualquier día esperado por el schedule, de hoy para atrás, sigue abierto.
+  if (days.length > 0 && esSinLimite(allowedPastDays)) return { ilimitada: true, has: (fecha) => fecha <= hoy && days.includes(weekdayOf(fecha)) };
+  if (days.length === 0 || !allowedPastDays || allowedPastDays <= 0) return { ilimitada: false, has: () => false };
 
-  let cur = opts.today || todayStr();
+  let cur = hoy;
   const maxSearch = Math.max(30, allowedPastDays * 10);
   for (let i = 0; i < maxSearch && out.size < allowedPastDays; i++) {
     if (days.includes(weekdayOf(cur))) out.add(cur);
     cur = addDaysStr(cur, -1);
   }
-  return out;
+  return { ilimitada: false, has: (fecha) => out.has(fecha) };
 }
 
 /** "YYYY-MM-DD" de hoy en horario local del server. */

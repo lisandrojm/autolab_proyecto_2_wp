@@ -1,15 +1,16 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { PageLayout } from '../components/ui/PageLayout';
 import { getHelp, hasHelp } from '../data/help/helpContent';
 import { ProjectHeaderSelector } from '../components/activity_logs_config/ProjectHeaderSelector';
 import { SortableActivityTypeRow, RequestConfig as RequestConfigType } from '../components/activity_logs_config/SortableActivityTypeRow';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faCheck, faCog, faPlus, faGripVertical, faInfoCircle, faGlobe, faUsers, faToggleOn, faToggleOff, faCircleInfo, faSpinner, faBriefcase, faMobileAlt, faUserPlus, faFileInvoiceDollar, faSave } from '@fortawesome/free-solid-svg-icons';
+import { faCheck, faCog, faPlus, faGripVertical, faInfoCircle, faGlobe, faUsers, faToggleOn, faToggleOff, faCircleInfo, faSpinner, faBriefcase, faMobileAlt, faUserPlus, faFileInvoiceDollar, faSave, faUser } from '@fortawesome/free-solid-svg-icons';
 import { overtimeUtils, OvertimeSettings } from '../utils/overtimeUtils';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { ReportSchedule } from '../types/activityTypes';
 import { sweetAlert } from '../utils/sweetAlert';
 import { activityLogTypesAPI } from '../api/requestConfig';
+import { MAX_DIAS, SIN_LIMITE, descripcionDeCarga, descripcionDeEdicion, esSinLimite, textoDias } from '@compartido/diasPermitidos';
 
 import { projectsAPI, Project } from '../api/projects';
 import { Modal } from '../components/ui/Modal';
@@ -28,6 +29,21 @@ const DAYS_OF_WEEK = [
   { id: 5, label: 'Viernes', short: 'V' },
   { id: 6, label: 'Sábado', short: 'S' },
 ];
+
+/*
+  «LIBRE» (30/11/2026, pedido del usuario): sin límite de días hacia atrás, para cargar o para editar. Se guarda
+  como -1 (ver `@compartido/diasPermitidos`); el interruptor va al lado de cada número, global y por proyecto.
+*/
+const InterruptorLibre: React.FC<{ libre: boolean; onChange: (libre: boolean) => void; title?: string }> = ({ libre, onChange, title }) => (
+  <label className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300 whitespace-nowrap" title={title || 'Sin límite de días hacia atrás'}>
+    <button type="button" onClick={() => onChange(!libre)} className={`relative inline-flex h-5 w-9 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${libre ? 'bg-emerald-600' : 'bg-gray-300 dark:bg-gray-600'}`} aria-pressed={libre}>
+      <span className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${libre ? 'translate-x-4' : 'translate-x-0'}`} />
+    </button>
+    Libre
+  </label>
+);
+/** El número que se recuerda para volver de «Libre» a un valor: el último escrito, o el default. */
+const numeroOPorDefecto = (v: number, porDefecto: number) => (esSinLimite(v) || !(v >= 1) ? porDefecto : v);
 
 const sanitizeActivityLogConfig = (config: any) => {
   if (!config) return undefined;
@@ -122,12 +138,72 @@ export const RequestsConfigPage: React.FC = () => {
     fetchGeneralSettings();
   }, []);
 
+  // Lo último que se escribió en cada número global, para volver de «Libre» sin perderlo.
+  const ultimoCargaGlobal = useRef(3);
+  const ultimoEdicionGlobal = useRef(2);
+  /*
+    FILTRO POR COORDINADOR Y ACCIÓN MASIVA (30/11/2026, pedido del usuario): el listado se acota a los proyectos
+    de un coordinador y «Aplicar a los proyectos filtrados» les fija Días Permitidos, Días para Editar y Frecuencia
+    de una vez, uno por uno contra el server (la misma validación que el guardado individual).
+  */
+  const [filtroCoordinador, setFiltroCoordinador] = useState('');
+  const [masivoCarga, setMasivoCarga] = useState<number>(SIN_LIMITE);
+  const [masivoEdicion, setMasivoEdicion] = useState<number>(SIN_LIMITE);
+  const [masivoFrecuencia, setMasivoFrecuencia] = useState<'' | 'daily' | 'workdays'>('');
+  const [aplicandoMasivo, setAplicandoMasivo] = useState<{ hechos: number; total: number } | null>(null);
+  const nombreDelCoordinador = (p: Project): string => {
+    const r: any = (p as any).metadataResolutions?.responsable;
+    return r ? `${r.firstName || ''} ${r.lastName || ''}`.trim() || String(r.name || '') : '';
+  };
+  const coordinadores = useMemo(() => {
+    const porId = new Map<string, string>();
+    for (const p of allProjects) {
+      const id = p.metadata?.responsableId;
+      if (id === undefined || id === null) continue;
+      porId.set(String(id), nombreDelCoordinador(p) || `ID: ${id}`);
+    }
+    return [...porId].map(([id, nombre]) => ({ id, nombre })).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es', { sensitivity: 'base' }));
+  }, [allProjects]);
+  const proyectosListados = useMemo(() => (filtroCoordinador ? allProjects.filter((p) => String(p.metadata?.responsableId ?? '') === filtroCoordinador) : allProjects), [allProjects, filtroCoordinador]);
+  const aplicarALosFiltrados = async () => {
+    const lista = proyectosListados;
+    if (lista.length === 0) return;
+    const resumen = `Días Permitidos: ${textoDias(masivoCarga)} · Días para Editar: ${textoDias(masivoEdicion)}${masivoFrecuencia ? ` · Frecuencia: ${masivoFrecuencia === 'daily' ? 'Todos los días' : 'Lunes a viernes'}` : ''}`;
+    const r = await sweetAlert.confirm(`¿Aplicar a ${lista.length} proyecto${lista.length === 1 ? '' : 's'}?`, `${resumen}. Cada proyecto deja de usar la configuración global para estos valores.`, 'Aplicar');
+    if (!r.isConfirmed) return;
+    setAplicandoMasivo({ hechos: 0, total: lista.length });
+    let fallas = 0;
+    for (const project of lista) {
+      const newConfig = sanitizeActivityLogConfig({
+        ...project.activityLogConfig,
+        useGlobalConfig: false,
+        allowedPastDays: masivoCarga,
+        allowedEditPastDays: masivoEdicion,
+        ...(masivoFrecuencia ? { schedule: { type: masivoFrecuencia, days: masivoFrecuencia === 'daily' ? [0, 1, 2, 3, 4, 5, 6] : [1, 2, 3, 4, 5] } } : {}),
+      });
+      try {
+        await projectsAPI.updateProject(project._id, { activityLogConfig: newConfig });
+        setAllProjects((prev) => prev.map((p) => (p._id === project._id ? { ...p, activityLogConfig: newConfig } : p)));
+      } catch (e) {
+        console.error('Error aplicando la configuración masiva:', e);
+        fallas++;
+      }
+      setAplicandoMasivo((prev) => (prev ? { ...prev, hechos: prev.hechos + 1 } : prev));
+    }
+    setAplicandoMasivo(null);
+    if (fallas) sweetAlert.error('Quedaron sin aplicar', `${fallas} de ${lista.length} proyectos no se pudieron guardar. Revisá la lista.`);
+    else sweetAlert.success('Aplicado', `${lista.length} proyecto${lista.length === 1 ? '' : 's'} con ${resumen}.`);
+    loadProjects();
+  };
+
   const fetchGeneralSettings = async () => {
     try {
       const data = await activityLogTypesAPI.getGeneralSettings();
       setGlobalAllowedPastDays(data.allowedPastDays ?? 3);
       // 2 es lo que regía antes de que esto fuera configurable: quien no la tocó nunca ve lo mismo.
       setGlobalAllowedEditPastDays(data.allowedEditPastDays ?? 2);
+      ultimoCargaGlobal.current = numeroOPorDefecto(data.allowedPastDays ?? 3, 3);
+      ultimoEdicionGlobal.current = numeroOPorDefecto(data.allowedEditPastDays ?? 2, 2);
     } catch (e) {
       console.error('Error fetching general allowed past days settings', e);
     }
@@ -867,10 +943,11 @@ export const RequestsConfigPage: React.FC = () => {
                         <div className="flex items-center gap-3 bg-gray-50 dark:bg-gray-700/30 rounded-lg p-4 max-w-xl">
                           <div className="flex flex-col">
                             <span className="text-sm font-medium text-gray-700 dark:text-gray-300">Días permitidos por defecto (hacia atrás)</span>
-                            <span className="text-[10px] text-gray-400">Se aplica si el proyecto no tiene días personalizados configurados.</span>
+                            <span className="text-[10px] text-gray-400">Se aplica si el proyecto no tiene días personalizados configurados. {descripcionDeCarga(globalAllowedPastDays)}.</span>
                           </div>
                           <div className="flex items-center gap-3 ml-auto">
-                            <input type="number" min="1" max="30" value={globalAllowedPastDays} onChange={(e) => setGlobalAllowedPastDays(Math.max(1, parseInt(e.target.value) || 1))} className="w-20 p-2 rounded border border-gray-300 dark:border-gray-700 dark:bg-gray-800 text-center font-semibold text-gray-900 dark:text-white text-sm" />
+                            <InterruptorLibre libre={esSinLimite(globalAllowedPastDays)} onChange={(libre) => setGlobalAllowedPastDays(libre ? SIN_LIMITE : numeroOPorDefecto(ultimoCargaGlobal.current, 3))} title="Permite reportar cualquier fecha" />
+                            <input type="number" min="1" max={MAX_DIAS} disabled={esSinLimite(globalAllowedPastDays)} value={esSinLimite(globalAllowedPastDays) ? '' : globalAllowedPastDays} onChange={(e) => { const v = Math.min(MAX_DIAS, Math.max(1, parseInt(e.target.value) || 1)); ultimoCargaGlobal.current = v; setGlobalAllowedPastDays(v); }} className="w-20 p-2 rounded border border-gray-300 dark:border-gray-700 dark:bg-gray-800 text-center font-semibold text-gray-900 dark:text-white text-sm disabled:opacity-40" />
                             <button onClick={handleSaveGlobalAllowedDays} disabled={savingGlobalAllowedDays} className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded font-medium flex items-center gap-2 disabled:opacity-50 transition-colors text-sm">
                               {savingGlobalAllowedDays ? <FontAwesomeIcon icon={faSpinner} spin /> : <FontAwesomeIcon icon={faCheck} />}
                               <span>Guardar</span>
@@ -881,10 +958,11 @@ export const RequestsConfigPage: React.FC = () => {
                         <div className="flex items-center gap-3 bg-gray-50 dark:bg-gray-700/30 rounded-lg p-4 max-w-xl mt-3">
                           <div className="flex flex-col">
                             <span className="text-sm font-medium text-gray-700 dark:text-gray-300">Días permitidos para EDITAR (hacia atrás)</span>
-                            <span className="text-[10px] text-gray-400">Hasta cuándo se puede modificar una novedad ya enviada. Es otra decisión que la de cargarla.</span>
+                            <span className="text-[10px] text-gray-400">Hasta cuándo se puede modificar una novedad ya enviada. Es otra decisión que la de cargarla. {descripcionDeEdicion(globalAllowedEditPastDays)}.</span>
                           </div>
                           <div className="flex items-center gap-3 ml-auto">
-                            <input type="number" min="1" max="30" value={globalAllowedEditPastDays} onChange={(e) => setGlobalAllowedEditPastDays(Math.max(1, parseInt(e.target.value) || 1))} className="w-20 p-2 rounded border border-gray-300 dark:border-gray-700 dark:bg-gray-800 text-center font-semibold text-gray-900 dark:text-white text-sm" />
+                            <InterruptorLibre libre={esSinLimite(globalAllowedEditPastDays)} onChange={(libre) => setGlobalAllowedEditPastDays(libre ? SIN_LIMITE : numeroOPorDefecto(ultimoEdicionGlobal.current, 2))} title="Se puede modificar una novedad de cualquier fecha" />
+                            <input type="number" min="1" max={MAX_DIAS} disabled={esSinLimite(globalAllowedEditPastDays)} value={esSinLimite(globalAllowedEditPastDays) ? '' : globalAllowedEditPastDays} onChange={(e) => { const v = Math.min(MAX_DIAS, Math.max(1, parseInt(e.target.value) || 1)); ultimoEdicionGlobal.current = v; setGlobalAllowedEditPastDays(v); }} className="w-20 p-2 rounded border border-gray-300 dark:border-gray-700 dark:bg-gray-800 text-center font-semibold text-gray-900 dark:text-white text-sm disabled:opacity-40" />
                             <button onClick={handleSaveGlobalEditDays} disabled={savingGlobalEditDays} className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded font-medium flex items-center gap-2 disabled:opacity-50 transition-colors text-sm">
                               {savingGlobalEditDays ? <FontAwesomeIcon icon={faSpinner} spin /> : <FontAwesomeIcon icon={faCheck} />}
                               <span>Guardar</span>
@@ -905,8 +983,49 @@ export const RequestsConfigPage: React.FC = () => {
                       <span className="text-xs text-gray-400">Total: {allProjects.length}</span>
                     </div>
 
+                    {/* Filtro por coordinador y acción masiva sobre los proyectos filtrados (30/11/2026). */}
+                    <div className="mb-3 rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800/60 p-3 flex flex-col gap-3">
+                      <label className="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
+                        <FontAwesomeIcon icon={faUser} className="text-gray-400" />
+                        Coordinador
+                        <select value={filtroCoordinador} onChange={(e) => setFiltroCoordinador(e.target.value)} className="rounded border border-gray-300 dark:border-gray-600 dark:bg-gray-800 px-2 py-1 text-sm text-gray-900 dark:text-white">
+                          <option value="">Todos los coordinadores</option>
+                          {coordinadores.map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.nombre}
+                            </option>
+                          ))}
+                        </select>
+                        <span className="text-xs text-gray-400">{filtroCoordinador ? `${proyectosListados.length} de ${allProjects.length} proyectos` : `${allProjects.length} proyectos`}</span>
+                      </label>
+                      <div className="flex flex-wrap items-center gap-4 text-sm text-gray-700 dark:text-gray-300">
+                        <span className="font-semibold">Aplicar a los {proyectosListados.length} proyectos filtrados:</span>
+                        <span className="flex items-center gap-2">
+                          Días Permitidos
+                          <InterruptorLibre libre={esSinLimite(masivoCarga)} onChange={(libre) => setMasivoCarga(libre ? SIN_LIMITE : 3)} />
+                          <input type="number" min="1" max={MAX_DIAS} disabled={esSinLimite(masivoCarga)} value={esSinLimite(masivoCarga) ? '' : masivoCarga} onChange={(e) => setMasivoCarga(Math.min(MAX_DIAS, Math.max(1, parseInt(e.target.value) || 1)))} className="w-16 p-1 rounded border border-gray-300 dark:border-gray-600 dark:bg-gray-800 text-center text-sm disabled:opacity-40" />
+                        </span>
+                        <span className="flex items-center gap-2">
+                          Días para Editar
+                          <InterruptorLibre libre={esSinLimite(masivoEdicion)} onChange={(libre) => setMasivoEdicion(libre ? SIN_LIMITE : 2)} />
+                          <input type="number" min="1" max={MAX_DIAS} disabled={esSinLimite(masivoEdicion)} value={esSinLimite(masivoEdicion) ? '' : masivoEdicion} onChange={(e) => setMasivoEdicion(Math.min(MAX_DIAS, Math.max(1, parseInt(e.target.value) || 1)))} className="w-16 p-1 rounded border border-gray-300 dark:border-gray-600 dark:bg-gray-800 text-center text-sm disabled:opacity-40" />
+                        </span>
+                        <label className="flex items-center gap-2">
+                          Frecuencia
+                          <select value={masivoFrecuencia} onChange={(e) => setMasivoFrecuencia(e.target.value as '' | 'daily' | 'workdays')} className="rounded border border-gray-300 dark:border-gray-600 dark:bg-gray-800 px-2 py-1 text-sm">
+                            <option value="">Sin cambios</option>
+                            <option value="daily">Todos los días</option>
+                            <option value="workdays">Lunes a viernes</option>
+                          </select>
+                        </label>
+                        <button type="button" onClick={aplicarALosFiltrados} disabled={!!aplicandoMasivo || proyectosListados.length === 0} className="ml-auto px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded font-medium flex items-center gap-2 disabled:opacity-50">
+                          {aplicandoMasivo ? <FontAwesomeIcon icon={faSpinner} spin /> : <FontAwesomeIcon icon={faCheck} />}
+                          <span>{aplicandoMasivo ? `Aplicando ${aplicandoMasivo.hechos} de ${aplicandoMasivo.total}…` : 'Aplicar a los proyectos filtrados'}</span>
+                        </button>
+                      </div>
+                    </div>
                     <div className="border border-gray-200 dark:border-gray-700 rounded-lg divide-y divide-gray-200 dark:divide-gray-700 bg-white dark:bg-gray-800">
-                      {allProjects.map((project) => {
+                      {proyectosListados.map((project) => {
                         const conf = project.activityLogConfig;
                         const usesGlobal = conf?.useGlobalConfig !== false;
                         const effectiveDays = conf?.allowedPastDays !== undefined ? conf.allowedPastDays : globalAllowedPastDays;
@@ -927,7 +1046,7 @@ export const RequestsConfigPage: React.FC = () => {
                               <div className="flex items-center justify-between bg-gray-50 dark:bg-gray-700/30 rounded-lg p-3">
                                 <div className="flex flex-col">
                                   <span className="text-sm font-medium text-gray-700 dark:text-gray-300">Usar Configuración Global</span>
-                                  <span className="text-[10px] text-gray-400">{usesGlobal ? `Hereda los ${globalAllowedPastDays} días configurados de forma global` : 'Configuración de días personalizada'}</span>
+                                  <span className="text-[10px] text-gray-400">{usesGlobal ? `Hereda la configuración global: ${textoDias(globalAllowedPastDays)} para cargar y ${textoDias(globalAllowedEditPastDays)} para editar` : 'Configuración de días personalizada'}</span>
                                 </div>
                                 <button onClick={() => handleToggleUseGlobal(project)} className={`relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${usesGlobal ? 'bg-blue-600' : 'bg-gray-300 dark:bg-gray-600'}`} title={usesGlobal ? 'Desactivar Configuración Global' : 'Activar Configuración Global'}>
                                   <span className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${usesGlobal ? 'translate-x-5' : 'translate-x-0'}`} />
@@ -938,19 +1057,20 @@ export const RequestsConfigPage: React.FC = () => {
                               <div className="flex items-center justify-between bg-gray-50 dark:bg-gray-700/30 rounded-lg p-3">
                                 <div className="flex flex-col">
                                   <span className="text-sm font-medium text-gray-700 dark:text-gray-300">Días Permitidos</span>
-                                  <span className="text-[10px] text-gray-400">{usesGlobal ? `Heredado de la configuración global` : `Permite reportar hoy y hasta los ${effectiveDays - 1} días anteriores`}</span>
+                                  <span className="text-[10px] text-gray-400">{usesGlobal ? `Heredado de la configuración global` : descripcionDeCarga(effectiveDays)}</span>
                                 </div>
                                 {usesGlobal ? (
-                                  <div className="flex items-center justify-center bg-gray-100 dark:bg-gray-700 text-gray-400 dark:text-gray-500 font-semibold text-sm rounded px-3 py-1 border border-gray-200 dark:border-gray-600">{globalAllowedPastDays} días</div>
+                                  <div className="flex items-center justify-center bg-gray-100 dark:bg-gray-700 text-gray-400 dark:text-gray-500 font-semibold text-sm rounded px-3 py-1 border border-gray-200 dark:border-gray-600">{textoDias(globalAllowedPastDays)}</div>
                                 ) : (
                                   <div className="flex items-center gap-2">
+                                    <InterruptorLibre libre={esSinLimite(projectSpecificDays[project._id] ?? effectiveDays)} onChange={(libre) => { const v = libre ? SIN_LIMITE : numeroOPorDefecto(globalAllowedPastDays, 3); setProjectSpecificDays((prev) => ({ ...prev, [project._id]: v })); handleSaveProjectDays(project, v); }} title="Permite reportar cualquier fecha" />
                                     <input
                                       type="number"
                                       min="1"
-                                      max="30"
-                                      value={projectSpecificDays[project._id] ?? effectiveDays}
+                                      max={MAX_DIAS} disabled={esSinLimite(projectSpecificDays[project._id] ?? effectiveDays)}
+                                      value={esSinLimite(projectSpecificDays[project._id] ?? effectiveDays) ? '' : (projectSpecificDays[project._id] ?? effectiveDays)}
                                       onChange={(e) => {
-                                        const val = Math.max(1, parseInt(e.target.value) || 1);
+                                        const val = Math.min(MAX_DIAS, Math.max(1, parseInt(e.target.value) || 1));
                                         setProjectSpecificDays((prev) => ({ ...prev, [project._id]: val }));
                                       }}
                                       onBlur={() => handleSaveProjectDays(project, projectSpecificDays[project._id] ?? effectiveDays)}
@@ -971,19 +1091,20 @@ export const RequestsConfigPage: React.FC = () => {
                               <div className="flex items-center justify-between bg-gray-50 dark:bg-gray-700/30 rounded-lg p-3">
                                 <div className="flex flex-col">
                                   <span className="text-sm font-medium text-gray-700 dark:text-gray-300">Días para Editar</span>
-                                  <span className="text-[10px] text-gray-400">{usesGlobal ? `Heredado de la configuración global` : `Se puede modificar una novedad de hoy y de los ${effectiveEditDays - 1} días anteriores`}</span>
+                                  <span className="text-[10px] text-gray-400">{usesGlobal ? `Heredado de la configuración global` : descripcionDeEdicion(effectiveEditDays)}</span>
                                 </div>
                                 {usesGlobal ? (
-                                  <div className="flex items-center justify-center bg-gray-100 dark:bg-gray-700 text-gray-400 dark:text-gray-500 font-semibold text-sm rounded px-3 py-1 border border-gray-200 dark:border-gray-600">{globalAllowedEditPastDays} días</div>
+                                  <div className="flex items-center justify-center bg-gray-100 dark:bg-gray-700 text-gray-400 dark:text-gray-500 font-semibold text-sm rounded px-3 py-1 border border-gray-200 dark:border-gray-600">{textoDias(globalAllowedEditPastDays)}</div>
                                 ) : (
                                   <div className="flex items-center gap-2">
+                                    <InterruptorLibre libre={esSinLimite(projectSpecificEditDays[project._id] ?? effectiveEditDays)} onChange={(libre) => { const v = libre ? SIN_LIMITE : numeroOPorDefecto(globalAllowedEditPastDays, 2); setProjectSpecificEditDays((prev) => ({ ...prev, [project._id]: v })); handleSaveProjectEditDays(project, v); }} title="Se puede modificar una novedad de cualquier fecha" />
                                     <input
                                       type="number"
                                       min="1"
-                                      max="30"
-                                      value={projectSpecificEditDays[project._id] ?? effectiveEditDays}
+                                      max={MAX_DIAS} disabled={esSinLimite(projectSpecificEditDays[project._id] ?? effectiveEditDays)}
+                                      value={esSinLimite(projectSpecificEditDays[project._id] ?? effectiveEditDays) ? '' : (projectSpecificEditDays[project._id] ?? effectiveEditDays)}
                                       onChange={(e) => {
-                                        const val = Math.max(1, parseInt(e.target.value) || 1);
+                                        const val = Math.min(MAX_DIAS, Math.max(1, parseInt(e.target.value) || 1));
                                         setProjectSpecificEditDays((prev) => ({ ...prev, [project._id]: val }));
                                       }}
                                       onBlur={() => handleSaveProjectEditDays(project, projectSpecificEditDays[project._id] ?? effectiveEditDays)}

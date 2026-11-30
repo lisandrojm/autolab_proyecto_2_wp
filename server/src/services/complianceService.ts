@@ -6,7 +6,7 @@ import { User } from "../models/User.js";
 import { Holiday } from "../models/Holiday.js";
 import { Request } from "../models/Request.js";
 import { ActivityLogGeneralConfig } from "../models/ActivityLogGeneralConfig.js";
-import { expandExpectedDates, eachDateStr, holidayToDateStr, todayStr, computeOpenWindow, ScheduleType } from "../utils/scheduleDates.js";
+import { expandExpectedDates, eachDateStr, holidayToDateStr, todayStr, computeOpenWindow, ScheduleType, type VentanaDeCarga } from "../utils/scheduleDates.js";
 
 export interface ComplianceParams {
   from: string;
@@ -139,7 +139,7 @@ export async function computeCompliance(tenantId: Types.ObjectId, params: Compli
   }
   const groups = new Map<string, Group>();
   // Ventana de carga abierta por proyecto (según "Días Permitidos": global u override del proyecto).
-  const openWindowByProject = new Map<string, Set<string>>();
+  const openWindowByProject = new Map<string, VentanaDeCarga>();
 
   for (const p of projects as any[]) {
     const schedule = p.activityLogConfig?.schedule || {};
@@ -249,7 +249,7 @@ export async function computeCompliance(tenantId: Types.ObjectId, params: Compli
     const submittedLookup = new Set(submittedDates);
     const missingDates = g.expected.filter((d) => !submittedLookup.has(d));
     // Faltantes que todavía se pueden cargar (dentro de la ventana del proyecto).
-    const openWindow = openWindowByProject.get(g.projectId) || new Set<string>();
+    const openWindow: VentanaDeCarga = openWindowByProject.get(g.projectId) || { ilimitada: false, has: () => false };
     const pendingDates = missingDates.filter((d) => openWindow.has(d));
     const pendingLookup = new Set(pendingDates);
 

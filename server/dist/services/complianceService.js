@@ -143,7 +143,7 @@ export async function computeCompliance(tenantId, params) {
         const submittedLookup = new Set(submittedDates);
         const missingDates = g.expected.filter((d) => !submittedLookup.has(d));
         // Faltantes que todavía se pueden cargar (dentro de la ventana del proyecto).
-        const openWindow = openWindowByProject.get(g.projectId) || new Set();
+        const openWindow = openWindowByProject.get(g.projectId) || { ilimitada: false, has: () => false };
         const pendingDates = missingDates.filter((d) => openWindow.has(d));
         const pendingLookup = new Set(pendingDates);
         if (!coordMap.has(g.userId)) {

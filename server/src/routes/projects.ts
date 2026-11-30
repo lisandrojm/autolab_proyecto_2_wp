@@ -145,6 +145,7 @@ import { registrarAltaDeContrato } from "../services/altaTempranaService.js";
 import { arrancarDescargaConstancias, descargaConstanciasDe, pendientesDeConstancia } from "../services/arca/constanciasAltas.js";
 import { numeroALetras } from "../utils/numeroALetras.js";
 import { cambiosAlAprobar, solicitudSegunElContrato } from "../services/revisionDeSolicitud.js";
+import { validarDias } from "../compartido/diasPermitidos.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -366,7 +367,9 @@ const createProjectSchema = z.object({
       useGlobalConfig: z.boolean(),
       enableFastEntry: z.boolean().optional(),
       allowsAdditionalStaff: z.boolean().optional(),
-      allowedPastDays: z.number().optional(),
+      // Ventanas de carga y de edición: «Libre» (-1) o un entero de 1 a 365 (`compartido/diasPermitidos.ts`).
+      allowedPastDays: z.number().refine((v) => validarDias(v) === null, { message: "allowedPastDays: Libre (-1) o un entero entre 1 y 365" }).optional(),
+      allowedEditPastDays: z.number().refine((v) => validarDias(v) === null, { message: "allowedEditPastDays: Libre (-1) o un entero entre 1 y 365" }).optional(),
       schedule: z
         .object({
           type: z.enum(["daily", "workdays", "custom"]),

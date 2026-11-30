@@ -1,10 +1,10 @@
 import axiosClient from "./axiosConfig";
 
-/** La configuración global de Novedades: las dos ventanas, en días hacia atrás. */
+/** La configuración global de Novedades: las dos ventanas, en días hacia atrás. `-1` = Libre (sin límite), ver `@compartido/diasPermitidos`. */
 export interface ConfiguracionGeneralNovedades {
-  /** Hasta cuántos días atrás se puede CARGAR una novedad. */
+  /** Hasta cuántos días atrás se puede CARGAR una novedad (-1 = cualquier fecha). */
   allowedPastDays: number;
-  /** Hasta cuántos días atrás se puede EDITAR una ya cargada. */
+  /** Hasta cuántos días atrás se puede EDITAR una ya cargada (-1 = cualquier fecha). */
   allowedEditPastDays: number;
 }
 
