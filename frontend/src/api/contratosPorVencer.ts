@@ -1,5 +1,6 @@
 import axios from "./axiosConfig";
 import { NuevaCalificacion } from "./calificaciones";
+import type { SugerenciaConContexto } from "./escaleraContratacion";
 
 /**
  * Un contrato vigente que termina en los próximos 7 días, para decidir si se renueva o se deja vencer.
@@ -39,8 +40,19 @@ export interface ContratoPorVencer {
   motivo: "supervisa" | "coordina";
   /** Ya se había pedido la renovación y la rechazaron o cancelaron: vuelve a estar sin resolver. */
   renovacionRechazada: boolean;
-  /** Los datos del contrato con la forma de una solicitud: con esto se abre el formulario ya completo. */
-  plantilla: { firstName: string; lastName: string; hireDate?: string; metadata: Record<string, any> };
+  /** Dura más de un mes y el preaviso largo está prendido (se avisa 60 días antes). Falta en un server viejo. */
+  largo?: boolean;
+  /** Rojo: 30 días o menos los largos, 2 o menos el resto. Falta en un server viejo. */
+  urgente?: boolean;
+  /** Suma al número del inicio. */
+  cuentaEnElInicio?: boolean;
+  /** Lo que sugiere la escalera de contratación (`null`: apagada o el tipo no entra). */
+  sugerencia?: SugerenciaConContexto | null;
+  /**
+   * Los datos del contrato con la forma de una solicitud: con esto se abre el formulario ya completo. Con la escalera
+   * prendida, el tipo y la fecha de fin vienen sugeridos, y `sugerencia` (afuera de `metadata`) explica por qué.
+   */
+  plantilla: { firstName: string; lastName: string; hireDate?: string; metadata: Record<string, any>; sugerencia?: SugerenciaConContexto | null };
 }
 
 /** Los días de anticipación que se pueden elegir en el filtro. El primero es el de siempre. */

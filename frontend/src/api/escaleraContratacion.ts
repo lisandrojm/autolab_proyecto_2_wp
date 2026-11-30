@@ -22,6 +22,9 @@ export interface SugerenciaConContexto extends SugerenciaEscalera {
   antiguedad: { dias: number; fuente: "arca" | "weprodu" | null; arca: number | null; weprodu: number | null; difieren: boolean; empresa: string; meses: number | null };
   ultimoPlazoMeses: number | null;
   textoAntiguedad: string;
+  /** Los nombres del tipo sugerido y de la alternativa. */
+  tipoNombre: string;
+  alternativaNombre: string;
 }
 
 export interface AntiguedadEnLaFicha {

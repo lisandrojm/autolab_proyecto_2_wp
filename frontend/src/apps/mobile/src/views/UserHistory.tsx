@@ -20,6 +20,7 @@ import { User, usersAPI } from "../../../../api/users";
 import SectionHeader from "../components/SectionHeader";
 import MenuDeTarjetas from "../components/MenuDeTarjetas";
 import { contratosPorVencerAPI, ContratoPorVencer, DIAS_DE_AVISO_OPCIONES } from "../../../../api/contratosPorVencer";
+import { SugerenciaEscalera } from "../../../../components/contratos/SugerenciaEscalera";
 import { sweetAlert } from "../utils/sweetAlert";
 import AvisoNovedades from "../components/AvisoNovedades";
 import { useNovedades } from "../hooks/useNovedades";
@@ -373,7 +374,8 @@ export default function UserHistory({ onNavigate, pestanaInicial }: UserHistoryP
         {barraDeFiltros}
         {porVencerEnPantalla.map((c, posicion) => {
           const clave = claveDe(c);
-          const urgente = c.diasRestantes <= 2;
+          // El server lo decide (con el preaviso largo, los de más de un mes son urgentes desde los 30 días); un server viejo no lo manda.
+          const urgente = c.urgente ?? c.diasRestantes <= 2;
           return (
             <div key={claveDeReact(c, posicion)} className="bg-white border dark:border-slate-700 dark:bg-slate-900/70 rounded-xl p-4 shadow-sm">
               <div className="flex items-start justify-between gap-2">
@@ -406,6 +408,8 @@ export default function UserHistory({ onNavigate, pestanaInicial }: UserHistoryP
               </div>
 
               {c.renovacionRechazada && <p className="mt-2 text-[11px] font-medium text-red-600 dark:text-red-400">Ya se pidió la renovación y la rechazaron o cancelaron.</p>}
+              {/* La escalera de contratación (29/11/2026): qué plazo conviene para la renovación y por qué; en rojo, el umbral de 24 meses. */}
+              {c.sugerencia && <SugerenciaEscalera s={c.sugerencia} className="mt-3" />}
 
               <div className="grid grid-cols-2 gap-2 mt-3">
                 <button type="button" onClick={() => dejarVencer(c)} disabled={procesando === clave} className="rounded-lg border border-slate-200 dark:border-slate-700 py-2 text-xs font-bold text-slate-600 dark:text-slate-300 active:bg-slate-50 dark:active:bg-slate-800 disabled:opacity-50">

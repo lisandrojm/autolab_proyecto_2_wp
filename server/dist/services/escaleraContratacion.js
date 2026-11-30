@@ -149,6 +149,8 @@ export async function sugerenciasEscalera(tenantId, pedidos, hoy = hoyArgentina(
             antiguedad: { dias: 0, fuente: null, arca: null, weprodu: null, difieren: false, empresa: empresa?.nombre || "", meses: null },
             ultimoPlazoMeses: null,
             textoAntiguedad: motivo,
+            tipoNombre: "",
+            alternativaNombre: "",
         });
         // Sin CUIL no se sabe si estuvo antes (decisión del usuario, 29/11/2026): no se la trata como nueva.
         if (cuil.length !== 11) {
@@ -193,7 +195,8 @@ export async function sugerenciasEscalera(tenantId, pedidos, hoy = hoyArgentina(
             : `Sin antigüedad con ${empresa.nombre} (ni en ARCA ni en WeProdu).`;
         if (antiguedad.difieren)
             s.alertas.push({ codigo: "fuentes_difieren", texto: `ARCA y WeProdu difieren en más de 30 días (ARCA ${antiguedad.arca} días, WeProdu ${antiguedad.weprodu}): se usó la mayor.` });
-        out.set(p.clave, { ...s, antiguedad: { ...antiguedad, empresa: empresa.nombre, meses: antiguedad.fuente ? meses : 0 }, ultimoPlazoMeses, textoAntiguedad });
+        const nombre = (id) => (id ? String(tipoPorId.get(id)?.name || "") : "");
+        out.set(p.clave, { ...s, antiguedad: { ...antiguedad, empresa: empresa.nombre, meses: antiguedad.fuente ? meses : 0 }, ultimoPlazoMeses, textoAntiguedad, tipoNombre: nombre(s.tipoId), alternativaNombre: nombre(s.alternativa?.tipoId) });
     }
     return out;
 }

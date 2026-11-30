@@ -41,6 +41,8 @@ import { infoAPI, InfoItem } from "../../../../api/info";
 import { activityLogTypesAPI, RequestConfig } from "../../../../api/requestConfig";
 import { fuzzyMatch } from "../../../../utils/searchHelpers";
 import { estadosImpositivos, estadoImpositivoPorTipo, esTipoImpositivo, TipoImpositivo, tipoImpositivoDeContrato } from "../../../../utils/tramiteImpositivo";
+import { escaleraContratacionAPI, type SugerenciaConContexto } from "../../../../api/escaleraContratacion";
+import { SugerenciaEscalera } from "../../../../components/contratos/SugerenciaEscalera";
 import { claveOrdenTurno, textoDeDias } from "../../../../utils/jerarquiaTurnos";
 import { SelectorHora } from "../../../../components/contratacion/SelectorHora";
 import { ImportesDelContrato } from "../../../../components/contratacion/ImportesDelContrato";
@@ -1951,6 +1953,34 @@ export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ is
     termina (una jornada, un plazo fijo que vence mañana) sólo avisa, y al cargar las fechas se vuelve a
     mirar con ellas (ver `reglaDelAlta`). Con la empresa del contrato: una jornada con OTRA empresa no frena.
   */
+  /*
+    LA ESCALERA DE CONTRATACIÓN (29/11/2026). En una RENOVACIÓN la sugerencia ya viene del server con el formulario
+    precargado (tipo y fecha de fin): sólo se muestra por qué. En un ALTA se pide con la persona, la empresa, el tipo
+    y el inicio elegidos, y se ofrece «Usar sugerencia»: nunca se aplica sola. `null` = apagada o el tipo no entra.
+  */
+  const sugerenciaDeLaRenovacion: SugerenciaConContexto | null = !editingUser ? renovacion?.plantilla?.sugerencia ?? null : null;
+  const [sugerenciaDelAlta, setSugerenciaDelAlta] = useState<SugerenciaConContexto | null>(null);
+  const personaDelAlta = String(selectedUser?._id || (editingUser?.metadata as any)?.solicitudUserId || "");
+  useEffect(() => {
+    if (!isOpen || sugerenciaDeLaRenovacion || !personaDelAlta || !formData.contratoId || !formData.empresaContratoId || !/^\d{4}-\d{2}-\d{2}$/.test(formData.startDate || "")) {
+      setSugerenciaDelAlta(null);
+      return;
+    }
+    let vigente = true;
+    // Un respiro: el inicio se cambia tocando el calendario y no hace falta un pedido por cada toque.
+    const t = setTimeout(() => {
+      escaleraContratacionAPI
+        .sugerencia({ userId: personaDelAlta, empresaId: formData.empresaContratoId, contratoId: formData.contratoId, inicio: formData.startDate, projectId: formData.projectIds[0] || undefined })
+        .then((s) => vigente && setSugerenciaDelAlta(s))
+        .catch(() => vigente && setSugerenciaDelAlta(null));
+    }, 400);
+    return () => {
+      vigente = false;
+      clearTimeout(t);
+    };
+  }, [isOpen, sugerenciaDeLaRenovacion, personaDelAlta, formData.contratoId, formData.empresaContratoId, formData.startDate, formData.projectIds]);
+  const usarSugerencia = (s: SugerenciaConContexto) => setFormData((p) => ({ ...p, contratoId: s.tipoId || p.contratoId, dueDate: s.fin || "" }));
+
   const hayFechasParaContrato = !!(diasMarcados?.length || formData.startDate);
   const altaEnFechas = useAltaEnFechas({
     activo: isOpen,
@@ -2814,6 +2844,8 @@ export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ is
           )}
           {/* Se dice apenas pasa, no al enviar: con el fin antes del inicio no hay jornadas que calcular. */}
           {erroresJornadas.fechas && <p className="text-[11px] font-medium text-red-600 dark:text-red-400">{erroresJornadas.fechas}</p>}
+          {sugerenciaDeLaRenovacion && <SugerenciaEscalera s={sugerenciaDeLaRenovacion} precargada />}
+          {!sugerenciaDeLaRenovacion && sugerenciaDelAlta && <SugerenciaEscalera s={sugerenciaDelAlta} onUsar={() => usarSugerencia(sugerenciaDelAlta)} />}
         </div>
 
         {/*

@@ -119,6 +119,9 @@ export interface SugerenciaConContexto extends SugerenciaEscalera {
   ultimoPlazoMeses: number | null;
   /** Para mostrar: «Antigüedad con 2030 S.R.L.: 11,6 meses según ARCA (WeProdu: 10,2)». */
   textoAntiguedad: string;
+  /** Los nombres del tipo sugerido y de la alternativa, para mostrar sin otro pedido. */
+  tipoNombre: string;
+  alternativaNombre: string;
 }
 
 const dig = (v: unknown) => String(v ?? "").replace(/\D/g, "");
@@ -200,6 +203,8 @@ export async function sugerenciasEscalera(tenantId: Types.ObjectId | string, ped
       antiguedad: { dias: 0, fuente: null, arca: null, weprodu: null, difieren: false, empresa: empresa?.nombre || "", meses: null },
       ultimoPlazoMeses: null,
       textoAntiguedad: motivo,
+      tipoNombre: "",
+      alternativaNombre: "",
     });
     // Sin CUIL no se sabe si estuvo antes (decisión del usuario, 29/11/2026): no se la trata como nueva.
     if (cuil.length !== 11) {
@@ -247,7 +252,8 @@ export async function sugerenciasEscalera(tenantId: Types.ObjectId | string, ped
       ? `Antigüedad con ${empresa.nombre}: ${coma(meses)} meses según ${nombreFuente(antiguedad.fuente)}${otra !== null ? ` (${antiguedad.fuente === "arca" ? "WeProdu" : "ARCA"}: ${coma(otra / DIAS_POR_MES)})` : ""}.`
       : `Sin antigüedad con ${empresa.nombre} (ni en ARCA ni en WeProdu).`;
     if (antiguedad.difieren) s.alertas.push({ codigo: "fuentes_difieren", texto: `ARCA y WeProdu difieren en más de 30 días (ARCA ${antiguedad.arca} días, WeProdu ${antiguedad.weprodu}): se usó la mayor.` });
-    out.set(p.clave, { ...s, antiguedad: { ...antiguedad, empresa: empresa.nombre, meses: antiguedad.fuente ? meses : 0 }, ultimoPlazoMeses, textoAntiguedad });
+    const nombre = (id: string | null | undefined) => (id ? String(tipoPorId.get(id)?.name || "") : "");
+    out.set(p.clave, { ...s, antiguedad: { ...antiguedad, empresa: empresa.nombre, meses: antiguedad.fuente ? meses : 0 }, ultimoPlazoMeses, textoAntiguedad, tipoNombre: nombre(s.tipoId), alternativaNombre: nombre(s.alternativa?.tipoId) });
   }
   return out;
 }

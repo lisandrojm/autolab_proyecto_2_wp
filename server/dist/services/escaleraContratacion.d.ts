@@ -52,6 +52,9 @@ export interface SugerenciaConContexto extends SugerenciaEscalera {
     ultimoPlazoMeses: number | null;
     /** Para mostrar: «Antigüedad con 2030 S.R.L.: 11,6 meses según ARCA (WeProdu: 10,2)». */
     textoAntiguedad: string;
+    /** Los nombres del tipo sugerido y de la alternativa, para mostrar sin otro pedido. */
+    tipoNombre: string;
+    alternativaNombre: string;
 }
 /**
  * LAS SUGERENCIAS DE UN BLOQUE DE CONTRATOS. `null` para cada uno que no entra (escalera apagada, o el tipo no es
