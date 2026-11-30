@@ -31,7 +31,7 @@ const rol = (req: Req) => (req.user as any)?.primaryRole || null;
 
 router.get("/", manejar(async (req) => listarPruebasPorVencer(tid(req), yo(req), rol(req))));
 // Sólo el número: la tarjeta «Pruebas por vencer» del inicio (urgentes + tareas de baja abiertas si es Admin).
-router.get("/count", manejar(async (req) => ({ count: await contarPruebasPorVencer(tid(req), yo(req), rol(req)) })));
+router.get("/count", manejar(async (req) => contarPruebasPorVencer(tid(req), yo(req), rol(req))));
 // «Sigue» o «No sigue» (con comentario). Body: userProjectId, indiceContrato, decision, comentario.
 router.post("/decidir", manejar(async (req) => decidirPrueba(tid(req), yo(req), rol(req), req.body)));
 // La tarea de baja, hecha (sólo Admin; el primero la cierra para todos).

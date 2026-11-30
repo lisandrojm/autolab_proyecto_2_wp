@@ -40,11 +40,6 @@ export interface ContratoPorVencer {
   motivo: "supervisa" | "coordina";
   /** Ya se había pedido la renovación y la rechazaron o cancelaron: vuelve a estar sin resolver. */
   renovacionRechazada: boolean;
-  /**
-   * «vencimiento»: un plazo que termina (renovar o dejar vencer). «prueba»: termina el período de prueba de un contrato
-   * «a prueba» (`fechaBaja` es su último día; el contrato no tiene baja). Falta en un server viejo = vencimiento.
-   */
-  tipoAviso?: "vencimiento" | "prueba";
   /** Dura más de un mes y el preaviso largo está prendido (se avisa 60 días antes). Falta en un server viejo. */
   largo?: boolean;
   /** Rojo: 30 días o menos los largos, 2 o menos el resto. Falta en un server viejo. */
@@ -93,11 +88,6 @@ export const contratosPorVencerAPI = {
   /** No se renueva: sale de la lista y el contrato termina en su fecha. Se decide calificando a la persona. */
   async dejarVencer(c: ContratoPorVencer, calificacion: NuevaCalificacion): Promise<void> {
     await axios.post(`/contratos-por-vencer/dejar-vencer`, { userProjectId: c.userProjectId, fechaBajaContrato: c.fechaBaja, indiceContrato: c.indice, ...calificacion });
-  },
-
-  /** Termina la prueba › «Sigue»: no cambia nada en el contrato, sólo lo saca de la lista. */
-  async seguirPrueba(c: ContratoPorVencer): Promise<void> {
-    await axios.post(`/contratos-por-vencer/seguir-prueba`, { userProjectId: c.userProjectId, fechaBajaContrato: c.fechaBaja, indiceContrato: c.indice });
   },
 
   /** La calificación al renovar: va antes de abrir el formulario de la renovación. */

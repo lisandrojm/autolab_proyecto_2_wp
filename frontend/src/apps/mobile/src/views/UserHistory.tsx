@@ -275,33 +275,6 @@ export default function UserHistory({ onNavigate, pestanaInicial }: UserHistoryP
     }
   };
 
-  /*
-    TERMINA LA PRUEBA (29/11/2026): un contrato «a prueba» cuyo período de prueba termina. «Sigue» no cambia nada
-    —pasa a tiempo indeterminado solo— y lo saca de la lista. La baja no se carga desde el teléfono: se lleva a
-    Gestionar Equipo del proyecto, donde se pone la fecha de baja del contrato (después va por Bajas ARCA).
-  */
-  const seguirPrueba = async (c: ContratoPorVencer) => {
-    setProcesando(claveDe(c));
-    try {
-      await contratosPorVencerAPI.seguirPrueba(c);
-      setPorVencer((prev) => (prev || []).filter((x) => claveDe(x) !== claveDe(c)));
-      sweetAlert.success("Listo", "Sigue por tiempo indeterminado.");
-    } catch (e: any) {
-      sweetAlert.error("Error", e?.response?.data?.error || "No se pudo guardar.");
-    } finally {
-      setProcesando(null);
-    }
-  };
-  const irALaBaja = async (c: ContratoPorVencer) => {
-    const r = await sweetAlert.confirm(
-      "Dar de baja",
-      `La baja de ${c.nombre} se carga en Gestionar Equipo de ${c.proyectoNombre || "su proyecto"}: en su contrato, la fecha de baja (antes del ${fechaCorta(c.fechaBaja)} sigue en período de prueba). ¿Abrirlo?`,
-      "Abrir Gestionar Equipo",
-      "Cancelar",
-    );
-    if (r.isConfirmed) window.location.assign(`/projects/${c.projectId}/team`);
-  };
-
   /** Un botón de opción de los modales de filtro (Historial y Vencimientos usan el mismo). */
   const claseChip = (activo: boolean) => `inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 text-sm transition-colors ${activo ? "border-blue-600 bg-blue-600 text-white" : "border-slate-300 text-slate-700 dark:border-slate-600 dark:text-slate-200"}`;
   /** Una etiqueta de filtro puesto, con su ✕ para sacarlo. */
@@ -410,9 +383,7 @@ export default function UserHistory({ onNavigate, pestanaInicial }: UserHistoryP
                   <h4 className="font-bold text-slate-900 dark:text-slate-100 truncate">{c.nombre}</h4>
                   <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">{c.clienteNombre ? `${c.clienteNombre} | ${c.proyectoNombre}` : c.proyectoNombre}</p>
                 </div>
-                <span className={`shrink-0 px-2 py-0.5 rounded text-[10px] font-bold uppercase whitespace-nowrap ${urgente ? "bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400" : "bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400"}`}>
-                  {c.tipoAviso === "prueba" ? `Termina la prueba · ${c.diasRestantes === 0 ? "hoy" : c.diasRestantes === 1 ? "mañana" : `en ${c.diasRestantes} días`}` : textoVence(c.diasRestantes)}
-                </span>
+                <span className={`shrink-0 px-2 py-0.5 rounded text-[10px] font-bold uppercase whitespace-nowrap ${urgente ? "bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400" : "bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400"}`}>{textoVence(c.diasRestantes)}</span>
               </div>
 
               <div className="grid grid-cols-2 gap-2 mt-3 pt-2 border-t border-slate-100 dark:border-slate-800 text-[11px] text-slate-500 dark:text-slate-400">
@@ -430,7 +401,9 @@ export default function UserHistory({ onNavigate, pestanaInicial }: UserHistoryP
                 </div>
                 <div className="flex items-center gap-1.5 min-w-0">
                   <FontAwesomeIcon icon={faCalendarAlt} className="w-3 h-3 opacity-70 text-primary" />
-                  <span className="truncate">{c.tipoAviso === "prueba" ? `Alta ${fechaCorta(c.fechaAlta)} · prueba hasta el ${fechaCorta(c.fechaBaja)}` : `${fechaCorta(c.fechaAlta)} → ${fechaCorta(c.fechaBaja)}`}</span>
+                  <span className="truncate">
+                    {fechaCorta(c.fechaAlta)} → {fechaCorta(c.fechaBaja)}
+                  </span>
                 </div>
               </div>
 
@@ -438,16 +411,6 @@ export default function UserHistory({ onNavigate, pestanaInicial }: UserHistoryP
               {/* La escalera de contratación (29/11/2026): qué plazo conviene para la renovación y por qué; en rojo, el umbral de 24 meses. */}
               {c.sugerencia && <SugerenciaEscalera s={c.sugerencia} className="mt-3" />}
 
-              {c.tipoAviso === "prueba" ? (
-                <div className="grid grid-cols-2 gap-2 mt-3">
-                  <button type="button" onClick={() => void irALaBaja(c)} disabled={procesando === clave} className="rounded-lg border border-slate-200 dark:border-slate-700 py-2 text-xs font-bold text-slate-600 dark:text-slate-300 active:bg-slate-50 dark:active:bg-slate-800 disabled:opacity-50">
-                    Dar de baja
-                  </button>
-                  <button type="button" onClick={() => void seguirPrueba(c)} disabled={procesando === clave} className="rounded-lg bg-emerald-600 py-2 text-xs font-bold text-white active:bg-emerald-700 disabled:opacity-50">
-                    {procesando === clave ? "Guardando..." : "Sigue"}
-                  </button>
-                </div>
-              ) : (
               <div className="grid grid-cols-2 gap-2 mt-3">
                 <button type="button" onClick={() => dejarVencer(c)} disabled={procesando === clave} className="rounded-lg border border-slate-200 dark:border-slate-700 py-2 text-xs font-bold text-slate-600 dark:text-slate-300 active:bg-slate-50 dark:active:bg-slate-800 disabled:opacity-50">
                   {procesando === clave ? "Guardando..." : "Dejar vencer"}
@@ -456,7 +419,6 @@ export default function UserHistory({ onNavigate, pestanaInicial }: UserHistoryP
                   Renovar
                 </button>
               </div>
-              )}
             </div>
           );
         })}

@@ -62,8 +62,14 @@ export declare function esAdminDelTenant(tenantId: Types.ObjectId, userId: strin
 export declare function detectorDePruebaEnCurso(tenantId: Types.ObjectId | string, hoy?: string): Promise<((c: any) => boolean) | null>;
 export declare const olvidarPruebasPorVencer: () => void;
 export declare function listarPruebasPorVencer(tenantId: Types.ObjectId, userId: string, primaryRole?: string | null, hoy?: string, sinCache?: boolean): Promise<ListaDePruebas>;
-/** El número de la tarjeta del inicio: las urgentes que ve, y si es Admin, las tareas de baja abiertas. */
-export declare function contarPruebasPorVencer(tenantId: Types.ObjectId, userId: string, primaryRole?: string | null): Promise<number>;
+/**
+ * La tarjeta del inicio: el número (las urgentes que ve y, si es Admin, las tareas de baja abiertas) y si se muestra
+ * (módulo prendido, y algo que ver o ser Admin: un supervisor sin pruebas no tiene por qué ver una tarjeta vacía).
+ */
+export declare function contarPruebasPorVencer(tenantId: Types.ObjectId, userId: string, primaryRole?: string | null): Promise<{
+    count: number;
+    visible: boolean;
+}>;
 /**
  * «SIGUE» O «NO SIGUE». El permiso ES la lista: sólo se decide sobre una prueba que hoy le aparece a quien decide (por
  * vencer o superada sin evaluación). «No sigue» abre la tarea de baja y les avisa a los Admin.

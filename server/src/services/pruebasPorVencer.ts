@@ -273,10 +273,14 @@ async function tareasDeBaja(tenantId: Types.ObjectId, hoy: string): Promise<Tare
     .sort((a, b) => (a.estado === b.estado ? a.limite.localeCompare(b.limite) : a.estado === "abierta" ? -1 : 1));
 }
 
-/** El número de la tarjeta del inicio: las urgentes que ve, y si es Admin, las tareas de baja abiertas. */
-export async function contarPruebasPorVencer(tenantId: Types.ObjectId, userId: string, primaryRole?: string | null): Promise<number> {
+/**
+ * La tarjeta del inicio: el número (las urgentes que ve y, si es Admin, las tareas de baja abiertas) y si se muestra
+ * (módulo prendido, y algo que ver o ser Admin: un supervisor sin pruebas no tiene por qué ver una tarjeta vacía).
+ */
+export async function contarPruebasPorVencer(tenantId: Types.ObjectId, userId: string, primaryRole?: string | null): Promise<{ count: number; visible: boolean }> {
   const l = await listarPruebasPorVencer(tenantId, userId, primaryRole);
-  return l.porVencer.filter((p) => p.estado === "urgente").length + l.tareas.filter((t) => t.estado === "abierta").length;
+  const count = l.porVencer.filter((p) => p.estado === "urgente").length + l.tareas.filter((t) => t.estado === "abierta").length;
+  return { count, visible: l.activo && (l.esAdmin || l.porVencer.length + l.sinEvaluacion.length + l.tareas.length > 0) };
 }
 
 /* ─── Decidir y cerrar ─── */
