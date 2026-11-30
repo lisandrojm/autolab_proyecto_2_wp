@@ -1,8 +1,15 @@
 import { Types } from "mongoose";
+import { type SugerenciaConContexto } from "./escaleraContratacion.js";
 /** Con cuánta anticipación aparece un contrato, si no se pide otra cosa: una semana antes de su baja. */
 export declare const DIAS_DE_AVISO = 7;
 /** Hasta dónde se puede estirar la ventana desde el filtro del móvil. */
 export declare const DIAS_DE_AVISO_MAX = 60;
+/** Más que esto (en días, alta y baja incluidas) es un contrato «largo». */
+export declare const DURACION_LARGA_DIAS = 31;
+export declare const PREAVISO_LARGO_DIAS = 60;
+export declare const URGENTE_LARGO_DIAS = 30;
+/** Urgente para los demás (el rojo de siempre en el móvil). */
+export declare const URGENTE_CORTO_DIAS = 2;
 export interface ContratoPorVencer {
     userProjectId: string;
     /**
@@ -32,10 +39,23 @@ export interface ContratoPorVencer {
     diasRestantes: number;
     motivo: "supervisa" | "coordina";
     renovacionRechazada: boolean;
+    /** Dura más de un mes y el preaviso largo está prendido: se avisa 60 días antes. */
+    largo: boolean;
+    /** Rojo en la lista: 30 días o menos para los largos, 2 o menos para el resto. */
+    urgente: boolean;
+    /** Suma al número de la tarjeta Contratación del inicio (ver arriba). */
+    cuentaEnElInicio: boolean;
+    /** Lo que sugiere la escalera de contratación para la renovación (`null`: apagada o el tipo no entra). */
+    sugerencia: SugerenciaConContexto | null;
+    /**
+     * Los datos del contrato con la forma de una solicitud. Con la escalera prendida, el tipo y la fecha de fin son los
+     * sugeridos; `sugerencia` va afuera de `metadata` para que no se guarde con la solicitud.
+     */
     plantilla: {
         firstName: string;
         lastName: string;
         metadata: Record<string, any>;
+        sugerencia?: SugerenciaConContexto | null;
     };
 }
 /**

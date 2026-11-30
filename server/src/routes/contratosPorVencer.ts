@@ -49,8 +49,9 @@ router.get("/", requireTenant, authenticateToken, async (req: AuthenticatedReque
 // Sólo el número: es el aviso de la tarjeta Contratación del inicio.
 router.get("/count", requireTenant, authenticateToken, async (req: AuthenticatedRequest & TenantRequest, res) => {
   try {
+    // Sólo lo urgente: con el preaviso largo, lo que recién entra a la ventana de 60 días no suma (ver el servicio).
     const contratos = await listarContratosPorVencer(req.tenantObjectId!, req.user!.userId);
-    res.json({ count: contratos.length });
+    res.json({ count: contratos.filter((c) => c.cuentaEnElInicio).length });
   } catch (error) {
     console.error("Contratos por vencer (count) error:", error);
     res.status(500).json({ error: "No se pudieron contar los contratos por vencer." });

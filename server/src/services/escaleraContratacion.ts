@@ -105,6 +105,8 @@ export interface PedidoDeSugerencia {
   empresaId?: string | null;
   /** El tipo de contrato del catálogo (`contratos._id`). */
   tipoId?: string | null;
+  /** O el contrato tal como está guardado: el tipo se resuelve con `tipoDelCatalogo` (los de FRAME no tienen `contrato_id`). */
+  contrato?: { contrato_id?: unknown; nombre_contrato?: string | null; tipo_contrato_id?: unknown } | null;
   /** "YYYY-MM-DD": inicio del contrato nuevo. */
   inicio: string;
   projectId?: string | null;
@@ -168,6 +170,7 @@ export async function sugerenciasEscalera(tenantId: Types.ObjectId | string, ped
   const tipoPorId = new Map(catalogo.map((t) => [String(t._id), t]));
   const catalogoPlano = catalogo.map((t) => ({ _id: String(t._id), name: String(t.name || "") }));
   const entra = (tipoId: string | null | undefined) => !!tipoId && entraEnLaEscalera(tipoPorId.get(tipoId)?.data, tramiteDe({ contrato_id: tipoId } as any));
+  for (const p of pedidos) if (!p.tipoId && p.contrato) p.tipoId = tipoDelCatalogo(p.contrato, catalogoPlano, plantillas);
   const enAlcance = pedidos.filter((p) => entra(p.tipoId) && /^\d{4}-\d{2}-\d{2}$/.test(p.inicio));
   if (enAlcance.length === 0) return out;
 

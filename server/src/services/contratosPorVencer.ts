@@ -9,11 +9,28 @@ import { RoleFrame } from "../models/RoleFrame.js";
 import { RenovacionContrato } from "../models/RenovacionContrato.js";
 import { alcanceDeResponsable } from "../utils/visibilidadResponsable.js";
 import { fechaISO, hoyArgentina } from "../utils/contratoVigencia.js";
+import { leerConfigEscalera, sugerenciasEscalera, type SugerenciaConContexto } from "./escaleraContratacion.js";
 
 /** Con cuánta anticipación aparece un contrato, si no se pide otra cosa: una semana antes de su baja. */
 export const DIAS_DE_AVISO = 7;
 /** Hasta dónde se puede estirar la ventana desde el filtro del móvil. */
 export const DIAS_DE_AVISO_MAX = 60;
+
+/*
+  PREAVISO LARGO (29/11/2026, pedido del usuario; interruptor propio en Configuración → Contratos → Escalera,
+  `preavisoActivo`, apagado por defecto). Un plazo fijo de más de un mes no se decide en una semana: aparece 60 días
+  antes y es urgente desde los 30. Los demás siguen como siempre (7 días antes, urgentes desde los 2), y los de un
+  día siguen afuera (la regla de `DIAS_DE_AVISO` de abajo no cambia).
+
+  EL NÚMERO DEL INICIO cuenta sólo lo urgente: los largos con 30 días o menos, el resto con 7 o menos. Los que recién
+  entran a la ventana de 60 se ven en la lista pero no suman (`cuentaEnElInicio`).
+*/
+/** Más que esto (en días, alta y baja incluidas) es un contrato «largo». */
+export const DURACION_LARGA_DIAS = 31;
+export const PREAVISO_LARGO_DIAS = 60;
+export const URGENTE_LARGO_DIAS = 30;
+/** Urgente para los demás (el rojo de siempre en el móvil). */
+export const URGENTE_CORTO_DIAS = 2;
 
 /*
   CONTRATOS POR VENCER: QUÉ ENTRA Y QUIÉN LO VE.
@@ -72,7 +89,19 @@ export interface ContratoPorVencer {
   diasRestantes: number;
   motivo: "supervisa" | "coordina";
   renovacionRechazada: boolean;
-  plantilla: { firstName: string; lastName: string; metadata: Record<string, any> };
+  /** Dura más de un mes y el preaviso largo está prendido: se avisa 60 días antes. */
+  largo: boolean;
+  /** Rojo en la lista: 30 días o menos para los largos, 2 o menos para el resto. */
+  urgente: boolean;
+  /** Suma al número de la tarjeta Contratación del inicio (ver arriba). */
+  cuentaEnElInicio: boolean;
+  /** Lo que sugiere la escalera de contratación para la renovación (`null`: apagada o el tipo no entra). */
+  sugerencia: SugerenciaConContexto | null;
+  /**
+   * Los datos del contrato con la forma de una solicitud. Con la escalera prendida, el tipo y la fecha de fin son los
+   * sugeridos; `sugerencia` va afuera de `metadata` para que no se guarde con la solicitud.
+   */
+  plantilla: { firstName: string; lastName: string; metadata: Record<string, any>; sugerencia?: SugerenciaConContexto | null };
 }
 
 // Fechas "YYYY-MM-DD" como días calendario: al mediodía UTC, para que ningún huso corra el día.
@@ -116,7 +145,7 @@ const combosDelMiembro = (fila: any, c: any): { areaId: string; shiftIds: string
   fila ? combosDeContrato({ areaShiftAssignments: fila.areaShiftAssignments || [] }) : combosDeContrato(c);
 
 // Lo que se lee de cada contrato. Los contratos cargan documentación y firmas: traerlos enteros pesa.
-const CAMPOS_CONTRATO = ["fecha_alta_contrato", "fecha_baja_contrato", "nombre_contrato", "nombre_rol_frame", "rol_frame_id", "nombre_area", "nombre_turno", "modalidadId", "nombre_modalidad", "areaId", "shiftId", "areaShiftAssignments", "hora_inicio", "hora_fin", "sueldo_jornada", "dias_por_semana", "dias_semana", "dias_rotativos", "empresaContratoId", "sede_id"];
+const CAMPOS_CONTRATO = ["fecha_alta_contrato", "fecha_baja_contrato", "estadoContrato", "contrato_id", "tipo_contrato_id", "nombre_contrato", "nombre_rol_frame", "rol_frame_id", "nombre_area", "nombre_turno", "modalidadId", "nombre_modalidad", "areaId", "shiftId", "areaShiftAssignments", "hora_inicio", "hora_fin", "sueldo_jornada", "dias_por_semana", "dias_semana", "dias_rotativos", "empresaContratoId", "sede_id"];
 
 /*
   CACHÉ CORTA, POR PERSONA.
@@ -135,22 +164,24 @@ export function olvidarContratosPorVencer(): void {
   cache.clear();
 }
 
-export function listarContratosPorVencer(tenantId: Types.ObjectId | string, userId: string, hoy: string = hoyArgentina(), dias: number = DIAS_DE_AVISO, vencidos = false): Promise<ContratoPorVencer[]> {
+export async function listarContratosPorVencer(tenantId: Types.ObjectId | string, userId: string, hoy: string = hoyArgentina(), dias: number = DIAS_DE_AVISO, vencidos = false): Promise<ContratoPorVencer[]> {
   const ventana = Number.isInteger(dias) && dias >= 1 && dias <= DIAS_DE_AVISO_MAX ? dias : DIAS_DE_AVISO;
+  // La configuración de la escalera (con su propia caché corta): el preaviso cambia qué entra y la escalera, la precarga.
+  const config = await leerConfigEscalera(tenantId);
   const ahora = Date.now();
   for (const [k, v] of cache) if (v.hasta <= ahora) cache.delete(k);
-  // La ventana y el sentido van en la clave: 7 y 15 días, o por vencer y vencidos, son listas distintas.
-  const clave = `${tenantId}:${userId}:${hoy}:${ventana}:${vencidos ? "v" : "p"}`;
+  // La ventana, el sentido y los dos interruptores van en la clave: son listas distintas.
+  const clave = `${tenantId}:${userId}:${hoy}:${ventana}:${vencidos ? "v" : "p"}:${config.preavisoActivo ? 1 : 0}${config.activo ? 1 : 0}`;
   const guardado = cache.get(clave);
   if (guardado) return guardado.promesa;
-  const promesa = calcular(tenantId, userId, hoy, ventana, vencidos);
+  const promesa = calcular(tenantId, userId, hoy, ventana, vencidos, config.preavisoActivo, config.activo);
   cache.set(clave, { hasta: ahora + CACHE_MS, promesa });
   // Un error no se guarda: el próximo pedido vuelve a intentar.
   promesa.catch(() => cache.delete(clave));
   return promesa;
 }
 
-async function calcular(tenantId: Types.ObjectId | string, userId: string, hoy: string, dias: number, vencidos = false): Promise<ContratoPorVencer[]> {
+async function calcular(tenantId: Types.ObjectId | string, userId: string, hoy: string, dias: number, vencidos = false, preaviso = false, escalera = false): Promise<ContratoPorVencer[]> {
   const t0 = Date.now();
   const tenant = new Types.ObjectId(String(tenantId));
   const yo = new Types.ObjectId(String(userId));
@@ -191,7 +222,9 @@ async function calcular(tenantId: Types.ObjectId | string, userId: string, hoy: 
   */
   // La ventana de bajas: [hoy, hoy+dias] por vencer; [hoy−dias, ayer] vencidos.
   const desde = vencidos ? sumarDias(hoy, -dias) : hoy;
-  const limite = vencidos ? sumarDias(hoy, -1) : sumarDias(hoy, dias);
+  // Con el preaviso largo, la base trae hasta 60 días adelante; los cortos se vuelven a acotar a `dias` abajo.
+  const limiteCortos = vencidos ? sumarDias(hoy, -1) : sumarDias(hoy, dias);
+  const limite = vencidos || !preaviso ? limiteCortos : sumarDias(hoy, Math.max(dias, PREAVISO_LARGO_DIAS));
   const seleccion = ["projectId", "userId", ...CAMPOS_CONTRATO.map((c) => `contracts.${c}`)].join(" ");
   const asignaciones: any[] = await UserProject.find({
     projectId: { $in: projectIds.map((id) => new Types.ObjectId(id)) },
@@ -201,7 +234,7 @@ async function calcular(tenantId: Types.ObjectId | string, userId: string, hoy: 
     .lean();
   const t2 = Date.now();
 
-  const candidatos: { up: any; c: any; alta: string; baja: string; pid: string; indice: number }[] = [];
+  const candidatos: { up: any; c: any; alta: string; baja: string; pid: string; indice: number; largo: boolean }[] = [];
   for (const up of asignaciones) {
     const contratos: any[] = up.contracts || [];
     const pid = String(up.projectId);
@@ -212,13 +245,15 @@ async function calcular(tenantId: Types.ObjectId | string, userId: string, hoy: 
       if (!alta || !baja) continue;
       if (alta > hoy || baja < desde || baja > limite) continue;
       if (diasEntre(alta, baja) + 1 <= DIAS_DE_AVISO) continue;
+      const largo = preaviso && diasEntre(alta, baja) + 1 > DURACION_LARGA_DIAS;
+      if (!largo && baja > limiteCortos) continue;
       if (contratos.some((o) => o !== c && fechaISO(o.fecha_alta_contrato) > baja)) continue;
       if (!supervisa.has(pid)) {
         const mios = coordina.get(pid);
         const suyos = [...clavesDelMiembro(combosDelMiembro(filaDelEquipo.get(`${pid}:${up.userId}`), c), { areasConfig: areasDe.get(pid), sedePrincipal: principalDe.get(pid) })];
         if (!mios || !suyos.some((k) => mios.has(k))) continue;
       }
-      candidatos.push({ up, c, alta, baja, pid, indice });
+      candidatos.push({ up, c, alta, baja, pid, indice, largo });
     }
   }
   if (candidatos.length === 0) {
@@ -277,8 +312,10 @@ async function calcular(tenantId: Types.ObjectId | string, userId: string, hoy: 
   const rolDe = new Map((roles as any[]).map((r) => [Number(r.data?.rol?.id), r]));
 
   const resultado: ContratoPorVencer[] = [];
+  // El contrato de cada fila, para pedir la sugerencia de la escalera.
+  const contratoDeLaFila = new Map<ContratoPorVencer, any>();
   candidatos.forEach((x, i) => {
-    const { up, c, alta, baja, pid, indice } = x;
+    const { up, c, alta, baja, pid, indice, largo } = x;
     /*
       Las renovaciones pedidas antes del 04/11/2026 se guardaron con posición 0 aunque el contrato fuera
       otro (ver `efectosDeSolicitudNueva`). Si el contrato 0 de la asignación no termina ese día, esa
@@ -301,8 +338,9 @@ async function calcular(tenantId: Types.ObjectId | string, userId: string, hoy: 
     // La renovación arranca al día siguiente de la baja y dura lo mismo. Son sólo la precarga: se editan.
     const inicio = sumarDias(baja, 1);
     const rolesDeLaPersona = (persona.metadata?.roles_frame || []).map(String);
+    const diasRestantes = diasEntre(hoy, baja);
 
-    resultado.push({
+    const fila: ContratoPorVencer = {
       userProjectId: String(up._id),
       indice,
       userId: String(up.userId),
@@ -317,9 +355,13 @@ async function calcular(tenantId: Types.ObjectId | string, userId: string, hoy: 
       horario,
       fechaAlta: alta,
       fechaBaja: baja,
-      diasRestantes: diasEntre(hoy, baja),
+      diasRestantes,
       motivo: supervisa.has(pid) ? "supervisa" : "coordina",
       renovacionRechazada: !!d,
+      largo,
+      urgente: diasRestantes <= (largo ? URGENTE_LARGO_DIAS : URGENTE_CORTO_DIAS),
+      cuentaEnElInicio: diasRestantes <= (largo ? URGENTE_LARGO_DIAS : DIAS_DE_AVISO),
+      sugerencia: null,
       plantilla: {
         firstName: persona.firstName || "",
         lastName: persona.lastName || "",
@@ -340,8 +382,41 @@ async function calcular(tenantId: Types.ObjectId | string, userId: string, hoy: 
           areaShiftAssignments: combosDelMiembro(filaDelEquipo.get(`${pid}:${up.userId}`), c),
         },
       },
-    });
+    };
+    resultado.push(fila);
+    contratoDeLaFila.set(fila, c);
   });
+
+  /*
+    LA ESCALERA DE CONTRATACIÓN (29/11/2026, apagada por defecto): la sugerencia de cada contrato, con su motivo, y la
+    renovación precargada con el tipo y la fecha de fin sugeridos —se pueden cambiar en el formulario—. La duración
+    del contrato que vence es el «último plazo». Un «dejar vencer» ya no está en la lista: no lleva sugerencia.
+  */
+  if (escalera && resultado.length > 0) {
+    try {
+      const clave = (f: ContratoPorVencer) => `${f.userProjectId}::${f.indice}`;
+      const sugerencias = await sugerenciasEscalera(
+        tenant,
+        resultado.map((f) => {
+          const c = contratoDeLaFila.get(f);
+          return { clave: clave(f), userId: f.userId, empresaId: c?.empresaContratoId ? String(c.empresaContratoId) : null, contrato: c, inicio: String(f.plantilla.metadata.startDate), projectId: f.projectId, anterior: { alta: f.fechaAlta, baja: f.fechaBaja, estadoContrato: c?.estadoContrato } };
+        }),
+        hoy,
+      );
+      for (const f of resultado) {
+        const s = sugerencias.get(clave(f)) ?? null;
+        f.sugerencia = s;
+        f.plantilla.sugerencia = s;
+        if (s && s.resultado !== "sin_datos") {
+          if (s.tipoId) f.plantilla.metadata.contratoId = s.tipoId;
+          f.plantilla.metadata.dueDate = s.fin || "";
+        }
+      }
+    } catch (e) {
+      // Una falla de la sugerencia no puede dejar sin lista a nadie: sale como antes, sin sugerencia.
+      console.error("[POR-VENCER] No se pudo calcular la escalera:", e);
+    }
+  }
 
   avisarSiTardo(t0, t1, t2, Date.now(), asignaciones.length, resultado.length);
   return resultado.sort((a, b) => a.fechaBaja.localeCompare(b.fechaBaja) || a.nombre.localeCompare(b.nombre));

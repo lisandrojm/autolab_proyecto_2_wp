@@ -28,6 +28,12 @@ export interface PedidoDeSugerencia {
     empresaId?: string | null;
     /** El tipo de contrato del catálogo (`contratos._id`). */
     tipoId?: string | null;
+    /** O el contrato tal como está guardado: el tipo se resuelve con `tipoDelCatalogo` (los de FRAME no tienen `contrato_id`). */
+    contrato?: {
+        contrato_id?: unknown;
+        nombre_contrato?: string | null;
+        tipo_contrato_id?: unknown;
+    } | null;
     /** "YYYY-MM-DD": inicio del contrato nuevo. */
     inicio: string;
     projectId?: string | null;
