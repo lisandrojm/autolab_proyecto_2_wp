@@ -4,8 +4,10 @@ import { authenticateToken, AuthenticatedRequest } from "../middleware/auth.js";
 import { requireTenant, TenantRequest } from "../middleware/tenant.js";
 import { requirePermission } from "../middleware/permissions.js";
 import { User } from "../models/User.js";
+import { Tenant } from "../models/Tenant.js";
+import { normalizarReglas, validarReglas } from "../compartido/reglasEstrellas.js";
 import { MOBILE_TEAMS } from "../utils/permisosMobile.js";
-import { crearCalificacion, esDelProyecto, historialDeCalificaciones, leerCalificacion, resumenDeCalificaciones, tieneAlCargoElProyecto } from "../services/calificaciones.js";
+import { crearCalificacion, esDelProyecto, historialDeCalificaciones, leerCalificacion, reglasDeEstrellas, resumenDeCalificaciones, tieneAlCargoElProyecto } from "../services/calificaciones.js";
 
 /*
   CALIFICACIONES (ver `models/Calificacion.ts`).
@@ -24,6 +26,41 @@ const escritorio = [requireTenant, authenticateToken, requirePermission("admin_u
 const equipos = [requireTenant, authenticateToken, requirePermission(MOBILE_TEAMS)];
 
 const idsDe = (x: unknown): string[] => (Array.isArray(x) ? x.map(String).filter((id) => Types.ObjectId.isValid(id)).slice(0, 500) : []);
+
+// ── Reglas de las estrellas (ver `compartido/reglasEstrellas.ts`) ─────────────
+
+const esAdmin = (req: AuthenticatedRequest) => (req.user?.roles || []).some((r) => ["admin", "superadmin"].includes(String(r).toLowerCase()));
+
+// Las leen todas las pantallas que califican (escritorio y móvil): sólo hace falta estar logueado.
+router.get("/estrellas", requireTenant, authenticateToken, async (req: AuthenticatedRequest & TenantRequest, res) => {
+  try {
+    res.json({ reglas: await reglasDeEstrellas(req.tenantObjectId), puedeConfigurar: esAdmin(req) });
+  } catch (error) {
+    console.error("Reglas de estrellas error:", error);
+    res.status(500).json({ error: "No se pudieron cargar las reglas de las estrellas." });
+  }
+});
+
+// Sólo un Admin las cambia. Valen para lo que se califique de ahí en adelante.
+router.put("/estrellas", requireTenant, authenticateToken, async (req: AuthenticatedRequest & TenantRequest, res) => {
+  try {
+    if (!esAdmin(req)) {
+      res.status(403).json({ error: "Sólo un administrador puede configurar las estrellas." });
+      return;
+    }
+    const error = validarReglas(req.body?.reglas);
+    if (error) {
+      res.status(400).json({ error });
+      return;
+    }
+    const reglas = normalizarReglas(req.body.reglas);
+    await Tenant.updateOne({ _id: req.tenantObjectId }, { $set: { "settings.calificacionesEstrellas": reglas } });
+    res.json({ reglas, puedeConfigurar: true });
+  } catch (error) {
+    console.error("Guardar reglas de estrellas error:", error);
+    res.status(500).json({ error: "No se pudieron guardar las reglas de las estrellas." });
+  }
+});
 
 // ── Escritorio ──────────────────────────────────────────────────────────────
 
@@ -53,7 +90,7 @@ router.get("/usuario/:userId", ...escritorio, async (req: AuthenticatedRequest &
 router.post("/", ...escritorio, async (req: AuthenticatedRequest & TenantRequest, res) => {
   try {
     const { userId, origen, solicitudId } = req.body || {};
-    const leida = leerCalificacion(req.body);
+    const leida = leerCalificacion(req.body, await reglasDeEstrellas(req.tenantObjectId));
     if ("error" in leida) {
       res.status(400).json({ error: leida.error });
       return;
@@ -129,7 +166,7 @@ router.post("/equipo/:projectId", ...equipos, async (req: AuthenticatedRequest &
   try {
     if (!(await aCargo(req, res))) return;
     const userId = String(req.body?.userId || "");
-    const leida = leerCalificacion(req.body);
+    const leida = leerCalificacion(req.body, await reglasDeEstrellas(req.tenantObjectId));
     if ("error" in leida) {
       res.status(400).json({ error: leida.error });
       return;

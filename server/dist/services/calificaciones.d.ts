@@ -1,15 +1,19 @@
 import { Types } from "mongoose";
 import { OrigenCalificacion } from "../models/Calificacion.js";
+import { ReglasEstrellas } from "../compartido/reglasEstrellas.js";
 export interface ResumenCalificacion {
     /** 0 a 5, con un decimal. 0 = sin calificaciones. */
     promedio: number;
     cantidad: number;
 }
+/** Las reglas de las estrellas del tenant (por defecto, el 3 anulado). */
+export declare function reglasDeEstrellas(tenantId: Types.ObjectId | string | undefined): Promise<ReglasEstrellas>;
 /**
- * Lo que manda el formulario, validado: estrellas 1, 2, 4 o 5, y comentario opcional.
- * Devuelve el error en texto para mostrarlo tal cual.
+ * Lo que manda el formulario, validado y CONVERTIDO según las reglas del tenant: la estrella elegida
+ * tiene que estar habilitada, y se devuelve con cuántas se guarda (elegir 3 puede guardar 2).
+ * Comentario opcional. Devuelve el error en texto para mostrarlo tal cual.
  */
-export declare function leerCalificacion(body: any): {
+export declare function leerCalificacion(body: any, reglas?: ReglasEstrellas): {
     estrellas: number;
     comentario?: string;
 } | {

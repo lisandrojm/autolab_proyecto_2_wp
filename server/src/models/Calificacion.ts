@@ -19,7 +19,11 @@ import mongoose, { Schema, Types } from "mongoose";
  *  - `usuarios`: en la lista de Usuarios del escritorio, en cualquier momento y por cualquier motivo.
  *  - `solicitud_renovacion`: en el escritorio, al revisar una solicitud de renovación.
  */
-export const ESTRELLAS_VALIDAS = [1, 2, 4, 5] as const;
+/*
+  Desde el 01/12/2026 qué estrella se puede elegir y con cuántas se guarda lo configura cada tenant
+  (`compartido/reglasEstrellas.ts`): elegir 3 puede guardar 2. Lo guardado siempre es de 1 a 5.
+*/
+export const ESTRELLAS_VALIDAS = [1, 2, 3, 4, 5] as const;
 export const ORIGENES_CALIFICACION = ["fin_contrato", "equipos", "usuarios", "solicitud_renovacion"] as const;
 export type OrigenCalificacion = (typeof ORIGENES_CALIFICACION)[number];
 
