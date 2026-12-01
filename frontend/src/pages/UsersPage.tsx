@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { diasComoAniosMesesDias } from "../utils/antiguedadTexto";
 import { AntiguedadEscaleraFicha } from '../components/contratos/AntiguedadEscaleraFicha';
 import { useAuthStore } from '../stores/authStore';
 import { usersAPI, User } from '../api/users';
@@ -1596,7 +1597,7 @@ export const UsersPage: React.FC = () => {
                           </label>
                           <div>
                             <p className="text-sm font-semibold text-gray-700 dark:text-gray-200">
-                              {arca ? arca.texto : `${totalDaysCount} ${totalDaysCount === 1 ? 'día' : 'días'}`}
+                              {arca ? arca.texto : diasComoAniosMesesDias(totalDaysCount)}
                             </p>
                             <p className="text-[10px] text-gray-400 mt-0.5">
                               {arca ? `(${arca.diasTrabajados} días trabajados en ${arca.cantidadContratos} ${arca.cantidadContratos === 1 ? 'relación' : 'relaciones'}${totalDaysCount > 0 ? ` · ${totalDaysCount} jornadas en WeProdu` : ''})` : `(${totalDaysCount} días en total)`}
