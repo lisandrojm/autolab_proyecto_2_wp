@@ -9,8 +9,8 @@ import { useReglasEstrellas } from "./useReglasEstrellas";
   LAS ESTRELLAS DE LAS CALIFICACIONES. Las usan el escritorio y el móvil.
 
   Qué estrella se puede tocar y con cuántas se guarda lo configura cada tenant (01/12/2026, ver
-  `compartido/reglasEstrellas.ts`). Por defecto el 3 está anulado: no se toca, pero se pinta solo al
-  elegir 4 o 5. Si una estrella se guarda como otra (ej. 3 → 2) acá no se ve nada: lo convierte el server
+  `compartido/reglasEstrellas.ts`). Por defecto las cinco se eligen; una anulada no se toca, pero se
+  pinta sola al elegir una mayor. Si una estrella se guarda como otra (ej. 3 → 2) acá no se ve nada: lo convierte el server
   al guardar. Se configuran en Configuración › Calificaciones.
 */
 

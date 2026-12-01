@@ -5,7 +5,7 @@ import { calificacionesAPI, ReglasEstrellasDelTenant } from "../../api/calificac
 /*
   LAS REGLAS DE LAS ESTRELLAS, UNA VEZ POR SESIÓN. Las piden todas las estrellas que se pueden tocar;
   se guarda la respuesta acá y, si un Admin las cambia, se avisa a las que estén abiertas.
-  Hasta que llegan (o si el server todavía no las sabe dar) valen las de siempre: el 3 anulado.
+  Hasta que llegan (o si el server todavía no las sabe dar) valen las por defecto: las cinco normales.
 */
 let actual: ReglasEstrellasDelTenant = { reglas: REGLAS_POR_DEFECTO, puedeConfigurar: false };
 let pedido: Promise<void> | null = null;

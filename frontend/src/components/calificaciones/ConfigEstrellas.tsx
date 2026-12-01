@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faStar, faSpinner, faCheck } from "@fortawesome/free-solid-svg-icons";
 import { faStar as faStarVacia } from "@fortawesome/free-regular-svg-icons";
-import { ESTRELLAS, REGLAS_POR_DEFECTO, ReglasEstrellas, TEXTO_ESTRELLAS, validarReglas } from "@compartido/reglasEstrellas";
+import { ESTRELLAS, ReglasEstrellas, TEXTO_ESTRELLAS, validarReglas } from "@compartido/reglasEstrellas";
 import { guardarReglasEstrellas, useReglasEstrellas } from "./useReglasEstrellas";
 
 /*
@@ -82,10 +82,7 @@ export const ConfigEstrellas: React.FC = () => {
       })}
       {error && <p className="text-sm font-medium text-red-600 dark:text-red-400">{error}</p>}
       {puedeConfigurar ? (
-        <div className="flex items-center justify-between gap-2 pt-1">
-          <button type="button" onClick={() => { setGuardado(false); setBorrador(REGLAS_POR_DEFECTO); }} className="text-xs font-semibold text-blue-600 hover:underline dark:text-blue-400">
-            Volver a las de siempre (3 anulada)
-          </button>
+        <div className="flex items-center justify-end gap-2 pt-1">
           <div className="flex items-center gap-3">
             {guardado && !cambio && (
               <span className="inline-flex items-center gap-1 text-xs font-semibold text-green-600 dark:text-green-400">

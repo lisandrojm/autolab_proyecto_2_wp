@@ -6,7 +6,8 @@
    - se guarda como OTRA (ej. elegir 3 guarda 2: «el del medio cuenta como malo»), o
    - está ANULADA: no se puede elegir.
 
-  Por defecto es lo que había desde el 24/09: 1, 2, 4 y 5 normales y el 3 anulado. El cambio vale para
+  Por defecto las cinco son normales (pedido del 01/12/2026; del 24/09 al 01/12 el 3 estaba anulado
+  para todos). Un tenant sin reglas guardadas usa éstas. El cambio vale para
   las calificaciones que se cargan de ahí en adelante; las guardadas no se tocan.
 
   Lo usan el server (que convierte y valida lo que llega) y las estrellas del escritorio y del móvil.
@@ -18,7 +19,7 @@ export type ReglasEstrellas = Record<Estrella, number | null>;
 
 export const ESTRELLAS: Estrella[] = [1, 2, 3, 4, 5];
 
-export const REGLAS_POR_DEFECTO: ReglasEstrellas = { 1: 1, 2: 2, 3: null, 4: 4, 5: 5 };
+export const REGLAS_POR_DEFECTO: ReglasEstrellas = { 1: 1, 2: 2, 3: 3, 4: 4, 5: 5 };
 
 export const TEXTO_ESTRELLAS: Record<number, string> = { 1: "Muy mala", 2: "Mala", 3: "Regular", 4: "Buena", 5: "Muy buena" };
 

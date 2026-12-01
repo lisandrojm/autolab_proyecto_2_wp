@@ -5,7 +5,7 @@ import { Project } from "../models/Project.js";
 import { Tenant } from "../models/Tenant.js";
 import { REGLAS_POR_DEFECTO, estrellasAGuardar, estrellasElegibles, normalizarReglas } from "../compartido/reglasEstrellas.js";
 import { alcanceDeResponsable } from "../utils/visibilidadResponsable.js";
-/** Las reglas de las estrellas del tenant (por defecto, el 3 anulado). */
+/** Las reglas de las estrellas del tenant (por defecto, las cinco normales). */
 export async function reglasDeEstrellas(tenantId) {
     if (!tenantId)
         return REGLAS_POR_DEFECTO;

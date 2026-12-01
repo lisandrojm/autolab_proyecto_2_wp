@@ -17,7 +17,7 @@ export interface ResumenCalificacion {
   cantidad: number;
 }
 
-/** Las reglas de las estrellas del tenant (por defecto, el 3 anulado). */
+/** Las reglas de las estrellas del tenant (por defecto, las cinco normales). */
 export async function reglasDeEstrellas(tenantId: Types.ObjectId | string | undefined): Promise<ReglasEstrellas> {
   if (!tenantId) return REGLAS_POR_DEFECTO;
   const t: any = await Tenant.findById(tenantId).select("settings.calificacionesEstrellas").lean();

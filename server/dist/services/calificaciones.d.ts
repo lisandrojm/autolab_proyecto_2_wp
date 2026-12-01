@@ -6,7 +6,7 @@ export interface ResumenCalificacion {
     promedio: number;
     cantidad: number;
 }
-/** Las reglas de las estrellas del tenant (por defecto, el 3 anulado). */
+/** Las reglas de las estrellas del tenant (por defecto, las cinco normales). */
 export declare function reglasDeEstrellas(tenantId: Types.ObjectId | string | undefined): Promise<ReglasEstrellas>;
 /**
  * Lo que manda el formulario, validado y CONVERTIDO según las reglas del tenant: la estrella elegida
