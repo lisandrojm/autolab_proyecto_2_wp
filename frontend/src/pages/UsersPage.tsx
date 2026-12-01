@@ -30,7 +30,7 @@ import { ProximosCumpleanios } from '../components/users/ProximosCumpleanios';
 import { Card } from '../components/ui/Card';
 import { sweetAlert } from '../utils/sweetAlert';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faUser, faUserShield, faEdit, faTrash, faKey, faPlus, faLayerGroup, faCalendar, faBriefcase, faChevronLeft, faChevronRight, faBuilding, faIdCard, faTable, faGrip, faClock, faFileContract, faChevronDown, faChevronUp, faMapMarkerAlt, faUniversity, faPassport, faVenusMars, faGraduationCap, faCreditCard, faLock, faUmbrellaBeach, faInfoCircle, faLink, faCheck, faBell, faSort, faSortUp, faSortDown, faLandmark, faCircleCheck, faTriangleExclamation, faSpinner, faPeopleGroup, faFileSignature, faStar, faCakeCandles } from '@fortawesome/free-solid-svg-icons';
+import { faUser, faUserShield, faEdit, faTrash, faKey, faPlus, faLayerGroup, faCalendar, faBriefcase, faChevronLeft, faChevronRight, faBuilding, faIdCard, faTable, faGrip, faClock, faFileContract, faChevronDown, faChevronUp, faMapMarkerAlt, faUniversity, faPassport, faVenusMars, faGraduationCap, faCreditCard, faLock, faUmbrellaBeach, faInfoCircle, faLink, faCheck, faBell, faSort, faSortUp, faSortDown, faLandmark, faCircleCheck, faTriangleExclamation, faSpinner, faPeopleGroup, faFileSignature, faStar, faCakeCandles, faEnvelope } from '@fortawesome/free-solid-svg-icons';
 import { RichTextViewer } from '../components/ui/RichTextEditor';
 import { terminosCondicionesAPI } from '../api/terminosCondiciones';
 import { getHelp, hasHelp } from '../data/help/helpContent';
@@ -1281,6 +1281,17 @@ export const UsersPage: React.FC = () => {
                           CUIT / CUIL
                         </label>
                         <p className="text-sm font-semibold text-gray-700 dark:text-gray-200">{viewUser.metadata.cuit}</p>
+                      </div>
+                    )}
+
+                    {/* El email también como campo (01/12/2026), además de debajo del nombre: se copia de acá como el documento. */}
+                    {!!viewUser.email && (
+                      <div className="space-y-1 md:col-span-2">
+                        <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest flex items-center gap-2">
+                          <FontAwesomeIcon icon={faEnvelope} className="text-gray-300" />
+                          Email
+                        </label>
+                        <p className="text-sm font-semibold text-gray-700 dark:text-gray-200 break-all">{viewUser.email}</p>
                       </div>
                     )}
 

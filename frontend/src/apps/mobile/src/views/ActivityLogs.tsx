@@ -3182,10 +3182,13 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
                                   let cursorClass = "cursor-pointer hover:bg-blue-50 dark:hover:bg-slate-700";
                                   let borderClass = "border border-transparent";
 
-                                  if (!isCurrentMonth) {
-                                    textClass = "text-slate-300 dark:text-slate-600";
-                                    cursorClass = "cursor-default";
-                                  } else if (!isProjectDay) {
+                                  /*
+                                    LOS DÍAS DEL MES DE AL LADO SE PUEDEN ELEGIR (pedido del 01/12/2026): en diciembre se ven
+                                    el 29 y el 30 de noviembre, y el 30 estaba sin cargar pero no se podía tocar. Siguen las
+                                    mismas reglas que los del mes (ventana de carga, reportado, vencido); sólo se los atenúa
+                                    un poco para que se note que son de otro mes.
+                                  */
+                                  if (!isProjectDay) {
                                     // Non-working day or outside project duration
                                     textClass = "text-gray-300 dark:text-gray-600";
                                     cursorClass = "cursor-not-allowed opacity-60";
@@ -3225,7 +3228,8 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
                                   }
 
                                   // Disable interaction for invalid days
-                                  const isDisabled = isFutureDate || isReported || isMissed || !isProjectDay || (!isCurrentMonth && !isSelected);
+                                  const isDisabled = isFutureDate || isReported || isMissed || !isProjectDay;
+                                  if (!isCurrentMonth && !isSelected) cursorClass += " opacity-70";
 
                                   return (
                                     <div key={idx} className="flex justify-center py-0.5">
