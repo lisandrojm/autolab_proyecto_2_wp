@@ -9,7 +9,7 @@ import React from 'react';
  * referenciaba. La comprobación es que ningún archivo las nombre — TypeScript no avisa de una clave
  * de más, solo de una que falte.
  */
-export type HelpKey = 'fichas' | 'clients' | 'users' | 'roles' | 'tenants' | 'clientDetail' | 'clientProjects' | 'orders' | 'orderCategories' | 'positions' | 'levels' | 'pdfTemplates' | 'vacations' | 'vacationsRules' | 'activityLogs' | 'projectTeam' | 'projects' | 'sedes' | 'contracts' | 'solicitudes' | 'categoriasSat' | 'centrosCosto' | 'contratosFrame' | 'empresas' | 'membretes' | 'bancos' | 'formasPago' | 'paisesResidencia' | 'holidays' | 'funcionesFrame' | 'miPerfil' | 'requestsConfig' | 'obrasSociales' | 'convenios' | 'areas' | 'documents' | 'empresaFicha' | 'empresaObrasSociales' | 'empresaConvenios' | 'empresaDomicilios' | 'empresaCategorias' | 'empresaDefaults' | 'empresaGruposTipoServicio' | 'empresaContratos' | 'orderTypes' | 'releases' | 'importUsersWp' | 'arcaSucursales' | 'arcaActividades' | 'arcaModalidadContratacion' | 'arcaTipoServicio' | 'arcaGrupoTipoServicio' | 'arcaModalidadLiquidacion' | 'fuentesParitaria' | 'valoraciones';
+export type HelpKey = 'fichas' | 'clients' | 'users' | 'roles' | 'tenants' | 'clientDetail' | 'clientProjects' | 'orders' | 'orderCategories' | 'positions' | 'levels' | 'pdfTemplates' | 'vacations' | 'vacationsRules' | 'activityLogs' | 'projectTeam' | 'projects' | 'sedes' | 'contracts' | 'solicitudes' | 'categoriasSat' | 'centrosCosto' | 'contratosFrame' | 'empresas' | 'membretes' | 'bancos' | 'formasPago' | 'paisesResidencia' | 'holidays' | 'funcionesFrame' | 'miPerfil' | 'requestsConfig' | 'obrasSociales' | 'convenios' | 'areas' | 'documents' | 'empresaFicha' | 'empresaObrasSociales' | 'empresaConvenios' | 'empresaDomicilios' | 'empresaCategorias' | 'empresaDefaults' | 'empresaGruposTipoServicio' | 'empresaContratos' | 'orderTypes' | 'releases' | 'importUsersWp' | 'arcaSucursales' | 'arcaActividades' | 'arcaModalidadContratacion' | 'arcaTipoServicio' | 'arcaGrupoTipoServicio' | 'arcaModalidadLiquidacion' | 'fuentesParitaria' | 'valoraciones' | 'calificacionesConfig';
 
 export type HelpEntry = {
   title: string;
@@ -177,6 +177,21 @@ const helpResources = {
       'holidays.title': 'Información de Feriados',
       'holidays.description': 'Calendario de feriados que afecta la liquidación de jornadas y horas.',
       'holidays.items': ['**Feriado**: Día no laborable con su fecha y descripción.', '**Impacto**: Los feriados se consideran en el cálculo de asistencias, horas extra y liquidaciones.', '**Gestión**: Crear, editar y eliminar feriados del calendario.'],
+
+      // Calificaciones (Configuración): qué hace cada estrella. Ver compartido/reglasEstrellas.ts.
+      'calificacionesConfig.title': 'Configuración de Calificaciones',
+      'calificacionesConfig.description': 'Las personas se califican con 1 a 5 estrellas y un comentario opcional. Acá se decide qué pasa con cada estrella cuando alguien elige una.',
+      'calificacionesConfig.items': [
+        '**Normal**: la estrella se guarda tal cual. Elegir 4 guarda 4.',
+        '**Se guarda como otra**: quien califica elige esa estrella, pero se guarda la que indiques. Por ejemplo, con «3 se guarda como 2», elegir 3 guarda 2: el «regular» cuenta como malo.',
+        '**Anulada**: la estrella aparece gris y no se puede tocar. Se pinta sola cuando eligen una mayor.',
+        '**Quien califica no ve la regla**: no aparece ningún aviso al calificar; la conversión se hace al guardar.',
+        '**Promedio**: la calificación de cada persona es el promedio de todas las suyas, con los valores ya convertidos.',
+        '**Dónde se califica**: en Usuarios y en las solicitudes de renovación (escritorio), y en Equipos y Por vencer (app). La regla vale en todos lados.',
+        '**Cambios**: valen para las calificaciones nuevas. Las ya guardadas no se tocan.',
+        '**Quién la cambia**: sólo un administrador puede guardar. Los demás la ven sin poder editarla.',
+        '**Por defecto**: las cinco estrellas son normales.',
+      ],
 
       // Funciones FRAME
       'funcionesFrame.title': 'Información de Roles Empresa',
@@ -476,6 +491,7 @@ const HELP_CONTENT: Record<HelpKey, HelpEntry> = {
   formasPago: { title: 'Información de Formas de pago', size: 'sm', content: buildHelpContent('formasPago') },
   paisesResidencia: { title: 'Información de Países de residencia', size: 'sm', content: buildHelpContent('paisesResidencia') },
   holidays: { title: 'Información de Feriados', size: 'sm', content: buildHelpContent('holidays') },
+  calificacionesConfig: { title: 'Configuración de Calificaciones', size: 'md', content: buildHelpContent('calificacionesConfig') },
   funcionesFrame: { title: 'Información de Roles Empresa', size: 'sm', content: buildHelpContent('funcionesFrame') },
   miPerfil: { title: 'Información de Mi Perfil', size: 'sm', content: buildHelpContent('miPerfil') },
   requestsConfig: { title: 'Configuración de Novedades', size: 'sm', content: buildHelpContent('requestsConfig') },
