@@ -2132,6 +2132,28 @@ router.post("/projects/:projectId/assign-member", requireTenant, authenticateTok
     const user = await User.findOne({ _id: userId, tenantId: req.tenantObjectId });
     if (!user) return res.status(404).json({ error: "User not found" });
 
+    /*
+      UN COORDINADOR NO SE COPIA EL CONTRATO (02/12/2026, pedido del usuario). Su contrato es del proyecto
+      para el que se hizo: ahí le llegan los recibos, ahí cuenta para ARCA. Una copia en cada proyecto que
+      coordina hacía que el recibo de PRODUCTORA cayera en RAMON DESARROLLO (Quinteiro), que la baja de
+      ARCA quedara trabada por «varios proyectos» y que la antigüedad se sumara N veces. «Agregar con
+      contrato vigente» (`origenContrato`) para alguien que es coordinador de algún proyecto lo suma al
+      equipo SIN vínculo, como al crear el proyecto: la tabla muestra su contrato de otro proyecto (el que
+      rige: el último vigente). Coordinador = responsable (`metadata.responsableId` = su id de FRAME).
+    */
+    if (contract.origenContrato && !isUpdate) {
+      const idFrame = Number((user as any).metadata?.id);
+      const esCoordinador = Number.isFinite(idFrame) && idFrame > 0 && !!(await Project.exists({ tenantId: req.tenantObjectId, "metadata.responsableId": idFrame }));
+      if (esCoordinador) {
+        const yaTieneVinculo = await UserProject.exists({ projectId: project._id, userId: user._id });
+        if (!yaTieneVinculo) {
+          await Project.updateOne({ _id: project._id }, { $addToSet: { assignedUsers: user._id } });
+          await User.updateOne({ _id: user._id }, { $addToSet: { projectIds: project._id } });
+          return res.status(200).json({ sinContratoPropio: true, mensaje: "Es coordinador: queda en el equipo con su contrato de origen, sin copiarlo a este proyecto." });
+        }
+      }
+    }
+
     // 1. Resolve names for the contract from Info collection and other collections
     const isValidId = (id: any) => id && Types.ObjectId.isValid(id);
     /*

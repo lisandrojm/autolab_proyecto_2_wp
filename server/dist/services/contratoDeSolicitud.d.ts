@@ -12,7 +12,9 @@ export declare function quitarContrato(up: any, idx: number): Promise<void>;
  * coordinación, ficha), como si nunca hubiera estado. Lo usan el borrado físico (deprecado) y la
  * anulación del último contrato de verdad (`services/anulacionContrato.ts`).
  */
-export declare function eliminarVinculo(up: any): Promise<void>;
+export declare function eliminarVinculo(up: any, opciones?: {
+    conservarEnElEquipo?: boolean;
+}): Promise<void>;
 /**
  * Cuál de los contratos candidatos es el de la solicitud (ver los criterios abajo). Sin base de datos
  * de por medio, para poder probarlo: equivocarse acá es borrar el contrato de otra contratación.

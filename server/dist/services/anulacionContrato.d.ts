@@ -12,6 +12,8 @@ export declare function anularContrato(o: QuienAnula & {
     idx: number;
     motivo: string;
     origen: "panel" | "borrar_solicitud" | "delete_deprecado" | "script";
+    /** Si era el último contrato: se borra el vínculo pero la persona sigue en el equipo (copias de coordinadores). */
+    conservarEnElEquipo?: boolean;
 }, 
 /** Inyectable para probar sin base. */
 deps?: {

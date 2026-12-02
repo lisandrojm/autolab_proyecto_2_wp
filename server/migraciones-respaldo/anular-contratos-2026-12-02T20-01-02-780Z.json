@@ -1,0 +1,18 @@
+[
+  {
+    "tipo": "recibos",
+    "userProjectId": "6ad3b4f4a60c749cb82ba6eb",
+    "aUserProjectId": "696423ab5dd723128ad69ee2",
+    "aProjectId": "695d5ef195be848a048e8f68",
+    "deProjectId": "6ad12e63cf777a968fb2f721",
+    "deIndice": 0,
+    "aIndice": 0,
+    "deClave": "6afdb3ca0fc132faeab8b31a",
+    "aClave": "6afdb3ca0fc132faeab8a6c0",
+    "recibos": [],
+    "lotes": [
+      "6ad9052ff6450ed3a02961ef",
+      "6af709ec659ee9869967a2e6"
+    ]
+  }
+]

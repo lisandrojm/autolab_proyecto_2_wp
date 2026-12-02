@@ -26,7 +26,14 @@ export interface QuienAnula {
 export class AnulacionInvalida extends Error {}
 
 export async function anularContrato(
-  o: QuienAnula & { up: any; idx: number; motivo: string; origen: "panel" | "borrar_solicitud" | "delete_deprecado" | "script" },
+  o: QuienAnula & {
+    up: any;
+    idx: number;
+    motivo: string;
+    origen: "panel" | "borrar_solicitud" | "delete_deprecado" | "script";
+    /** Si era el último contrato: se borra el vínculo pero la persona sigue en el equipo (copias de coordinadores). */
+    conservarEnElEquipo?: boolean;
+  },
   /** Inyectable para probar sin base. */
   deps: { referencias?: (upId: any, idx: number) => Promise<Pick<ReferenciasDeContrato, "totalBloqueantes" | "textoBloqueantes">> } = {},
 ): Promise<{ contratoKey: string; vinculoEliminado: boolean }> {
@@ -82,7 +89,7 @@ export async function anularContrato(
 
   try {
     if (vinculoEliminado) {
-      await eliminarVinculo(up);
+      await eliminarVinculo(up, { conservarEnElEquipo: !!o.conservarEnElEquipo });
     } else {
       up.contracts[idx] = lapidaDe(contrato, contratoKey, { el: anuladoEl, por, porNombre, motivo });
       up.markModified("contracts");

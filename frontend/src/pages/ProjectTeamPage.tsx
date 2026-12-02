@@ -2933,7 +2933,7 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
     if (!r.isConfirmed) return;
     setAgregandoConContrato(user._id);
     try {
-      await projectsAPI.assignMember(project._id, {
+      const resultado = await projectsAPI.assignMember(project._id, {
         userId: user._id,
         contract: {
           ...copiaParaOtroProyecto(contrato as any),
@@ -2941,7 +2941,9 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
           externalProjectId: (project.metadata as any)?.id || (project as any).externalId,
         },
       });
-      sweetAlert.success('Miembro agregado', `${nombre} entró con su contrato${vigente ? ' vigente' : ''}.`);
+      // Un coordinador no se copia el contrato (server, 02/12/2026): queda en el equipo con el de su proyecto.
+      if (resultado?.sinContratoPropio) sweetAlert.success('Miembro agregado', `${nombre} es coordinador: queda en el equipo con su contrato de ${contrato.nombre_proyecto || 'su proyecto'}, sin copiarlo a este proyecto. Los recibos le siguen llegando por ese contrato.`);
+      else sweetAlert.success('Miembro agregado', `${nombre} entró con su contrato${vigente ? ' vigente' : ''}.`);
       const updatedProject = await projectsAPI.getProject(project._id, { team: 'ids' });
       setProject(updatedProject);
       setTeamConfig(updatedProject.teamConfig || []);
