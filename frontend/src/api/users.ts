@@ -373,6 +373,8 @@ export interface User {
   contratoQueRige?: ({ fecha_alta_contrato: string; fecha_baja_contrato: string; nombre_proyecto?: string } & Partial<Contract>) | null;
   contractCount?: number;
   lastContractIndex?: number;
+  /** Sólo en la tabla de equipo, para quien no tiene contrato en este proyecto: el que rige en otro. */
+  contratoEnOtroProyecto?: { nombre_contrato?: string | null; nombre_proyecto?: string | null; nombre_estado_empleado?: string | null; fecha_alta_contrato?: string; fecha_baja_contrato?: string; estadoContrato?: string } | null;
   metadata?: {
     projects?: UserProjectMetadata[];
     documento?: string;
@@ -646,6 +648,12 @@ function normalizeUser(raw: any): User {
     contratoQueRige: raw?.contratoQueRige,
     contractCount: typeof raw?.contractCount === "number" ? raw.contractCount : undefined,
     lastContractIndex: typeof raw?.lastContractIndex === "number" ? raw.lastContractIndex : undefined,
+    /*
+      Quien está en el equipo sin contrato acá (el coordinador, cuyo contrato es de su proyecto de origen):
+      el que rige en otro proyecto. Faltaba en esta lista y se perdía: la tabla mostraba «-» y el proyecto
+      actual en vez de «Tiempo Indeterminado · PRODUCTORA» (02/12/2026).
+    */
+    contratoEnOtroProyecto: raw?.contratoEnOtroProyecto ?? null,
     metadata: raw?.metadata,
   };
 }
