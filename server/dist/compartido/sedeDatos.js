@@ -5,6 +5,9 @@
   `data.direccion` y `data.horario`. Los dos son opcionales: «Remoto» o «Exteriores» no tienen lugar
   físico, y un horario sin cargar queda en null (nunca se asume 24 hs).
 
+  `data.dias` (02/12/2026): los días de la semana en que abre, con los índices de `Date.getDay()`
+  (0 = domingo), igual que los días de los contratos. Opcional: sin días cargados no se dice nada.
+
   La usan el server (normaliza y valida lo que llega a POST/PATCH /info/sede) y el modal de
   Admin › Sedes (muestra los errores debajo de cada campo), así validan igual.
 */
@@ -93,3 +96,30 @@ export function textoDireccionCorta(d) {
 }
 /** Todo el texto de la dirección junto, para buscar. */
 export const textoDireccionCompleta = (d) => (d ? CAMPOS_DIRECCION.map((c) => d[c] || "").filter(Boolean).join(" ") : "");
+/* ------------------------------- Días en que abre ------------------------------- */
+const CORTO = ["Do", "Lu", "Ma", "Mi", "Ju", "Vi", "Sá"];
+/** Días válidos (0 a 6), sin repetir y ordenados; null si no queda ninguno. */
+export function normalizarDias(raw) {
+    if (!Array.isArray(raw))
+        return null;
+    const dias = [...new Set(raw.map(Number).filter((n) => Number.isInteger(n) && n >= 0 && n <= 6))].sort((a, b) => a - b);
+    return dias.length ? dias : null;
+}
+/**
+ * «Lu a Vi», «Lun a Dom» o «Lu, Mi, Vi»: misma forma que los días de los turnos
+ * (`frontend/src/utils/jerarquiaTurnos.ts`, `textoDeDias`). "" sin días.
+ */
+export function textoDias(raw) {
+    const d = normalizarDias(raw);
+    if (!d)
+        return "";
+    if (d.length === 7)
+        return "Lun a Dom";
+    // Los índices arrancan el domingo: un rango corrido se busca sin domingo; con domingo se enumera.
+    const esRango = !d.includes(0) && d.length > 1 && d[d.length - 1] - d[0] === d.length - 1;
+    if (esRango)
+        return `${CORTO[d[0]]} a ${CORTO[d[d.length - 1]]}`;
+    return d.map((i) => CORTO[i]).join(", ");
+}
+/** El horario con los días: «08:00–22:00 · Lu a Vi», sólo una de las dos partes, o "". */
+export const textoHorarioYDias = (h, dias) => [textoHorario(h), textoDias(dias)].filter(Boolean).join(" · ");

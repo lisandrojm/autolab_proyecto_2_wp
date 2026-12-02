@@ -399,6 +399,8 @@ export interface InfoItem {
     direccion?: DireccionSede;
     /** Sedes: horario; ausente = sin cargar (no es 24 hs). */
     horario?: HorarioSede;
+    /** Sedes: días en que abre (0 = domingo); ausente = sin cargar. */
+    dias?: number[];
     /** Estados: transición automática hacia ESTE estado cuando aparece un archivo en una carpeta de
      *  Dropbox. Requiere `ordenDependencia`. */
     /** Transición automática hacia ESTE estado cuando aparece un archivo en CUALQUIERA de estas

@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { errorDeHorario, normalizarDireccion, normalizarHorario } from "../compartido/sedeDatos.js";
+import { errorDeHorario, normalizarDias, normalizarDireccion, normalizarHorario } from "../compartido/sedeDatos.js";
 import { Info } from "../models/Info.js";
 import { authenticateToken } from "../middleware/auth.js";
 import { requireTenant } from "../middleware/tenant.js";
@@ -552,6 +552,7 @@ router.post("/sede", requireTenant, authenticateToken, async (req, res) => {
         }
         const direccion = normalizarDireccion(req.body?.direccion);
         const horario = normalizarHorario(req.body?.horario);
+        const dias = normalizarDias(req.body?.dias);
         const codigoSucursal = req.body?.codigoSucursal != null ? String(req.body.codigoSucursal).trim() : "";
         const externalIdIn = req.body?.externalId != null ? String(req.body.externalId).trim() : "";
         const id = await nextSedeId();
@@ -562,7 +563,7 @@ router.post("/sede", requireTenant, authenticateToken, async (req, res) => {
             type: SEDE_TYPE,
             name: nombre,
             externalId: externalIdIn || `local:${id}`,
-            data: { id, nombre, codigoSucursal, orden, ...(direccion ? { direccion } : {}), ...(horario ? { horario } : {}) },
+            data: { id, nombre, codigoSucursal, orden, ...(direccion ? { direccion } : {}), ...(horario ? { horario } : {}), ...(dias ? { dias } : {}) },
         });
         res.status(201).json(created.toObject());
     }
@@ -595,8 +596,8 @@ router.patch("/sede/reorder", requireTenant, authenticateToken, async (req, res)
         res.status(500).json({ error: "Internal server error" });
     }
 });
-// PATCH /info/sede/:id — editar sede (nombre, ID externo, código de sucursal, dirección, horario).
-// Un campo que no viene no se toca; dirección u horario en null (o la dirección vacía) se borran.
+// PATCH /info/sede/:id — editar sede (nombre, ID externo, código de sucursal, dirección, horario, días).
+// Un campo que no viene no se toca; dirección, horario o días en null (o vacíos) se borran.
 router.patch("/sede/:id", requireTenant, authenticateToken, async (req, res) => {
     try {
         const update = {};
@@ -636,6 +637,13 @@ router.patch("/sede/:id", requireTenant, authenticateToken, async (req, res) => 
                 update["data.horario"] = horario;
             else
                 borrar["data.horario"] = "";
+        }
+        if (req.body?.dias !== undefined) {
+            const dias = normalizarDias(req.body.dias);
+            if (dias)
+                update["data.dias"] = dias;
+            else
+                borrar["data.dias"] = "";
         }
         const cambios = {};
         if (Object.keys(update).length)

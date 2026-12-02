@@ -37,3 +37,12 @@ export declare function textoHorario(h: HorarioSede | null | undefined): string;
 export declare function textoDireccionCorta(d: DireccionSede | null | undefined): string;
 /** Todo el texto de la dirección junto, para buscar. */
 export declare const textoDireccionCompleta: (d: DireccionSede | null | undefined) => string;
+/** Días válidos (0 a 6), sin repetir y ordenados; null si no queda ninguno. */
+export declare function normalizarDias(raw: unknown): number[] | null;
+/**
+ * «Lu a Vi», «Lun a Dom» o «Lu, Mi, Vi»: misma forma que los días de los turnos
+ * (`frontend/src/utils/jerarquiaTurnos.ts`, `textoDeDias`). "" sin días.
+ */
+export declare function textoDias(raw: unknown): string;
+/** El horario con los días: «08:00–22:00 · Lu a Vi», sólo una de las dos partes, o "". */
+export declare const textoHorarioYDias: (h: HorarioSede | null | undefined, dias: unknown) => string;

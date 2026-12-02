@@ -4,7 +4,8 @@ import { PageLayout } from "../components/ui/PageLayout";
 import { LoadingSpinner } from "../components/ui/LoadingSpinner";
 import { SearchAndFilters } from "../components/ui/SearchAndFilters";
 import { faBuilding, faTable, faGrip, faPlus, faEdit, faTrash, faGripVertical, faLocationDot, faClock } from "@fortawesome/free-solid-svg-icons";
-import { erroresDeHorario, cruzaMedianoche, normalizarDireccion, normalizarHorario, textoDireccionCorta, textoDireccionCompleta, textoHorario, type DireccionSede, type HorarioSede } from "@compartido/sedeDatos";
+import { erroresDeHorario, cruzaMedianoche, normalizarDias, normalizarDireccion, normalizarHorario, textoDias, textoDireccionCorta, textoDireccionCompleta, textoHorario, textoHorarioYDias, type DireccionSede, type HorarioSede } from "@compartido/sedeDatos";
+import { DIAS_SEMANA } from "../components/contratos/DiasDeTrabajo";
 import { DndContext, closestCenter, KeyboardSensor, PointerSensor, useSensor, useSensors, DragEndEvent } from "@dnd-kit/core";
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
@@ -22,9 +23,11 @@ interface SedeForm {
   horarioTipo: "24hs" | "rango" | null;
   desde: string;
   hasta: string;
+  /** Días en que abre (0 = domingo). Vacío = sin cargar. */
+  dias: number[];
 }
 const DIRECCION_VACIA: Required<DireccionSede> = { calle: "", numero: "", pisoDepto: "", localidad: "", provincia: "", codigoPostal: "", referencia: "" };
-const FORM_VACIO: SedeForm = { nombre: "", direccion: DIRECCION_VACIA, horarioTipo: null, desde: "", hasta: "" };
+const FORM_VACIO: SedeForm = { nombre: "", direccion: DIRECCION_VACIA, horarioTipo: null, desde: "", hasta: "", dias: [] };
 
 /** El horario del formulario como lo guarda el server (null si no hay). */
 const horarioDelForm = (f: SedeForm): HorarioSede | null =>
@@ -33,7 +36,7 @@ const horarioDelForm = (f: SedeForm): HorarioSede | null =>
 /** Las dos líneas grises de la tarjeta (sólo las que tienen dato). */
 const LineasSede: React.FC<{ sede: InfoItem }> = ({ sede }) => {
   const direccion = textoDireccionCorta(sede.data?.direccion);
-  const horario = textoHorario(sede.data?.horario);
+  const horario = textoHorarioYDias(sede.data?.horario, sede.data?.dias);
   return (
     <>
       {direccion && (
@@ -96,12 +99,13 @@ const FilaSede: React.FC<{
         </div>
       </td>
       <td className="px-6 py-4">
-        <span className="text-sm text-gray-600 dark:text-gray-400 whitespace-nowrap" title={textoDireccionCompleta(sede.data?.direccion)}>{textoDireccionCorta(sede.data?.direccion) || "—"}</span>
+        <span className="block min-w-[12rem] text-sm text-gray-600 dark:text-gray-400" title={textoDireccionCompleta(sede.data?.direccion)}>{textoDireccionCorta(sede.data?.direccion) || "—"}</span>
       </td>
       <td className="px-6 py-4">
         {(() => {
-          // El horario entero sin cortar; sólo «(cierra al día siguiente)» baja de renglón.
-          const [horas, ...nota] = (textoHorario(sede.data?.horario) || "—").split(" (");
+          // El horario y los días sin cortar; sólo «(cierra al día siguiente)» baja de renglón.
+          const [soloHoras, ...nota] = textoHorario(sede.data?.horario).split(" (");
+          const horas = [soloHoras, textoDias(sede.data?.dias)].filter(Boolean).join(" · ") || "—";
           return (
             <span className="text-sm text-gray-600 dark:text-gray-400">
               <span className="whitespace-nowrap">{horas}</span>
@@ -220,6 +224,7 @@ export const SedesPage: React.FC = () => {
       horarioTipo: h?.tipo === "24hs" || h?.tipo === "rango" ? h.tipo : null,
       desde: h?.tipo === "rango" ? h.desde : "",
       hasta: h?.tipo === "rango" ? h.hasta : "",
+      dias: normalizarDias(sede.data?.dias) || [],
     });
     setIntentoGuardar(false);
     setShowModal(true);
@@ -233,7 +238,7 @@ export const SedesPage: React.FC = () => {
     }
     setIntentoGuardar(true);
     if (Object.keys(erroresHorario).length) return;
-    const payload = { nombre, direccion: normalizarDireccion(form.direccion), horario: normalizarHorario(horarioDelForm(form)) };
+    const payload = { nombre, direccion: normalizarDireccion(form.direccion), horario: normalizarHorario(horarioDelForm(form)), dias: normalizarDias(form.dias) };
     try {
       setSaving(true);
       if (editando) {
@@ -496,8 +501,32 @@ export const SedesPage: React.FC = () => {
             <p className="text-sm font-semibold text-gray-700 dark:text-gray-200 flex items-center gap-2">
               <FontAwesomeIcon icon={faClock} className="text-gray-400" />
               Horario
-              {form.horarioTipo === null && <span className="text-[11px] font-normal text-gray-400">(sin cargar)</span>}
+              {form.horarioTipo === null && form.dias.length === 0 && <span className="text-[11px] font-normal text-gray-400">(sin cargar)</span>}
             </p>
+            {/* Los días en que abre: los mismos chips que «Días que trabaja» del contrato. */}
+            <div className="space-y-1.5">
+              <label className="block text-xs font-bold text-gray-400 uppercase tracking-widest ml-1">Días que abre</label>
+              <div className="flex flex-wrap gap-1.5">
+                {DIAS_SEMANA.map((d) => {
+                  const elegido = form.dias.includes(d.indice);
+                  return (
+                    <button
+                      key={d.indice}
+                      type="button"
+                      title={d.largo}
+                      aria-pressed={elegido}
+                      onClick={() => setForm((p) => ({ ...p, dias: elegido ? p.dias.filter((x) => x !== d.indice) : [...p.dias, d.indice].sort((a, b) => a - b) }))}
+                      className={`w-11 h-9 rounded-lg text-xs font-bold border transition-colors ${elegido ? "bg-blue-600 text-white border-blue-600" : "bg-white dark:bg-gray-800 border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 hover:border-blue-400"}`}
+                    >
+                      {d.corto}
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="text-[11px] text-gray-500 dark:text-gray-400 ml-1">
+                {form.dias.length === 0 ? "Sin días cargados." : `${form.dias.length} ${form.dias.length === 1 ? "día" : "días"} por semana · ${textoDias(form.dias)}`}
+              </p>
+            </div>
             <label className="flex items-center gap-3 cursor-pointer w-fit">
               <button
                 type="button"

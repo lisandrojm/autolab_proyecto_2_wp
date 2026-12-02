@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import { deepStrictEqual, strictEqual, ok } from "node:assert";
-import { cruzaMedianoche, errorDeHorario, erroresDeHorario, normalizarDireccion, normalizarHorario, textoDireccionCorta, textoHorario } from "./sedeDatos.js";
+import { normalizarDias, textoDias, textoHorarioYDias, cruzaMedianoche, errorDeHorario, erroresDeHorario, normalizarDireccion, normalizarHorario, textoDireccionCorta, textoHorario } from "./sedeDatos.js";
 test("24 hs", () => {
     deepStrictEqual(erroresDeHorario({ tipo: "24hs" }), {});
     deepStrictEqual(normalizarHorario({ tipo: "24hs", desde: "08:00" }), { tipo: "24hs" });
@@ -62,4 +62,22 @@ test("línea corta", () => {
     strictEqual(textoDireccionCorta({ calle: "Huidobro", numero: "1234" }), "Huidobro 1234");
     strictEqual(textoDireccionCorta({ referencia: "Portón verde" }), "");
     strictEqual(textoDireccionCorta(null), "");
+});
+test("días en que abre", () => {
+    deepStrictEqual(normalizarDias([5, 1, 3, 3, 9, -1, "2", 1.5]), [1, 2, 3, 5]);
+    strictEqual(normalizarDias([]), null);
+    strictEqual(normalizarDias(null), null);
+    strictEqual(normalizarDias("1,2"), null);
+    strictEqual(textoDias([1, 2, 3, 4, 5]), "Lu a Vi");
+    strictEqual(textoDias([1, 2, 3, 4, 5, 6]), "Lu a Sá");
+    strictEqual(textoDias([0, 1, 2, 3, 4, 5, 6]), "Lun a Dom");
+    strictEqual(textoDias([1, 3, 5]), "Lu, Mi, Vi");
+    strictEqual(textoDias([0, 6]), "Do, Sá");
+    strictEqual(textoDias([]), "");
+});
+test("horario con días", () => {
+    strictEqual(textoHorarioYDias({ tipo: "rango", desde: "08:00", hasta: "22:00" }, [1, 2, 3, 4, 5]), "08:00–22:00 · Lu a Vi");
+    strictEqual(textoHorarioYDias({ tipo: "24hs" }, null), "Abierto 24 hs");
+    strictEqual(textoHorarioYDias(null, [6, 0]), "Do, Sá");
+    strictEqual(textoHorarioYDias(null, null), "");
 });

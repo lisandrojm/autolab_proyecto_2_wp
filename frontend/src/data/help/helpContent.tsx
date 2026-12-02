@@ -119,7 +119,7 @@ const helpResources = {
 
       'sedes.title': 'Gestión de Sedes',
       'sedes.description': 'Listado de ubicaciones físicas y sedes operativas.',
-      'sedes.items': ['**Sedes**: Ubicaciones donde se llevan a cabo las actividades.', '**Dirección y horario**: Opcionales. El horario puede ser «Abierto las 24 hs» o un rango desde–hasta, que puede cerrar al día siguiente.', '**Identificación**: Cada sede tiene un ID Interno.', '**Búsqueda**: Filtra por nombre o dirección para encontrar una ubicación específica.'],
+      'sedes.items': ['**Sedes**: Ubicaciones donde se llevan a cabo las actividades.', '**Dirección, días y horario**: Opcionales. Los días se marcan como en un contrato (Do a Sá). El horario puede ser «Abierto las 24 hs» o un rango desde–hasta, que puede cerrar al día siguiente.', '**Identificación**: Cada sede tiene un ID Interno.', '**Búsqueda**: Filtra por nombre o dirección para encontrar una ubicación específica.'],
 
       'contracts.title': 'Gestión de Contratos',
       'contracts.description': 'Historial completo de contrataciones y vinculaciones laborales.',

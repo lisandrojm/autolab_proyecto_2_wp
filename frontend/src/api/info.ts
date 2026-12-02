@@ -5,13 +5,15 @@ import type { InfoItem } from "@compartido/arca/tiposArca";
 export type { InfoItem } from "@compartido/arca/tiposArca";
 import type { DireccionSede, HorarioSede } from "@compartido/sedeDatos";
 
-/** Dirección y horario de una sede: en update, `undefined` no la toca y `null` la borra. */
+/** Dirección, horario y días de una sede: en update, `undefined` no la toca y `null` la borra. */
 export interface SedePayload {
   nombre?: string;
   externalId?: string;
   codigoSucursal?: string;
   direccion?: DireccionSede | null;
   horario?: HorarioSede | null;
+  /** Días en que abre (0 = domingo). */
+  dias?: number[] | null;
 }
 
 export interface EstadoPayload {
