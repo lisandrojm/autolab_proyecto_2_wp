@@ -17,7 +17,6 @@ import { TablaConEncabezadoFijo } from "../components/ui/TablaConEncabezadoFijo"
 
 interface SedeForm {
   nombre: string;
-  externalId: string;
   direccion: Required<DireccionSede>;
   /** null = sin horario cargado (nunca se asume 24 hs). */
   horarioTipo: "24hs" | "rango" | null;
@@ -25,7 +24,7 @@ interface SedeForm {
   hasta: string;
 }
 const DIRECCION_VACIA: Required<DireccionSede> = { calle: "", numero: "", pisoDepto: "", localidad: "", provincia: "", codigoPostal: "", referencia: "" };
-const FORM_VACIO: SedeForm = { nombre: "", externalId: "", direccion: DIRECCION_VACIA, horarioTipo: null, desde: "", hasta: "" };
+const FORM_VACIO: SedeForm = { nombre: "", direccion: DIRECCION_VACIA, horarioTipo: null, desde: "", hasta: "" };
 
 /** El horario del formulario como lo guarda el server (null si no hay). */
 const horarioDelForm = (f: SedeForm): HorarioSede | null =>
@@ -95,9 +94,6 @@ const FilaSede: React.FC<{
           <FontAwesomeIcon icon={faBuilding} className="h-5 w-5 text-blue-600 dark:text-blue-400 shrink-0" />
           <span className="text-sm font-semibold text-gray-900 dark:text-gray-100">{sede.name}</span>
         </div>
-      </td>
-      <td className="px-6 py-4">
-        <span className="text-sm text-gray-600 dark:text-gray-400 font-mono bg-gray-100 dark:bg-gray-900 px-2 py-0.5 rounded">{sede.externalId || "—"}</span>
       </td>
       <td className="px-6 py-4">
         <span className="text-sm text-gray-600 dark:text-gray-400 whitespace-nowrap" title={textoDireccionCompleta(sede.data?.direccion)}>{textoDireccionCorta(sede.data?.direccion) || "—"}</span>
@@ -205,7 +201,7 @@ export const SedesPage: React.FC = () => {
   const filteredSedes = useMemo(() => {
     if (!searchTerm) return sedes;
     const lowerSearch = searchTerm.toLowerCase();
-    return sedes.filter((s) => s.name.toLowerCase().includes(lowerSearch) || (s.externalId || "").toLowerCase().includes(lowerSearch) || textoDireccionCompleta(s.data?.direccion).toLowerCase().includes(lowerSearch));
+    return sedes.filter((s) => s.name.toLowerCase().includes(lowerSearch) || textoDireccionCompleta(s.data?.direccion).toLowerCase().includes(lowerSearch));
   }, [sedes, searchTerm]);
 
   const abrirCrear = () => {
@@ -220,7 +216,6 @@ export const SedesPage: React.FC = () => {
     const h = sede.data?.horario;
     setForm({
       nombre: sede.name || "",
-      externalId: sede.externalId || "",
       direccion: { ...DIRECCION_VACIA, ...(sede.data?.direccion || {}) },
       horarioTipo: h?.tipo === "24hs" || h?.tipo === "rango" ? h.tipo : null,
       desde: h?.tipo === "rango" ? h.desde : "",
@@ -238,7 +233,7 @@ export const SedesPage: React.FC = () => {
     }
     setIntentoGuardar(true);
     if (Object.keys(erroresHorario).length) return;
-    const payload = { nombre, externalId: form.externalId.trim(), direccion: normalizarDireccion(form.direccion), horario: normalizarHorario(horarioDelForm(form)) };
+    const payload = { nombre, direccion: normalizarDireccion(form.direccion), horario: normalizarHorario(horarioDelForm(form)) };
     try {
       setSaving(true);
       if (editando) {
@@ -326,7 +321,7 @@ export const SedesPage: React.FC = () => {
       searchAndFilters={
         <div className="flex flex-col md:flex-row gap-4 items-center justify-between w-full">
           <div className="flex-1 w-full">
-            <SearchAndFilters searchTerm={searchTerm} onSearchChange={setSearchTerm} searchPlaceholder="Buscar por nombre, ID externo o dirección..." />
+            <SearchAndFilters searchTerm={searchTerm} onSearchChange={setSearchTerm} searchPlaceholder="Buscar por nombre o dirección..." />
           </div>
           <div className="flex items-center gap-2 shrink-0">
             {ordenando ? (
@@ -379,7 +374,6 @@ export const SedesPage: React.FC = () => {
                 <div className="min-w-0">
                   <p className="text-sm font-bold text-gray-900 dark:text-gray-100 truncate">{sede.name}</p>
                   <LineasSede sede={sede} />
-                  <p className="text-xs text-gray-500 dark:text-gray-400">ID Externo: {sede.externalId || "—"}</p>
                 </div>
               </div>
               <div className="flex items-center justify-between gap-2 pt-2 border-t border-gray-100 dark:border-gray-700/60">
@@ -416,7 +410,6 @@ export const SedesPage: React.FC = () => {
                 <th className="px-6 py-4 text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider w-20">Ordenar</th>
                 <th className="px-6 py-4 text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider w-16">Orden</th>
                 <th className="px-6 py-4 text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Sede</th>
-                <th className="px-6 py-4 text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">ID Externo</th>
                 <th className="px-6 py-4 text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Dirección</th>
                 <th className="px-6 py-4 text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Horario</th>
                 <th className="px-6 py-4 text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">ID Interno</th>
@@ -457,12 +450,6 @@ export const SedesPage: React.FC = () => {
           <div className="space-y-1.5">
             <label className="block text-xs font-bold text-gray-400 uppercase tracking-widest ml-1">Nombre *</label>
             <input className="input-field w-full" value={form.nombre} onChange={(e) => setForm((p) => ({ ...p, nombre: e.target.value }))} placeholder="Ej: La corte" />
-          </div>
-
-          <div className="space-y-1.5">
-            <label className="block text-xs font-bold text-gray-400 uppercase tracking-widest ml-1">ID Externo (opcional)</label>
-            <input className="input-field w-full" value={form.externalId} onChange={(e) => setForm((p) => ({ ...p, externalId: e.target.value }))} placeholder="Se autogenera si lo dejás en blanco" />
-            <p className="text-[11px] text-gray-500 dark:text-gray-400 ml-1">Las sedes que llegan por la sincronización de FRAME traen su propio ID Externo. Para una sede manual podés dejarlo en blanco.</p>
           </div>
 
           <div className="space-y-3">
