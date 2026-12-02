@@ -2376,6 +2376,13 @@ router.get("/solicitudes-overview", requireTenant, authenticateToken, requirePer
 
     // Para la columna «Solicitó» (ver `solicitantesDe`).
     const solicitantes = await solicitantesDe(req.tenantObjectId as Types.ObjectId, docs);
+    // Para la columna «Reemplazo»: a quién reemplaza. La solicitud guarda sólo el id; una consulta por página.
+    const idsReemplazados = [...new Set(docs.filter((u: any) => u.metadata?.isReplacement).map((u: any) => String(u.metadata?.replacedUserId || "")).filter((id: string) => Types.ObjectId.isValid(id)))];
+    const nombreReemplazado = new Map<string, string>();
+    if (idsReemplazados.length) {
+      const personas: any[] = await User.find({ _id: { $in: idsReemplazados.map((id) => new Types.ObjectId(id)) }, tenantId: req.tenantObjectId }).select("firstName lastName email metadata.fullName").lean();
+      for (const p of personas) nombreReemplazado.set(String(p._id), p.metadata?.fullName || `${p.firstName || ""} ${p.lastName || ""}`.trim() || p.email || "");
+    }
 
     /*
       EL ÚLTIMO CONTRATO DE LA PERSONA (27/10/2026), en cualquier proyecto: el de alta más reciente (a
@@ -2447,6 +2454,7 @@ router.get("/solicitudes-overview", requireTenant, authenticateToken, requirePer
         // Columna «Reemplazo» (02/12/2026): sí/no y el motivo; el nombre del motivo lo resuelve la tabla.
         esReemplazo: !!m.isReplacement,
         motivoReemplazoId: m.isReplacement && m.motivoReemplazoId ? String(m.motivoReemplazoId) : null,
+        reemplazaA: m.isReplacement && m.replacedUserId ? nombreReemplazado.get(String(m.replacedUserId)) || null : null,
         // Lo que usa «Validar en ARCA» desde Solicitudes, de la PERSONA (ver `personaDe`): el nombre
         // contra el padrón (por CUIT) y la obra social de las aprobadas (por empleadora).
         personaId,

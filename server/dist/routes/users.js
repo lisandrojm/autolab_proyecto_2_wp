@@ -2312,6 +2312,14 @@ router.get("/solicitudes-overview", requireTenant, authenticateToken, requirePer
             os.cuil = String(fichaDe.get(os.userId)?.cuit || fichaDe.get(sid)?.cuit || "");
         // Para la columna «Solicitó» (ver `solicitantesDe`).
         const solicitantes = await solicitantesDe(req.tenantObjectId, docs);
+        // Para la columna «Reemplazo»: a quién reemplaza. La solicitud guarda sólo el id; una consulta por página.
+        const idsReemplazados = [...new Set(docs.filter((u) => u.metadata?.isReplacement).map((u) => String(u.metadata?.replacedUserId || "")).filter((id) => Types.ObjectId.isValid(id)))];
+        const nombreReemplazado = new Map();
+        if (idsReemplazados.length) {
+            const personas = await User.find({ _id: { $in: idsReemplazados.map((id) => new Types.ObjectId(id)) }, tenantId: req.tenantObjectId }).select("firstName lastName email metadata.fullName").lean();
+            for (const p of personas)
+                nombreReemplazado.set(String(p._id), p.metadata?.fullName || `${p.firstName || ""} ${p.lastName || ""}`.trim() || p.email || "");
+        }
         /*
           EL ÚLTIMO CONTRATO DE LA PERSONA (27/10/2026), en cualquier proyecto: el de alta más reciente (a
           igual alta, el cargado después). Es lo que pregunta quien aprueba: si ya trabaja, hasta cuándo, o
@@ -2385,6 +2393,7 @@ router.get("/solicitudes-overview", requireTenant, authenticateToken, requirePer
                 // Columna «Reemplazo» (02/12/2026): sí/no y el motivo; el nombre del motivo lo resuelve la tabla.
                 esReemplazo: !!m.isReplacement,
                 motivoReemplazoId: m.isReplacement && m.motivoReemplazoId ? String(m.motivoReemplazoId) : null,
+                reemplazaA: m.isReplacement && m.replacedUserId ? nombreReemplazado.get(String(m.replacedUserId)) || null : null,
                 // Lo que usa «Validar en ARCA» desde Solicitudes, de la PERSONA (ver `personaDe`): el nombre
                 // contra el padrón (por CUIT) y la obra social de las aprobadas (por empleadora).
                 personaId,

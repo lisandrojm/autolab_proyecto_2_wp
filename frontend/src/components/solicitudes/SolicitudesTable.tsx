@@ -104,6 +104,8 @@ export interface SolicitudVista {
   /** Entra como reemplazo de alguien, y por qué (id del motivo en el catálogo de Novedades). */
   esReemplazo?: boolean;
   motivoReemplazoId?: string | null;
+  /** A quién reemplaza, por nombre. Lo trae el overview; la pestaña del equipo no lo tiene y no se muestra. */
+  reemplazaA?: string | null;
   /** Con qué se superpone lo pedido (contratos en cualquier proyecto u otras solicitudes), la foto del server. */
   superposiciones?: Array<{ tipo: "horario" | "fechas"; mensaje: string }>;
 }
@@ -602,6 +604,7 @@ export const SolicitudesTable: React.FC<SolicitudesTableProps> = ({ solicitudes,
                   {s.esReemplazo ? (
                     <div className="min-w-[7rem]">
                       <span className="inline-block px-2 py-0.5 rounded text-[11px] font-semibold bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300">Sí</span>
+                      {s.reemplazaA && <p className="mt-1 text-xs font-semibold text-gray-800 dark:text-gray-200 whitespace-nowrap">A {s.reemplazaA}</p>}
                       <p className="mt-1 text-xs text-gray-600 dark:text-gray-400">{resolverMotivoReemplazo(s) || "Sin motivo"}</p>
                     </div>
                   ) : (

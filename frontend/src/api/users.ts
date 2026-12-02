@@ -203,6 +203,8 @@ export interface SolicitudOverviewRow {
   /** Si la persona entra como reemplazo, y el motivo (id del catálogo de Novedades). */
   esReemplazo?: boolean;
   motivoReemplazoId?: string | null;
+  /** El nombre de la persona a la que reemplaza (lo resuelve el server). */
+  reemplazaA?: string | null;
   nombre: string;
   email: string;
   estado: "pendiente" | "aprobada" | "rechazada" | "cancelada";
