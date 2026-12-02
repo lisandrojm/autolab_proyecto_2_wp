@@ -377,13 +377,7 @@ export const SedesPage: React.FC = () => {
                 </div>
               </div>
               <div className="flex items-center justify-between gap-2 pt-2 border-t border-gray-100 dark:border-gray-700/60">
-                <div className="min-w-0">
-                  {!textoDireccionCorta(sede.data?.direccion) && !textoHorario(sede.data?.horario) && (
-                    <button onClick={() => abrirEditar(sede)} className="text-[11px] text-blue-600 dark:text-blue-400 hover:underline">
-                      Cargar dirección y horario
-                    </button>
-                  )}
-                </div>
+                <div />
                 <div className="flex items-center gap-1">
                   <button onClick={() => abrirEditar(sede)} title="Editar sede" className="p-1.5 rounded text-gray-600 dark:text-gray-300 hover:bg-blue-100 dark:hover:bg-blue-900/40 transition-colors">
                     <FontAwesomeIcon icon={faEdit} className="h-4 w-4" />
