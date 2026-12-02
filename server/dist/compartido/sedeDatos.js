@@ -1,0 +1,95 @@
+/*
+  DIRECCIÓN Y HORARIO DE UNA SEDE (pedido del 02/12/2026).
+
+  Las sedes son `Info` type "sede" (catálogo global, sin tenantId) y estos datos van en
+  `data.direccion` y `data.horario`. Los dos son opcionales: «Remoto» o «Exteriores» no tienen lugar
+  físico, y un horario sin cargar queda en null (nunca se asume 24 hs).
+
+  La usan el server (normaliza y valida lo que llega a POST/PATCH /info/sede) y el modal de
+  Admin › Sedes (muestra los errores debajo de cada campo), así validan igual.
+*/
+export const CAMPOS_DIRECCION = ["calle", "numero", "pisoDepto", "localidad", "provincia", "codigoPostal", "referencia"];
+const LARGO_MAXIMO = 200;
+/** Sólo los campos de la dirección, recortados y sin vacíos; null si no queda ninguno. */
+export function normalizarDireccion(raw) {
+    if (!raw || typeof raw !== "object")
+        return null;
+    const r = raw;
+    const out = {};
+    for (const campo of CAMPOS_DIRECCION) {
+        const v = r[campo];
+        if (v == null)
+            continue;
+        const texto = String(v).trim().slice(0, LARGO_MAXIMO);
+        if (texto)
+            out[campo] = texto;
+    }
+    return Object.keys(out).length ? out : null;
+}
+const HORA = /^([01]\d|2[0-3]):([0-5]\d)$/;
+export const esHora = (v) => typeof v === "string" && HORA.test(v.trim());
+/** Errores por campo, para mostrarlos debajo de cada uno. Vacío = se puede guardar. */
+export function erroresDeHorario(raw) {
+    if (raw == null)
+        return {};
+    if (typeof raw !== "object")
+        return { tipo: "El horario no se entiende." };
+    const r = raw;
+    if (r.tipo === "24hs")
+        return {};
+    if (r.tipo !== "rango")
+        return { tipo: "Elegí «Abierto las 24 hs» o un rango desde–hasta." };
+    const errores = {};
+    const desde = typeof r.desde === "string" ? r.desde.trim() : "";
+    const hasta = typeof r.hasta === "string" ? r.hasta.trim() : "";
+    if (!desde)
+        errores.desde = "Falta la hora de apertura.";
+    else if (!esHora(desde))
+        errores.desde = "La hora tiene que ser HH:mm (por ejemplo 08:00).";
+    if (!hasta)
+        errores.hasta = "Falta la hora de cierre.";
+    else if (!esHora(hasta))
+        errores.hasta = "La hora tiene que ser HH:mm (por ejemplo 20:00).";
+    if (!errores.desde && !errores.hasta && desde === hasta) {
+        errores.hasta = "Desde y hasta son la misma hora. Si abre todo el día, marcá «Abierto las 24 hs».";
+    }
+    return errores;
+}
+/** El primer error en texto, o null: el 400 del server. */
+export function errorDeHorario(raw) {
+    const e = erroresDeHorario(raw);
+    return e.tipo || e.desde || e.hasta || null;
+}
+/** El horario limpio, o null si no está cargado o no es válido (validar antes con `errorDeHorario`). */
+export function normalizarHorario(raw) {
+    if (!raw || typeof raw !== "object")
+        return null;
+    if (errorDeHorario(raw))
+        return null;
+    const r = raw;
+    if (r.tipo === "24hs")
+        return { tipo: "24hs" };
+    return { tipo: "rango", desde: String(r.desde).trim(), hasta: String(r.hasta).trim() };
+}
+/** Un rango que cierra al día siguiente (18:00 a 02:00). */
+export const cruzaMedianoche = (h) => !!h && h.tipo === "rango" && esHora(h.desde) && esHora(h.hasta) && h.hasta < h.desde;
+/** «Abierto 24 hs», «08:00–20:00» o «18:00–02:00 (cierra al día siguiente)»; "" sin horario. */
+export function textoHorario(h) {
+    if (!h)
+        return "";
+    if (h.tipo === "24hs")
+        return "Abierto 24 hs";
+    if (h.tipo !== "rango" || !h.desde || !h.hasta)
+        return "";
+    return `${h.desde}–${h.hasta}${cruzaMedianoche(h) ? " (cierra al día siguiente)" : ""}`;
+}
+/** «Huidobro 1234, CABA»: calle y número, y la localidad (o la provincia si no hay); "" sin datos. */
+export function textoDireccionCorta(d) {
+    if (!d)
+        return "";
+    const calle = [d.calle, d.numero].map((x) => (x || "").trim()).filter(Boolean).join(" ");
+    const lugar = (d.localidad || "").trim() || (d.provincia || "").trim();
+    return [calle, lugar].filter(Boolean).join(", ");
+}
+/** Todo el texto de la dirección junto, para buscar. */
+export const textoDireccionCompleta = (d) => (d ? CAMPOS_DIRECCION.map((c) => d[c] || "").filter(Boolean).join(" ") : "");

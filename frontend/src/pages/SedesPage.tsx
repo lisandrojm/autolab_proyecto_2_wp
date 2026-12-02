@@ -3,7 +3,8 @@ import { infoAPI, InfoItem } from "../api/info";
 import { PageLayout } from "../components/ui/PageLayout";
 import { LoadingSpinner } from "../components/ui/LoadingSpinner";
 import { SearchAndFilters } from "../components/ui/SearchAndFilters";
-import { faBuilding, faTable, faGrip, faPlus, faEdit, faTrash, faGripVertical } from "@fortawesome/free-solid-svg-icons";
+import { faBuilding, faTable, faGrip, faPlus, faEdit, faTrash, faGripVertical, faLocationDot, faClock } from "@fortawesome/free-solid-svg-icons";
+import { erroresDeHorario, cruzaMedianoche, normalizarDireccion, normalizarHorario, textoDireccionCorta, textoDireccionCompleta, textoHorario, type DireccionSede, type HorarioSede } from "@compartido/sedeDatos";
 import { DndContext, closestCenter, KeyboardSensor, PointerSensor, useSensor, useSensors, DragEndEvent } from "@dnd-kit/core";
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
@@ -17,8 +18,40 @@ import { TablaConEncabezadoFijo } from "../components/ui/TablaConEncabezadoFijo"
 interface SedeForm {
   nombre: string;
   externalId: string;
+  direccion: Required<DireccionSede>;
+  /** null = sin horario cargado (nunca se asume 24 hs). */
+  horarioTipo: "24hs" | "rango" | null;
+  desde: string;
+  hasta: string;
 }
-const FORM_VACIO: SedeForm = { nombre: "", externalId: "" };
+const DIRECCION_VACIA: Required<DireccionSede> = { calle: "", numero: "", pisoDepto: "", localidad: "", provincia: "", codigoPostal: "", referencia: "" };
+const FORM_VACIO: SedeForm = { nombre: "", externalId: "", direccion: DIRECCION_VACIA, horarioTipo: null, desde: "", hasta: "" };
+
+/** El horario del formulario como lo guarda el server (null si no hay). */
+const horarioDelForm = (f: SedeForm): HorarioSede | null =>
+  f.horarioTipo === "24hs" ? { tipo: "24hs" } : f.horarioTipo === "rango" ? { tipo: "rango", desde: f.desde, hasta: f.hasta } : null;
+
+/** Las dos líneas grises de la tarjeta (sólo las que tienen dato). */
+const LineasSede: React.FC<{ sede: InfoItem }> = ({ sede }) => {
+  const direccion = textoDireccionCorta(sede.data?.direccion);
+  const horario = textoHorario(sede.data?.horario);
+  return (
+    <>
+      {direccion && (
+        <p className="text-xs text-gray-500 dark:text-gray-400 truncate" title={textoDireccionCompleta(sede.data?.direccion)}>
+          <FontAwesomeIcon icon={faLocationDot} className="mr-1.5 w-3 text-gray-400" />
+          {direccion}
+        </p>
+      )}
+      {horario && (
+        <p className="text-xs text-gray-500 dark:text-gray-400">
+          <FontAwesomeIcon icon={faClock} className="mr-1.5 w-3 text-gray-400" />
+          {horario}
+        </p>
+      )}
+    </>
+  );
+};
 
 /**
  * Una fila de la tabla de Sedes, arrastrable en modo ordenar. Mismo comportamiento que las filas de
@@ -67,6 +100,21 @@ const FilaSede: React.FC<{
         <span className="text-sm text-gray-600 dark:text-gray-400 font-mono bg-gray-100 dark:bg-gray-900 px-2 py-0.5 rounded">{sede.externalId || "—"}</span>
       </td>
       <td className="px-6 py-4">
+        <span className="text-sm text-gray-600 dark:text-gray-400 whitespace-nowrap" title={textoDireccionCompleta(sede.data?.direccion)}>{textoDireccionCorta(sede.data?.direccion) || "—"}</span>
+      </td>
+      <td className="px-6 py-4">
+        {(() => {
+          // El horario entero sin cortar; sólo «(cierra al día siguiente)» baja de renglón.
+          const [horas, ...nota] = (textoHorario(sede.data?.horario) || "—").split(" (");
+          return (
+            <span className="text-sm text-gray-600 dark:text-gray-400">
+              <span className="whitespace-nowrap">{horas}</span>
+              {nota.length > 0 && <span className="block text-xs text-gray-400">({nota.join(" (")}</span>}
+            </span>
+          );
+        })()}
+      </td>
+      <td className="px-6 py-4">
         <span className="text-sm text-gray-600 dark:text-gray-400">{sede.data?.id ?? "-"}</span>
       </td>
       <td className="px-6 py-4">
@@ -96,6 +144,18 @@ export const SedesPage: React.FC = () => {
   const [editando, setEditando] = useState<InfoItem | null>(null);
   const [form, setForm] = useState<SedeForm>(FORM_VACIO);
   const [saving, setSaving] = useState(false);
+  /** Los errores de "falta la hora" se muestran recién al intentar guardar; los de formato, al escribir. */
+  const [intentoGuardar, setIntentoGuardar] = useState(false);
+  const erroresHorario = useMemo(() => erroresDeHorario(horarioDelForm(form)), [form]);
+  const verError = (campo: "desde" | "hasta") => {
+    const e = erroresHorario[campo];
+    if (!e) return "";
+    const valor = campo === "desde" ? form.desde : form.hasta;
+    return intentoGuardar || valor ? e : "";
+  };
+  const setDireccion = (campo: keyof DireccionSede, valor: string) => setForm((p) => ({ ...p, direccion: { ...p.direccion, [campo]: valor } }));
+  const set24hs = (activo: boolean) =>
+    setForm((p) => (activo ? { ...p, horarioTipo: "24hs" } : { ...p, horarioTipo: "rango", desde: p.desde || "08:00" }));
 
   const HELP_KEY = "sedes";
   const helpEntry = getHelp(HELP_KEY);
@@ -145,18 +205,28 @@ export const SedesPage: React.FC = () => {
   const filteredSedes = useMemo(() => {
     if (!searchTerm) return sedes;
     const lowerSearch = searchTerm.toLowerCase();
-    return sedes.filter((s) => s.name.toLowerCase().includes(lowerSearch) || (s.externalId || "").toLowerCase().includes(lowerSearch));
+    return sedes.filter((s) => s.name.toLowerCase().includes(lowerSearch) || (s.externalId || "").toLowerCase().includes(lowerSearch) || textoDireccionCompleta(s.data?.direccion).toLowerCase().includes(lowerSearch));
   }, [sedes, searchTerm]);
 
   const abrirCrear = () => {
     setEditando(null);
     setForm(FORM_VACIO);
+    setIntentoGuardar(false);
     setShowModal(true);
   };
 
   const abrirEditar = (sede: InfoItem) => {
     setEditando(sede);
-    setForm({ nombre: sede.name || "", externalId: sede.externalId || "" });
+    const h = sede.data?.horario;
+    setForm({
+      nombre: sede.name || "",
+      externalId: sede.externalId || "",
+      direccion: { ...DIRECCION_VACIA, ...(sede.data?.direccion || {}) },
+      horarioTipo: h?.tipo === "24hs" || h?.tipo === "rango" ? h.tipo : null,
+      desde: h?.tipo === "rango" ? h.desde : "",
+      hasta: h?.tipo === "rango" ? h.hasta : "",
+    });
+    setIntentoGuardar(false);
     setShowModal(true);
   };
 
@@ -166,7 +236,9 @@ export const SedesPage: React.FC = () => {
       sweetAlert.error("Falta el nombre", "La sede necesita un nombre.");
       return;
     }
-    const payload = { nombre, externalId: form.externalId.trim() };
+    setIntentoGuardar(true);
+    if (Object.keys(erroresHorario).length) return;
+    const payload = { nombre, externalId: form.externalId.trim(), direccion: normalizarDireccion(form.direccion), horario: normalizarHorario(horarioDelForm(form)) };
     try {
       setSaving(true);
       if (editando) {
@@ -254,7 +326,7 @@ export const SedesPage: React.FC = () => {
       searchAndFilters={
         <div className="flex flex-col md:flex-row gap-4 items-center justify-between w-full">
           <div className="flex-1 w-full">
-            <SearchAndFilters searchTerm={searchTerm} onSearchChange={setSearchTerm} searchPlaceholder="Buscar por nombre o ID externo..." />
+            <SearchAndFilters searchTerm={searchTerm} onSearchChange={setSearchTerm} searchPlaceholder="Buscar por nombre, ID externo o dirección..." />
           </div>
           <div className="flex items-center gap-2 shrink-0">
             {ordenando ? (
@@ -306,6 +378,7 @@ export const SedesPage: React.FC = () => {
                 <FontAwesomeIcon icon={faBuilding} className="h-5 w-5 text-primary-600 dark:text-primary-400 mt-0.5 shrink-0" />
                 <div className="min-w-0">
                   <p className="text-sm font-bold text-gray-900 dark:text-gray-100 truncate">{sede.name}</p>
+                  <LineasSede sede={sede} />
                   <p className="text-xs text-gray-500 dark:text-gray-400">ID Externo: {sede.externalId || "—"}</p>
                 </div>
               </div>
@@ -344,6 +417,8 @@ export const SedesPage: React.FC = () => {
                 <th className="px-6 py-4 text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider w-16">Orden</th>
                 <th className="px-6 py-4 text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Sede</th>
                 <th className="px-6 py-4 text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">ID Externo</th>
+                <th className="px-6 py-4 text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Dirección</th>
+                <th className="px-6 py-4 text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Horario</th>
                 <th className="px-6 py-4 text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">ID Interno</th>
                 <th className="col-acciones px-6 py-4 text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider text-left">Acciones</th>
               </tr>
@@ -388,6 +463,93 @@ export const SedesPage: React.FC = () => {
             <label className="block text-xs font-bold text-gray-400 uppercase tracking-widest ml-1">ID Externo (opcional)</label>
             <input className="input-field w-full" value={form.externalId} onChange={(e) => setForm((p) => ({ ...p, externalId: e.target.value }))} placeholder="Se autogenera si lo dejás en blanco" />
             <p className="text-[11px] text-gray-500 dark:text-gray-400 ml-1">Las sedes que llegan por la sincronización de FRAME traen su propio ID Externo. Para una sede manual podés dejarlo en blanco.</p>
+          </div>
+
+          <div className="space-y-3">
+            <p className="text-sm font-semibold text-gray-700 dark:text-gray-200 flex items-center gap-2">
+              <FontAwesomeIcon icon={faLocationDot} className="text-gray-400" />
+              Dirección
+              <span className="text-[11px] font-normal text-gray-400">(opcional)</span>
+            </p>
+            <div className="grid grid-cols-3 gap-3">
+              <div className="space-y-1.5 col-span-2">
+                <label className="block text-xs font-bold text-gray-400 uppercase tracking-widest ml-1">Calle</label>
+                <input className="input-field w-full" value={form.direccion.calle} onChange={(e) => setDireccion("calle", e.target.value)} placeholder="Ej: Huidobro" />
+              </div>
+              <div className="space-y-1.5">
+                <label className="block text-xs font-bold text-gray-400 uppercase tracking-widest ml-1">Número</label>
+                <input className="input-field w-full" value={form.direccion.numero} onChange={(e) => setDireccion("numero", e.target.value)} placeholder="1234" />
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <label className="block text-xs font-bold text-gray-400 uppercase tracking-widest ml-1">Piso / Depto</label>
+                <input className="input-field w-full" value={form.direccion.pisoDepto} onChange={(e) => setDireccion("pisoDepto", e.target.value)} placeholder="Ej: 3° B" />
+              </div>
+              <div className="space-y-1.5">
+                <label className="block text-xs font-bold text-gray-400 uppercase tracking-widest ml-1">Código postal</label>
+                <input className="input-field w-full" value={form.direccion.codigoPostal} onChange={(e) => setDireccion("codigoPostal", e.target.value)} placeholder="Ej: 1429" />
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <label className="block text-xs font-bold text-gray-400 uppercase tracking-widest ml-1">Localidad</label>
+                <input className="input-field w-full" value={form.direccion.localidad} onChange={(e) => setDireccion("localidad", e.target.value)} placeholder="Ej: CABA" />
+              </div>
+              <div className="space-y-1.5">
+                <label className="block text-xs font-bold text-gray-400 uppercase tracking-widest ml-1">Provincia</label>
+                <input className="input-field w-full" value={form.direccion.provincia} onChange={(e) => setDireccion("provincia", e.target.value)} placeholder="Ej: Buenos Aires" />
+              </div>
+            </div>
+              <div className="space-y-1.5">
+                <label className="block text-xs font-bold text-gray-400 uppercase tracking-widest ml-1">Referencia</label>
+                <input className="input-field w-full" value={form.direccion.referencia} onChange={(e) => setDireccion("referencia", e.target.value)} placeholder="Ej: Entrada por el portón verde" />
+              </div>
+          </div>
+
+          <div className="space-y-3">
+            <p className="text-sm font-semibold text-gray-700 dark:text-gray-200 flex items-center gap-2">
+              <FontAwesomeIcon icon={faClock} className="text-gray-400" />
+              Horario
+              {form.horarioTipo === null && <span className="text-[11px] font-normal text-gray-400">(sin cargar)</span>}
+            </p>
+            <label className="flex items-center gap-3 cursor-pointer w-fit">
+              <button
+                type="button"
+                role="switch"
+                aria-checked={form.horarioTipo === "24hs"}
+                onClick={() => set24hs(form.horarioTipo !== "24hs")}
+                className={`relative inline-flex h-6 w-11 shrink-0 rounded-full transition-colors ${form.horarioTipo === "24hs" ? "bg-blue-600" : "bg-gray-300 dark:bg-gray-600"}`}
+              >
+                <span className={`inline-block h-5 w-5 mt-0.5 rounded-full bg-white shadow transition-transform ${form.horarioTipo === "24hs" ? "translate-x-[22px]" : "translate-x-0.5"}`} />
+              </button>
+              <span className="text-sm text-gray-700 dark:text-gray-200">Abierto las 24 hs</span>
+            </label>
+            {form.horarioTipo !== "24hs" && (
+              <div className="space-y-1.5">
+                <div className="grid grid-cols-2 gap-3">
+                  {(["desde", "hasta"] as const).map((campo) => (
+                    <div key={campo} className="space-y-1.5">
+                      <label className="block text-xs font-bold text-gray-400 uppercase tracking-widest ml-1">{campo === "desde" ? "Desde" : "Hasta"}</label>
+                      <input
+                        type="time"
+                        step={900}
+                        className={`input-field w-full ${verError(campo) ? "border-red-400 dark:border-red-500" : ""}`}
+                        value={form[campo]}
+                        onChange={(e) => setForm((p) => ({ ...p, horarioTipo: "rango", [campo]: e.target.value }))}
+                      />
+                      {verError(campo) && <p className="text-[11px] text-red-600 dark:text-red-400 ml-1">{verError(campo)}</p>}
+                    </div>
+                  ))}
+                </div>
+                {cruzaMedianoche(horarioDelForm(form)) && <p className="text-[11px] text-gray-500 dark:text-gray-400 ml-1">Cierra al día siguiente</p>}
+                {form.horarioTipo === "rango" && (
+                  <button type="button" onClick={() => setForm((p) => ({ ...p, horarioTipo: null, desde: "", hasta: "" }))} className="text-[11px] text-gray-500 hover:text-red-600 dark:text-gray-400 ml-1 underline">
+                    Quitar horario
+                  </button>
+                )}
+              </div>
+            )}
           </div>
 
           <div className="rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900/40 px-3 py-2.5">

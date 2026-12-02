@@ -7,6 +7,7 @@
  * frontend los reexportan, así que el resto de la aplicación no cambió sus imports.
  */
 import type { EstadoCategoriaArca } from "../catalogoArca.js";
+import type { DireccionSede, HorarioSede } from "../sedeDatos.js";
 /** Un documento de respaldo del flujo "Sin CUIT" (extranjeros con el trámite de ARCA pendiente). */
 export interface SinCuitDocumento {
     tipo: "pasaporte" | "dni_precario" | "residencia_tramite" | "cuil_provisorio" | "otro";
@@ -432,6 +433,10 @@ export interface InfoItem {
         orden?: number;
         /** Estados: paso del flujo de dependencias (alternativas comparten número). Ausente = fuera del flujo. */
         ordenDependencia?: number;
+        /** Sedes: dirección (opcional; «Remoto» no tiene). Ver `compartido/sedeDatos.ts`. */
+        direccion?: DireccionSede;
+        /** Sedes: horario; ausente = sin cargar (no es 24 hs). */
+        horario?: HorarioSede;
         /** Estados: transición automática hacia ESTE estado cuando aparece un archivo en una carpeta de
          *  Dropbox. Requiere `ordenDependencia`. */
         /** Transición automática hacia ESTE estado cuando aparece un archivo en CUALQUIERA de estas

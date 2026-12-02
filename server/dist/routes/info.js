@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { errorDeHorario, normalizarDireccion, normalizarHorario } from "../compartido/sedeDatos.js";
 import { Info } from "../models/Info.js";
 import { authenticateToken } from "../middleware/auth.js";
 import { requireTenant } from "../middleware/tenant.js";
@@ -544,6 +545,13 @@ router.post("/sede", requireTenant, authenticateToken, async (req, res) => {
             res.status(400).json({ error: "El nombre es obligatorio" });
             return;
         }
+        const errorHorario = errorDeHorario(req.body?.horario);
+        if (errorHorario) {
+            res.status(400).json({ error: errorHorario });
+            return;
+        }
+        const direccion = normalizarDireccion(req.body?.direccion);
+        const horario = normalizarHorario(req.body?.horario);
         const codigoSucursal = req.body?.codigoSucursal != null ? String(req.body.codigoSucursal).trim() : "";
         const externalIdIn = req.body?.externalId != null ? String(req.body.externalId).trim() : "";
         const id = await nextSedeId();
@@ -554,7 +562,7 @@ router.post("/sede", requireTenant, authenticateToken, async (req, res) => {
             type: SEDE_TYPE,
             name: nombre,
             externalId: externalIdIn || `local:${id}`,
-            data: { id, nombre, codigoSucursal, orden },
+            data: { id, nombre, codigoSucursal, orden, ...(direccion ? { direccion } : {}), ...(horario ? { horario } : {}) },
         });
         res.status(201).json(created.toObject());
     }
@@ -587,10 +595,12 @@ router.patch("/sede/reorder", requireTenant, authenticateToken, async (req, res)
         res.status(500).json({ error: "Internal server error" });
     }
 });
-// PATCH /info/sede/:id — editar sede (nombre, ID externo, código de sucursal)
+// PATCH /info/sede/:id — editar sede (nombre, ID externo, código de sucursal, dirección, horario).
+// Un campo que no viene no se toca; dirección u horario en null (o la dirección vacía) se borran.
 router.patch("/sede/:id", requireTenant, authenticateToken, async (req, res) => {
     try {
         const update = {};
+        const borrar = {};
         if (req.body?.nombre !== undefined) {
             const nombre = String(req.body.nombre).trim();
             if (!nombre) {
@@ -608,7 +618,31 @@ router.patch("/sede/:id", requireTenant, authenticateToken, async (req, res) => 
         if (req.body?.codigoSucursal !== undefined) {
             update["data.codigoSucursal"] = req.body.codigoSucursal == null ? "" : String(req.body.codigoSucursal).trim();
         }
-        const sede = await Info.findOneAndUpdate({ _id: req.params.id, type: SEDE_TYPE }, { $set: update }, { new: true }).lean();
+        if (req.body?.direccion !== undefined) {
+            const direccion = normalizarDireccion(req.body.direccion);
+            if (direccion)
+                update["data.direccion"] = direccion;
+            else
+                borrar["data.direccion"] = "";
+        }
+        if (req.body?.horario !== undefined) {
+            const errorHorario = errorDeHorario(req.body.horario);
+            if (errorHorario) {
+                res.status(400).json({ error: errorHorario });
+                return;
+            }
+            const horario = normalizarHorario(req.body.horario);
+            if (horario)
+                update["data.horario"] = horario;
+            else
+                borrar["data.horario"] = "";
+        }
+        const cambios = {};
+        if (Object.keys(update).length)
+            cambios.$set = update;
+        if (Object.keys(borrar).length)
+            cambios.$unset = borrar;
+        const sede = await Info.findOneAndUpdate({ _id: req.params.id, type: SEDE_TYPE }, cambios, { new: true }).lean();
         if (!sede) {
             res.status(404).json({ error: "Sede no encontrada" });
             return;
