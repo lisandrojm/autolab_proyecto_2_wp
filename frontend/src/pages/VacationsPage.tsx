@@ -403,7 +403,10 @@ export const VacationsPage: React.FC = () => {
       },
       { pending: 0, pre_approved: 0, approved: 0, rejected: 0, delivered: 0, cancelled: 0 },
     );
-    setStats(newStats);
+    // Sólo si cambió algún número. `filteredVacations` es un arreglo nuevo en cada render y el efecto
+    // que llama acá depende de él: con un objeto nuevo siempre, cada setStats pedía otro render y el
+    // efecto volvía a correr sin fin («Maximum update depth exceeded», 02/12/2026).
+    setStats((prev) => ((Object.keys(newStats) as (keyof typeof newStats)[]).every((k) => prev[k] === newStats[k]) && Object.keys(prev).length === Object.keys(newStats).length ? prev : newStats));
   };
 
   const handleDelete = async (vacationId: string, numeroPedido: string, e?: React.MouseEvent) => {
