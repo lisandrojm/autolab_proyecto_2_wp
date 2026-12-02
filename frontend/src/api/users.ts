@@ -200,6 +200,9 @@ export interface PersonaCumple {
  */
 export interface SolicitudOverviewRow {
   _id: string;
+  /** Si la persona entra como reemplazo, y el motivo (id del catálogo de Novedades). */
+  esReemplazo?: boolean;
+  motivoReemplazoId?: string | null;
   nombre: string;
   email: string;
   estado: "pendiente" | "aprobada" | "rechazada" | "cancelada";

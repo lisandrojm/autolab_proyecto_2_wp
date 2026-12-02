@@ -2444,6 +2444,9 @@ router.get("/solicitudes-overview", requireTenant, authenticateToken, requirePer
         motivoRechazo: m.solicitudMotivoRechazo || null,
         // Renueva un contrato por vencer: la tabla la muestra con la etiqueta «Renovación».
         esRenovacion: !!m.esRenovacion,
+        // Columna «Reemplazo» (02/12/2026): sí/no y el motivo; el nombre del motivo lo resuelve la tabla.
+        esReemplazo: !!m.isReplacement,
+        motivoReemplazoId: m.isReplacement && m.motivoReemplazoId ? String(m.motivoReemplazoId) : null,
         // Lo que usa «Validar en ARCA» desde Solicitudes, de la PERSONA (ver `personaDe`): el nombre
         // contra el padrón (por CUIT) y la obra social de las aprobadas (por empleadora).
         personaId,

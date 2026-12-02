@@ -6,6 +6,7 @@ import { roleFrameAPI, RoleFrameItem } from "../../api/roleFrames";
 import { categoriaSatAPI, CategoriaSatItem } from "../../api/categoriasSat";
 import { infoAPI, InfoItem } from "../../api/info";
 import { contratosAPI, ContratoItem } from "../../api/contratos";
+import { activityLogTypesAPI, RequestConfig } from "../../api/requestConfig";
 import type { ObraSocialDeSolicitud, ResultadoEliminarSolicitud } from "../../api/users";
 import { EstadoBadge } from "../EstadoSelect";
 import { estadoImpositivoPorTipo, esTipoImpositivo } from "../../utils/tramiteImpositivo";
@@ -100,6 +101,9 @@ export interface SolicitudVista {
   obraSocial?: ObraSocialDeSolicitud | null;
   /** El último contrato de la persona, en cualquier proyecto. null = no tiene (alguien nuevo). */
   ultimoContrato?: { alta: string; baja: string | null; nombre: string; proyecto: string; estadoContrato?: string } | null;
+  /** Entra como reemplazo de alguien, y por qué (id del motivo en el catálogo de Novedades). */
+  esReemplazo?: boolean;
+  motivoReemplazoId?: string | null;
   /** Con qué se superpone lo pedido (contratos en cualquier proyecto u otras solicitudes), la foto del server. */
   superposiciones?: Array<{ tipo: "horario" | "fechas"; mensaje: string }>;
 }
@@ -128,6 +132,8 @@ export const solicitudDesdeUser = (u: any): SolicitudVista => {
     dueDate: m.dueDate ?? null,
     schedule: m.schedule ?? null,
     dailyRate: m.dailyRate ?? null,
+    esReemplazo: !!m.isReplacement,
+    motivoReemplazoId: m.isReplacement && m.motivoReemplazoId ? String(m.motivoReemplazoId) : null,
     comentarios: m.comentarios ?? null,
     solicitudUserId: m.solicitudUserId ? String(m.solicitudUserId) : null,
     motivoRechazo: m.solicitudMotivoRechazo ?? null,
@@ -148,6 +154,8 @@ export const useCatalogosDeSolicitudes = () => {
   const [categoriasSat, setCategoriasSat] = useState<CategoriaSatItem[]>([]);
   const [estados, setEstados] = useState<InfoItem[]>([]);
   const [tiposContrato, setTiposContrato] = useState<ContratoItem[]>([]);
+  // Los motivos de reemplazo son los tipos de Novedades (`RequestConfig`), igual que en el detalle del alta.
+  const [motivos, setMotivos] = useState<RequestConfig[]>([]);
 
   useEffect(() => {
     let vivo = true;
@@ -165,6 +173,7 @@ export const useCatalogosDeSolicitudes = () => {
       setEstados(infos);
     });
     o(contratosAPI.list(), [] as ContratoItem[], "tipos de contrato").then((l) => vivo && setTiposContrato(l));
+    o(activityLogTypesAPI.getAll(), [] as RequestConfig[], "motivos de reemplazo").then((l) => vivo && setMotivos(Array.isArray(l) ? l : []));
     return () => {
       vivo = false;
     };
@@ -191,8 +200,10 @@ export const useCatalogosDeSolicitudes = () => {
 
     // El estado del Paso 1: el tag de una solicitud sin decidir ES este estado, con su nombre y su color del ABM.
     const estadoPendiente = estados.find((e) => e.data?.esSolicitud)?.name || "Solicitud pendiente";
-    return { roleFrames, categoriasSat, estados, estadoPendiente, resolverRolFrame, resolverTramite, resolverTipoContrato };
-  }, [roleFrames, categoriasSat, estados, tiposContrato]);
+    /** El nombre del motivo de reemplazo; "" si no tiene o ya no está en el catálogo. */
+    const resolverMotivoReemplazo = (s: SolicitudVista): string => (s.motivoReemplazoId ? motivos.find((x: any) => String(x._id) === s.motivoReemplazoId)?.name || "" : "");
+    return { roleFrames, categoriasSat, estados, estadoPendiente, resolverRolFrame, resolverTramite, resolverTipoContrato, resolverMotivoReemplazo };
+  }, [roleFrames, categoriasSat, estados, tiposContrato, motivos]);
 };
 
 /** Lo que dice la confirmación de «Eliminar»: en una aprobada se va también el contrato que creó. */
@@ -306,7 +317,7 @@ interface SolicitudesTableProps {
 export const MS_SALIDA_FILA = 700;
 
 export const SolicitudesTable: React.FC<SolicitudesTableProps> = ({ solicitudes, catalogos, mostrarProyectos = false, onAprobar, onRechazar, onReabrir, onEliminar, onEditarAprobada, onVerDetalle, seleccionadas, onCambiarSeleccion, renderObraSocial, onSeleccionarTodas, totalSeleccionable, saliendo }) => {
-  const { estadoPendiente, resolverRolFrame, resolverTramite, resolverTipoContrato } = catalogos;
+  const { estadoPendiente, resolverRolFrame, resolverTramite, resolverTipoContrato, resolverMotivoReemplazo } = catalogos;
   const conSeleccion = !!seleccionadas && !!onCambiarSeleccion;
   // La casilla del encabezado marca o desmarca las de ESTA página (la selección de otras páginas se conserva).
   const enPagina = solicitudes.filter((s) => seleccionadas?.has(s._id)).length;
@@ -368,6 +379,7 @@ export const SolicitudesTable: React.FC<SolicitudesTableProps> = ({ solicitudes,
       <th className="px-4 py-3 font-semibold">Horario</th>
       <th className="px-4 py-3 font-semibold">Solicitó</th>
       <th className="px-4 py-3 font-semibold">Rol/es Empresa</th>
+      <th className="px-4 py-3 font-semibold" title="Si la persona entra en reemplazo de otra, y el motivo">Reemplazo</th>
       {renderObraSocial && <th className="px-4 py-3 font-semibold">Obra social</th>}
       {mostrarProyectos && (
         <>
@@ -586,6 +598,16 @@ export const SolicitudesTable: React.FC<SolicitudesTableProps> = ({ solicitudes,
                 </td>
 
                 <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-400">{resolverRolFrame(s)}</td>
+                <td className="px-4 py-3 text-sm">
+                  {s.esReemplazo ? (
+                    <div className="min-w-[7rem]">
+                      <span className="inline-block px-2 py-0.5 rounded text-[11px] font-semibold bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300">Sí</span>
+                      <p className="mt-1 text-xs text-gray-600 dark:text-gray-400">{resolverMotivoReemplazo(s) || "Sin motivo"}</p>
+                    </div>
+                  ) : (
+                    <span className="text-gray-400 dark:text-gray-500">No</span>
+                  )}
+                </td>
                 {renderObraSocial && (
                   <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
                     {renderObraSocial(s)}
