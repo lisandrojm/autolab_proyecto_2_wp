@@ -2916,11 +2916,17 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
   const [agregandoConContrato, setAgregandoConContrato] = useState<string | null>(null);
   const agregarConContratoVigente = async (user: User) => {
     const contrato = user.contratoQueRige;
-    if (!project || !contrato || !esContratoVigente(contrato as any)) return;
+    if (!project || !contrato) return;
+    /*
+      TAMBIÉN CON UN CONTRATO NO VIGENTE (02/12/2026, pedido del usuario): se lo suma al equipo con el
+      contrato que tiene, aunque ya haya terminado. El server lo acepta igual que la copia de uno vigente
+      (mismo estado, sin regla de alta ARCA porque es una copia, no un alta). Se avisa que no rige hoy.
+    */
+    const vigente = esContratoVigente(contrato as any);
     const nombre = user.metadata?.fullName || `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.email;
     const r = await sweetAlert.confirm(
-      'Agregar con su contrato vigente',
-      `${nombre} entra a este proyecto con su contrato ${contrato.nombre_contrato || ''} (alta ${formatContractDate(contrato.fecha_alta_contrato)}, baja ${contrato.fecha_baja_contrato ? formatContractDate(contrato.fecha_baja_contrato) : '—'})${contrato.nombre_proyecto ? `, el mismo que tiene en ${contrato.nombre_proyecto}` : ''}. El área y el turno se le asignan después desde la tabla de equipo.`,
+      vigente ? 'Agregar con su contrato vigente' : 'Agregar con su contrato (no vigente)',
+      `${nombre} entra a este proyecto con su contrato ${contrato.nombre_contrato || ''} (alta ${formatContractDate(contrato.fecha_alta_contrato)}, baja ${contrato.fecha_baja_contrato ? formatContractDate(contrato.fecha_baja_contrato) : '—'})${contrato.nombre_proyecto ? `, el mismo que tiene en ${contrato.nombre_proyecto}` : ''}.${vigente ? '' : ' Ese contrato NO está vigente: queda en el equipo con esas fechas. Si va a volver a trabajar, usá «Nuevo contrato».'} El área y el turno se le asignan después desde la tabla de equipo.`,
       'Sí, agregar',
       'Cancelar',
     );
@@ -2935,7 +2941,7 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
           externalProjectId: (project.metadata as any)?.id || (project as any).externalId,
         },
       });
-      sweetAlert.success('Miembro agregado', `${nombre} entró con su contrato vigente.`);
+      sweetAlert.success('Miembro agregado', `${nombre} entró con su contrato${vigente ? ' vigente' : ''}.`);
       const updatedProject = await projectsAPI.getProject(project._id, { team: 'ids' });
       setProject(updatedProject);
       setTeamConfig(updatedProject.teamConfig || []);
@@ -4278,16 +4284,16 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                           {user.contratoQueRige ? <ContratoDeOtroProyecto contrato={user.contratoQueRige as any} conNombre /> : <span className="text-xs text-gray-400">Sin contrato</span>}
                         </td>
                         <td className="px-4 py-3 text-right">
-                          {user.contratoQueRige && esContratoVigente(user.contratoQueRige as any) ? (
+                          {user.contratoQueRige ? (
                             <div className="flex flex-col items-end gap-1.5">
                               <button
                                 onClick={() => void agregarConContratoVigente(user)}
                                 disabled={agregandoConContrato === user._id}
-                                title="Entra a este proyecto con el mismo contrato que ya tiene vigente; el área y el turno se asignan después"
+                                title={esContratoVigente(user.contratoQueRige as any) ? "Entra a este proyecto con el mismo contrato que ya tiene vigente; el área y el turno se asignan después" : "Entra a este proyecto con el último contrato que tiene, aunque ya no esté vigente; el área y el turno se asignan después"}
                                 className="btn-primary text-[11px] py-1.5 px-3 flex items-center gap-2 ml-auto font-bold disabled:opacity-60 whitespace-nowrap"
                               >
                                 <FontAwesomeIcon icon={agregandoConContrato === user._id ? faSpinner : faFileContract} spin={agregandoConContrato === user._id} className="text-[10px]" />
-                                Agregar con contrato vigente
+                                {esContratoVigente(user.contratoQueRige as any) ? 'Agregar con contrato vigente' : 'Agregar con su contrato'}
                               </button>
                               <button onClick={() => handleOpenWizard(user._id)} className="btn-secondary text-[11px] py-1.5 px-3 flex items-center gap-2 ml-auto hover:bg-primary-600 hover:text-white hover:border-primary-600 transition-all font-bold whitespace-nowrap">
                                 <FontAwesomeIcon icon={faPlus} className="text-[10px]" />
