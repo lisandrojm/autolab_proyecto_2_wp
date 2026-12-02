@@ -37,13 +37,13 @@ const LineasSede: React.FC<{ sede: InfoItem }> = ({ sede }) => {
   return (
     <>
       {direccion && (
-        <p className="text-xs text-gray-500 dark:text-gray-400 truncate" title={textoDireccionCompleta(sede.data?.direccion)}>
+        <p className="mt-1 text-sm text-gray-600 dark:text-gray-300 truncate" title={textoDireccionCompleta(sede.data?.direccion)}>
           <FontAwesomeIcon icon={faLocationDot} className="mr-1.5 w-3 text-gray-400" />
           {direccion}
         </p>
       )}
       {horario && (
-        <p className="text-xs text-gray-500 dark:text-gray-400">
+        <p className="mt-0.5 text-sm text-gray-600 dark:text-gray-300">
           <FontAwesomeIcon icon={faClock} className="mr-1.5 w-3 text-gray-400" />
           {horario}
         </p>
@@ -377,8 +377,12 @@ export const SedesPage: React.FC = () => {
                 </div>
               </div>
               <div className="flex items-center justify-between gap-2 pt-2 border-t border-gray-100 dark:border-gray-700/60">
-                <div className="flex flex-col gap-0.5">
-                  <span className="text-[11px] text-gray-500 dark:text-gray-400">ID Interno: {sede.data?.id ?? "N/A"}</span>
+                <div className="min-w-0">
+                  {!textoDireccionCorta(sede.data?.direccion) && !textoHorario(sede.data?.horario) && (
+                    <button onClick={() => abrirEditar(sede)} className="text-[11px] text-blue-600 dark:text-blue-400 hover:underline">
+                      Cargar dirección y horario
+                    </button>
+                  )}
                 </div>
                 <div className="flex items-center gap-1">
                   <button onClick={() => abrirEditar(sede)} title="Editar sede" className="p-1.5 rounded text-gray-600 dark:text-gray-300 hover:bg-blue-100 dark:hover:bg-blue-900/40 transition-colors">
