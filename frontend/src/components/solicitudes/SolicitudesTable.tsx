@@ -379,9 +379,8 @@ export const SolicitudesTable: React.FC<SolicitudesTableProps> = ({ solicitudes,
       <th className="px-4 py-3 font-semibold" title="El período que se pidió en la solicitud">Alta / Baja</th>
       <th className="px-4 py-3 font-semibold whitespace-nowrap">Contrato</th>
       <th className="px-4 py-3 font-semibold">Horario</th>
-      <th className="px-4 py-3 font-semibold">Solicitó</th>
-      <th className="px-4 py-3 font-semibold">Rol/es Empresa</th>
       <th className="px-4 py-3 font-semibold" title="Si la persona entra en reemplazo de otra, y el motivo">Reemplazo</th>
+      <th className="px-4 py-3 font-semibold">Rol/es Empresa</th>
       {renderObraSocial && <th className="px-4 py-3 font-semibold">Obra social</th>}
       {mostrarProyectos && (
         <>
@@ -389,6 +388,7 @@ export const SolicitudesTable: React.FC<SolicitudesTableProps> = ({ solicitudes,
           <th className="px-4 py-3 font-semibold">Proyecto</th>
         </>
       )}
+      <th className="px-4 py-3 font-semibold">Solicitó</th>
       <th className="px-4 py-3 font-semibold whitespace-nowrap" title="Día y hora en que se hizo la solicitud (horario argentino)">Fecha Solicitud</th>
       {/* Las acciones quedan FIJAS a la derecha (27/10/2026): con la tabla ancha, «Editar para Aprobar» y «Rechazar» quedaban fuera de la vista. */}
       <th className="col-acciones px-4 py-3 font-semibold text-left bg-gray-50 dark:bg-[#18202f]">Acciones</th>
@@ -577,29 +577,6 @@ export const SolicitudesTable: React.FC<SolicitudesTableProps> = ({ solicitudes,
                   </div>
                 </td>
                 <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-400 whitespace-nowrap">{s.schedule || "-"}</td>
-
-                {/*
-                  QUIÉN LA PIDIÓ, con sus roles de coordinación o supervisión arriba: es lo que dice
-                  con qué autoridad se pidió el alta. Los demás roles (administrativos, etc.) no
-                  suman a esa lectura y se omiten. Las solicitudes viejas sin autor muestran un guión.
-                */}
-                <td className="px-4 py-3">
-                  <div className="min-w-0">
-                    {/* Los roles ARRIBA del nombre (01/11/2026), como «Renovación» arriba del colaborador. */}
-                    {s.solicitante?.nombre && s.solicitante.roles.some((r) => ROL_QUE_SOLICITA.test(r)) && (
-                      <div className="mb-1 flex flex-wrap gap-1">
-                        {s.solicitante.roles.filter((r) => ROL_QUE_SOLICITA.test(r)).map((r) => (
-                          <span key={r} className="inline-flex items-center rounded-full bg-blue-50 dark:bg-blue-900/30 px-2 py-0.5 text-[10px] font-medium text-blue-700 dark:text-blue-300">
-                            {r}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                    {s.solicitante?.nombre ? <p className="text-sm text-gray-900 dark:text-white truncate">{s.solicitante.nombre}</p> : <span className="text-sm text-gray-400">—</span>}
-                  </div>
-                </td>
-
-                <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-400">{resolverRolFrame(s)}</td>
                 <td className="px-4 py-3 text-sm">
                   {s.esReemplazo ? (
                     <div className="min-w-[7rem]">
@@ -611,6 +588,8 @@ export const SolicitudesTable: React.FC<SolicitudesTableProps> = ({ solicitudes,
                     <span className="text-gray-400 dark:text-gray-500">No</span>
                   )}
                 </td>
+
+                <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-400">{resolverRolFrame(s)}</td>
                 {renderObraSocial && (
                   <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
                     {renderObraSocial(s)}
@@ -657,6 +636,27 @@ export const SolicitudesTable: React.FC<SolicitudesTableProps> = ({ solicitudes,
                   </>
                 )}
 
+
+                {/*
+                  QUIÉN LA PIDIÓ, con sus roles de coordinación o supervisión arriba: es lo que dice
+                  con qué autoridad se pidió el alta. Los demás roles (administrativos, etc.) no
+                  suman a esa lectura y se omiten. Las solicitudes viejas sin autor muestran un guión.
+                */}
+                <td className="px-4 py-3">
+                  <div className="min-w-0">
+                    {/* Los roles ARRIBA del nombre (01/11/2026), como «Renovación» arriba del colaborador. */}
+                    {s.solicitante?.nombre && s.solicitante.roles.some((r) => ROL_QUE_SOLICITA.test(r)) && (
+                      <div className="mb-1 flex flex-wrap gap-1">
+                        {s.solicitante.roles.filter((r) => ROL_QUE_SOLICITA.test(r)).map((r) => (
+                          <span key={r} className="inline-flex items-center rounded-full bg-blue-50 dark:bg-blue-900/30 px-2 py-0.5 text-[10px] font-medium text-blue-700 dark:text-blue-300">
+                            {r}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    {s.solicitante?.nombre ? <p className="text-sm text-gray-900 dark:text-white truncate">{s.solicitante.nombre}</p> : <span className="text-sm text-gray-400">—</span>}
+                  </div>
+                </td>
 
                 {/*
                   CUÁNDO SE HIZO LA SOLICITUD, en una columna propia (la última, 01/11/2026): día de la
