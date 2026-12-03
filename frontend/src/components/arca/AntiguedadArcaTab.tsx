@@ -116,19 +116,26 @@ export const AntiguedadArcaTab: React.FC<{ onCountChange?: (n: number | undefine
     se perdía de quién eran. La fila no se puede pegar con `sticky`: la tabla está dentro de una caja con scroll
     lateral, que es su contenedor de scroll (ver TablaConEncabezadoFijo). Va una barra aparte, en una caja `sticky`
     de alto 0 encima de la tabla, que aparece cuando la fila de la persona ya pasó por debajo del encabezado y
-    mientras su detalle siga a la vista. Tapa el encabezado de columnas, que dentro del detalle no se usa.
+    mientras su detalle siga a la vista. Va debajo del encabezado de columnas, con el alto de la fila: la reemplaza justo donde desaparece.
   */
   const filaAbiertaRef = useRef<HTMLTableRowElement | null>(null);
   const detalleRef = useRef<HTMLTableRowElement | null>(null);
   const anclaRef = useRef<HTMLDivElement | null>(null);
   const [pegada, setPegada] = useState(false);
+  const [altoFila, setAltoFila] = useState(0);
+  const [altoEncabezado, setAltoEncabezado] = useState(0);
   useEffect(() => {
     if (!abierta) { setPegada(false); return; }
     const medir = () => {
       const fila = filaAbiertaRef.current, detalle = detalleRef.current, ancla = anclaRef.current;
       if (!fila || !detalle || !ancla) { setPegada(false); return; }
       const tope = parseFloat(getComputedStyle(ancla).top) || 64;
-      setPegada(fila.getBoundingClientRect().top < tope && detalle.getBoundingClientRect().bottom > tope + 60);
+      // Aparece justo cuando la fila llega al tope, con su mismo alto: la tapa exacta y no se ve un salto.
+      // Debajo del encabezado de columnas (que también queda pegado): ahí es donde la fila desaparece.
+      const encabezado = fila.closest("table")?.tHead?.offsetHeight || 0;
+      setAltoFila(fila.offsetHeight);
+      setAltoEncabezado(encabezado);
+      setPegada(fila.getBoundingClientRect().top <= tope + encabezado && detalle.getBoundingClientRect().bottom > tope + encabezado + fila.offsetHeight);
     };
     medir();
     window.addEventListener("scroll", medir, { passive: true, capture: true });
@@ -187,7 +194,7 @@ export const AntiguedadArcaTab: React.FC<{ onCountChange?: (n: number | undefine
             const f = filas.find((x) => x.cuil === abierta);
             if (!f) return null;
             return (
-              <div className="flex items-center gap-4 rounded-t-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 px-4 py-2 shadow-md">
+              <div style={{ height: altoFila || undefined, top: altoEncabezado }} className="relative flex items-center gap-4 border-x border-b border-gray-200 dark:border-gray-700 bg-gray-100 dark:bg-gray-900 px-4">
                 <button type="button" onClick={() => { void toggleFila(f.cuil); filaAbiertaRef.current?.scrollIntoView({ block: "center" }); }} className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200" title="Cerrar">
                   <FontAwesomeIcon icon={faChevronDown} className="h-3 w-3" />
                 </button>
