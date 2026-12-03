@@ -232,11 +232,20 @@ router.patch("/:id", requireTenant, authenticateToken, requirePermission("admin_
       return;
     }
 
+    // El listado le muestra al SuperAdmin los roles de todos los tenants (Permisos los edita desde el suyo):
+    // para él manda el tenant del rol, no el del header (03/12/2026).
+    const isSuperAdmin = req.user?.roles.some((r) => r.toLowerCase() === "superadmin");
+    let tenantDelRol = req.tenantObjectId;
+    if (isSuperAdmin) {
+      const previo = await Role.findById(roleId).select("tenantId").lean();
+      if (previo?.tenantId) tenantDelRol = previo.tenantId as any;
+    }
+
     // Si se está cambiando el nombre, verificar unicidad
     if (data.name) {
       const existingRole = await Role.findOne({
         name: data.name,
-        tenantId: req.tenantObjectId,
+        tenantId: tenantDelRol,
         _id: { $ne: roleId },
       });
 
@@ -248,10 +257,10 @@ router.patch("/:id", requireTenant, authenticateToken, requirePermission("admin_
 
     // Si se marca como isDefault, desmarcar cualquier otro rol por defecto
     if (data.isDefault === true) {
-      await Role.updateMany({ tenantId: req.tenantObjectId, isDefault: true, _id: { $ne: roleId } }, { $set: { isDefault: false } });
+      await Role.updateMany({ tenantId: tenantDelRol, isDefault: true, _id: { $ne: roleId } }, { $set: { isDefault: false } });
     }
 
-    const role = await Role.findOneAndUpdate({ _id: roleId, tenantId: req.tenantObjectId }, data, { new: true, runValidators: true });
+    const role = await Role.findOneAndUpdate({ _id: roleId, tenantId: tenantDelRol }, data, { new: true, runValidators: true });
 
     if (!role) {
       res.status(404).json({ error: "Role not found" });
