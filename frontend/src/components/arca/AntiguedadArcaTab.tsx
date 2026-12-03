@@ -111,6 +111,31 @@ export const AntiguedadArcaTab: React.FC<{ onCountChange?: (n: number | undefine
     }
   };
 
+  /*
+    LA PERSONA DESPLEGADA, FIJA DEBAJO DE LAS PESTAÑAS (03/12/2026, pedido del usuario). Con 86 relaciones, al bajar
+    se perdía de quién eran. La fila no se puede pegar con `sticky`: la tabla está dentro de una caja con scroll
+    lateral, que es su contenedor de scroll (ver TablaConEncabezadoFijo). Va una barra aparte, en una caja `sticky`
+    de alto 0 encima de la tabla, que aparece cuando la fila de la persona ya pasó por debajo del encabezado y
+    mientras su detalle siga a la vista. Tapa el encabezado de columnas, que dentro del detalle no se usa.
+  */
+  const filaAbiertaRef = useRef<HTMLTableRowElement | null>(null);
+  const detalleRef = useRef<HTMLTableRowElement | null>(null);
+  const anclaRef = useRef<HTMLDivElement | null>(null);
+  const [pegada, setPegada] = useState(false);
+  useEffect(() => {
+    if (!abierta) { setPegada(false); return; }
+    const medir = () => {
+      const fila = filaAbiertaRef.current, detalle = detalleRef.current, ancla = anclaRef.current;
+      if (!fila || !detalle || !ancla) { setPegada(false); return; }
+      const tope = parseFloat(getComputedStyle(ancla).top) || 64;
+      setPegada(fila.getBoundingClientRect().top < tope && detalle.getBoundingClientRect().bottom > tope + 60);
+    };
+    medir();
+    window.addEventListener("scroll", medir, { passive: true, capture: true });
+    window.addEventListener("resize", medir);
+    return () => { window.removeEventListener("scroll", medir, { capture: true } as any); window.removeEventListener("resize", medir); };
+  }, [abierta, relaciones]);
+
   const { ordenados, orden, alternar } = useOrdenTabla(
     filas,
     useMemo(() => ({
@@ -156,6 +181,30 @@ export const AntiguedadArcaTab: React.FC<{ onCountChange?: (n: number | undefine
           {estado && estado.totales.relaciones === 0 ? "Todavía no hay relaciones cargadas: corré el seed desde los TXT de Dropbox o «Sincronizar ahora»." : "No hay personas que coincidan."}
         </p>
       ) : (
+        <>
+        <div ref={anclaRef} className="sticky top-[var(--wp-sticky-top,64px)] z-30 h-0">
+          {pegada && (() => {
+            const f = filas.find((x) => x.cuil === abierta);
+            if (!f) return null;
+            return (
+              <div className="flex items-center gap-4 rounded-t-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 px-4 py-2 shadow-md">
+                <button type="button" onClick={() => { void toggleFila(f.cuil); filaAbiertaRef.current?.scrollIntoView({ block: "center" }); }} className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200" title="Cerrar">
+                  <FontAwesomeIcon icon={faChevronDown} className="h-3 w-3" />
+                </button>
+                <div className="min-w-0">
+                  <p className="font-medium text-gray-900 dark:text-gray-100 truncate">{f.apellidoNombre || "—"}</p>
+                  <p className="text-xs text-gray-500 font-mono">{fmtCuil(f.cuil)}</p>
+                </div>
+                <div className="ml-auto flex items-center gap-6 text-xs text-gray-600 dark:text-gray-300 whitespace-nowrap">
+                  <span>Primera alta <strong className="text-gray-900 dark:text-gray-100">{fechaCorta(f.primeraAlta)}</strong></span>
+                  <span>Antigüedad <strong className="text-gray-900 dark:text-gray-100">{anios(f.antiguedadDesdePrimeraAlta.anios)}</strong></span>
+                  <span>Trabajados <strong className="text-gray-900 dark:text-gray-100">{dias(f.diasTrabajados)}</strong></span>
+                  <span><strong className="text-gray-900 dark:text-gray-100">{f.cantidadContratos}</strong> contratos</span>
+                </div>
+              </div>
+            );
+          })()}
+        </div>
         <TablaConEncabezadoFijo className="rounded-xl border border-gray-200 dark:border-gray-700" tabla="min-w-full">
           <thead>
             <tr>
@@ -175,7 +224,7 @@ export const AntiguedadArcaTab: React.FC<{ onCountChange?: (n: number | undefine
               const rel = relaciones[f.cuil];
               return (
                 <React.Fragment key={clave}>
-                  <tr className="border-t border-gray-100 dark:border-gray-800 hover:bg-gray-50 dark:hover:bg-gray-800/50 cursor-pointer" onClick={() => void toggleFila(f.cuil)}>
+                  <tr ref={desplegada ? filaAbiertaRef : undefined} className="border-t border-gray-100 dark:border-gray-800 hover:bg-gray-50 dark:hover:bg-gray-800/50 cursor-pointer" onClick={() => void toggleFila(f.cuil)}>
                     <td className={td}>
                       <div className="flex items-center gap-2">
                         <FontAwesomeIcon icon={desplegada ? faChevronDown : faChevronRight} className="h-3 w-3 text-gray-400" />
@@ -193,7 +242,7 @@ export const AntiguedadArcaTab: React.FC<{ onCountChange?: (n: number | undefine
                     <td className={`${td} whitespace-nowrap`}>{fechaCorta(f.ultimaFecha)}</td>
                   </tr>
                   {desplegada && (
-                    <tr className="bg-gray-50 dark:bg-gray-900/40">
+                    <tr ref={detalleRef} className="bg-gray-50 dark:bg-gray-900/40">
                       <td colSpan={empresaCuit ? 6 : 7} className="px-6 py-3">
                         {rel === "cargando" || !rel ? (
                           <span className="text-xs text-gray-500"><FontAwesomeIcon icon={faSpinner} spin /> Cargando relaciones…</span>
@@ -208,6 +257,7 @@ export const AntiguedadArcaTab: React.FC<{ onCountChange?: (n: number | undefine
             })}
           </tbody>
         </TablaConEncabezadoFijo>
+        </>
       )}
     </div>
   );
