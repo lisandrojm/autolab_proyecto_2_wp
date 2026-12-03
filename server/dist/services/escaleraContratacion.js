@@ -139,6 +139,22 @@ export async function sugerenciasEscalera(tenantId, pedidos, hoy = hoyArgentina(
     for (const p of pedidos)
         if (!p.tipoId && p.contrato)
             p.tipoId = tipoDelCatalogo(p.contrato, catalogoPlano, plantillas);
+    // Altas sin tipo todavía (ver `tipoPorDefecto`): el último de la escalera con esa empleadora, o el primero tildado.
+    const sinTipo = pedidos.filter((p) => !p.tipoId && !p.contrato && p.tipoPorDefecto);
+    if (sinTipo.length) {
+        const deLasPersonas = await contratosDeLasPersonas(valido(sinTipo.map((p) => p.userId)));
+        const primero = config.tiposIncluidosIds.find((id) => entra(id)) || null;
+        for (const p of sinTipo) {
+            const ultimo = deLasPersonas
+                .filter((v) => String(v.userId) === String(p.userId))
+                .flatMap((v) => v.contratos || [])
+                .filter((c) => c.alta && c.estadoContrato !== "ANULADO" && String(c.empresa || "") === String(p.empresaId || ""))
+                .sort((a, b) => (a.alta < b.alta ? 1 : -1))
+                .map((c) => tipoDelCatalogo(c, catalogoPlano, plantillas))
+                .find((id) => entra(id));
+            p.tipoId = ultimo || primero;
+        }
+    }
     const enAlcance = pedidos.filter((p) => entra(p.tipoId) && /^\d{4}-\d{2}-\d{2}$/.test(p.inicio));
     if (enAlcance.length === 0)
         return out;

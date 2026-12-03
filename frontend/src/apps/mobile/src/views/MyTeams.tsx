@@ -570,7 +570,8 @@ export default function MyTeams({ onNavigate }: MyTeamsProps) {
 
                 {!enMenu && (
                   <>
-                  {/* El buscador: texto y no `search`, porque algunos navegadores le agregan su propia cruz y quedaban dos. */}
+                  {/* El buscador: texto y no `search`, porque algunos navegadores le agregan su propia cruz y quedaban dos. Queda pegado debajo del encabezado al bajar (03/12/2026), como el de Vencimientos. */}
+                  <div className="sticky top-[73px] z-20 -mx-4 space-y-1 bg-slate-50/90 px-4 py-2 backdrop-blur-sm dark:bg-slate-900/90">
                   <div className="relative">
                     <FontAwesomeIcon icon={faSearch} className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
                     <input
@@ -600,6 +601,7 @@ export default function MyTeams({ onNavigate }: MyTeamsProps) {
                       </p>
                     );
                   })()}
+                  </div>
 
                   {/* Abrir o cerrar todo de una vez. */}
                   <div className="flex items-center justify-end gap-2 text-xs font-semibold">

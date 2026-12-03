@@ -1967,7 +1967,8 @@ export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ is
   const [sugerenciaDelAlta, setSugerenciaDelAlta] = useState<SugerenciaConContexto | null>(null);
   const personaDelAlta = String(selectedUser?._id || (editingUser?.metadata as any)?.solicitudUserId || "");
   useEffect(() => {
-    if (!isOpen || sugerenciaDeLaRenovacion || !personaDelAlta || !formData.contratoId || !formData.empresaContratoId) {
+    // Sin tipo también (03/12/2026): el server calcula con el último tipo de la escalera de la persona y dice cuál poner.
+    if (!isOpen || sugerenciaDeLaRenovacion || !personaDelAlta || !formData.empresaContratoId) {
       setSugerenciaDelAlta(null);
       return;
     }
@@ -1977,7 +1978,7 @@ export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ is
     // Un respiro: el inicio se cambia tocando el calendario y no hace falta un pedido por cada toque.
     const t = setTimeout(() => {
       escaleraContratacionAPI
-        .sugerencia({ userId: personaDelAlta, empresaId: formData.empresaContratoId, contratoId: formData.contratoId, inicio: inicioSugerencia, projectId: formData.projectIds[0] || undefined })
+        .sugerencia({ userId: personaDelAlta, empresaId: formData.empresaContratoId, contratoId: formData.contratoId || undefined, inicio: inicioSugerencia, projectId: formData.projectIds[0] || undefined })
         .then((s) => vigente && setSugerenciaDelAlta(s))
         .catch(() => vigente && setSugerenciaDelAlta(null));
     }, 400);

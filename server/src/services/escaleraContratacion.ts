@@ -129,6 +129,11 @@ export interface PedidoDeSugerencia {
   projectId?: string | null;
   /** El contrato que se renueva (Por vencer): su duración es el último plazo, y se mira si se cumplió. */
   anterior?: { alta: string; baja: string; estadoContrato?: string | null } | null;
+  /**
+   * Un alta que todavía no tiene tipo (03/12/2026): se calcula con el último tipo de la escalera que la persona tuvo
+   * con esa empleadora, o con el primero de la escalera. La respuesta dice qué tipo poner (`tipoId`).
+   */
+  tipoPorDefecto?: boolean;
 }
 
 export interface SugerenciaConContexto extends SugerenciaEscalera {
@@ -192,6 +197,22 @@ export async function sugerenciasEscalera(tenantId: Types.ObjectId | string, ped
   // Entra sólo lo tildado (y que siga siendo elegible). Vale para el contrato nuevo y para buscar el anterior.
   const entra = (tipoId: string | null | undefined) => tipoEnLaEscalera(config, tipoId, !!tipoId && entraEnLaEscalera(tipoPorId.get(tipoId)?.data, tramiteDe({ contrato_id: tipoId } as any)));
   for (const p of pedidos) if (!p.tipoId && p.contrato) p.tipoId = tipoDelCatalogo(p.contrato, catalogoPlano, plantillas);
+  // Altas sin tipo todavía (ver `tipoPorDefecto`): el último de la escalera con esa empleadora, o el primero tildado.
+  const sinTipo = pedidos.filter((p) => !p.tipoId && !p.contrato && p.tipoPorDefecto);
+  if (sinTipo.length) {
+    const deLasPersonas: any[] = await contratosDeLasPersonas(valido(sinTipo.map((p) => p.userId)));
+    const primero = config.tiposIncluidosIds.find((id) => entra(id)) || null;
+    for (const p of sinTipo) {
+      const ultimo = deLasPersonas
+        .filter((v) => String(v.userId) === String(p.userId))
+        .flatMap((v) => v.contratos || [])
+        .filter((c: any) => c.alta && c.estadoContrato !== "ANULADO" && String(c.empresa || "") === String(p.empresaId || ""))
+        .sort((a: any, b: any) => (a.alta < b.alta ? 1 : -1))
+        .map((c: any) => tipoDelCatalogo(c, catalogoPlano, plantillas))
+        .find((id: string | null) => entra(id));
+      p.tipoId = ultimo || primero;
+    }
+  }
   const enAlcance = pedidos.filter((p) => entra(p.tipoId) && /^\d{4}-\d{2}-\d{2}$/.test(p.inicio));
   if (enAlcance.length === 0) return out;
 
