@@ -174,3 +174,26 @@ describe("empresaVigenteCuit (la forma corta)", () => {
     it("precedencia manual", () => assert.equal(empresaVigenteCuit([f(FZERO, "2015-01-01", "2026-03-31"), f(DOS_MIL_TREINTA, "2026-04-01", HOY, true)], "precedenciaManual", [FZERO], HOY), FZERO));
     it("sin filas", () => assert.equal(empresaVigenteCuit([]), null));
 });
+/*
+  RELACIÓN EXCLUIDA DE LA ANTIGÜEDAD (03/12/2026). El caso que lo motivó: un alta del 26/12/2025 tipeada en ARCA
+  como 26/12/2022 (fin 28/12/2025, 1.099 días que no se trabajaron). La exclusión no vive en este cálculo puro: la
+  consulta de `recalcularAntiguedad` (`excluidaDeAntiguedad: null`) y la escalera (`cuentaParaAntiguedad`) la sacan
+  ANTES de llamarlo. Acá se fija lo que eso tiene que producir: sin la excluida, la primera alta es la de 2025 y esos
+  días no suman; con ella (lo que pasaba antes), la primera alta era 2022.
+*/
+describe("relación excluida de la antigüedad", () => {
+    const HOY_X = "2026-12-03";
+    const buena = r("2025-02-21", "2025-02-22", DOS_MIL_TREINTA, "PERSONA DE PRUEBA");
+    const mal = r("2022-12-26", "2025-12-28", DOS_MIL_TREINTA, "PERSONA DE PRUEBA");
+    it("con la mal cargada adentro, la primera alta es 2022 y suma 1.099 días", () => {
+        const m = antiguedadDe([buena, mal], HOY_X);
+        assert.equal(m.primeraAlta, "2022-12-26");
+        assert.equal(m.diasTrabajados, 1099);
+    });
+    it("sin ella (excluida antes del cálculo): primera alta 2025-02-21 y sólo los 2 días de la buena", () => {
+        const m = antiguedadDe([buena], HOY_X);
+        assert.equal(m.primeraAlta, "2025-02-21");
+        assert.equal(m.diasTrabajados, 2);
+        assert.equal(m.cantidadContratos, 1);
+    });
+});

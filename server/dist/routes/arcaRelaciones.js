@@ -1,5 +1,7 @@
 import { Router } from "express";
+import { Types } from "mongoose";
 import { authenticateToken } from "../middleware/auth.js";
+import { User } from "../models/User.js";
 import { requireTenant } from "../middleware/tenant.js";
 import { requirePermission } from "../middleware/permissions.js";
 import { Tenant } from "../models/Tenant.js";
@@ -12,7 +14,7 @@ import { sincronizarRelacionesTenant, syncEnCurso } from "../services/arca/sincr
 import { configSyncDe, horaDe } from "../services/arca/sincronizacionRelacionesCronService.js";
 import { yaPasoLaHora } from "../services/arca/horarioAltasAutomaticas.js";
 import { hoyArgentina } from "../utils/contratoVigencia.js";
-import { isoDe } from "../services/arca/relacionesArcaStore.js";
+import { excluirRelacionDeAntiguedad, isoDe, RelacionArcaNoEncontrada } from "../services/arca/relacionesArcaStore.js";
 import { aplicarBajasArca, planDeBajasArca } from "../services/arca/bajasArcaContratos.js";
 import { auditoriaArca, guardarTotalesAuditoria, recalcularAuditoriaArca, totalesGuardados } from "../services/arca/auditoriaArca.js";
 /**
@@ -101,6 +103,38 @@ router.get("/persona/:cuil", requireTenant, authenticateToken, permiso, async (r
         res.json(docs.map((d) => ({ ...d, fechaInicio: isoDe(d.fechaInicio), fechaFin: isoDe(d.fechaFin) })));
     }
     catch (e) {
+        errorDe(res, e);
+    }
+});
+/**
+ * PUT /arca/relaciones/relacion/:id/exclusion { excluir: boolean, motivo?: string } — marca (o desmarca) una
+ * relación de ARCA para que NO cuente en la antigüedad, y recalcula a la persona en el acto (03/12/2026). Es
+ * para relaciones mal cargadas en ARCA (una fecha de inicio tipeada con otro año); lo que ARCA dice no se
+ * toca, sólo deja de sumar. Queda quién, cuándo y por qué. Con `excluir: false` vuelve a contar.
+ */
+router.put("/relacion/:id/exclusion", requireTenant, authenticateToken, permiso, async (req, res) => {
+    try {
+        if (!Types.ObjectId.isValid(String(req.params.id))) {
+            res.status(400).json({ error: "Id de relación inválido." });
+            return;
+        }
+        const excluir = req.body?.excluir === true;
+        const motivo = String(req.body?.motivo || "").trim();
+        if (excluir && !motivo) {
+            res.status(400).json({ error: "Escribí el motivo de la exclusión." });
+            return;
+        }
+        const por = req.user?.userId && Types.ObjectId.isValid(req.user.userId) ? new Types.ObjectId(req.user.userId) : null;
+        const u = por ? await User.findById(por).select("firstName lastName email metadata.fullName").lean().catch(() => null) : null;
+        const porNombre = u ? u.metadata?.fullName || `${u.firstName || ""} ${u.lastName || ""}`.trim() || u.email || "" : req.user?.email || "";
+        const r = await excluirRelacionDeAntiguedad({ tenantId: req.tenantObjectId, relacionId: new Types.ObjectId(String(req.params.id)), excluir, motivo, por, porNombre, hoy: hoyArgentina() });
+        res.json(r);
+    }
+    catch (e) {
+        if (e instanceof RelacionArcaNoEncontrada) {
+            res.status(404).json({ error: e.message });
+            return;
+        }
         errorDe(res, e);
     }
 });

@@ -47,6 +47,8 @@ export interface RelacionArcaResumida {
     modLiquidacion?: string;
     /** La modalidad de contrato tal como la escribe ARCA («A tiempo completo indeterminado/Trabajo permanente»). */
     modalidadContrato?: string;
+    /** Marcada para no contar en la antigüedad (ver `RelacionLaboralArca.excluidaDeAntiguedad`). Sigue siendo de ARCA: sólo la antigüedad la ignora. */
+    excluidaDeAntiguedad?: boolean;
 }
 /**
  * Las Relaciones Laborales de ARCA de esas personas (con todas las empleadoras), resumidas. Con `desde`
