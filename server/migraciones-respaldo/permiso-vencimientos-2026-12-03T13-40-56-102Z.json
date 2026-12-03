@@ -1,0 +1,15 @@
+{
+ "permiso": "mobile_vencimientos:view",
+ "roles": [
+  {
+   "_id": "696e0afeee864e3d5ceec563",
+   "name": "Supervisor",
+   "tenantId": "696e0afdee864e3d5ceec539"
+  },
+  {
+   "_id": "6aa5ad4e5ebd3c2dd4479b2a",
+   "name": "Coordinador",
+   "tenantId": "696e0afdee864e3d5ceec539"
+  }
+ ]
+}
