@@ -537,7 +537,7 @@ router.get("/projects", requireTenant, authenticateToken, requireAnyRole, async 
         .populate("clientId", "name")
         .populate("turnos", "name")
         .populate("areasConfig.areaId", "name")
-        .populate("areasConfig.shiftIds", "name order startTime endTime days")
+        .populate("areasConfig.shiftIds", "name order startTime endTime days sedeIds")
         .populate("coordinatorAssignments.areaId", "name")
         .populate("coordinatorAssignments.shiftId", "name order startTime endTime days")
         .populate("coordinatorAssignments.userId", "firstName lastName email")
@@ -793,7 +793,7 @@ router.get(
           .populate("clientId", "name")
           .populate("turnos", "name")
           .populate("areasConfig.areaId", "name")
-          .populate("areasConfig.shiftIds", "name order startTime endTime days")
+          .populate("areasConfig.shiftIds", "name order startTime endTime days sedeIds")
           .select("-objectives -workSchedule -teamConfig")
           .lean(),
         Project.countDocuments(filter),

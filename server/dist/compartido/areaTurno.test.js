@@ -3,7 +3,7 @@
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { claveAreaTurno, partirClaveAreaTurno, claveFilaArea, sedeEnArea, clavesDelMiembro, sedeDe, pendientesDeSede, sedeParaGuardar, sedePrincipalDe, cambiarTurnoEnFila } from "./areaTurno.js";
+import { claveAreaTurno, partirClaveAreaTurno, claveFilaArea, sedeEnArea, clavesDelMiembro, sedeDe, pendientesDeSede, sedeParaGuardar, sedePrincipalDe, cambiarTurnoEnFila, turnoValeEnSede, sedeDeLaFila } from "./areaTurno.js";
 describe("la clave de área × turno × sede", () => {
     it("sin sede es la de siempre", () => {
         assert.equal(claveAreaTurno({ areaId: "A", shiftId: "T" }), "A::T");
@@ -79,5 +79,26 @@ describe("cambiar de turno dentro de la fila (Equipos en la app)", () => {
     it("acepta ids poblados y ObjectId-like", () => {
         const r = cambiarTurnoEnFila([{ areaId: { _id: "A" }, shiftIds: [{ _id: "M" }] }], { areaId: "A", sedeId: null, deShiftId: { _id: "M" }, aShiftId: "N" }, unaFila);
         assert.deepEqual(r, [{ areaId: "A", shiftIds: ["N"] }]);
+    });
+});
+describe("turnos por sede (03/12/2026)", () => {
+    it("sin sedes el turno vale en todas", () => {
+        assert.equal(turnoValeEnSede({ sedeIds: [] }, 3), true);
+        assert.equal(turnoValeEnSede({}, 3), true);
+        assert.equal(turnoValeEnSede({ sedeIds: null }, 3), true);
+    });
+    it("con sedes vale sólo en ésas", () => {
+        assert.equal(turnoValeEnSede({ sedeIds: [3] }, 3), true);
+        assert.equal(turnoValeEnSede({ sedeIds: [3, 4] }, "4"), true);
+        assert.equal(turnoValeEnSede({ sedeIds: [3] }, 5), false);
+    });
+    it("sin sede para comparar (proyecto sin sedes) no filtra", () => {
+        assert.equal(turnoValeEnSede({ sedeIds: [3] }, null), true);
+        assert.equal(turnoValeEnSede({ sedeIds: [3] }, 0), true);
+    });
+    it("la sede de la fila: la propia, o la principal para la fila sin sede", () => {
+        assert.equal(sedeDeLaFila({ sedeId: 4 }, 3), 4);
+        assert.equal(sedeDeLaFila({ sedeId: null }, 3), 3);
+        assert.equal(sedeDeLaFila({}, null), null);
     });
 });

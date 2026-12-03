@@ -17,6 +17,11 @@ const createShiftSchema = z.object({
   endTime: z.string().regex(/^([01]\d|2[0-3]):([0-5]\d)$/, "Formato de hora de salida inválido (HH:mm)"),
   description: z.string().optional(),
   order: z.number().optional(),
+  // En qué sedes vale (03/12/2026). Vacío = en todas. Sin repetir.
+  sedeIds: z
+    .array(z.number().int().positive("Cada sede tiene que ser un número mayor a 0"))
+    .optional()
+    .transform((v) => (v ? [...new Set(v)] : v)),
 });
 
 const updateShiftSchema = createShiftSchema.partial();

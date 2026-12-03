@@ -9,7 +9,7 @@ import { Info } from "../models/Info.js";
 import { Order } from "../models/Order.js";
 import { OrderConfig } from "../models/OrderConfig.js";
 import { Vacation } from "../models/Vacation.js";
-import { claveAreaTurno, clavesDelMiembro, idDe, partirClaveAreaTurno, sedeDe, sedePrincipalDe } from "../compartido/areaTurno.js";
+import { claveAreaTurno, clavesDelMiembro, idDe, partirClaveAreaTurno, sedeDe, sedeDeLaFila, sedePrincipalDe, turnoValeEnSede } from "../compartido/areaTurno.js";
 import { filaSegunContratos, superponerContratos } from "./equipoSegunContratos.js";
 import { contratosQueRigenDelProyecto } from "../utils/contratosQueRigen.js";
 import { fechaISO, hoyArgentina } from "../utils/contratoVigencia.js";
@@ -68,6 +68,8 @@ export function validarCambioDeTurno(ctx) {
         error("turno_destino_inexistente", "El turno pedido no existe.");
     else if (ctx.turnosDeLaFila && !ctx.turnosDeLaFila.includes(destino))
         error("turno_fuera_del_area", "El turno pedido no es de esa área en ese proyecto.");
+    else if (ctx.destinoNoValeEnLaSede)
+        error("turno_no_vale_en_la_sede", "El turno pedido ya no se usa en esa sede.");
     if (destino && (destino === actual || ctx.turnosActuales.includes(destino)))
         error("mismo_turno", "Ya estás en ese turno.");
     // Fechas.
@@ -168,8 +170,8 @@ export async function contextoDeCambioDeTurno(tenantId, userId, pedido, reglas, 
     const areaId = idDe(pedido.areaId);
     const sedeId = sedeDe(pedido.sedeId);
     const destino = idDe(pedido.shiftSolicitadoId);
-    const [destinoExiste, idsCambioTurno, idsLicencias] = await Promise.all([
-        Types.ObjectId.isValid(destino) ? Shift.exists({ _id: destino, tenantId }).then((x) => !!x) : Promise.resolve(false),
+    const [turnoDestino, idsCambioTurno, idsLicencias] = await Promise.all([
+        Types.ObjectId.isValid(destino) ? Shift.findOne({ _id: destino, tenantId }).select("sedeIds").lean() : Promise.resolve(null),
         tiposConfigurados(tenantId, { categoryType: CATEGORIA_CAMBIO_TURNO }),
         tiposConfigurados(tenantId, { categoryType: "fecha", dateMode: "range" }),
     ]);
@@ -198,7 +200,9 @@ export async function contextoDeCambioDeTurno(tenantId, userId, pedido, reglas, 
         pedido,
         turnosActuales: turnosEnLaFila(situacion.claves, areaId, sedeId),
         turnosDeLaFila: proyecto ? turnosDeLaFila(proyecto.areasConfig, areaId, sedeId) : null,
-        destinoExiste,
+        destinoExiste: !!turnoDestino,
+        // La sede de la fila: la suya, o la principal para la fila sin sede (`sedeDeLaFila`).
+        destinoNoValeEnLaSede: !!turnoDestino && !turnoValeEnSede(turnoDestino, sedeDeLaFila({ sedeId }, sedePrincipalDe(proyecto?.metadata))),
         otrosPedidos: otros.map((o) => ({ desde: fechaISO(o.dynamicValue?.fechaDesde), hasta: fechaISO(o.dynamicValue?.fechaHasta) || null })).filter((o) => o.desde),
         ausencias,
         ocupacionDestino,
@@ -240,7 +244,7 @@ export async function contextoParaPedir(tenantId, userId, reglas) {
     const hoy = hoyArgentina();
     const persona = await User.findById(userId).select("projectIds").lean();
     const proyectos = persona?.projectIds?.length ? await Project.find({ _id: { $in: persona.projectIds }, tenantId }).select(SELECT_PROYECTO).lean() : [];
-    const turnos = new Map((await Shift.find({ tenantId }).select("name startTime endTime days").lean()).map((t) => [String(t._id), t]));
+    const turnos = new Map((await Shift.find({ tenantId }).select("name startTime endTime days sedeIds").lean()).map((t) => [String(t._id), t]));
     const turnoParaPedir = (id) => {
         const t = turnos.get(id);
         return t ? { id, nombre: nombreDeTurno(t), horario: t.startTime && t.endTime ? `${t.startTime} a ${t.endTime}` : "", dias: Array.isArray(t.days) ? t.days : [] } : null;
@@ -257,7 +261,9 @@ export async function contextoParaPedir(tenantId, userId, reglas) {
             const actuales = turnosEnLaFila(claves, areaId, sedeId);
             if (!actuales.length)
                 continue;
-            const posibles = (f.shiftIds || []).map(idDe).filter((s) => !actuales.includes(s));
+            // Destinos: los turnos de la fila que valen en su sede (03/12/2026). El actual se muestra aunque ya no valga.
+            const sedeDeTurnos = sedeDeLaFila(f, sedePrincipalDe(p.metadata));
+            const posibles = (f.shiftIds || []).map(idDe).filter((s) => !actuales.includes(s) && turnoValeEnSede(turnos.get(s), sedeDeTurnos));
             filas.push({ areaId, sedeId, actuales, posibles });
             areaIds.add(areaId);
             if (sedeId)

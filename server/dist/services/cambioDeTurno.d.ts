@@ -18,6 +18,12 @@ export interface ContextoCambioTurno {
     turnosDeLaFila: string[] | null;
     /** El turno pedido existe en el tenant. */
     destinoExiste: boolean;
+    /**
+     * El turno pedido NO vale en la sede de la fila (turnos por sede, 03/12/2026): le sacaron esa sede en el
+     * ABM de Turnos y quedó en la fila marcado. Quien ya está sigue, pero no se puede pedir pasar a él.
+     * Ausente = vale.
+     */
+    destinoNoValeEnLaSede?: boolean;
     /** Otros pedidos de cambio de turno de la persona en juego (pendientes, preaprobados o aprobados). */
     otrosPedidos: {
         desde: string;

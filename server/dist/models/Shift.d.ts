@@ -8,6 +8,12 @@ export interface IShift extends Document {
     order: number;
     description?: string;
     isSystem: boolean;
+    /**
+     * En qué sedes vale (03/12/2026): `data.id` del Info «sede», como `Project.metadata.sedeIds`.
+     * Vacío = en TODAS (lo que eran todos los turnos antes). La regla está en `compartido/areaTurno.ts`
+     * (`turnoValeEnSede`).
+     */
+    sedeIds: number[];
     createdAt: Date;
     updatedAt: Date;
 }
