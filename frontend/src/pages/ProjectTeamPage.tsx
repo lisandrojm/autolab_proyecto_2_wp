@@ -5509,17 +5509,19 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                           </p>,
                         ];
                       }
-                      const delRol = (ac: any) => {
-                        const id = String(typeof ac.areaId === 'object' ? ac.areaId?._id : ac.areaId);
-                        const area = allAreas.find((a) => a._id === id);
-                        return !!area?.isSystem || elegidas.has(id) || (!!rolElegido && (area?.rolesFrame || []).map(String).includes(String(rolElegido._id)));
-                      };
+                      const areaDeFila = (ac: any) => allAreas.find((a) => a._id === String(typeof ac.areaId === 'object' ? ac.areaId?._id : ac.areaId));
+                      const trabajaElRol = (ac: any) => !!rolElegido && (areaDeFila(ac)?.rolesFrame || []).map(String).includes(String(rolElegido._id));
+                      const delRol = (ac: any) => !!areaDeFila(ac)?.isSystem || elegidas.has(String(typeof ac.areaId === 'object' ? ac.areaId?._id : ac.areaId)) || trabajaElRol(ac);
                       const filtradas = rolElegido ? todasLasFilas.filter(delRol) : todasLasFilas;
-                      const sinCoincidencias = !!rolElegido && !filtradas.some((ac) => !allAreas.find((a) => a._id === String(typeof ac.areaId === 'object' ? ac.areaId?._id : ac.areaId))?.isSystem && !elegidas.has(String(typeof ac.areaId === 'object' ? ac.areaId?._id : ac.areaId)));
+                      /*
+                        «Ninguna área» es que el rol no está en NINGUNA (03/12/2026). Antes la elegida no contaba aunque el rol
+                        estuviera en ella: el Iluminador ya en Técnica veía «no figura en ninguna área… se muestran todas».
+                      */
+                      const sinCoincidencias = !!rolElegido && !todasLasFilas.some((ac) => !areaDeFila(ac)?.isSystem && trabajaElRol(ac));
                       const filasVisibles = sinCoincidencias ? todasLasFilas : filtradas;
                       const avisoRol = rolElegido && todasLasFilas.length > 0 ? (
                         <p key="aviso-rol" className={`text-[11px] ml-1 ${sinCoincidencias ? 'text-amber-600 dark:text-amber-400' : 'text-gray-500 dark:text-gray-400'}`}>
-                          {sinCoincidencias ? `«${rolElegido.name}» no figura en ninguna área de este proyecto (Áreas → Roles empresa): se muestran todas.` : `Sólo las áreas donde trabaja «${rolElegido.name}»: ${filasVisibles.length} de ${todasLasFilas.length}.`}
+                          {sinCoincidencias ? `«${rolElegido.name}» no figura en ninguna área ${sedeElegida && filasDelProyecto.length !== todasLasFilas.length ? `de esta sede (${nombreDeSedeId(sedeElegida)})` : "de este proyecto"} (Áreas → Roles empresa): se muestran todas.` : `Sólo las áreas donde trabaja «${rolElegido.name}»: ${filasVisibles.length} de ${todasLasFilas.length}.`}
                         </p>
                       ) : null;
 
