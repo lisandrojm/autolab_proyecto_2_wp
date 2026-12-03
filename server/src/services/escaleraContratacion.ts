@@ -147,6 +147,8 @@ export interface SugerenciaConContexto extends SugerenciaEscalera {
 }
 
 const dig = (v: unknown) => String(v ?? "").replace(/\D/g, "");
+/** Una relación de ARCA excluida a mano (mal cargada, 03/12/2026) no suma antigüedad; para todo lo demás sigue siendo de ARCA. */
+const cuentaParaAntiguedad = (r: RelacionArcaResumida) => !r.excluidaDeAntiguedad;
 const coma = (n: number) => String(Math.round(n * 10) / 10).replace(".", ",");
 /**
  * Los días de antigüedad como «3 años, 6 meses y 21 días» (03/12/2026, pedido del usuario: los meses solos no se
@@ -282,7 +284,7 @@ export async function sugerenciasEscalera(tenantId: Types.ObjectId | string, ped
     const suyos = (contratosDe.get(String(p.userId)) || []).filter((c) => String(c.empresa || "") === p.empresaId && c.estadoContrato !== "ANULADO" && c.alta && tramiteDe(c) !== "constancia_cuit");
     const rels = empresa.cuit.length === 11 ? relaciones.filter((r) => r.cuil === cuil && r.empleadoraCuit === empresa.cuit) : [];
     const antiguedad = antiguedadAlInicio({
-      relacionesArca: rels.map((r) => ({ empleadoraCuit: r.empleadoraCuit, fechaInicio: r.inicio, fechaFin: r.fin || null })),
+      relacionesArca: rels.filter(cuentaParaAntiguedad).map((r) => ({ empleadoraCuit: r.empleadoraCuit, fechaInicio: r.inicio, fechaFin: r.fin || null })),
       contratos: suyos.map((c) => ({ alta: c.alta, baja: c.baja || null })),
       inicio: p.inicio,
       medida: config.medida,
@@ -375,7 +377,7 @@ export async function antiguedadParaLaFicha(tenantId: Types.ObjectId, userId: st
     const rels = cuit.length === 11 ? relaciones.filter((r) => r.empleadoraCuit === cuit) : [];
     if (!suyos.length && !rels.length) continue;
     // «Mañana» como inicio: cuenta hasta hoy inclusive.
-    const a = antiguedadAlInicio({ relacionesArca: rels.map((r) => ({ empleadoraCuit: r.empleadoraCuit, fechaInicio: r.inicio, fechaFin: r.fin || null })), contratos: suyos.map((c) => ({ alta: c.alta, baja: c.baja || null })), inicio: manana, medida: config.medida });
+    const a = antiguedadAlInicio({ relacionesArca: rels.filter(cuentaParaAntiguedad).map((r) => ({ empleadoraCuit: r.empleadoraCuit, fechaInicio: r.inicio, fechaFin: r.fin || null })), contratos: suyos.map((c) => ({ alta: c.alta, baja: c.baja || null })), inicio: manana, medida: config.medida });
     const plazoFijoVigente = suyos.some((c) => c.alta <= hoy && (!c.baja || c.baja >= hoy) && (() => {
       const tipo = tipoDelCatalogo(c, catalogoPlano, plantillas);
       // La misma lista que la sugerencia: un plazo fijo de un tipo no tildado no dispara la alerta.
@@ -430,6 +432,6 @@ export async function antiguedadConEmpleadora(tenantId: Types.ObjectId, userId: 
   const cuit = dig(empresa.cuit);
   const relaciones = cuil.length === 11 && cuit.length === 11 ? (await relacionesArcaDe(tenantId, [cuil])).filter((r) => r.empleadoraCuit === cuit) : [];
   const suyos = vinculos.flatMap((v) => v.contratos || []).filter((c) => String(c.empresa || "") === empresaId && c.estadoContrato !== "ANULADO" && c.alta && tramiteDe(c) !== "constancia_cuit");
-  const a = antiguedadAlInicio({ relacionesArca: relaciones.map((r) => ({ empleadoraCuit: r.empleadoraCuit, fechaInicio: r.inicio, fechaFin: r.fin || null })), contratos: suyos.map((c) => ({ alta: c.alta, baja: c.baja || null })), inicio, medida: "diasTrabajados" });
+  const a = antiguedadAlInicio({ relacionesArca: relaciones.filter(cuentaParaAntiguedad).map((r) => ({ empleadoraCuit: r.empleadoraCuit, fechaInicio: r.inicio, fechaFin: r.fin || null })), contratos: suyos.map((c) => ({ alta: c.alta, baja: c.baja || null })), inicio, medida: "diasTrabajados" });
   return { visible: true, yaTrabajo: a.dias > 0, dias: a.dias, fuente: a.fuente, empresa: String(empresa.razonSocial || "") };
 }

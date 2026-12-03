@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faSpinner, faChevronDown, faChevronRight, faCircleInfo } from "@fortawesome/free-solid-svg-icons";
 import { arcaRelacionesAPI, type AntiguedadFila, type EmpresaConCuit, type EstadoSyncRelaciones, type RelacionLaboral } from "../../api/arcaRelaciones";
@@ -40,17 +40,25 @@ export const AntiguedadArcaTab: React.FC<{ onCountChange?: (n: number | undefine
 
   const razonSocialDe = useCallback((cuit: string) => empresas.find((e) => e.cuit === cuit)?.razonSocial || cuit, [empresas]);
 
+  /*
+    SÓLO VALE LA ÚLTIMA RESPUESTA (03/12/2026). La lista entera (1.645 personas) tarda más que la búsqueda: si
+    llegaba después, pisaba el resultado filtrado y «SORIA REBORA» mostraba a todos con el texto en el buscador.
+  */
+  const pedidoVigente = useRef(0);
   const cargarFilas = useCallback(async () => {
+    const n = ++pedidoVigente.current;
     try {
       const r = await arcaRelacionesAPI.antiguedad({ empresaCuit: empresaCuit || undefined, q: qAplicada || undefined });
+      if (n !== pedidoVigente.current) return;
       setEmpresas(r.empresas);
       setFilas(r.filas);
       setTotal(r.total);
       onCountChange?.(r.total);
     } catch (err: any) {
+      if (n !== pedidoVigente.current) return;
       sweetAlert.error("No se pudo cargar la antigüedad", err?.response?.data?.error || err?.message || "");
     } finally {
-      setCargando(false);
+      if (n === pedidoVigente.current) setCargando(false);
     }
   }, [empresaCuit, qAplicada, onCountChange]);
 
