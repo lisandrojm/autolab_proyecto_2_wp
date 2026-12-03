@@ -55,13 +55,20 @@ const ESTADOS_SOLICITUD: Record<string, { label: string; cls: string }> = {
  * configuración de la empresa: es cómo mira esta persona. El `catch` es para el modo privado, donde
  * `localStorage` tira excepción: sin guardar, la pantalla sigue funcionando con el valor de siempre.
  */
-const CLAVE_DIAS = "porVencer:dias";
+/*
+  POR DEFECTO, TODOS Y 30 DÍAS PARA CADA LADO (03/12/2026, pedido del usuario): vencidos en los últimos 30 y
+  por vencer en los próximos 30. Antes abría en «Por vencer» a 7 días y casi siempre se veía vacío. La clave
+  del teléfono cambió («:v2») para que el 7 que quedó guardado no tape el nuevo valor por defecto.
+*/
+const DIAS_POR_DEFECTO = DIAS_DE_AVISO_OPCIONES.includes(30) ? 30 : DIAS_DE_AVISO_OPCIONES[0];
+const SENTIDO_POR_DEFECTO = "todos" as const;
+const CLAVE_DIAS = "porVencer:dias:v2";
 const leerDiasGuardados = (): number => {
   try {
     const guardado = Number(localStorage.getItem(CLAVE_DIAS));
-    return DIAS_DE_AVISO_OPCIONES.includes(guardado) ? guardado : DIAS_DE_AVISO_OPCIONES[0];
+    return DIAS_DE_AVISO_OPCIONES.includes(guardado) ? guardado : DIAS_POR_DEFECTO;
   } catch {
-    return DIAS_DE_AVISO_OPCIONES[0];
+    return DIAS_POR_DEFECTO;
   }
 };
 
@@ -137,7 +144,7 @@ export default function UserHistory({ onNavigate, pestanaInicial }: UserHistoryP
     N—. El server no tiene ese modo: se piden las dos listas y se juntan. No se pisan (vencidos llega
     hasta ayer, por vencer arranca hoy), así que no hay duplicados. Orden: del más vencido al más lejano.
   */
-  const [sentido, setSentido] = useState<"por_vencer" | "vencidos" | "todos">("por_vencer");
+  const [sentido, setSentido] = useState<"por_vencer" | "vencidos" | "todos">(SENTIDO_POR_DEFECTO);
   const vencidos = sentido === "vencidos";
   const todos = sentido === "todos";
 
@@ -212,7 +219,7 @@ export default function UserHistory({ onNavigate, pestanaInicial }: UserHistoryP
     porVencerVisibles,
     [vBusqueda, tiposElegidos, proyectosElegidos, areasElegidas, soloRechazadas, diasAviso, sentido].join("|"),
   );
-  const cantidadFiltros = tiposElegidos.length + proyectosElegidos.length + areasElegidas.length + (soloRechazadas ? 1 : 0) + (diasAviso === DIAS_DE_AVISO_OPCIONES[0] ? 0 : 1) + (sentido !== "por_vencer" ? 1 : 0);
+  const cantidadFiltros = tiposElegidos.length + proyectosElegidos.length + areasElegidas.length + (soloRechazadas ? 1 : 0) + (diasAviso === DIAS_POR_DEFECTO ? 0 : 1) + (sentido !== SENTIDO_POR_DEFECTO ? 1 : 0);
   /** Filtros que recortan lo que llegó (no los días ni «vencidos», que piden otra lista al server). */
   const recortaLista = vTerminos.length > 0 || tiposElegidos.length + proyectosElegidos.length + areasElegidas.length > 0 || soloRechazadas;
   const rangoTexto = todos ? `los últimos y los próximos ${diasAviso} días` : vencidos ? `los últimos ${diasAviso} días` : `los próximos ${diasAviso} días`;
@@ -325,8 +332,8 @@ export default function UserHistory({ onNavigate, pestanaInicial }: UserHistoryP
         {/* Qué filtros están puestos, con su ✕: «Filtrar (2)» avisa que hay, pero no cuáles. */}
         {cantidadFiltros > 0 && (
           <div className="flex flex-wrap gap-1.5">
-            {sentido !== "por_vencer" && badgeFiltro(todos ? "Por vencer y vencidos" : "Ya vencidos", () => setSentido("por_vencer"))}
-            {diasAviso !== DIAS_DE_AVISO_OPCIONES[0] && badgeFiltro(todos ? `± ${diasAviso} días` : vencidos ? `Últimos ${diasAviso} días` : `Vencen en ${diasAviso} días`, () => cambiarDias(DIAS_DE_AVISO_OPCIONES[0]))}
+            {sentido !== SENTIDO_POR_DEFECTO && badgeFiltro(vencidos ? "Ya vencidos" : "Sólo por vencer", () => setSentido(SENTIDO_POR_DEFECTO))}
+            {diasAviso !== DIAS_POR_DEFECTO && badgeFiltro(todos ? `± ${diasAviso} días` : vencidos ? `Últimos ${diasAviso} días` : `Vencen en ${diasAviso} días`, () => cambiarDias(DIAS_POR_DEFECTO))}
             {soloRechazadas && badgeFiltro("Renovación rechazada", () => setSoloRechazadas(false))}
             {proyectosElegidos.map((t) => badgeFiltro(t, () => alternarProyecto(t)))}
             {areasElegidas.map((t) => badgeFiltro(t, () => alternarArea(t)))}
@@ -924,8 +931,8 @@ export default function UserHistory({ onNavigate, pestanaInicial }: UserHistoryP
                   setProyectosElegidos([]);
                   setAreasElegidas([]);
                   setSoloRechazadas(false);
-                  setSentido("por_vencer");
-                  cambiarDias(DIAS_DE_AVISO_OPCIONES[0]);
+                  setSentido(SENTIDO_POR_DEFECTO);
+                  cambiarDias(DIAS_POR_DEFECTO);
                 }}
                 disabled={cantidadFiltros === 0}
                 className="text-sm font-bold text-red-600 disabled:opacity-40 dark:text-red-400"
