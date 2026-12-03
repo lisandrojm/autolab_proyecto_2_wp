@@ -2819,6 +2819,12 @@ export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ is
             </p>
           )}
           {/* La escalera, debajo del tipo (03/12/2026): qué contrato sugiere y por qué, antes de cargar las fechas. */}
+          {/* En la renovación también (03/12/2026): la sugerencia que la precargó, explicada debajo del tipo. */}
+          {sugerenciaDeLaRenovacion && <SugerenciaEscalera s={sugerenciaDeLaRenovacion} precargada />}
+          {/* Sin empresa no hay escalera: la antigüedad se cuenta con la empresa que contrata. */}
+          {!sugerenciaDeLaRenovacion && !editingUser && personaDelAlta && !formData.empresaContratoId && (
+            <p className="text-[11px] font-medium text-sky-700 dark:text-sky-300">Elegí la empresa que contrata y se sugiere el tipo de contrato y la fecha de fin que corresponden, con la antigüedad de la persona en esa empresa.</p>
+          )}
           {!sugerenciaDeLaRenovacion && sugerenciaParaMostrar && (
             <div className="space-y-1">
               {sugerenciaAplicada && sugerenciaAplicada.tipoId === formData.contratoId && !tipoElegidoAMano.current && (
@@ -2932,9 +2938,8 @@ export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ is
           las fechas»): con cuatro renglones de explicación, el bloque fijo tapaba media pantalla al bajar.
           Se lee una vez, debajo de las fechas, y scrollea con el resto.
         */}
-        {(sugerenciaDeLaRenovacion || esTipoAPrueba(configEscalera, formData.contratoId)) && (
+        {esTipoAPrueba(configEscalera, formData.contratoId) && (
           <div className="space-y-1">
-            {sugerenciaDeLaRenovacion && <SugerenciaEscalera s={sugerenciaDeLaRenovacion} precargada />}
             {esTipoAPrueba(configEscalera, formData.contratoId) && <AvisoPeriodoDePrueba alta={formData.startDate} meses={configEscalera!.mesesDePrueba} userId={personaDelAlta} empresaId={formData.empresaContratoId} />}
           </div>
         )}

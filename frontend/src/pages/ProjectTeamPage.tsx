@@ -5007,6 +5007,11 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                   */}
                   {/* El tipo va primero y las fechas después (27/11/2026): con fechas ya cargadas la lista se recorta a Servicios si hay un contrato de ARCA en ellas; sin fechas, se avisa y se rechaza al guardar. */}
                   <CampoTipoContrato contratos={bloqueadoArca('contrato_id') ? contratos : contratosFiltradosPorTramite} contratoId={wizardData.contrato_id} estados={allEstados} tramitePorContrato={tramitePorContrato} onAbrir={() => setTipoContratoOpen(true)} bloqueado={bloqueadoArca('contrato_id')} titulo={bloqueadoArca('contrato_id') ? tituloBloqueoArca : undefined} />
+                  {/* La escalera, debajo del tipo (03/12/2026): qué contrato corresponde y por qué, antes de las fechas. */}
+                  {!sugerenciaWizard && !editaContratoExistente && !wizardData.empresaContratoId && (
+                    <p className="text-xs font-medium text-sky-700 dark:text-sky-300">Elegí la empresa que contrata y se sugiere el tipo de contrato y la fecha de fin que corresponden, con la antigüedad de la persona en esa empresa.</p>
+                  )}
+                  {sugerenciaWizard && <SugerenciaEscalera s={sugerenciaWizard} paraLaProximaRenovacion={editaContratoExistente} precarga={editaContratoExistente ? undefined : precargaWizard} />}
                   <ModalTipoContrato
                     abierto={tipoContratoOpen}
                     onCerrar={() => setTipoContratoOpen(false)}
@@ -5238,7 +5243,6 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                     </p>
                   )}
                   {esTipoAPrueba(configEscalera, wizardData.contrato_id) && <AvisoPeriodoDePrueba className="md:col-span-2" alta={wizardData.fecha_alta_contrato} meses={configEscalera!.mesesDePrueba} userId={(selectedUserForWizard as any)?.metadata?.solicitudUserId || selectedUserForWizard?._id} empresaId={wizardData.empresaContratoId} />}
-                  {sugerenciaWizard && <SugerenciaEscalera className="md:col-span-2" s={sugerenciaWizard} paraLaProximaRenovacion={editaContratoExistente} precarga={editaContratoExistente ? undefined : precargaWizard} />}
                 </div>
                 )}
 
