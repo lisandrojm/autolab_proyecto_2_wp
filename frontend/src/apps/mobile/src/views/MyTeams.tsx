@@ -111,7 +111,8 @@ export default function MyTeams({ onNavigate }: MyTeamsProps) {
   const [proyectoId, setProyectoId] = useState("");
   const [personas, setPersonas] = useState<AreaShiftMember[] | null>(null);
   const [abiertos, setAbiertosEstado] = useState<Set<string>>(new Set());
-  const [buscaSinArea, setBuscaSinArea] = useState("");
+  /** El buscador de colaboradores (03/12/2026): filtra todas las áreas y turnos de la parte elegida, y «Sin área asignada». */
+  const [busca, setBusca] = useState("");
   /** La persona cuyo contrato se está viendo (sólo el coordinador del proyecto; ver `tarjeta`). */
   const [contratoDe, setContratoDe] = useState<{ userId: string; nombre: string } | null>(null);
   /** La persona a la que se le está cambiando el turno, con dónde está hoy (sólo el coordinador del proyecto). */
@@ -260,7 +261,7 @@ export default function MyTeams({ onNavigate }: MyTeamsProps) {
   useEffect(() => {
     if (!proyectoId) return;
     setAbiertosEstado(leerAbiertos(proyectoId));
-    setBuscaSinArea("");
+    setBusca("");
   }, [proyectoId]);
 
   /*
@@ -365,19 +366,20 @@ export default function MyTeams({ onNavigate }: MyTeamsProps) {
   }, [equipo, personas, misIds]);
 
   /**
-   * El buscador de «Sin área asignada»: con más de cien personas la lista no se puede recorrer a ojo.
-   * Por nombre o email, sin importar tildes ni mayúsculas, y tiene que aparecer CADA palabra: «agus
-   * dell» encuentra a Agustín Dell'Orto aunque no se escriba el nombre completo.
+   * EL BUSCADOR (03/12/2026, antes sólo estaba en «Sin área asignada»). Por nombre o email, sin importar
+   * tildes ni mayúsculas, y tiene que aparecer CADA palabra: «agus dell» encuentra a Agustín Dell'Orto
+   * aunque no se escriba el nombre completo. Buscando, se abren solas las áreas y turnos donde hay alguien
+   * que coincide y se esconden los demás; al borrar, vuelve lo que estaba abierto.
    */
-  const sinAsignarFiltrados = useMemo(() => {
-    if (!sinAsignar) return [];
-    const palabras = normalizar(buscaSinArea).split(/\s+/).filter(Boolean);
-    if (palabras.length === 0) return sinAsignar;
-    return sinAsignar.filter((m) => {
-      const texto = normalizar(`${m.firstName || ""} ${m.lastName || ""} ${m.email || ""}`);
-      return palabras.every((palabra) => texto.includes(palabra));
-    });
-  }, [sinAsignar, buscaSinArea]);
+  const palabrasBusca = useMemo(() => normalizar(busca).split(/\s+/).filter(Boolean), [busca]);
+  const buscando = palabrasBusca.length > 0;
+  const coincide = (m: AreaShiftMember) => {
+    if (!buscando) return true;
+    const texto = normalizar(`${m.firstName || ""} ${m.lastName || ""} ${m.email || ""}`);
+    return palabrasBusca.every((palabra) => texto.includes(palabra));
+  };
+
+  const sinAsignarFiltrados = (sinAsignar || []).filter(coincide);
 
   const nombreDe = (m: AreaShiftMember) => `${m.firstName || ""} ${m.lastName || ""}`.trim() || m.email;
 
@@ -568,6 +570,37 @@ export default function MyTeams({ onNavigate }: MyTeamsProps) {
 
                 {!enMenu && (
                   <>
+                  {/* El buscador: texto y no `search`, porque algunos navegadores le agregan su propia cruz y quedaban dos. */}
+                  <div className="relative">
+                    <FontAwesomeIcon icon={faSearch} className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                    <input
+                      type="text"
+                      enterKeyHint="search"
+                      autoComplete="off"
+                      value={busca}
+                      onChange={(e) => setBusca(e.target.value)}
+                      placeholder="Buscar colaborador por nombre o email"
+                      aria-label="Buscar colaborador"
+                      className="w-full rounded-lg border border-slate-300 bg-white py-2 pl-9 pr-9 text-sm text-slate-900 placeholder:text-slate-400 dark:border-slate-600 dark:bg-slate-800 dark:text-white"
+                    />
+                    {busca && (
+                      <button type="button" onClick={() => setBusca("")} aria-label="Limpiar búsqueda" className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded text-slate-400 hover:text-slate-600 dark:hover:text-slate-200">
+                        <FontAwesomeIcon icon={faXmark} className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+                  {buscando && personas !== null && (() => {
+                    // Cada persona una vez, aunque esté en varios turnos.
+                    const ids = new Set<string>();
+                    for (const sec of seccionesVisibles) for (const a of sec.areas) for (const t of a.turnos) for (const m of porTurno.get(t.clave) || []) if (coincide(m)) ids.add(String(m._id));
+                    if (sinAsignar && elegida === "supervisores") for (const m of sinAsignarFiltrados) ids.add(String(m._id));
+                    return (
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                        {ids.size === 0 ? `Nadie coincide con «${busca.trim()}».` : `${ids.size} ${ids.size === 1 ? "colaborador coincide" : "colaboradores coinciden"} con «${busca.trim()}».`}
+                      </p>
+                    );
+                  })()}
+
                   {/* Abrir o cerrar todo de una vez. */}
                   <div className="flex items-center justify-end gap-2 text-xs font-semibold">
                     <button
@@ -588,7 +621,10 @@ export default function MyTeams({ onNavigate }: MyTeamsProps) {
                     <div key={sec.clave} className="space-y-4">
                       {sec.titulo && sec.areas.length === 0 && <p className="rounded-xl border border-dashed border-slate-300 p-3 text-xs italic text-slate-500 dark:border-slate-600 dark:text-slate-400">{sec.vacio}</p>}
                       {sec.areas.map((a) => {
-                        const areaAbierta = abiertos.has(claveDeArea(sec.clave, a));
+                        // Buscando: sólo los turnos con alguien que coincide, y el área abierta; sin ninguno, el área no se muestra.
+                        const turnosVisibles = buscando ? a.turnos.filter((t) => (porTurno.get(t.clave) || []).some(coincide)) : a.turnos;
+                        if (buscando && turnosVisibles.length === 0) return null;
+                        const areaAbierta = buscando || abiertos.has(claveDeArea(sec.clave, a));
                         return (
                           <section key={a.filaKey} className="rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-700 dark:bg-slate-900/60">
                             <button
@@ -640,11 +676,14 @@ export default function MyTeams({ onNavigate }: MyTeamsProps) {
 
                             {areaAbierta && (
                               <div className="space-y-2">
-                                {a.turnos.map((t) => {
+                                {turnosVisibles.map((t) => {
                                   const lista = porTurno.get(t.clave) || [];
                                   const suman = lista.filter((m) => m.cuenta).sort((x, y) => nombreDe(x).localeCompare(nombreDe(y)));
                                   const noSuman = lista.filter((m) => !m.cuenta).sort((x, y) => nombreDe(x).localeCompare(nombreDe(y)));
-                                  const abierto = abiertos.has(t.clave);
+                                  // Los números del turno son siempre de todos; buscando, las tarjetas son sólo las que coinciden.
+                                  const sumanVisibles = suman.filter(coincide);
+                                  const noSumanVisibles = noSuman.filter(coincide);
+                                  const abierto = buscando || abiertos.has(t.clave);
                                   return (
                                     <div key={t.clave} className="rounded-lg border border-slate-200 dark:border-slate-700">
                                       <button type="button" onClick={() => alternar(t.clave)} aria-expanded={abierto} className="flex w-full items-start gap-2 px-3 py-2 text-left">
@@ -679,6 +718,7 @@ export default function MyTeams({ onNavigate }: MyTeamsProps) {
                                             <p className="text-center text-xs italic text-slate-400">No hay personas asignadas a este turno.</p>
                                           ) : (
                                             <>
+                                              {!buscando && (
                                               <p className="rounded-lg border border-green-200 bg-green-50 px-2 py-1.5 text-[11px] text-green-800 dark:border-green-800 dark:bg-green-900/20 dark:text-green-300">
                                                 <strong>{suman.length}</strong> {suman.length === 1 ? "persona activa" : "personas activas"} con contrato vigente
                                                 {noSuman.length > 0 && (
@@ -688,11 +728,12 @@ export default function MyTeams({ onNavigate }: MyTeamsProps) {
                                                   </>
                                                 )}
                                               </p>
-                                              {suman.map((m) => tarjeta(m, m._id === t.coordinadorId, { area: a, turno: t }))}
-                                              {noSuman.length > 0 && (
+                                              )}
+                                              {sumanVisibles.map((m) => tarjeta(m, m._id === t.coordinadorId, { area: a, turno: t }))}
+                                              {noSumanVisibles.length > 0 && (
                                                 <>
                                                   <p className="pt-2 text-[10px] font-black uppercase tracking-widest text-red-600 dark:text-red-400">No suman al total ({noSuman.length})</p>
-                                                  {noSuman.map((m) => tarjeta(m, m._id === t.coordinadorId, { area: a, turno: t }))}
+                                                  {noSumanVisibles.map((m) => tarjeta(m, m._id === t.coordinadorId, { area: a, turno: t }))}
                                                 </>
                                               )}
                                             </>
@@ -711,42 +752,19 @@ export default function MyTeams({ onNavigate }: MyTeamsProps) {
                   ))}
 
                   {/* Los que no están en ningún turno: sólo el supervisor los ve, es quien los acomoda. */}
-                  {sinAsignar && elegida === "supervisores" && (
+                  {sinAsignar && elegida === "supervisores" && (!buscando || sinAsignarFiltrados.length > 0) && (
                     <div className="rounded-xl border border-dashed border-slate-300 p-3 dark:border-slate-600">
                       <button type="button" onClick={() => alternar("sin-asignar")} aria-expanded={abiertos.has("sin-asignar")} className="flex w-full items-center gap-2 text-left">
-                        <FontAwesomeIcon icon={abiertos.has("sin-asignar") ? faChevronDown : faChevronRight} className="h-3 w-3 text-slate-400" />
+                        <FontAwesomeIcon icon={buscando || abiertos.has("sin-asignar") ? faChevronDown : faChevronRight} className="h-3 w-3 text-slate-400" />
                         <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Sin área asignada ({sinAsignar.length})</span>
                       </button>
-                      {abiertos.has("sin-asignar") &&
+                      {(buscando || abiertos.has("sin-asignar")) &&
                         (sinAsignar.length === 0 ? (
                           <p className="mt-2 text-xs italic text-slate-400">Todo el equipo está ubicado.</p>
                         ) : (
                           <div className="mt-2 space-y-2">
-                            {/* Texto y no `search`: algunos navegadores le agregan su propia cruz y quedaban dos. */}
-                            <div className="relative">
-                              <FontAwesomeIcon icon={faSearch} className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-                              <input
-                                type="text"
-                                enterKeyHint="search"
-                                autoComplete="off"
-                                value={buscaSinArea}
-                                onChange={(e) => setBuscaSinArea(e.target.value)}
-                                placeholder="Buscar por nombre o email"
-                                className="w-full rounded-lg border border-slate-300 bg-white py-2 pl-9 pr-9 text-sm text-slate-900 placeholder:text-slate-400 dark:border-slate-600 dark:bg-slate-800 dark:text-white"
-                              />
-                              {buscaSinArea && (
-                                <button type="button" onClick={() => setBuscaSinArea("")} aria-label="Limpiar búsqueda" className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded text-slate-400 hover:text-slate-600 dark:hover:text-slate-200">
-                                  <FontAwesomeIcon icon={faXmark} className="h-3.5 w-3.5" />
-                                </button>
-                              )}
-                            </div>
-                            {buscaSinArea.trim() && (
-                              <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                                {sinAsignarFiltrados.length} de {sinAsignar.length}
-                              </p>
-                            )}
                             {sinAsignarFiltrados.length === 0 ? (
-                              <p className="py-3 text-center text-xs italic text-slate-400">Nadie coincide con «{buscaSinArea.trim()}».</p>
+                              <p className="py-3 text-center text-xs italic text-slate-400">Nadie coincide con «{busca.trim()}».</p>
                             ) : (
                               <div className="space-y-1.5">{sinAsignarFiltrados.map((m) => tarjeta(m, false))}</div>
                             )}

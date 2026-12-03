@@ -1219,7 +1219,8 @@ router.get("/projects/:projectId/area-shift-members", requireTenant, authenticat
         // Igual que `area-shift-counts`: usuarios por índice y sólo el contrato que rige de cada uno.
         const [members, contratoDe] = await Promise.all([
             User.find({ tenantId: req.tenantObjectId, projectIds: projectId }).select("_id firstName lastName email metadata.activo").lean(),
-            contratosQueRigenDelProyecto(String(projectId), hoy),
+            // El horario y los días los muestra Equipos en cada persona: sin pedirlos acá llegaban vacíos y la app decía «Sin horario en el contrato» (03/12/2026).
+            contratosQueRigenDelProyecto(String(projectId), hoy, ["hora_inicio", "hora_fin", "dias_semana"]),
         ]);
         const configByUser = new Map(superponerContratos(project.teamConfig, contratoDe).map((c) => [String(c.userId), c]));
         const rows = [];

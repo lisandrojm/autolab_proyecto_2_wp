@@ -173,6 +173,7 @@ export async function contratosQueRigenDelProyecto(projectId: string, hoy: strin
                       nombre_estado_empleado: "$$c.nombre_estado_empleado",
                       hora_inicio: "$$c.hora_inicio",
                       hora_fin: "$$c.hora_fin",
+                      dias_semana: "$$c.dias_semana",
                       areaShiftAssignments: "$$c.areaShiftAssignments",
                       areaId: "$$c.areaId",
                       shiftId: "$$c.shiftId",
