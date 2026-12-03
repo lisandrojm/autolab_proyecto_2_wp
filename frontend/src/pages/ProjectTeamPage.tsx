@@ -665,6 +665,25 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
   const sedePrincipalProyecto = sedePrincipalDe(project?.metadata);
   const eleccionActual = wizardData.areaShiftAssignments[0];
   const sedeFijadaPorArea = eleccionActual && !eleccionActual.pendienteSede ? sedeParaGuardar(project?.areasConfig as any, eleccionActual.areaId, eleccionActual.sedeId, sedePrincipalProyecto) ?? null : null;
+  /*
+    LA SEDE MANDA SOBRE LAS ÁREAS (03/12/2026, pedido del usuario; antes era al revés y la sede quedaba fija).
+    Se elige la sede y abajo se ofrecen las filas de área de ESA sede y las que no tienen sede. La sede de una
+    fila es la misma que se guarda (`sedeParaGuardar`): la fila sin sede de un área que también está en otras
+    sedes es la de la principal. Si ninguna fila es de la sede elegida, el listado lo aclara.
+  */
+  const sedeDeFila = (ac: any): number | null => sedeParaGuardar(project?.areasConfig as any, typeof ac?.areaId === 'object' ? ac.areaId?._id : ac?.areaId, ac?.sedeId, sedePrincipalProyecto) ?? null;
+  const filaEnLaSede = (ac: any, sede: number | null): boolean => !sede || (() => { const s = sedeDeFila(ac); return s == null || s === sede; })();
+  /** Cambiar la sede: si el área elegida es de otra sede, se suelta (hay que elegir una de la sede nueva). */
+  const cambiarSedeWizard = (valor: string) =>
+    setWizardData((prev) => {
+      const sede = Number(valor) || null;
+      const fueraDeLaSede = prev.areaShiftAssignments.some((a) => {
+        if (a.pendienteSede) return false;
+        const fila = (project?.areasConfig || []).find((ac: any) => String(typeof ac.areaId === 'object' ? ac.areaId?._id : ac.areaId) === String(a.areaId) && sedeDe(ac.sedeId) === sedeDe(a.sedeId));
+        return !!fila && !filaEnLaSede(fila, sede);
+      });
+      return { ...prev, sede_id: valor, ...(fueraDeLaSede ? { areaShiftAssignments: [] } : {}) };
+    });
   // Si el área elegida es de otra sede que la cargada (p. ej. el área sólo existe en Libertador), manda el área:
   // si no, el select bloqueado mostraría una sede y el contrato se guardaría con otra.
   useEffect(() => {
@@ -1334,8 +1353,9 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
   */
   const editaContratoExistente = !esAltaNueva;
   const diaSiguiente = (iso: string) => (/^\d{4}-\d{2}-\d{2}/.test(iso) ? new Date(Date.parse(`${iso.slice(0, 10)}T12:00:00Z`) + 86_400_000).toISOString().slice(0, 10) : '');
+  // Editando un contrato que ya existe, la escalera no se muestra (03/12/2026, pedido del usuario): «para la próxima renovación» confundía.
   const sugerenciaWizard = useSugerenciaEscalera({
-    activo: !!selectedUserForWizard,
+    activo: !!selectedUserForWizard && !editaContratoExistente,
     // Al aprobar una solicitud, la persona es la de la solicitud, no el documento de la solicitud.
     userId: (selectedUserForWizard as any)?.metadata?.solicitudUserId || selectedUserForWizard?._id,
     empresaId: wizardData.empresaContratoId,
@@ -5407,7 +5427,7 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                 {/* La sede, debajo de la empresa: sale de las del proyecto donde trabaja esa empresa. */}
                 <div className="space-y-1.5">
                   <label className="block text-xs font-bold text-gray-400 uppercase tracking-widest ml-1">Sede</label>
-                  <select className="input-field w-full" value={wizardData.sede_id} onChange={(e) => setWizardData((prev) => ({ ...prev, sede_id: e.target.value }))} disabled={opcionesSedeWizard.length === 0 || !!sedeFijadaPorArea}>
+                  <select className="input-field w-full" value={wizardData.sede_id} onChange={(e) => cambiarSedeWizard(e.target.value)} disabled={opcionesSedeWizard.length === 0}>
                     {(opcionesSedeWizard.length === 0 || !wizardData.sede_id) && <option value="">{opcionesSedeWizard.length ? 'Elegí la sede...' : 'El proyecto no tiene sedes cargadas'}</option>}
                     {opcionesSedeWizard.map((s) => (
                       <option key={s.id} value={String(s.id)}>
@@ -5417,7 +5437,7 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                     ))}
                   </select>
                   <p className="text-[11px] text-gray-500 dark:text-gray-400 ml-1">
-                    {sedeFijadaPorArea ? `La fija el área elegida (${nombreDeSedeId(sedeFijadaPorArea)}). Para cambiarla, elegí el área en otra sede.` : 'Las sedes del proyecto. Viene elegida la principal.'}
+                    Las sedes del proyecto. Abajo se ofrecen las áreas de esta sede y las que no tienen sede asignada; si cambiás la sede y el área elegida es de otra, hay que elegirla de nuevo.
                   </p>
                 </div>
 
@@ -5478,7 +5498,17 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                       */
                       const rolElegido = allRoleFrames.find((rf) => String(rf.data?.rol?.id) === String(wizardData.rol_frame_id) || String(rf._id) === String(wizardData.rol_frame_id));
                       const elegidas = new Set(wizardData.areaShiftAssignments.map((a) => String(a.areaId)));
-                      const todasLasFilas = (project?.areasConfig || []) as any[];
+                      // Sólo las filas de la sede elegida y las que no tienen sede (ver `filaEnLaSede`).
+                      const sedeElegida = Number(wizardData.sede_id) || null;
+                      const filasDelProyecto = (project?.areasConfig || []) as any[];
+                      const todasLasFilas = filasDelProyecto.filter((ac) => filaEnLaSede(ac, sedeElegida));
+                      if (filasDelProyecto.length > 0 && todasLasFilas.length === 0) {
+                        return [
+                          <p key="sin-areas-sede" className="ml-1 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-800 dark:bg-amber-900/20 dark:text-amber-300">
+                            Ninguna área del proyecto está en la sede «{nombreDeSedeId(sedeElegida!)}»: todas tienen otra sede asignada. Elegí otra sede, o agregá el área en esta sede desde Editar proyecto (Configuración por Área).
+                          </p>,
+                        ];
+                      }
                       const delRol = (ac: any) => {
                         const id = String(typeof ac.areaId === 'object' ? ac.areaId?._id : ac.areaId);
                         const area = allAreas.find((a) => a._id === id);
