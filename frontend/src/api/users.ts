@@ -880,6 +880,12 @@ class UsersAPI {
 
 
 
+  /** Lo mismo que `contratosDelProyecto` más el alta temprana de ARCA de cada contrato, por índice (03/12/2026). */
+  async contratosYAltasDelProyecto(userId: string, projectId: string): Promise<{ contracts: Contract[]; altasArca: Record<number, AltaArcaDelContrato> }> {
+    const { data } = await axios.get(`/users/${userId}/contracts`, { params: { projectId }, headers: this.getHeaders() });
+    return { contracts: Array.isArray(data?.contracts) ? data.contracts : [], altasArca: data?.altasArca && typeof data.altasArca === "object" ? data.altasArca : {} };
+  }
+
   /**
    * El historial de contratos de una persona EN UN PROYECTO, en el orden de la base.
    *
@@ -1164,3 +1170,10 @@ function paramsDelListado(params: ListadoUsuariosParams): URLSearchParams {
 
 export const usersAPI = new UsersAPI();
 
+
+/** El alta temprana de ARCA de un contrato, según el ciclo de constancias: dónde está hoy el PDF y en qué estado. */
+export interface AltaArcaDelContrato {
+  estado: string;
+  presentadaEl: string | null;
+  documento: { codigo: string; nombre: string; path: string; carpeta: string | null; etiquetaCarpeta: string; firmada: boolean } | null;
+}

@@ -2935,7 +2935,16 @@ router.get("/:id/contracts", requireTenant, authenticateToken, requirePermission
             return;
         }
         const vinculo = await UserProject.findOne({ userId: id, projectId }).select("contracts nombre_rol_frame").lean();
-        res.json({ contracts: vinculo?.contracts || [], nombre_rol_frame: vinculo?.nombre_rol_frame || "" });
+        /*
+          EL ALTA TEMPRANA DE ARCA DE CADA CONTRATO (03/12/2026, pedido del usuario: descargarla desde la tarjeta del
+          contrato). Sale del ciclo de constancias (`constancias_arca`, una fila por alta presentada): dónde está hoy el
+          PDF y en qué estado. Un contrato sin fila es un alta que el sistema no presentó ni adoptó.
+        */
+        const constancias = vinculo ? await constanciasPorContrato(req.tenantObjectId, [String(vinculo._id)]) : new Map();
+        const altasArca = {};
+        for (const k of constancias.values())
+            altasArca[k.contractIndex] = { estado: k.estado, documento: k.documento, presentadaEl: k.presentadaEl };
+        res.json({ contracts: vinculo?.contracts || [], nombre_rol_frame: vinculo?.nombre_rol_frame || "", altasArca });
     }
     catch (error) {
         console.error("Get user contracts error:", error);

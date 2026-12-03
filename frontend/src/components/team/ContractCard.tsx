@@ -2,7 +2,8 @@ import React from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faDownload, faEdit, faTrash, faArrowUpRightFromSquare, faCircleInfo, faFilePdf, faFileSignature, faUpload, faSpinner, faChevronDown, faFileCode } from "@fortawesome/free-solid-svg-icons";
 import { InfoModal } from "../ui/InfoModal";
-import { Contract } from "../../api/users";
+import { Contract, type AltaArcaDelContrato } from "../../api/users";
+import { dropboxAPI } from "../../api/dropbox";
 import { ContratoFrameItem } from "../../api/contratosFrame";
 import { plantillaDelContrato } from "@compartido/plantillaDelContrato";
 import { Release } from "../../api/release";
@@ -213,6 +214,11 @@ export interface ContractCardProps {
    * bloque si el tipo de contrato pide validar el CUIT (trámite Constancia de CUIT y «Valida el CUIT» prendido).
    */
   onVerConstanciaCuit?: () => Promise<void>;
+  /**
+   * El alta temprana de ARCA del contrato (03/12/2026): `undefined` = no se sabe (no se pidió), `null` = el sistema no
+   * la presentó ni la adoptó. Con documento, se descarga desde la tarjeta.
+   */
+  altaArca?: AltaArcaDelContrato | null | "cargando";
 }
 
 /**
@@ -236,6 +242,7 @@ export const ContractCard: React.FC<ContractCardProps> = ({
   onDownloadRelease,
   onUploadAltaDocumento,
   onVerConstanciaCuit,
+  altaArca,
 }) => {
   const [showInexistenteInfo, setShowInexistenteInfo] = React.useState(false);
   /** Solo aplica si la tarjeta es `colapsable`; si no lo es, está siempre desplegada. */
@@ -269,6 +276,23 @@ export const ContractCard: React.FC<ContractCardProps> = ({
   */
   const pideConstanciaCuit = estadoImpositivo?.data?.tipoImpositivo === "constancia_cuit" && (typeof template?.contratoId === "object" ? (template.contratoId?.data as any)?.validaCuit !== false : true);
   const [abriendoConstancia, setAbriendoConstancia] = React.useState(false);
+  const [bajandoAltaArca, setBajandoAltaArca] = React.useState(false);
+  /* El PDF vive en Dropbox (en la carpeta del circuito donde esté hoy): el link vence, se pide al tocar. */
+  /** `altaArca` sin el «cargando»: lo que se sabe del alta, o null. */
+  const alta = altaArca && altaArca !== "cargando" ? altaArca : null;
+  const descargarAltaArca = async () => {
+    const doc = alta?.documento;
+    if (!doc?.path) return;
+    setBajandoAltaArca(true);
+    try {
+      const link = await dropboxAPI.tempLink(doc.path, true);
+      await downloadFileFromUrl(link, doc.nombre || doc.path.split("/").pop() || "alta-temprana-arca.pdf");
+    } catch (e: any) {
+      sweetAlert.error("Error", e?.response?.data?.error || "No se pudo descargar el alta temprana de Dropbox.");
+    } finally {
+      setBajandoAltaArca(false);
+    }
+  };
   const verConstanciaCuit = async () => {
     if (!onVerConstanciaCuit) return;
     setAbriendoConstancia(true);
@@ -425,7 +449,8 @@ export const ContractCard: React.FC<ContractCardProps> = ({
 
             {/* Documento de "Alta" (ARCA/Servicios): para CUALQUIER estado impositivo, sin importar el
                 estado actual del contrato. El título sale del badge secundario o de la categoría. */}
-            {estadoImpositivo && (
+            {/* Las altas de ARCA ya no se suben a mano (03/12/2026, pedido del usuario: «eso es viejo»): se descargan abajo. */}
+            {estadoImpositivo && (categoriaAltaDocumento !== "afip" || altaArca === undefined) && (
               <div className={`mt-3 pt-3 border-t ${dividerClass}`}>
                 <p className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">{tituloAltaDocumento}</p>
                 <div className="flex items-center justify-between gap-2 rounded-md border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 px-2.5 py-1.5">
@@ -470,6 +495,46 @@ export const ContractCard: React.FC<ContractCardProps> = ({
                       </button>
                       <input ref={altaDocumentoInputRef} type="file" accept="application/pdf" className="hidden" onChange={handleAltaDocumentoSelected} />
                     </>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {categoriaAltaDocumento === "afip" && altaArca !== undefined && (
+              <div className={`mt-3 pt-3 border-t ${dividerClass}`}>
+                <p className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">Alta temprana de ARCA</p>
+                <div className="flex items-center justify-between gap-2 rounded-md border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 px-2.5 py-1.5">
+                  {altaArca === "cargando" && !contract.altaDocumentoUrl ? (
+                    <span className="text-sm text-gray-400 flex items-center gap-1.5"><FontAwesomeIcon icon={faSpinner} spin className="h-3.5 w-3.5" /> Buscando el alta…</span>
+                  ) : !alta?.documento?.path && contract.altaDocumentoUrl ? (
+                    <>
+                      {/* Un PDF subido a mano antes (lo viejo): se sigue pudiendo bajar. */}
+                      <span className="text-sm text-gray-700 dark:text-gray-200 flex items-center gap-1.5 min-w-0" title={contract.altaDocumentoNombre || "Alta temprana"}>
+                        <FontAwesomeIcon icon={faFilePdf} className="h-4 w-4 text-violet-600 shrink-0" />
+                        <span className="truncate">{contract.altaDocumentoNombre || "Alta temprana"}</span>
+                      </span>
+                      <button type="button" onClick={handleDownloadAltaDocumento} disabled={downloadingAltaDocumento} title="Descargar el alta temprana de ARCA" className="p-1.5 rounded text-gray-600 dark:text-gray-300 hover:bg-blue-100 dark:hover:bg-blue-900/40 transition-colors shrink-0 disabled:opacity-50 disabled:cursor-wait">
+                        <FontAwesomeIcon icon={downloadingAltaDocumento ? faSpinner : faDownload} spin={downloadingAltaDocumento} className="h-4 w-4" />
+                      </button>
+                    </>
+                  ) : alta?.documento?.path ? (
+                    <>
+                      <span className="text-sm text-gray-700 dark:text-gray-200 flex items-center gap-1.5 min-w-0" title={alta!.documento.path}>
+                        <FontAwesomeIcon icon={faFilePdf} className="h-4 w-4 text-violet-600 shrink-0" />
+                        <span className="truncate">{alta!.documento.nombre || "Alta temprana"}</span>
+                        {alta!.documento.etiquetaCarpeta && <span className="text-[11px] text-gray-400 whitespace-nowrap">{alta!.documento.etiquetaCarpeta}</span>}
+                      </span>
+                      <button type="button" onClick={descargarAltaArca} disabled={bajandoAltaArca} title="Descargar el alta temprana de ARCA" className="p-1.5 rounded text-gray-600 dark:text-gray-300 hover:bg-blue-100 dark:hover:bg-blue-900/40 transition-colors shrink-0 disabled:opacity-50 disabled:cursor-wait">
+                        <FontAwesomeIcon icon={bajandoAltaArca ? faSpinner : faDownload} spin={bajandoAltaArca} className="h-4 w-4" />
+                      </button>
+                    </>
+                  ) : (
+                    <span className="text-sm text-gray-400 dark:text-gray-500 flex items-center gap-1.5 min-w-0">
+                      <FontAwesomeIcon icon={faFilePdf} className="h-4 w-4 shrink-0" />
+                      <span className="truncate">
+                        {alta ? (alta.estado === "presentada" || alta.estado === "constancia_pendiente" ? "Presentada: la constancia todavía no se bajó de ARCA" : "La constancia no está en ninguna carpeta del circuito") : "El sistema no presentó esta alta (anterior o hecha a mano en ARCA)"}
+                      </span>
+                    </span>
                   )}
                 </div>
               </div>

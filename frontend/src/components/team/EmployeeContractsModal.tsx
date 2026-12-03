@@ -3,7 +3,7 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faFileContract, faFileLines, faListUl, faSpinner } from "@fortawesome/free-solid-svg-icons";
 import { MemberContractsManagerModal } from "./MemberContractsManagerModal";
 import { Modal } from "../ui/Modal";
-import { User, Contract, usersAPI } from "../../api/users";
+import { User, Contract, usersAPI, type AltaArcaDelContrato } from "../../api/users";
 import { contratoFrameAPI, ContratoFrameItem } from "../../api/contratosFrame";
 import { releasesAPI, Release } from "../../api/release";
 import { sweetAlert } from "../../utils/sweetAlert";
@@ -62,6 +62,8 @@ export const EmployeeContractsModal: React.FC<EmployeeContractsModalProps> = ({ 
     y no se pide nada: el modal sigue sirviendo a quien lo abra con un usuario ya hidratado.
   */
   const [historial, setHistorial] = useState<Contract[] | null>(null);
+  /** El alta temprana de ARCA de cada contrato, por índice en el UserProject. `null` = todavía no se pidió. */
+  const [altasArca, setAltasArca] = useState<Record<number, AltaArcaDelContrato> | null>(null);
   // «Todos los contratos»: el gestor completo (anular cualquiera, mover recibos, ver anulados), filtrado por este proyecto.
   const [verTodos, setVerTodos] = useState(false);
   const [cargandoHistorial, setCargandoHistorial] = useState(false);
@@ -96,7 +98,9 @@ export const EmployeeContractsModal: React.FC<EmployeeContractsModalProps> = ({ 
     if (!user || cargandoHistorial) return;
     setCargandoHistorial(true);
     try {
-      setHistorial(await usersAPI.contratosDelProyecto(user._id, projectId));
+      const r = await usersAPI.contratosYAltasDelProyecto(user._id, projectId);
+      setHistorial(r.contracts);
+      setAltasArca(r.altasArca);
     } catch {
       /* Sin los contratos completos queda el de la fila: se ve igual, con los releases sin afinar por el texto custom. */
     } finally {
@@ -139,7 +143,10 @@ export const EmployeeContractsModal: React.FC<EmployeeContractsModalProps> = ({ 
     // El historial es de una persona y un proyecto: si cambia cualquiera de los dos, se pide de nuevo.
     setHistorial(null);
     setAltaSubida({});
+    setAltasArca(null);
     if (user && contratosEmbebidos.length === 0) void verHistorial();
+    // Con los contratos ya en la mano, igual hace falta saber dónde está el alta de ARCA de cada uno.
+    else if (user) void usersAPI.contratosYAltasDelProyecto(user._id, projectId).then((r) => setAltasArca(r.altasArca)).catch(() => setAltasArca({}));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, user?._id, projectId]);
 
@@ -226,6 +233,7 @@ export const EmployeeContractsModal: React.FC<EmployeeContractsModalProps> = ({ 
                 deleteTitle="Sacar a la persona del proyecto (para anular un contrato: «Todos los contratos»)"
                 onDownloadContract={(empresaId) => handleDownloadContract(contract, empresaId)}
                 onDownloadRelease={(release, empresaId) => handleDownloadRelease(release, contract, empresaId)}
+                altaArca={altasArca === null ? "cargando" : altasArca[indiceEnBD(contract)] ?? null}
                 // El link de Dropbox vence a las pocas horas: se pide al tocar.
                 onVerConstanciaCuit={
                   user
