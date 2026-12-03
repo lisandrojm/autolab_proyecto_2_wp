@@ -4,10 +4,10 @@ import { faToggleOn, faMobileAlt, faUserShield, faBriefcase, faShieldHalved, faS
 import { PageLayout } from "../components/ui/PageLayout";
 import { LoadingSpinner } from "../components/ui/LoadingSpinner";
 import { useAuthStore } from "../stores/authStore";
-import { rolesAPI } from "../api/roles";
+import { rolesAPI, type Role } from "../api/roles";
 import { sweetAlert } from "../utils/sweetAlert";
 import { AVAILABLE_PERMISSIONS, MODULE_LABELS, SUPERADMIN_ONLY_PERMISSIONS } from "./RolesPage";
-import { MOBILE_GRUPOS, MOBILE_ITEMS } from "../utils/permisosMobile";
+import { MOBILE_GRUPOS, MOBILE_ITEMS, PROJECT_COORDINATOR, PROJECT_SUPERVISOR } from "../utils/permisosMobile";
 import { usePermisosInactivosStore } from "../stores/permisosInactivosStore";
 
 /**
@@ -29,7 +29,20 @@ interface ItemPermiso {
   permiso: string;
   label: string;
   ayuda?: string;
+  /** Es de la app: se elige si lo ve el coordinador, el supervisor o ambos (ver `QuienLoVe`). */
+  mobile?: boolean;
 }
+
+/*
+  QUIÉN LO VE EN LA APP: COORDINADOR, SUPERVISOR O AMBOS (03/12/2026, pedido del usuario). Cada función de la app
+  se le da o se le saca a los roles que coordinan proyectos (capacidad «Coordinador del Proyecto») y a los que
+  supervisan áreas y turnos («Supervisa áreas y turnos»), del tenant en el que se está. Se reconocen por la
+  capacidad y no por el nombre del rol. Es lo mismo que tildarlo en Usuarios → Roles, de una vez para los dos.
+*/
+const TIPOS_DE_ROL = [
+  { clave: "coordinador", label: "Coordinador", capacidad: PROJECT_SUPERVISOR },
+  { clave: "supervisor", label: "Supervisor", capacidad: PROJECT_COORDINATOR },
+] as const;
 
 interface GrupoPermisos {
   clave: string;
@@ -67,6 +80,38 @@ export const PermisosPage: React.FC = () => {
   const [inactivos, setInactivos] = useState<Set<string> | null>(null);
   const [guardando, setGuardando] = useState(false);
   const [busqueda, setBusqueda] = useState("");
+  /** Los roles del tenant, para «quién lo ve» en la app. `null` mientras carga. */
+  const [roles, setRoles] = useState<Role[] | null>(null);
+  const [guardandoRol, setGuardandoRol] = useState(false);
+  useEffect(() => {
+    if (!esSuperAdmin) return;
+    rolesAPI
+      .listAll()
+      .then(setRoles)
+      .catch(() => setRoles([]));
+  }, [esSuperAdmin]);
+  const rolesDe = (capacidad: string) => (roles || []).filter((r) => (r.permissions || []).includes(capacidad));
+  /** Si los roles de ese tipo lo tienen: todos, ninguno o algunos. */
+  const estadoEn = (capacidad: string, permiso: string): "si" | "no" | "algunos" => {
+    const rs = rolesDe(capacidad);
+    const con = rs.filter((r) => r.permissions.includes(permiso)).length;
+    return con === 0 ? "no" : con === rs.length ? "si" : "algunos";
+  };
+  const alternarEnRoles = async (capacidad: string, permiso: string) => {
+    const rs = rolesDe(capacidad);
+    if (!rs.length) return;
+    const dar = estadoEn(capacidad, permiso) !== "si";
+    setGuardandoRol(true);
+    try {
+      const actualizados = await Promise.all(rs.map((r) => rolesAPI.update(r._id, { permissions: dar ? [...new Set([...r.permissions, permiso])] : r.permissions.filter((p) => p !== permiso) })));
+      const porId = new Map(actualizados.map((r) => [r._id, r]));
+      setRoles((prev) => (prev || []).map((r) => porId.get(r._id) || r));
+    } catch (error: any) {
+      sweetAlert.error("No se pudo guardar", error?.response?.data?.error || "Probá de nuevo en un momento.");
+    } finally {
+      setGuardandoRol(false);
+    }
+  };
 
   useEffect(() => {
     rolesAPI
@@ -95,7 +140,7 @@ export const PermisosPage: React.FC = () => {
       {
         titulo: "App Mobile",
         icono: faMobileAlt,
-        grupos: MOBILE_GRUPOS.map((grupo) => ({ clave: `mobile-${grupo}`, titulo: grupo, items: MOBILE_ITEMS.filter((i) => i.grupo === grupo).map((i) => ({ permiso: i.permiso, label: i.label, ayuda: i.ayuda })) })),
+        grupos: MOBILE_GRUPOS.map((grupo) => ({ clave: `mobile-${grupo}`, titulo: grupo, items: MOBILE_ITEMS.filter((i) => i.grupo === grupo).map((i) => ({ permiso: i.permiso, label: i.label, ayuda: i.ayuda, mobile: true })) })),
       },
       {
         titulo: "Proyectos",
@@ -222,6 +267,29 @@ export const PermisosPage: React.FC = () => {
                               {item.ayuda && <p className="text-xs text-gray-500 dark:text-gray-400">{item.ayuda}</p>}
                               <p className="font-mono text-[10px] text-gray-400">{item.permiso}</p>
                             </div>
+                            {item.mobile && roles && (
+                              <div className="flex shrink-0 items-center gap-1.5" aria-label={`Quién ve ${item.label}`}>
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-gray-400">Lo ve</span>
+                                {TIPOS_DE_ROL.map((t) => {
+                                  const rs = rolesDe(t.capacidad);
+                                  const estado = estadoEn(t.capacidad, item.permiso);
+                                  return (
+                                    <button
+                                      key={t.clave}
+                                      type="button"
+                                      disabled={guardandoRol || rs.length === 0}
+                                      onClick={() => alternarEnRoles(t.capacidad, item.permiso)}
+                                      aria-pressed={estado === "si"}
+                                      title={rs.length === 0 ? `No hay roles con la capacidad de ${t.label}` : `${estado === "si" ? "Sacárselo" : "Dárselo"} a: ${rs.map((r) => r.name).join(", ")}${estado === "algunos" ? " (hoy lo tienen sólo algunos)" : ""}`}
+                                      className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold transition-colors disabled:opacity-40 ${estado === "si" ? "border-blue-500 bg-blue-600 text-white" : estado === "algunos" ? "border-blue-400 bg-blue-50 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300" : "border-gray-300 text-gray-500 hover:border-blue-400 dark:border-gray-600 dark:text-gray-400"}`}
+                                    >
+                                      {t.label}
+                                      {estado === "algunos" ? " (algunos)" : ""}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            )}
                             <Interruptor activo={activo} disabled={guardando} onClick={() => alternar(item.permiso)} titulo={activo ? "Desactivar: se ve en el menú y en la app, pero deshabilitado" : "Activar: los usuarios con este permiso van a poder usarlo"} />
                           </div>
                         );

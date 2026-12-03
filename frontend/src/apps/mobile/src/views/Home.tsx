@@ -18,7 +18,7 @@ import { NOVEDADES_CONTRATACION, NOVEDAD_REGISTRO, ProfileData } from "../../../
 import { contratosPorVencerAPI } from "../../../../api/contratosPorVencer";
 import { pruebasPorVencerAPI } from "../../../../api/pruebasPorVencer";
 // Una tarjeta = un permiso. El porqué y la contraparte del server están en ese módulo.
-import { MOBILE_ACTIVITY_COMPLIANCE, MOBILE_ACTIVITY_LOGS, MOBILE_APPROVALS, MOBILE_ORDERS, MOBILE_REGISTRO, MOBILE_USERS, MOBILE_VACATIONS } from "../../../../utils/permisosMobile";
+import { MOBILE_ACTIVITY_COMPLIANCE, MOBILE_ACTIVITY_LOGS, MOBILE_APPROVALS, MOBILE_ORDERS, MOBILE_REGISTRO, MOBILE_USERS, MOBILE_VACATIONS, MOBILE_VENCIMIENTOS } from "../../../../utils/permisosMobile";
 import { vacationsAPI } from "../../../../api/vacations";
 import { campaniasVacacionesAPI, type MiInvitacion } from "../../../../api/campaniasVacaciones";
 import { OTORGADOS } from "@compartido/vacaciones/campania";
@@ -81,7 +81,7 @@ export default function Home({ onNavigate }: HomeProps) {
   */
   const [porVencer, setPorVencer] = useState(0);
   const contarPorVencer = useCallback(() => {
-    if (!(user?.permissions || []).includes(MOBILE_USERS)) return;
+    if (!(user?.permissions || []).includes(MOBILE_VENCIMIENTOS)) return;
     contratosPorVencerAPI
       .contar()
       .then(setPorVencer)
@@ -232,7 +232,7 @@ export default function Home({ onNavigate }: HomeProps) {
       es lo mismo que pide la tarjeta: algo que espera que alguien lo resuelva. Yendo sólo en el
       renglón de abajo, en gris, se perdía entre las tarjetas; el punto naranja es lo que se mira.
     */
-    nuevos: puede(MOBILE_USERS) ? nuevasContrataciones + porVencer : 0,
+    nuevos: (puede(MOBILE_USERS) ? nuevasContrataciones : 0) + (puede(MOBILE_VENCIMIENTOS) ? porVencer : 0),
   };
 
   /*

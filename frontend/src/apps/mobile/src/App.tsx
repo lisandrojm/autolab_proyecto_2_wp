@@ -27,7 +27,7 @@ import { usePermisoInactivo } from "../../../stores/permisosInactivosStore";
 import { useNotifications } from "./hooks/useNotifications";
 import { useRefrescoEnFoco } from "./hooks/useRefrescoEnFoco";
 // Una tarjeta = un permiso. El porqué y la contraparte del server están en ese módulo.
-import { MOBILE_ACTIVITY_COMPLIANCE, MOBILE_ACTIVITY_LOGS, MOBILE_APPROVALS, MOBILE_HIRING_TEMPLATES, MOBILE_ORDERS, MOBILE_REGISTRO, MOBILE_TEAMS, MOBILE_USERS, MOBILE_VACATIONS } from "../../../utils/permisosMobile";
+import { MOBILE_ACTIVITY_COMPLIANCE, MOBILE_ACTIVITY_LOGS, MOBILE_APPROVALS, MOBILE_HIRING_TEMPLATES, MOBILE_ORDERS, MOBILE_REGISTRO, MOBILE_TEAMS, MOBILE_USERS, MOBILE_VACATIONS, MOBILE_VENCIMIENTOS } from "../../../utils/permisosMobile";
 
 function App() {
   const [currentView, setCurrentView] = useState<ViewType>("home");
@@ -159,11 +159,12 @@ function App() {
         return puede(MOBILE_VACATIONS) ? <Campania onNavigate={setCurrentView} /> : inicio;
       // «Contratos» (29/11/2026): de cualquiera que entre a la app; «Solicitud de contratación», adentro, pide MOBILE_USERS.
       case "contratos":
-        return <Contratos onNavigate={setCurrentView} puedeSolicitar={puede(MOBILE_USERS)} />;
+        return <Contratos onNavigate={setCurrentView} puedeSolicitar={puede(MOBILE_USERS)} puedeVencimientos={puede(MOBILE_VENCIMIENTOS)} />;
       // «Vencimientos» (30/11/2026): tarjeta propia en Contratos. Es la misma pantalla de Solicitud de contratación
       // (ahí vive el formulario de la renovación), abierta directo en esa sección y volviendo a Contratos.
       case "vencimientos":
-        return puede(MOBILE_USERS) ? <UserHistory key="vencimientos" onNavigate={setCurrentView} pestanaInicial="por_vencer" /> : inicio;
+        // Con su propio permiso desde el 03/12/2026 (antes, el de Contratación).
+        return puede(MOBILE_VENCIMIENTOS) ? <UserHistory key="vencimientos" onNavigate={setCurrentView} pestanaInicial="por_vencer" /> : inicio;
       // «Pruebas por vencer» (29/11/2026): qué ve cada uno lo decide el server (supervisor, coordinador, Admin).
       case "pruebas":
         return <PruebasPorVencer onNavigate={setCurrentView} />;
