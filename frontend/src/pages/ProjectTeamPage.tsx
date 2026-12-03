@@ -22,7 +22,7 @@ import { SearchAndFilters } from '../components/ui/SearchAndFilters';
 import { getHelp } from '../data/help/helpContent';
 
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faRotateRight, faUsers, faSearch, faFilter, faTrash, faBriefcase, faClock, faGrip, faTable, faPlus, faEdit, faIdCard, faUmbrellaBeach, faClipboardList, faUserTie, faLayerGroup, faUserShield, faUserGraduate, faBuilding, faFileContract, faInfoCircle, faTriangleExclamation, faChevronDown, faXmark, faChevronLeft, faChevronRight, faSitemap, faCommentDots , faSpinner, faCheck } from '@fortawesome/free-solid-svg-icons';
+import { faRotateRight, faUsers, faSearch, faFilter, faTrash, faBriefcase, faClock, faGrip, faTable, faPlus, faEdit, faIdCard, faUmbrellaBeach, faClipboardList, faUserTie, faLayerGroup, faUserShield, faLock, faUserGraduate, faBuilding, faFileContract, faInfoCircle, faTriangleExclamation, faChevronDown, faXmark, faChevronLeft, faChevronRight, faSitemap, faCommentDots , faSpinner, faCheck } from '@fortawesome/free-solid-svg-icons';
 import { vacationsAPI, VacationRequest } from '../api/vacations';
 import { TeamSolicitudesTab } from '../components/team/TeamSolicitudesTab';
 import { TeamVacacionesTab } from '../components/team/TeamVacacionesTab';
@@ -399,6 +399,15 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
   // Índice (en el array original de contracts del UserProject) del contrato que se está editando desde el
   // modal de contratos. null = no se edita uno puntual (alta nueva o edición genérica → se toca el último).
   const [editingContractIndex, setEditingContractIndex] = useState<number | null>(null);
+  /*
+    LO QUE VA A ARCA NO SE CAMBIA EDITANDO (03/12/2026, pedido del usuario). Editando un contrato que ya existe,
+    el tipo, el alta, la baja (o los días, en los por día), el rol FRAME y las dos empresas quedan como están:
+    otro tipo, otras fechas u otra empresa es una renovación o un contrato nuevo. Cada uno se bloquea SÓLO si el
+    contrato guardado lo tiene cargado (a uno viejo al que le falta se le completa). Guarda los valores TAL CUAL
+    estaban, y eso es lo que se manda: el formulario reinterpreta las fechas viejas («DD/MM/AAAA») y sin esto las
+    corría. El server aplica la misma regla (`utils/datosArcaDelContrato.ts`). null = no se edita un contrato.
+  */
+  const [datosArcaOriginales, setDatosArcaOriginales] = useState<Record<string, any> | null>(null);
   /** La valoración con la que NACIÓ el contrato que se está editando (si salió de una excepción del proyecto). */
   const [reglaContratoEditado, setReglaContratoEditado] = useState('');
   // Lo que decide la regla del alta vigente (tipo, fechas, empresa) del contrato que se edita, como entró al wizard.
@@ -1830,6 +1839,9 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
     (`reglaDeValoracion`), con el mismo criterio de «edición» que el guardado (`isUpdate`/índice).
   */
   const wizardEditaContrato = !approvingSolicitudId && !renovando && (editingContractIndex != null || (!!selectedUserForWizard && teamMembers.some((m) => m._id === selectedUserForWizard._id)));
+  /** Si ese dato de ARCA está bloqueado en esta edición (ver `datosArcaOriginales`). */
+  const bloqueadoArca = (campo: string) => !!datosArcaOriginales && campo in datosArcaOriginales;
+  const tituloBloqueoArca = 'Dato de ARCA: no se cambia editando el contrato. Para otro tipo, otras fechas u otra empresa, hacé una renovación o un contrato nuevo.';
   /*
     LA REGLA DEL ALTA VIGENTE (05/11/2026; nueva el 21/11/2026, ver `hooks/useContratoEnFechas.ts`): un alta
     mensual en esas fechas deja sólo Servicios; una por jornada, sólo frena otra alta con la misma empresa.
@@ -2277,6 +2289,7 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
     // Renovar precarga el contrato del índice, pero NO lo edita: guarda uno nuevo (ver `renovando`).
     const renovar = !!opciones?.renovar && typeof contractIndex === 'number';
     setRenovando(renovar);
+    setDatosArcaOriginales(null);
     // Si viene de editar una tarjeta puntual del modal de contratos, guardamos ese índice para
     // actualizar EXACTAMENTE ese contrato al guardar (si no, el backend toca el último).
     setEditingContractIndex(typeof contractIndex === 'number' && !renovar ? contractIndex : null);
@@ -2608,6 +2621,28 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
       renovar) sí parte del área que tiene hoy en el equipo.
     */
     const editaContratoExistente = !approveSolicitudId && !renovar && !nuevoEnEsteProyecto && !!currentProjectMeta && lastProject === currentProjectMeta && !!lastContract;
+    {
+      const editaEse = !approveSolicitudId && !renovar && !!lastContract && (editaContratoExistente || (typeof contractIndex === 'number' && !!contratoPorIndice));
+      const c: any = lastContract;
+      const tiene = (v: any) => v != null && String(v).trim() !== '' && String(v) !== 'null';
+      setDatosArcaOriginales(
+        editaEse
+          ? Object.fromEntries(
+              (
+                [
+                  ['contrato_id', c.contrato_id],
+                  ['fecha_alta_contrato', c.fecha_alta_contrato],
+                  ['fecha_baja_contrato', c.fecha_baja_contrato],
+                  ['fechas_trabajadas', Array.isArray(c.fechas_trabajadas) && c.fechas_trabajadas.length ? c.fechas_trabajadas : null],
+                  ['rol_frame_id', Number(c.rol_frame_id) > 0 ? c.rol_frame_id : null],
+                  ['empresaContratoId', c.empresaContratoId],
+                  ['empresaReleaseId', c.empresaReleaseId],
+                ] as [string, any][]
+              ).filter(([, v]) => tiene(v)),
+            )
+          : null,
+      );
+    }
     const delContratoEditado: any[] = editaContratoExistente ? (lastContract as any)?.areaShiftAssignments || [] : [];
     let existingAssignments = delContratoEditado.length ? delContratoEditado : existingConfig?.areaShiftAssignments || [];
 
@@ -3197,6 +3232,8 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
           empresaReleaseId: wizardData.empresaReleaseId || null,
           // Vacío = la por defecto: el server la resuelve y la deja escrita en el contrato.
           modalidadId: wizardData.modalidadId || modalidadPorDefectoId || null,
+          // Los datos de ARCA bloqueados viajan TAL CUAL estaban guardados (ver `datosArcaOriginales`).
+          ...(datosArcaOriginales || {}),
           // Jornadas cargadas a mano: el server no las pisa con las que fija el tipo de contrato.
           jornadas_ajustadas: hayAjuste(datosJornadasWizard),
           motivo_ajuste_jornadas: hayAjuste(datosJornadasWizard) ? [ajusteJornadas.motivo, ajusteJornadas.nota.trim()].filter(Boolean).join(' · ') : '',
@@ -4911,7 +4948,7 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                     <label className="block text-xs font-bold text-gray-400 uppercase tracking-widest">
                       Tipo de contrato <span className="text-red-500">*</span>
                     </label>
-                    {impositivosDelAbm.length > 0 && (
+                    {impositivosDelAbm.length > 0 && !bloqueadoArca('contrato_id') && (
                       /*
                         DICE «FILTRAR», no sólo el embudo.
 
@@ -4949,7 +4986,7 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                     `components/contratos/TipoContratoSelect.tsx`.
                   */}
                   {/* El tipo va primero y las fechas después (27/11/2026): con fechas ya cargadas la lista se recorta a Servicios si hay un contrato de ARCA en ellas; sin fechas, se avisa y se rechaza al guardar. */}
-                  <CampoTipoContrato contratos={contratosFiltradosPorTramite} contratoId={wizardData.contrato_id} estados={allEstados} tramitePorContrato={tramitePorContrato} onAbrir={() => setTipoContratoOpen(true)} />
+                  <CampoTipoContrato contratos={bloqueadoArca('contrato_id') ? contratos : contratosFiltradosPorTramite} contratoId={wizardData.contrato_id} estados={allEstados} tramitePorContrato={tramitePorContrato} onAbrir={() => setTipoContratoOpen(true)} bloqueado={bloqueadoArca('contrato_id')} titulo={bloqueadoArca('contrato_id') ? tituloBloqueoArca : undefined} />
                   <ModalTipoContrato
                     abierto={tipoContratoOpen}
                     onCerrar={() => setTipoContratoOpen(false)}
@@ -5130,7 +5167,10 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                     primero y el último.
                   */
                   <div className="md:col-span-2 space-y-1.5">
-                    <CustomMultiDatePicker label="Días que trabaja" value={wizardData.fechas_trabajadas} onChange={(d: string | string[]) => elegirDiasSueltosWizard(Array.isArray(d) ? d : d ? [d] : [])} />
+                    {/* Bloqueado (contrato por día que ya existe): cada día marcado es un alta en ARCA. */}
+                    <div className={bloqueadoArca('fechas_trabajadas') ? 'pointer-events-none opacity-70' : ''} title={bloqueadoArca('fechas_trabajadas') ? tituloBloqueoArca : undefined} aria-disabled={bloqueadoArca('fechas_trabajadas') || undefined}>
+                      <CustomMultiDatePicker label="Días que trabaja" value={wizardData.fechas_trabajadas} onChange={(d: string | string[]) => elegirDiasSueltosWizard(Array.isArray(d) ? d : d ? [d] : [])} />
+                    </div>
                     <p className="text-[11px] text-gray-500 dark:text-gray-400 ml-1">
                       {wizardData.fechas_trabajadas.length > 0 ? (
                         <>
@@ -5148,14 +5188,15 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                 <div className="md:col-span-2 grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div className="space-y-1.5">
                     <label className="block text-xs font-bold text-gray-400 uppercase tracking-widest ml-1">Fecha alta contrato</label>
-                    <input type="date" className="input-field w-full text-sm" value={wizardData.fecha_alta_contrato} onChange={(e) => cambiarFechaWizard('fecha_alta_contrato', e.target.value)} />
+                    <input type="date" className="input-field w-full text-sm disabled:cursor-not-allowed disabled:opacity-70" value={wizardData.fecha_alta_contrato} onChange={(e) => cambiarFechaWizard('fecha_alta_contrato', e.target.value)} disabled={bloqueadoArca('fecha_alta_contrato')} title={bloqueadoArca('fecha_alta_contrato') ? tituloBloqueoArca : undefined} />
                   </div>
-                  {!(contratos.find((c) => c._id === wizardData.contrato_id)?.data.esTiempoIndeterminado ?? false) && (
+                  {/* Un tiempo indeterminado que ya terminó tiene baja: bloqueada, se muestra igual. */}
+                  {(bloqueadoArca('fecha_baja_contrato') || !(contratos.find((c) => c._id === wizardData.contrato_id)?.data.esTiempoIndeterminado ?? false)) && (
                     <div className="space-y-1.5">
                       <label className="block text-xs font-bold text-gray-400 uppercase tracking-widest ml-1">
                         Fecha baja contrato <span className="text-red-500">*</span>
                       </label>
-                      <input type="date" className="input-field w-full text-sm" value={wizardData.fecha_baja_contrato} onChange={(e) => cambiarFechaWizard('fecha_baja_contrato', e.target.value)} />
+                      <input type="date" className="input-field w-full text-sm disabled:cursor-not-allowed disabled:opacity-70" value={wizardData.fecha_baja_contrato} onChange={(e) => cambiarFechaWizard('fecha_baja_contrato', e.target.value)} disabled={bloqueadoArca('fecha_baja_contrato')} title={bloqueadoArca('fecha_baja_contrato') ? tituloBloqueoArca : undefined} />
                     </div>
                   )}
                   {/*
@@ -5221,7 +5262,13 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                     otro, se marca UNO —con el que se la contrata acá—; el tacho, afuera de la opción, lo saca de
                     las opciones de este alta (con confirmación); «Otro rol» suma uno del catálogo.
                   */}
-                  {rolesFrameOfrecidos.length === 0 ? (
+                  {bloqueadoArca('rol_frame_id') ? (
+                    // Editando: el rol del contrato, sin elegir otro (ver `datosArcaOriginales`).
+                    <div className="input-field flex w-full cursor-not-allowed items-center gap-2.5 opacity-70" title={tituloBloqueoArca}>
+                      <FontAwesomeIcon icon={faLock} className="h-3 w-3 shrink-0 text-gray-400" />
+                      <span className="flex-1 truncate font-medium">{allRoleFrames.find((rf) => String(rf.data?.rol?.id) === String(wizardData.rol_frame_id))?.name || `Rol ${wizardData.rol_frame_id}`}</span>
+                    </div>
+                  ) : rolesFrameOfrecidos.length === 0 ? (
                     <p className="ml-1 text-xs text-gray-400">La persona no tiene roles en su ficha: elegí uno con «Otro rol».</p>
                   ) : (
                     <div className="space-y-1.5">
@@ -5260,9 +5307,9 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                       })}
                     </div>
                   )}
-                  <button type="button" onClick={() => setRolFrameBuscadorOpen(true)} title="Buscar otro rol empresa" className="ml-1 inline-flex items-center gap-1.5 text-xs font-semibold text-blue-600 hover:underline dark:text-blue-400">
+                  {!bloqueadoArca('rol_frame_id') && <button type="button" onClick={() => setRolFrameBuscadorOpen(true)} title="Buscar otro rol empresa" className="ml-1 inline-flex items-center gap-1.5 text-xs font-semibold text-blue-600 hover:underline dark:text-blue-400">
                     <FontAwesomeIcon icon={faPlus} className="h-3 w-3" /> Otro rol
-                  </button>
+                  </button>}
                   {rolFrameAgregado && !userAssignedRoleFrames.some((rf) => rf._id === rolFrameAgregado._id) && <p className="ml-1 text-[11px] text-amber-600 dark:text-amber-400">«{rolFrameAgregado.name}» no estaba en su ficha: se le agrega al guardar.</p>}
                 </div>
 
@@ -5292,7 +5339,7 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                       <FontAwesomeIcon icon={faInfoCircle} className="h-3.5 w-3.5" />
                     </button>
                   </div>
-                  <select className="input-field w-full" value={wizardData.empresaContratoId} onChange={(e) => setWizardData((prev) => ({ ...prev, empresaContratoId: e.target.value }))}>
+                  <select className="input-field w-full disabled:cursor-not-allowed disabled:opacity-70" value={wizardData.empresaContratoId} onChange={(e) => setWizardData((prev) => ({ ...prev, empresaContratoId: e.target.value }))} disabled={bloqueadoArca('empresaContratoId')} title={bloqueadoArca('empresaContratoId') ? tituloBloqueoArca : undefined}>
                     {(contratoEmpresas.length !== 1 || !contratoEmpresas.some((e) => e.id === wizardData.empresaContratoId)) && <option value="">{contratoEmpresas.length ? 'Selecciona empresa...' : 'No hay empresas cargadas'}</option>}
                     {contratoEmpresas.map((emp) => (
                       <option key={emp.id} value={emp.id}>
@@ -5311,7 +5358,7 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                       <FontAwesomeIcon icon={faInfoCircle} className="h-3.5 w-3.5" />
                     </button>
                   </div>
-                  <select className="input-field w-full" value={wizardData.empresaReleaseId} onChange={(e) => setWizardData((prev) => ({ ...prev, empresaReleaseId: e.target.value }))}>
+                  <select className="input-field w-full disabled:cursor-not-allowed disabled:opacity-70" value={wizardData.empresaReleaseId} onChange={(e) => setWizardData((prev) => ({ ...prev, empresaReleaseId: e.target.value }))} disabled={bloqueadoArca('empresaReleaseId')} title={bloqueadoArca('empresaReleaseId') ? tituloBloqueoArca : undefined}>
                     {(releaseEmpresas.length !== 1 || !releaseEmpresas.some((e) => e.id === wizardData.empresaReleaseId)) && <option value="">{releaseEmpresas.length ? 'Selecciona empresa...' : 'No hay empresas cargadas'}</option>}
                     {releaseEmpresas.map((emp) => (
                       <option key={emp.id} value={emp.id}>

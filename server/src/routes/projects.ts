@@ -1,3 +1,4 @@
+import { datosArcaCambiados } from "../utils/datosArcaDelContrato.js";
 import { Router } from "express";
 import { llevarVentanaALosPlanes, ventanaDelProyecto } from "../services/vacaciones/ventanaYPlanes.js";
 import { sumarAlConteo } from "../services/conteoUsuariosTenant.js";
@@ -2217,12 +2218,21 @@ router.post("/projects/:projectId/assign-member", requireTenant, authenticateTok
     let contratoPrevio: any = null;
     let refPrevio: { userProjectId: string; contractIndex: number } | null = null;
     if (!esContratoNuevo) {
-      const up: any = await UserProject.findOne({ userId, projectId: project._id }).select("contracts.valoracion_regla_id contracts.modalidadId contracts.estadoContrato contracts.contrato_id contracts.tipo_contrato_id contracts.fecha_alta_contrato contracts.fecha_baja_contrato contracts.fechas_trabajadas contracts.empresaContratoId").lean();
+      const up: any = await UserProject.findOne({ userId, projectId: project._id }).select("contracts.valoracion_regla_id contracts.modalidadId contracts.estadoContrato contracts.contrato_id contracts.tipo_contrato_id contracts.fecha_alta_contrato contracts.fecha_baja_contrato contracts.fechas_trabajadas contracts.empresaContratoId contracts.empresaReleaseId contracts.rol_frame_id").lean();
       const lista = (up?.contracts as any[]) || [];
       // Sin índice, el último de verdad: una lápida no tiene regla de valoración (etapa 2b).
       const indicePrevio = hayIndice ? Number(contractIndex) : ultimoNoAnulado(lista);
       contratoPrevio = lista[indicePrevio];
       if (up && contratoPrevio) refPrevio = { userProjectId: String(up._id), contractIndex: indicePrevio };
+      // Lo que va a ARCA no se cambia editando (03/12/2026, ver `utils/datosArcaDelContrato.ts`).
+      const cambiados = contratoPrevio ? datosArcaCambiados(contratoPrevio, contract) : [];
+      if (cambiados.length) {
+        return res.status(409).json({
+          error: `Editando un contrato no se cambian los datos que van a ARCA (${cambiados.join(", ")}). Para otro tipo, otras fechas u otra empresa, hacé una renovación o un contrato nuevo.`,
+          codigo: "DATOS_ARCA_BLOQUEADOS",
+          campos: cambiados,
+        });
+      }
     }
     const regla = await reglaDeValoracion({ proyecto: project, contrato: esContratoNuevo ? contract : { ...contract, valoracion_regla_id: contratoPrevio?.valoracion_regla_id }, esNuevo: esContratoNuevo });
     const veredicto = await revisarValoracion({ regla, rolFrameId: contract.rol_frame_id, categoriaSatId: contract.categoria_sat_id, motivo: contract.valoracionOverride?.motivo });
