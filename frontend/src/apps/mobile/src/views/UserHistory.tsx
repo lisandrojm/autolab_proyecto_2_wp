@@ -1041,7 +1041,8 @@ export default function UserHistory({ onNavigate, pestanaInicial }: UserHistoryP
         );
       })()}
 
-      {/* Floating Action Button */}
+      {/* Floating Action Button. En Vencimientos no (03/12/2026, pedido del usuario): ahí se renueva o se deja vencer, no se contrata. */}
+      {pestana !== "por_vencer" && (
       <div className="fixed bottom-24 z-10 w-full xl:w-1/2 left-1/2 -translate-x-1/2 flex justify-end px-6 pointer-events-none">
         <button
           onClick={() => {
@@ -1054,6 +1055,7 @@ export default function UserHistory({ onNavigate, pestanaInicial }: UserHistoryP
           <FontAwesomeIcon icon={faPlus} className="w-6 h-6" />
         </button>
       </div>
+      )}
 
 
       <CalificarModal
