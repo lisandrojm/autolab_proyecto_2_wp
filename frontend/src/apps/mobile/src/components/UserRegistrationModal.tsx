@@ -2666,6 +2666,21 @@ export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ is
           />
         </div>
 
+        {/*
+          EL NOMBRE DE LA PERSONA, FIJO ARRIBA (03/12/2026, pedido del usuario). Antes iba dentro de la franja de las
+          fechas y sólo se veía cuando esa franja se pegaba: entre la persona y las fechas (rol, sede, tipo, escalera)
+          no se sabía de quién era el formulario. Va en una caja `sticky` de alto 0, así aparecer no corre nada; se
+          muestra recién cuando el bloque de la persona salió de la vista, y las fechas se pegan debajo de ella.
+        */}
+        <div className="sticky -top-6 z-30 -mx-6 h-0">
+          {formData.fullName && personaFueraDeVista && (
+            <p className="flex h-8 items-center truncate border-b border-slate-200 bg-white px-6 text-xs font-bold uppercase tracking-wide text-blue-600 shadow-sm dark:border-slate-700 dark:bg-gray-800 dark:text-blue-300">
+              <FontAwesomeIcon icon={faUser} className="mr-1.5 text-[10px]" />
+              {formData.fullName}
+            </p>
+          )}
+        </div>
+
         {/* Ver `sinPersona`: el navegador propaga el `disabled` a todos los controles de adentro. */}
         <fieldset disabled={sinPersona} className="space-y-6 disabled:opacity-50">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -2850,14 +2865,8 @@ export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ is
           arriba, y desde/hasta van en una fila compacta, también en el celular. Pegados los tres bloques
           tapaban media pantalla y no se veía el formulario.
         */}
-        <div id="bloque-fechas" className="sticky -top-6 z-20 -mx-6 space-y-1 border-b border-slate-200 bg-white px-6 py-2 shadow-sm dark:border-slate-700 dark:bg-gray-800">
-          {/* EL NOMBRE, PEGADO CON LAS FECHAS (30/11/2026): al bajar se sigue viendo a quién se está cargando, en una línea. Sólo cuando su bloque ya no se ve, para no repetirlo. */}
-          {formData.fullName && personaFueraDeVista && (
-            <p className="truncate text-xs font-bold uppercase tracking-wide text-blue-600 dark:text-blue-300">
-              <FontAwesomeIcon icon={faUser} className="mr-1.5 text-[10px]" />
-              {formData.fullName}
-            </p>
-          )}
+        {/* Con el nombre fijo arriba (h-8 = 32 px), las fechas se pegan debajo: -24 + 32 = 8 px. */}
+        <div id="bloque-fechas" className={`sticky ${formData.fullName && personaFueraDeVista ? "top-2" : "-top-6"} z-20 -mx-6 space-y-1 border-b border-slate-200 bg-white px-6 py-2 shadow-sm dark:border-slate-700 dark:bg-gray-800`}>
           {/*
             EL CALENDARIO LO DECIDE EL TIPO DE CONTRATO (ver `modoFechas` en su ABM).
 
