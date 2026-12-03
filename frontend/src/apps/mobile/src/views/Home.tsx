@@ -22,7 +22,8 @@ import { MOBILE_ACTIVITY_COMPLIANCE, MOBILE_ACTIVITY_LOGS, MOBILE_APPROVALS, MOB
 import { vacationsAPI } from "../../../../api/vacations";
 import { campaniasVacacionesAPI, type MiInvitacion } from "../../../../api/campaniasVacaciones";
 import { OTORGADOS } from "@compartido/vacaciones/campania";
-import { fechaCorta } from "@compartido/planVacaciones/fechas";
+import { diasHasta, fechaCorta } from "@compartido/planVacaciones/fechas";
+import { hoyISO } from "../../../../utils/contratoVigencia";
 import { esFechaBajaVigente } from "../../../../utils/contratoVigencia";
 import { LoadingSpinner } from "../../../../components/ui/LoadingSpinner";
 
@@ -418,7 +419,17 @@ export default function Home({ onNavigate }: HomeProps) {
           <span className="flex min-w-0 items-center gap-2 text-xs font-bold text-orange-700 dark:text-orange-300">
             <FontAwesomeIcon icon={faBell} className="h-3.5 w-3.5 shrink-0" />
             <span>
-              Tenés {campania.diasDisponibles} {campania.diasDisponibles === 1 ? "día" : "días"} para pedir tus vacaciones{campania.campania.fechaLimite ? `, hasta el ${fechaCorta(campania.campania.fechaLimite)}` : ""}
+              {/*
+                LOS DÍAS QUE QUEDAN HASTA LA FECHA LÍMITE (03/12/2026, pedido del usuario). Decía «Tenés 31 días» con los
+                días de vacaciones de la persona, y se leía como el plazo: el 03/12 con límite el 18/12 son 15.
+              */}
+              {(() => {
+                const limite = String(campania.campania.fechaLimite || "").slice(0, 10);
+                const n = limite ? diasHasta(hoyISO(), limite) : NaN;
+                if (!Number.isFinite(n)) return "Ya podés pedir tus vacaciones";
+                if (n <= 0) return `Hoy es el último día para pedir tus vacaciones (${fechaCorta(limite)})`;
+                return `Te ${n === 1 ? "queda 1 día" : `quedan ${n} días`} para pedir tus vacaciones, hasta el ${fechaCorta(limite)}`;
+              })()}
             </span>
           </span>
           <span className="flex shrink-0 items-center gap-1.5 rounded-lg border border-orange-300 px-2 py-1 text-[11px] font-bold text-orange-700 dark:border-orange-800 dark:text-orange-300">
