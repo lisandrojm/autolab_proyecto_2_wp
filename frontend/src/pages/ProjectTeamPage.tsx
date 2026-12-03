@@ -3027,6 +3027,20 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [catalogosWizardListos, aperturaPendiente]);
 
+  /*
+    AL LLEGAR DESDE «Ver su contrato en X» (03/12/2026): el modal de contratos de otro proyecto, sin contratos
+    ahí, manda acá con la persona. Cuando el equipo de ESTE proyecto está cargado se le abre la ventana.
+  */
+  useEffect(() => {
+    const quien = (location.state as any)?.abrirContratosDe;
+    if (!quien || !project || String(project._id) !== String(projectId)) return;
+    const u = allUsers.find((x) => String(x._id) === String(quien));
+    if (!u) return;
+    navigate(location.pathname, { replace: true, state: null });
+    void handleOpenMemberDetail(u);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.state, project, allUsers]);
+
   // Al llegar desde "Editar" del modal de Contratos (admin), abrir el wizard precargado con ese contrato.
   const wizardAutoOpenedRef = useRef(false);
   useEffect(() => {
@@ -6216,6 +6230,10 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
           handleRemoveUser(id);
         }}
         onUploadAltaDocumento={handleUploadAltaDocumento}
+        onIrAlProyectoDelContrato={(otroProyectoId, u) => {
+          setSelectedMemberForDetail(null);
+          navigate(`/projects/${otroProyectoId}/team`, { state: { abrirContratosDe: u._id } });
+        }}
       />
 
       {/* Info: por qué no se puede guardar el miembro si el proyecto no tiene áreas */}

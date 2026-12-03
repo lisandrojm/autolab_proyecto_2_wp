@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faFileContract, faFileLines, faListUl, faSpinner } from "@fortawesome/free-solid-svg-icons";
+import { faArrowUpRightFromSquare, faFileContract, faFileLines, faListUl, faSpinner } from "@fortawesome/free-solid-svg-icons";
 import { MemberContractsManagerModal } from "./MemberContractsManagerModal";
 import { Modal } from "../ui/Modal";
 import { User, Contract, usersAPI, type AltaArcaDelContrato } from "../../api/users";
@@ -42,9 +42,11 @@ interface EmployeeContractsModalProps {
   onDelete: (userId: string) => void;
   /** Sube (o reemplaza) el PDF de "Alta ARCA"/"Alta Servicios" de un contrato puntual (por índice original). */
   onUploadAltaDocumento?: (user: User, contractIndex: number, file: File) => Promise<void>;
+  /** Sin contratos acá pero con uno en otro proyecto: llevar a ese proyecto con sus contratos abiertos. */
+  onIrAlProyectoDelContrato?: (projectId: string, user: User) => void;
 }
 
-export const EmployeeContractsModal: React.FC<EmployeeContractsModalProps> = ({ isOpen, onClose, user, projectId, contratoFrames, releases, contratoEmpresas = [], releaseEmpresas = [], onEdit, onDelete, onUploadAltaDocumento }) => {
+export const EmployeeContractsModal: React.FC<EmployeeContractsModalProps> = ({ isOpen, onClose, user, projectId, contratoFrames, releases, contratoEmpresas = [], releaseEmpresas = [], onEdit, onDelete, onUploadAltaDocumento, onIrAlProyectoDelContrato }) => {
   const fullName = user ? `${user.firstName || ""} ${user.lastName || ""}`.trim() || user.email : "";
 
   /*
@@ -210,6 +212,20 @@ export const EmployeeContractsModal: React.FC<EmployeeContractsModalProps> = ({ 
           <div className="flex flex-col items-center justify-center text-center gap-3 py-10">
             <FontAwesomeIcon icon={faFileLines} className="h-10 w-10 text-gray-300 dark:text-gray-600" />
             <p className="text-sm text-gray-500">Este empleado no tiene contratos en el proyecto.</p>
+            {/*
+              SU CONTRATO ES DE OTRO PROYECTO (03/12/2026): el coordinador, o alguien sumado al equipo sin copiarle
+              el contrato. Se lo lleva a ese proyecto, con la misma ventana abierta ahí.
+            */}
+            {user?.contratoEnOtroProyecto?.projectId && user.contratoEnOtroProyecto.projectId !== projectId && onIrAlProyectoDelContrato && (
+              <button
+                type="button"
+                onClick={() => onIrAlProyectoDelContrato(String(user.contratoEnOtroProyecto!.projectId), user)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-sm font-semibold border border-amber-300/60 dark:border-amber-700/60 bg-amber-50 text-amber-700 hover:bg-amber-100 dark:bg-amber-900/20 dark:text-amber-400 dark:hover:bg-amber-900/40"
+              >
+                <FontAwesomeIcon icon={faArrowUpRightFromSquare} className="h-3.5 w-3.5" />
+                Ver su contrato en {user.contratoEnOtroProyecto.nombre_proyecto || "su proyecto"}
+              </button>
+            )}
           </div>
         ) : (
           <div className="space-y-3">

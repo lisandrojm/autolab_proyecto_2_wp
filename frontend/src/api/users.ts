@@ -374,7 +374,7 @@ export interface User {
   contractCount?: number;
   lastContractIndex?: number;
   /** Sólo en la tabla de equipo, para quien no tiene contrato en este proyecto: el que rige en otro. */
-  contratoEnOtroProyecto?: { nombre_contrato?: string | null; nombre_proyecto?: string | null; nombre_estado_empleado?: string | null; fecha_alta_contrato?: string; fecha_baja_contrato?: string; estadoContrato?: string } | null;
+  contratoEnOtroProyecto?: { projectId?: string | null; nombre_contrato?: string | null; nombre_proyecto?: string | null; nombre_estado_empleado?: string | null; fecha_alta_contrato?: string; fecha_baja_contrato?: string; estadoContrato?: string } | null;
   metadata?: {
     projects?: UserProjectMetadata[];
     documento?: string;

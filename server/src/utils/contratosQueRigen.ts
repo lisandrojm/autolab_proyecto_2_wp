@@ -253,10 +253,12 @@ export async function contratosQueRigenDeLasPersonas(
         alta: fechaISOExpr("$contracts.fecha_alta_contrato"),
         baja: fechaISOExpr("$contracts.fecha_baja_contrato"),
         carga: { $toString: { $ifNull: ["$contracts.fecha_carga", ""] } },
+        // De qué proyecto es (el vínculo): para llevar a la persona a ese proyecto («contrato de otro proyecto»).
+        proyecto: { $toString: "$projectId" },
         ...Object.fromEntries(camposExtra.map((campo) => [campo, `$contracts.${campo}`])),
       },
     },
-    { $group: { _id: "$userId", claves: { $push: { estado: "$estado", alta: "$alta", baja: "$baja", carga: "$carga", ...Object.fromEntries(camposExtra.map((campo) => [campo, `$${campo}`])) } } } },
+    { $group: { _id: "$userId", claves: { $push: { estado: "$estado", alta: "$alta", baja: "$baja", carga: "$carga", proyecto: "$proyecto", ...Object.fromEntries(camposExtra.map((campo) => [campo, `$${campo}`])) } } } },
     {
       $addFields: {
         // La misma regla que `esContratoVigente` (etapa 3).
@@ -295,6 +297,7 @@ export async function contratosQueRigenDeLasPersonas(
             estadoContrato: f.elegido.estado ?? null,
             fecha_alta_contrato: f.elegido.alta || "",
             fecha_baja_contrato: f.elegido.baja || "",
+            projectId: f.elegido.proyecto || null,
             ...Object.fromEntries(camposExtra.map((campo) => [campo, f.elegido[campo] ?? null])),
           }
         : null,
