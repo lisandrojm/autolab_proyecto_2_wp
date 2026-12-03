@@ -104,7 +104,8 @@ export const PermisosPage: React.FC = () => {
     const cargar = () =>
       rolesAPI
         .listAll()
-        .then(setRoles)
+        // El SuperAdmin ve los roles de todos los tenants: el de la plataforma no es de nadie de la app.
+        .then((rs) => setRoles(rs.filter((r) => r.tenant?.slug !== "superadmin")))
         .catch(() => setRoles((prev) => prev ?? []));
     cargar();
     // Al volver a la pestaña se releen: un rol tocado en otro lado (Roles, un script) no queda viejo acá.
