@@ -39,10 +39,26 @@ interface ItemPermiso {
   supervisan áreas y turnos («Supervisa áreas y turnos»), del tenant en el que se está. Se reconocen por la
   capacidad y no por el nombre del rol. Es lo mismo que tildarlo en Usuarios → Roles, de una vez para los dos.
 */
+/*
+  Tres switches por función (03/12/2026, «que sean switchs» y «agregar colaborador»). El Colaborador no tiene
+  capacidad: es el rol por defecto (el que recibe toda alta) o, si no hay, el que se llama así.
+*/
 const TIPOS_DE_ROL = [
+  { clave: "colaborador", label: "Colaborador", capacidad: null },
   { clave: "coordinador", label: "Coordinador", capacidad: PROJECT_SUPERVISOR },
   { clave: "supervisor", label: "Supervisor", capacidad: PROJECT_COORDINATOR },
 ] as const;
+type TipoDeRol = (typeof TIPOS_DE_ROL)[number];
+
+/** Un switch chico con su nombre debajo: una columna por tipo de rol. */
+const SwitchRol: React.FC<{ label: string; estado: "si" | "no" | "algunos"; disabled?: boolean; titulo: string; onClick: () => void }> = ({ label, estado, disabled, titulo, onClick }) => (
+  <button type="button" onClick={onClick} disabled={disabled} aria-pressed={estado === "si"} title={titulo} className="flex w-20 shrink-0 flex-col items-center gap-1 disabled:opacity-40">
+    <span className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors ${estado === "si" ? "bg-blue-600" : estado === "algunos" ? "bg-blue-300 dark:bg-blue-800" : "bg-gray-300 dark:bg-gray-600"}`}>
+      <span className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${estado === "no" ? "translate-x-0.5" : "translate-x-4"}`} />
+    </span>
+    <span className={`text-[10px] font-semibold ${estado === "no" ? "text-gray-400" : "text-blue-700 dark:text-blue-300"}`}>{estado === "algunos" ? `${label} (algunos)` : label}</span>
+  </button>
+);
 
 interface GrupoPermisos {
   clave: string;
@@ -85,19 +101,30 @@ export const PermisosPage: React.FC = () => {
   const [guardandoRol, setGuardandoRol] = useState(false);
   useEffect(() => {
     if (!esSuperAdmin) return;
-    rolesAPI
-      .listAll()
-      .then(setRoles)
-      .catch(() => setRoles([]));
+    const cargar = () =>
+      rolesAPI
+        .listAll()
+        .then(setRoles)
+        .catch(() => setRoles((prev) => prev ?? []));
+    cargar();
+    // Al volver a la pestaña se releen: un rol tocado en otro lado (Roles, un script) no queda viejo acá.
+    const alVolver = () => document.visibilityState === "visible" && cargar();
+    document.addEventListener("visibilitychange", alVolver);
+    return () => document.removeEventListener("visibilitychange", alVolver);
   }, [esSuperAdmin]);
-  const rolesDe = (capacidad: string) => (roles || []).filter((r) => (r.permissions || []).includes(capacidad));
+  const rolesDe = (tipo: TipoDeRol | string | null) => {
+    const t = typeof tipo === "object" && tipo ? tipo : TIPOS_DE_ROL.find((x) => x.capacidad === tipo) || TIPOS_DE_ROL[0];
+    if (t.capacidad) return (roles || []).filter((r) => (r.permissions || []).includes(t.capacidad!));
+    const porDefecto = (roles || []).filter((r) => r.isDefault);
+    return porDefecto.length ? porDefecto : (roles || []).filter((r) => /^colaborador$/i.test(r.name.trim()));
+  };
   /** Si los roles de ese tipo lo tienen: todos, ninguno o algunos. */
-  const estadoEn = (capacidad: string, permiso: string): "si" | "no" | "algunos" => {
+  const estadoEn = (capacidad: string | null, permiso: string): "si" | "no" | "algunos" => {
     const rs = rolesDe(capacidad);
     const con = rs.filter((r) => r.permissions.includes(permiso)).length;
     return con === 0 ? "no" : con === rs.length ? "si" : "algunos";
   };
-  const alternarEnRoles = async (capacidad: string, permiso: string) => {
+  const alternarEnRoles = async (capacidad: string | null, permiso: string) => {
     const rs = rolesDe(capacidad);
     if (!rs.length) return;
     const dar = estadoEn(capacidad, permiso) !== "si";
@@ -261,36 +288,33 @@ export const PermisosPage: React.FC = () => {
                       {grupo.items.map((item) => {
                         const activo = !inactivos.has(item.permiso);
                         return (
-                          <div key={item.permiso} className="flex items-center justify-between gap-3 py-2">
-                            <div className="min-w-0">
+                          <div key={item.permiso} className="flex items-center gap-3 py-2">
+                            <div className="min-w-0 flex-1">
                               <p className={`text-sm ${activo ? "text-gray-800 dark:text-gray-200" : "text-gray-500 dark:text-gray-400"}`}>{item.label}</p>
                               {item.ayuda && <p className="text-xs text-gray-500 dark:text-gray-400">{item.ayuda}</p>}
                               <p className="font-mono text-[10px] text-gray-400">{item.permiso}</p>
                             </div>
                             {item.mobile && roles && (
-                              <div className="flex shrink-0 items-center gap-1.5" aria-label={`Quién ve ${item.label}`}>
-                                <span className="text-[10px] font-bold uppercase tracking-wider text-gray-400">Lo ve</span>
+                              <div className="flex shrink-0 items-start border-r border-gray-200 pr-3 dark:border-gray-700" aria-label={`Quién ve ${item.label}`}>
                                 {TIPOS_DE_ROL.map((t) => {
-                                  const rs = rolesDe(t.capacidad);
+                                  const rs = rolesDe(t);
                                   const estado = estadoEn(t.capacidad, item.permiso);
                                   return (
-                                    <button
+                                    <SwitchRol
                                       key={t.clave}
-                                      type="button"
+                                      label={t.label}
+                                      estado={estado}
                                       disabled={guardandoRol || rs.length === 0}
                                       onClick={() => alternarEnRoles(t.capacidad, item.permiso)}
-                                      aria-pressed={estado === "si"}
-                                      title={rs.length === 0 ? `No hay roles con la capacidad de ${t.label}` : `${estado === "si" ? "Sacárselo" : "Dárselo"} a: ${rs.map((r) => r.name).join(", ")}${estado === "algunos" ? " (hoy lo tienen sólo algunos)" : ""}`}
-                                      className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold transition-colors disabled:opacity-40 ${estado === "si" ? "border-blue-500 bg-blue-600 text-white" : estado === "algunos" ? "border-blue-400 bg-blue-50 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300" : "border-gray-300 text-gray-500 hover:border-blue-400 dark:border-gray-600 dark:text-gray-400"}`}
-                                    >
-                                      {t.label}
-                                      {estado === "algunos" ? " (algunos)" : ""}
-                                    </button>
+                                      titulo={rs.length === 0 ? `No hay un rol de ${t.label}` : `${estado === "si" ? "Sacárselo" : "Dárselo"} a: ${rs.map((r) => r.name).join(", ")}`}
+                                    />
                                   );
                                 })}
                               </div>
                             )}
-                            <Interruptor activo={activo} disabled={guardando} onClick={() => alternar(item.permiso)} titulo={activo ? "Desactivar: se ve en el menú y en la app, pero deshabilitado" : "Activar: los usuarios con este permiso van a poder usarlo"} />
+                            <div className="flex w-28 shrink-0 justify-start">
+                              <Interruptor activo={activo} disabled={guardando} onClick={() => alternar(item.permiso)} titulo={activo ? "Desactivar: se ve en el menú y en la app, pero deshabilitado" : "Activar: los usuarios con este permiso van a poder usarlo"} />
+                            </div>
                           </div>
                         );
                       })}
