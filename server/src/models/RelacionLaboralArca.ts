@@ -28,8 +28,23 @@ import { Schema, model, Document, Types } from "mongoose";
  *
  * Los textos se guardan como los escribe ARCA, acentos incluidos; donde ARCA perdió un carácter queda
  * U+FFFD (ver el parser). `rawLinea` es la fila entera del TXT, para auditar contra la fuente.
+ *
+ * EXCLUIDA DE LA ANTIGÜEDAD (03/12/2026). Una relación mal cargada en ARCA —el caso que lo motivó: un alta
+ * del 26/12/2025 tipeada como 26/12/2022, que le daba a la persona 1.099 días que no trabajó— sigue siendo
+ * una relación de ARCA (el espejo no miente sobre lo que ARCA dice), pero se la puede marcar para que NO
+ * cuente en `AntiguedadArca`: ni la primera alta, ni los días, ni `cantidadContratos`. Queda quién, cuándo y
+ * por qué. El sync y el seed no tocan este campo (escriben sólo los campos de contenido), así que la marca
+ * sobrevive a las sincronizaciones; si ARCA corrige la fecha, la terna cambia y la relación corregida nace
+ * sin marca, como corresponde.
  */
 export type OrigenRelacionArca = "seed-dropbox" | "sync";
+
+export interface ExclusionDeAntiguedad {
+  el: Date;
+  por: Types.ObjectId | null;
+  porNombre: string;
+  motivo: string;
+}
 
 export interface IRelacionLaboralArca extends Document {
   tenantId: Types.ObjectId;
@@ -59,6 +74,8 @@ export interface IRelacionLaboralArca extends Document {
   /** Cuándo se leyó por última vez de ARCA (o del TXT) esta fila. */
   sincronizadoEl: Date;
   rawLinea: string;
+  /** `null` = cuenta para la antigüedad (lo normal). Ver arriba. */
+  excluidaDeAntiguedad: ExclusionDeAntiguedad | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -86,6 +103,18 @@ const relacionLaboralArcaSchema = new Schema<IRelacionLaboralArca>(
     origen: { type: String, enum: ["seed-dropbox", "sync"], required: true },
     sincronizadoEl: { type: Date, required: true },
     rawLinea: { type: String, default: "" },
+    excluidaDeAntiguedad: {
+      type: new Schema<ExclusionDeAntiguedad>(
+        {
+          el: { type: Date, required: true },
+          por: { type: Schema.Types.ObjectId, ref: "User", default: null },
+          porNombre: { type: String, default: "" },
+          motivo: { type: String, required: true },
+        },
+        { _id: false },
+      ),
+      default: null,
+    },
   },
   { timestamps: true, collection: "relaciones_laborales_arca" },
 );

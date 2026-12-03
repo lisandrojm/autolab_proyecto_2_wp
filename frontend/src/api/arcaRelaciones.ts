@@ -46,6 +46,8 @@ export interface RelacionLaboral {
   tipoServicio: string;
   origen: "seed-dropbox" | "sync";
   sincronizadoEl: string;
+  /** Marcada para NO contar en la antigüedad (relación mal cargada en ARCA); `null` o ausente = cuenta. */
+  excluidaDeAntiguedad?: { el: string; por: string | null; porNombre: string; motivo: string } | null;
 }
 
 export interface ConfigSyncRelaciones {
@@ -231,6 +233,11 @@ export const arcaRelacionesAPI = {
   },
   async relacionesDe(cuil: string): Promise<RelacionLaboral[]> {
     const { data } = await axios.get(`/arca/relaciones/persona/${cuil}`);
+    return data;
+  },
+  /** Marca (o desmarca) una relación para que no cuente en la antigüedad; el server recalcula a la persona. */
+  async excluirDeAntiguedad(relacionId: string, excluir: boolean, motivo?: string): Promise<{ cuil: string; excluidaDeAntiguedad: RelacionLaboral["excluidaDeAntiguedad"] }> {
+    const { data } = await axios.put(`/arca/relaciones/relacion/${relacionId}/exclusion`, { excluir, motivo });
     return data;
   },
   async estado(): Promise<EstadoSyncRelaciones> {

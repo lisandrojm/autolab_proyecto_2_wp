@@ -5,7 +5,7 @@ import { arcaRelacionesAPI, type AntiguedadFila, type EmpresaConCuit, type Estad
 import { BotonOrden, useOrdenTabla } from "../ui/OrdenTabla";
 import { LoadingSpinner } from "../ui/LoadingSpinner";
 import { sweetAlert } from "../../utils/sweetAlert";
-import { TablaRelacionesArca } from "./TablaRelacionesArca";
+import { fechaCortaArca, TablaRelacionesArca } from "./TablaRelacionesArca";
 import { TablaConEncabezadoFijo } from "../ui/TablaConEncabezadoFijo";
 import { EncabezadoSincronizacionArca } from "./EncabezadoSincronizacionArca";
 
@@ -70,6 +70,36 @@ export const AntiguedadArcaTab: React.FC<{ onCountChange?: (n: number | undefine
         setRelaciones((r) => { const { [cuil]: _x, ...resto } = r; return resto; });
         sweetAlert.error("No se pudieron cargar las relaciones", err?.response?.data?.error || err?.message || "");
       }
+    }
+  };
+
+  /*
+    EXCLUIR UNA RELACIÓN DE LA ANTIGÜEDAD (03/12/2026): pide el motivo, el server la marca y recalcula a la persona;
+    acá se vuelven a pedir sus relaciones y la tabla de arriba, así la primera alta y los días cambian a la vista.
+  */
+  const excluirRelacion = async (r: RelacionLaboral, excluir: boolean) => {
+    let motivo = "";
+    if (excluir) {
+      const res = await sweetAlert.prompt("Excluir de la antigüedad", {
+        text: `${fechaCortaArca(r.fechaInicio)} → ${r.fechaFin ? fechaCortaArca(r.fechaFin) : "abierta"} · ${r.puestoDesempenado || r.modalidadContrato}. La relación sigue en ARCA; acá deja de sumar días y de contar como primera alta. ¿Por qué?`,
+        placeholder: "Ej.: fecha de inicio mal cargada en ARCA (2022 en lugar de 2025)",
+        confirmText: "Excluir",
+        multilinea: true,
+        mensajeVacio: "Escribí el motivo: queda registrado junto con quién la excluyó.",
+      });
+      if (!res.isConfirmed) return;
+      motivo = String(res.value || "").trim();
+    } else {
+      const ok = await sweetAlert.confirm("Volver a contarla", "La relación vuelve a sumar en la antigüedad de la persona.", "Sí, incluir");
+      if (!ok.isConfirmed) return;
+    }
+    try {
+      await arcaRelacionesAPI.excluirDeAntiguedad(r._id, excluir, motivo);
+      const [lista] = await Promise.all([arcaRelacionesAPI.relacionesDe(r.cuil), cargarFilas()]);
+      setRelaciones((x) => ({ ...x, [r.cuil]: lista }));
+      sweetAlert.success(excluir ? "Excluida" : "Incluida", excluir ? "Ya no cuenta para la antigüedad." : "Vuelve a contar para la antigüedad.");
+    } catch (err: any) {
+      sweetAlert.error("No se pudo cambiar", err?.response?.data?.error || err?.message || "");
     }
   };
 
@@ -160,7 +190,7 @@ export const AntiguedadArcaTab: React.FC<{ onCountChange?: (n: number | undefine
                         {rel === "cargando" || !rel ? (
                           <span className="text-xs text-gray-500"><FontAwesomeIcon icon={faSpinner} spin /> Cargando relaciones…</span>
                         ) : (
-                          <TablaRelacionesArca relaciones={rel} razonSocialDe={razonSocialDe} />
+                          <TablaRelacionesArca relaciones={rel} razonSocialDe={razonSocialDe} onExcluir={excluirRelacion} />
                         )}
                       </td>
                     </tr>
