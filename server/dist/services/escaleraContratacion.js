@@ -91,6 +91,27 @@ export async function tiposParaLaEscalera() {
 }
 const dig = (v) => String(v ?? "").replace(/\D/g, "");
 const coma = (n) => String(Math.round(n * 10) / 10).replace(".", ",");
+/**
+ * Los días de antigüedad como «3 años, 6 meses y 21 días» (03/12/2026, pedido del usuario: los meses solos no se
+ * reconocían contra la antigüedad de Vacaciones). Se cuenta en calendario hacia atrás desde hoy.
+ */
+const enAniosMesesDias = (dias) => {
+    const fin = new Date(`${hoyArgentina()}T12:00:00Z`);
+    const ini = new Date(fin.getTime() - Math.round(dias) * 86_400_000);
+    let a = fin.getUTCFullYear() - ini.getUTCFullYear();
+    let m = fin.getUTCMonth() - ini.getUTCMonth();
+    let d = fin.getUTCDate() - ini.getUTCDate();
+    if (d < 0) {
+        m -= 1;
+        d += new Date(Date.UTC(fin.getUTCFullYear(), fin.getUTCMonth(), 0)).getUTCDate();
+    }
+    if (m < 0) {
+        a -= 1;
+        m += 12;
+    }
+    const partes = [a ? `${a} ${a === 1 ? "año" : "años"}` : "", m ? `${m} ${m === 1 ? "mes" : "meses"}` : "", d || (!a && !m) ? `${d} ${d === 1 ? "día" : "días"}` : ""].filter(Boolean);
+    return partes.length > 1 ? `${partes.slice(0, -1).join(", ")} y ${partes[partes.length - 1]}` : partes[0];
+};
 const valido = (ids) => [...new Set(ids.filter((x) => !!x && Types.ObjectId.isValid(x)))].map((x) => new Types.ObjectId(x));
 /** Lo que se lee de cada contrato de las personas: sólo fechas, empresa, estado y tipo. Pesa poco. */
 const contratosDeLasPersonas = (ids) => UserProject.aggregate([
@@ -228,7 +249,7 @@ export async function sugerenciasEscalera(tenantId, pedidos, hoy = hoyArgentina(
         const otra = antiguedad.fuente === "arca" ? antiguedad.weprodu : antiguedad.arca;
         const nombreFuente = (f) => (f === "arca" ? "ARCA" : "contratos de WeProdu");
         const textoAntiguedad = antiguedad.fuente
-            ? `Antigüedad con ${empresa.nombre}: ${coma(meses)} meses según ${nombreFuente(antiguedad.fuente)}${otra !== null ? ` (${antiguedad.fuente === "arca" ? "WeProdu" : "ARCA"}: ${coma(otra / DIAS_POR_MES)})` : ""}.`
+            ? `Antigüedad con ${empresa.nombre} (la empresa que contrata): ${enAniosMesesDias(antiguedad.dias)} (${coma(meses)} meses) según ${nombreFuente(antiguedad.fuente)}${otra !== null ? `; según ${antiguedad.fuente === "arca" ? "WeProdu" : "ARCA"}: ${enAniosMesesDias(otra)}` : ""}.`
             : `Sin antigüedad con ${empresa.nombre} (ni en ARCA ni en WeProdu).`;
         if (antiguedad.difieren)
             s.alertas.push({ codigo: "fuentes_difieren", texto: `ARCA y WeProdu difieren en más de 30 días (ARCA ${antiguedad.arca} días, WeProdu ${antiguedad.weprodu}): se usó la mayor.` });
