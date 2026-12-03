@@ -51,7 +51,7 @@ import { SelectorHora } from "../../../../components/contratacion/SelectorHora";
 import { ImportesDelContrato } from "../../../../components/contratacion/ImportesDelContrato";
 import { EscalaDelContrato } from "../../../../components/contratacion/EscalaDelContrato";
 import { horarioDentroDelTurno, horasDelHorario, sumarMinutos } from "../../../../utils/horario";
-import { esContratoVigente, fechaISO } from "../../../../utils/contratoVigencia";
+import { esContratoVigente, fechaISO, hoyISO } from "../../../../utils/contratoVigencia";
 import { contratosAPI, ContratoItem } from "../../../../api/contratos";
 import { contratoFrameAPI, ContratoFrameItem } from "../../../../api/contratosFrame";
 import { useAuthStore } from "../../../../stores/authStore";
@@ -1967,15 +1967,17 @@ export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ is
   const [sugerenciaDelAlta, setSugerenciaDelAlta] = useState<SugerenciaConContexto | null>(null);
   const personaDelAlta = String(selectedUser?._id || (editingUser?.metadata as any)?.solicitudUserId || "");
   useEffect(() => {
-    if (!isOpen || sugerenciaDeLaRenovacion || !personaDelAlta || !formData.contratoId || !formData.empresaContratoId || !/^\d{4}-\d{2}-\d{2}$/.test(formData.startDate || "")) {
+    if (!isOpen || sugerenciaDeLaRenovacion || !personaDelAlta || !formData.contratoId || !formData.empresaContratoId) {
       setSugerenciaDelAlta(null);
       return;
     }
+    // Sin fecha de inicio todavía, desde hoy (03/12/2026): el tipo se elige antes que las fechas y la sugerencia tiene que estar ahí.
+    const inicioSugerencia = /^\d{4}-\d{2}-\d{2}$/.test(formData.startDate || "") ? formData.startDate : hoyISO();
     let vigente = true;
     // Un respiro: el inicio se cambia tocando el calendario y no hace falta un pedido por cada toque.
     const t = setTimeout(() => {
       escaleraContratacionAPI
-        .sugerencia({ userId: personaDelAlta, empresaId: formData.empresaContratoId, contratoId: formData.contratoId, inicio: formData.startDate, projectId: formData.projectIds[0] || undefined })
+        .sugerencia({ userId: personaDelAlta, empresaId: formData.empresaContratoId, contratoId: formData.contratoId, inicio: inicioSugerencia, projectId: formData.projectIds[0] || undefined })
         .then((s) => vigente && setSugerenciaDelAlta(s))
         .catch(() => vigente && setSugerenciaDelAlta(null));
     }, 400);
@@ -1986,13 +1988,56 @@ export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ is
   }, [isOpen, sugerenciaDeLaRenovacion, personaDelAlta, formData.contratoId, formData.empresaContratoId, formData.startDate, formData.projectIds]);
   // En el alta la baja sugerida se precarga sola (29/11/2026): vacía o puesta por la escalera; escrita a mano, no se toca.
   const precargaDelAlta = usePrecargaEscalera({
-    activa: isOpen && !sugerenciaDeLaRenovacion && !porDiasSueltos,
+    activa: isOpen && !sugerenciaDeLaRenovacion && !porDiasSueltos && /^\d{4}-\d{2}-\d{2}$/.test(formData.startDate || ""),
     sugerencia: sugerenciaDelAlta,
     baja: formData.dueDate,
     ponerBaja: (f) => setFormData((p) => ({ ...p, dueDate: f })),
   });
   // El tipo «a prueba» de la escalera: no lleva baja, se avisa cuándo termina la prueba.
   const configEscalera = useConfigEscalera();
+
+  /** Elegir el tipo de contrato: lo mismo desde la ventana que desde la escalera. */
+  const elegirTipoContrato = (id: string) =>
+    setFormData((prev) => {
+      // Los días por semana del tipo («6x6» → 6), precargados y no sólo como tope. Con días sueltos de ARCA no aplica; Servicios por día (ver `rangoConDias`) sí, y rearma la lista si ya hay rango.
+      const tipo = contratos.find((c) => c._id === id);
+      const rango = tipo?.data?.modoFechas === "dias" && tramitePorContrato.get(id) === "constancia_cuit";
+      const semana = tipo?.data?.modoFechas === "dias" && !rango ? null : semanaDelTipoDeContrato(tipo?.data?.diasPorSemana, prev.diasSemana, rango ? false : prev.diasRotativos);
+      const dias = semana ? semana.dias : prev.diasSemana;
+      return {
+        ...prev,
+        contratoId: id,
+        ...(semana ? { diasPorSemana: String(semana.diasPorSemana), diasSemana: semana.dias } : {}),
+        ...(rango && prev.startDate && prev.dueDate && dias.length ? { diasRotativos: false, ...fechasDeRango(prev.startDate, prev.dueDate, dias) } : {}),
+      };
+    });
+  /*
+    EL TIPO QUE SUGIERE LA ESCALERA, PUESTO SOLO (03/12/2026, pedido del usuario: «me tendría que poner el contrato
+    que sugiere y por qué»). Si la escalera dice otro tipo (corresponde tiempo indeterminado), se elige ése y la caja
+    explica por qué. Una vez que alguien elige el tipo a mano, no se vuelve a tocar. La sugerencia que lo puso queda
+    guardada: con el tipo nuevo la escalera puede no decir nada (un indeterminado no entra en ella) y la caja se iría.
+  */
+  const tipoElegidoAMano = useRef(false);
+  const [sugerenciaAplicada, setSugerenciaAplicada] = useState<SugerenciaConContexto | null>(null);
+  useEffect(() => {
+    if (!isOpen) {
+      tipoElegidoAMano.current = false;
+      setSugerenciaAplicada(null);
+    }
+  }, [isOpen]);
+  useEffect(() => {
+    tipoElegidoAMano.current = false;
+    setSugerenciaAplicada(null);
+  }, [personaDelAlta]);
+  useEffect(() => {
+    const s = sugerenciaDelAlta;
+    if (!s || s.resultado === "sin_datos" || !s.tipoId || s.tipoId === formData.contratoId || tipoElegidoAMano.current || editingUser) return;
+    if (!contratosElegibles.some((c) => c._id === s.tipoId)) return;
+    setSugerenciaAplicada(s);
+    elegirTipoContrato(s.tipoId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sugerenciaDelAlta]);
+  const sugerenciaParaMostrar = sugerenciaDelAlta && sugerenciaDelAlta.resultado !== "sin_datos" ? sugerenciaDelAlta : sugerenciaAplicada && sugerenciaAplicada.tipoId === formData.contratoId ? sugerenciaAplicada : sugerenciaDelAlta;
 
   const hayFechasParaContrato = !!(diasMarcados?.length || formData.startDate);
   const altaEnFechas = useAltaEnFechas({
@@ -2772,6 +2817,16 @@ export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ is
               <span className="text-[11px] text-slate-400">Limitan el horario y los días de abajo.</span>
             </p>
           )}
+          {/* La escalera, debajo del tipo (03/12/2026): qué contrato sugiere y por qué, antes de cargar las fechas. */}
+          {!sugerenciaDeLaRenovacion && sugerenciaParaMostrar && (
+            <div className="space-y-1">
+              {sugerenciaAplicada && sugerenciaAplicada.tipoId === formData.contratoId && !tipoElegidoAMano.current && (
+                <p className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300">Tipo de contrato puesto por la escalera{sugerenciaAplicada.tipoNombre ? `: ${sugerenciaAplicada.tipoNombre}` : ""}. Lo podés cambiar.</p>
+              )}
+              <SugerenciaEscalera s={sugerenciaParaMostrar} precarga={/^\d{4}-\d{2}-\d{2}$/.test(formData.startDate || "") ? precargaDelAlta : undefined} />
+              {!/^\d{4}-\d{2}-\d{2}$/.test(formData.startDate || "") && <p className="text-[10px] text-slate-400">Calculada desde hoy: con la fecha de inicio se vuelve a calcular.</p>}
+            </div>
+          )}
         </div>
 
 
@@ -2876,10 +2931,9 @@ export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ is
           las fechas»): con cuatro renglones de explicación, el bloque fijo tapaba media pantalla al bajar.
           Se lee una vez, debajo de las fechas, y scrollea con el resto.
         */}
-        {(sugerenciaDeLaRenovacion || sugerenciaDelAlta || esTipoAPrueba(configEscalera, formData.contratoId)) && (
+        {(sugerenciaDeLaRenovacion || esTipoAPrueba(configEscalera, formData.contratoId)) && (
           <div className="space-y-1">
             {sugerenciaDeLaRenovacion && <SugerenciaEscalera s={sugerenciaDeLaRenovacion} precargada />}
-            {!sugerenciaDeLaRenovacion && sugerenciaDelAlta && <SugerenciaEscalera s={sugerenciaDelAlta} precarga={precargaDelAlta} />}
             {esTipoAPrueba(configEscalera, formData.contratoId) && <AvisoPeriodoDePrueba alta={formData.startDate} meses={configEscalera!.mesesDePrueba} userId={personaDelAlta} empresaId={formData.empresaContratoId} />}
           </div>
         )}
@@ -3626,21 +3680,10 @@ export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ is
         />
 
         {/* El tipo de contrato: la ventana compartida con las plantillas de equipo (ver contratacion/SelectorTipoContrato). */}
-        <ModalTipoContrato abierto={contratoModalOpen} onCerrar={() => setContratoModalOpen(false)} contratos={contratosElegibles} contratoId={formData.contratoId} tramitePorContrato={tramitePorContrato} estados={impositivos} onElegir={(id) =>
-            setFormData((prev) => {
-              // Los días por semana del tipo («6x6» → 6), precargados y no sólo como tope. Con días sueltos de ARCA no aplica; Servicios por día (ver `rangoConDias`) sí, y rearma la lista si ya hay rango.
-              const tipo = contratos.find((c) => c._id === id);
-              const rango = tipo?.data?.modoFechas === "dias" && tramitePorContrato.get(id) === "constancia_cuit";
-              const semana = tipo?.data?.modoFechas === "dias" && !rango ? null : semanaDelTipoDeContrato(tipo?.data?.diasPorSemana, prev.diasSemana, rango ? false : prev.diasRotativos);
-              const dias = semana ? semana.dias : prev.diasSemana;
-              return {
-                ...prev,
-                contratoId: id,
-                ...(semana ? { diasPorSemana: String(semana.diasPorSemana), diasSemana: semana.dias } : {}),
-                ...(rango && prev.startDate && prev.dueDate && dias.length ? { diasRotativos: false, ...fechasDeRango(prev.startDate, prev.dueDate, dias) } : {}),
-              };
-            })
-          } />
+        <ModalTipoContrato abierto={contratoModalOpen} onCerrar={() => setContratoModalOpen(false)} contratos={contratosElegibles} contratoId={formData.contratoId} tramitePorContrato={tramitePorContrato} estados={impositivos} onElegir={(id) => {
+            tipoElegidoAMano.current = true;
+            elegirTipoContrato(id);
+          }} />
 
         {/*
           Elegir el proyecto, cuando hay más de uno.
