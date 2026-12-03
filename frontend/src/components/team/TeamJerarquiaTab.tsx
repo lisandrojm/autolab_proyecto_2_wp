@@ -10,7 +10,7 @@ import { Shift } from "../../api/shifts";
 import { sweetAlert } from "../../utils/sweetAlert";
 import { coordinaAreas } from "../../utils/permisosMobile";
 import { claveOrdenTurno, etiquetaDeTurno, textoDeDias } from "../../utils/jerarquiaTurnos";
-import { claveAreaTurno, claveFilaArea, clavesDelMiembro, partirClaveAreaTurno, sedeDe, sedeParaGuardar, sedePrincipalDe } from "@compartido/areaTurno";
+import { claveAreaTurno, claveFilaArea, clavesDelMiembro, partirClaveAreaTurno, sedeDe, sedeDeLaFila, sedeParaGuardar, sedePrincipalDe, turnoValeEnSede } from "@compartido/areaTurno";
 import { cachedFetch } from "../../utils/refCache";
 import { infoAPI } from "../../api/info";
 import { sedesDelForm } from "../../utils/sedesProyecto";
@@ -56,6 +56,11 @@ interface Columna {
   sedeId: number | null;
   turnoNombre: string;
   horario: string;
+  /**
+   * El turno ya no vale en la sede de la fila (le sacaron la sede en Turnos, 03/12/2026). La columna sigue
+   * con su gente, marcada, pero no acepta a nadie nuevo: sería una asignación nueva a un turno que no va ahí.
+   */
+  yaNoVale: boolean;
   /** Los días del turno, ya en texto. Se muestran en el área cuando todos sus turnos coinciden. */
   dias: string;
   orden: string;
@@ -303,6 +308,7 @@ export const TeamJerarquiaTab: React.FC<Props> = ({ project, teamMembers, allAre
           sedeId,
           turnoNombre: etiquetaDeTurno(nombreCrudo),
           horario: turno?.startTime && turno?.endTime ? turno.startTime + " a " + turno.endTime : "",
+          yaNoVale: !!turno && !turnoValeEnSede(turno, sedeDeLaFila(ac as any, sedePrincipalDe(project.metadata))),
           dias: textoDeDias(turno?.days),
           // Un turno sin horario cargado se va al final en vez de colarse primero como "".
           orden: claveOrdenTurno(turno),
@@ -435,6 +441,9 @@ export const TeamJerarquiaTab: React.FC<Props> = ({ project, teamMembers, allAre
   const zonaAcepta = (zonaId: string): boolean => {
     if (!arrastrando) return true;
     if (zonaId.startsWith("coord::")) return coordinaAreas(arrastrando.roles);
+    // Un turno que ya no vale en esa sede no recibe gente nueva (la que ya está, sigue).
+    const columna = bloques.flatMap((b) => b.turnos).find((c) => c.clave === zonaId);
+    if (columna?.yaNoVale && !columna.colaboradores.some((u) => String(u._id) === String(arrastrando._id))) return false;
     return true;
   };
 
@@ -634,6 +643,11 @@ export const TeamJerarquiaTab: React.FC<Props> = ({ project, teamMembers, allAre
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-baseline gap-x-2">
                             <span className="text-sm font-bold text-gray-800 dark:text-gray-100">{c.turnoNombre}</span>
+                            {c.yaNoVale && (
+                              <span className="rounded bg-red-100 px-1.5 py-0.5 text-[10px] font-bold text-red-700 dark:bg-red-900/30 dark:text-red-300" title="Este turno ya no vale en esta sede (se cambió en Turnos). Quien ya está sigue; no se puede sumar gente nueva.">
+                                Ya no vale en esta sede
+                              </span>
+                            )}
                             {/* Los días sólo acá cuando los turnos del área no coinciden: si no, ya están arriba. */}
                             {!b.diasComunes && c.dias && (
                               <span className="rounded bg-gray-200 px-1.5 py-0.5 text-[10px] font-semibold text-gray-600 dark:bg-gray-700 dark:text-gray-300">{c.dias}</span>

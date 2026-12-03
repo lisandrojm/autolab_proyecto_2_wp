@@ -13,8 +13,34 @@ import { useNavigate } from 'react-router-dom';
 import { DndContext, closestCenter, KeyboardSensor, PointerSensor, useSensor, useSensors, DragEndEvent } from '@dnd-kit/core';
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, verticalListSortingStrategy, useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { faEdit, faTrash, faPlus, faClock, faTable, faGrip, faGripVertical, faCheck, faMultiply, faLock } from '@fortawesome/free-solid-svg-icons';
+import { faEdit, faTrash, faPlus, faClock, faTable, faGrip, faGripVertical, faCheck, faMultiply, faLock, faLocationDot } from '@fortawesome/free-solid-svg-icons';
 import { TablaConEncabezadoFijo } from '../components/ui/TablaConEncabezadoFijo';
+import { SelectorBadges } from '../components/ui/SelectorBadges';
+import { infoAPI } from '../api/info';
+
+/*
+  SEDES DEL TURNO (03/12/2026, pedido del usuario): cada turno dice en qué sedes vale. Sin sedes = vale en
+  todas (lo de siempre). Configuración por Área y el equipo ofrecen sólo los turnos que valen en la sede de
+  cada fila (`turnoValeEnSede`, @compartido/areaTurno). Sacarle una sede a un turno NO lo saca de los
+  proyectos que ya lo tenían: ahí aparece marcado «ya no vale en esta sede» para que alguien lo quite.
+*/
+type SedeCatalogo = { id: number; nombre: string };
+
+/** Las sedes del turno como etiquetas chicas, o «Todas las sedes». */
+const SedesDelTurno: React.FC<{ sedeIds?: number[]; catalogo: SedeCatalogo[] }> = ({ sedeIds, catalogo }) => {
+  const ids = sedeIds || [];
+  if (ids.length === 0) return <span className="text-[10px] text-gray-400 dark:text-gray-500 font-medium">Todas las sedes</span>;
+  return (
+    <div className="flex flex-wrap gap-1">
+      {ids.map((id) => (
+        <span key={id} className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded-full font-semibold border border-orange-200 bg-orange-50 text-orange-700 dark:border-orange-800 dark:bg-orange-900/20 dark:text-orange-300">
+          <FontAwesomeIcon icon={faLocationDot} className="h-2.5 w-2.5" />
+          {catalogo.find((s) => s.id === id)?.nombre || `Sede ${id}`}
+        </span>
+      ))}
+    </div>
+  );
+};
 
 // Helper para días
 const DAYS = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
@@ -42,6 +68,22 @@ export const ShiftsPage: React.FC = () => {
     endTime: '18:00',
     description: '',
   });
+
+  const [sedesCatalogo, setSedesCatalogo] = useState<SedeCatalogo[]>([]);
+  useEffect(() => {
+    // El mismo catálogo que el formulario de Proyectos (`/info?type=sede`).
+    infoAPI
+      .listByType('sede')
+      .then((l: any[]) =>
+        setSedesCatalogo(
+          l
+            .map((x) => ({ id: Number(x.data?.id), nombre: String(x.data?.nombre || x.name || '') }))
+            .filter((x) => Number.isInteger(x.id) && x.id > 0)
+            .sort((a, b) => a.nombre.localeCompare(b.nombre)),
+        ),
+      )
+      .catch(() => setSedesCatalogo([]));
+  }, []);
 
   const [isReorderMode, setIsReorderMode] = useState(false);
   const sensors = useSensors(useSensor(PointerSensor), useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }));
@@ -92,6 +134,7 @@ export const ShiftsPage: React.FC = () => {
       startTime: '09:00',
       endTime: '18:00',
       description: '',
+      sedeIds: [],
     });
     setShowModal(true);
   };
@@ -104,6 +147,7 @@ export const ShiftsPage: React.FC = () => {
       startTime: shift.startTime,
       endTime: shift.endTime,
       description: shift.description || '',
+      sedeIds: shift.sedeIds || [],
     });
     setShowModal(true);
   };
@@ -308,6 +352,19 @@ export const ShiftsPage: React.FC = () => {
               </div>
             </div>
 
+            <SelectorBadges
+              etiqueta="Sedes"
+              items={sedesCatalogo.map((x) => ({ id: String(x.id), nombre: x.nombre }))}
+              value={(formData.sedeIds || []).map(String)}
+              onChange={(ids) => setFormData((prev) => ({ ...prev, sedeIds: ids.map(Number).filter((n) => Number.isInteger(n) && n > 0) }))}
+              tituloModal="Sedes del turno"
+              descripcion="En qué sedes se puede usar este turno"
+              placeholder="Buscar sede…"
+              ayuda="Sin sedes = vale en todas"
+              textoVacio="Todas las sedes"
+              zIndex={120}
+            />
+
             <div>
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Descripción</label>
               <textarea value={formData.description} onChange={(e) => setFormData((prev) => ({ ...prev, description: e.target.value }))} rows={2} className="input-field resize-none" placeholder="Opcional..." />
@@ -327,7 +384,7 @@ export const ShiftsPage: React.FC = () => {
               <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
                 <SortableContext items={shifts.map((s) => s._id)}>
                   {shifts.map((shift) => (
-                    <SortableShiftCard key={shift._id} shift={shift} isReorderMode={isReorderMode} canManage={canManage} openEdit={openEdit} handleDelete={handleDelete} />
+                    <SortableShiftCard key={shift._id} shift={shift} sedesCatalogo={sedesCatalogo} isReorderMode={isReorderMode} canManage={canManage} openEdit={openEdit} handleDelete={handleDelete} />
                   ))}
                 </SortableContext>
                 {canManage && !isReorderMode && <Card variant="create" onClick={openCreate} header={{ title: 'Nuevo Turno', subtitle: 'Definir horario', icon: faPlus }} />}
@@ -342,13 +399,14 @@ export const ShiftsPage: React.FC = () => {
 
                     <th className="text-left py-3 px-4 font-semibold text-gray-700 dark:text-gray-300">Horario</th>
                     <th className="text-left py-3 px-4 font-semibold text-gray-700 dark:text-gray-300">Días</th>
+                    <th className="text-left py-3 px-4 font-semibold text-gray-700 dark:text-gray-300">Sedes</th>
                     <th className="col-acciones text-left py-3 px-4 font-semibold text-gray-700 dark:text-gray-300">Acciones</th>
                   </tr>
                 </thead>
                 <SortableContext items={shifts.map((s) => s._id)} strategy={verticalListSortingStrategy}>
                   <tbody>
                     {shifts.map((shift, index) => (
-                      <SortableShiftRow key={shift._id} shift={shift} index={index} isReorderMode={isReorderMode} canManage={canManage} openEdit={openEdit} handleDelete={handleDelete} />
+                      <SortableShiftRow key={shift._id} shift={shift} sedesCatalogo={sedesCatalogo} index={index} isReorderMode={isReorderMode} canManage={canManage} openEdit={openEdit} handleDelete={handleDelete} />
                     ))}
                   </tbody>
                 </SortableContext>
@@ -377,6 +435,7 @@ export const ShiftsPage: React.FC = () => {
 
 interface SortableShiftRowProps {
   shift: Shift;
+  sedesCatalogo: SedeCatalogo[];
   index: number;
   isReorderMode: boolean;
   canManage: boolean;
@@ -384,7 +443,7 @@ interface SortableShiftRowProps {
   handleDelete: (shift: Shift) => void;
 }
 
-const SortableShiftRow: React.FC<SortableShiftRowProps> = ({ shift, index, isReorderMode, canManage, openEdit, handleDelete }) => {
+const SortableShiftRow: React.FC<SortableShiftRowProps> = ({ shift, sedesCatalogo, index, isReorderMode, canManage, openEdit, handleDelete }) => {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: shift._id,
     disabled: !isReorderMode,
@@ -430,6 +489,9 @@ const SortableShiftRow: React.FC<SortableShiftRowProps> = ({ shift, index, isReo
             ))}
         </div>
       </td>
+      <td className="py-3 px-4">
+        <SedesDelTurno sedeIds={shift.sedeIds} catalogo={sedesCatalogo} />
+      </td>
       <td className="py-3 px-4 text-right space-x-2">
         <div className={`flex items-center justify-end gap-2 ${isReorderMode ? 'opacity-20 pointer-events-none' : ''}`}>
           <button onClick={() => openEdit(shift)} className="p-1.5 text-gray-400 hover:text-blue-500 dark:hover:text-blue-400 transition-colors" title="Editar">
@@ -452,13 +514,14 @@ const SortableShiftRow: React.FC<SortableShiftRowProps> = ({ shift, index, isReo
 
 interface SortableShiftCardProps {
   shift: Shift;
+  sedesCatalogo: SedeCatalogo[];
   isReorderMode: boolean;
   canManage: boolean;
   openEdit: (shift: Shift) => void;
   handleDelete: (shift: Shift) => void;
 }
 
-const SortableShiftCard: React.FC<SortableShiftCardProps> = ({ shift, isReorderMode, canManage, openEdit, handleDelete }) => {
+const SortableShiftCard: React.FC<SortableShiftCardProps> = ({ shift, sedesCatalogo, isReorderMode, canManage, openEdit, handleDelete }) => {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: shift._id,
     disabled: !isReorderMode,
@@ -527,6 +590,7 @@ const SortableShiftCard: React.FC<SortableShiftCardProps> = ({ shift, isReorderM
                 </span>
               ))}
           </div>
+          <SedesDelTurno sedeIds={shift.sedeIds} catalogo={sedesCatalogo} />
         </div>
       </Card>
     </div>

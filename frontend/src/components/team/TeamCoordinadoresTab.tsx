@@ -8,7 +8,7 @@ import { Shift, shiftsAPI } from "../../api/shifts";
 import { cachedFetch } from "../../utils/refCache";
 import { infoAPI } from "../../api/info";
 import { sedesDelForm } from "../../utils/sedesProyecto";
-import { claveAreaTurno, claveFilaArea, partirClaveAreaTurno, sedeDe } from "@compartido/areaTurno";
+import { claveAreaTurno, claveFilaArea, partirClaveAreaTurno, sedeDe, sedeDeLaFila, turnoValeEnSede } from "@compartido/areaTurno";
 // Coordinar un turno requiere poder cargar sus novedades, que es un permiso. Ver ese módulo.
 import { coordinaAreas, permisosDeRoles, PROJECT_SUPERVISOR } from "../../utils/permisosMobile";
 import { sweetAlert } from "../../utils/sweetAlert";
@@ -280,7 +280,10 @@ export const TeamCoordinadoresTab: React.FC<TeamCoordinadoresTabProps> = ({ proj
     const filas = filasDelProyecto();
     const ultimo = filas.map((f) => f.areaId).lastIndexOf(areaId);
     if (ultimo < 0) return;
-    filas.splice(ultimo + 1, 0, { areaId, shiftIds: [...filas[ultimo].shiftIds], ...(sedeId ? { sedeId } : {}) });
+    // Con los turnos del área que valen en la sede nueva (03/12/2026, turnos por sede: `turnoValeEnSede`).
+    const sedeNueva = sedeDeLaFila({ sedeId }, sedePrincipal);
+    const turnosQueValen = filas[ultimo].shiftIds.filter((id: string) => turnoValeEnSede(shifts.find((sh) => sh._id === id), sedeNueva));
+    filas.splice(ultimo + 1, 0, { areaId, shiftIds: turnosQueValen, ...(sedeId ? { sedeId } : {}) });
     const coordinatorAssignments = Object.entries(assignments).map(([key, userId]) => {
       const { areaId: a, shiftId, sedeId: sd } = partirClaveAreaTurno(key);
       return { areaId: a, shiftId, userId, ...(sd ? { sedeId: sd } : {}) };

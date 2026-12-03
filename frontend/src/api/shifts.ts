@@ -11,6 +11,8 @@ export interface Shift {
   order: number;
   description?: string;
   isSystem?: boolean;
+  /** En qué sedes vale (`data.id` del Info «sede»). Vacío = en todas. Regla: `turnoValeEnSede` (@compartido/areaTurno). */
+  sedeIds?: number[];
   createdAt: string;
 
   updatedAt: string;
@@ -23,6 +25,7 @@ export interface ShiftFormData {
   startTime: string;
   endTime: string;
   description?: string;
+  sedeIds?: number[];
 }
 
 export interface ShiftListResponse {

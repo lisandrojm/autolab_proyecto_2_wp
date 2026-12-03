@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
-import { claveFilaArea, sedeDe, sedePrincipalDe } from "@compartido/areaTurno";
+import { claveFilaArea, sedeDe, sedePrincipalDe, turnoValeEnSede } from "@compartido/areaTurno";
 import { valoracionesDeCategoria } from "@compartido/valoracionesDeCategoria";
 import { Modal } from "./Modal";
 import { CampoTipoContrato, ModalTipoContrato } from "./contratacion/SelectorTipoContrato";
@@ -93,6 +93,10 @@ interface OpcionAreaTurno {
   orden: string;
   /** La sede de la fila de «Configuración por Área» (área × turno × sede), o null = todas las sedes. */
   sedeId: number | null;
+  /** En qué sedes vale el turno (`Shift.sedeIds`, 03/12/2026); vacío = todas, o no vino poblado. */
+  turnoSedeIds: number[];
+  /** Ya elegido, pero el turno dejó de valer en la sede de la fila: se muestra marcado para sacarlo. */
+  yaNoVale?: boolean;
 }
 
 /** Arma la opción a partir de área y turno, poblados (con nombre) o como id pelado, y la sede de la fila. */
@@ -110,6 +114,7 @@ const opcionAreaTurno = (area: any, turno: any, sedeId: unknown = null): OpcionA
     dias: Array.isArray(t?.days) && t.days.length > 0 ? textoDeDias(t.days) : "",
     orden: claveOrdenTurno(t),
     sedeId: sedeDe(sedeId),
+    turnoSedeIds: Array.isArray(t?.sedeIds) ? t.sedeIds.map(Number) : [],
   };
 };
 
@@ -1086,7 +1091,20 @@ export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ is
   }, [coordinaEnElProyecto, rolesAcotadosPorArea, rolesDeLasAreasDelProyecto, areasDelProyecto, formData.roleFrameIds]);
 
   /** Lo que se puede elegir. `null` = todavía cargando las áreas del proyecto. */
-  const opcionesDelProyecto: OpcionAreaTurno[] | null = coordinaEnElProyecto ? coordinacionesEnProyecto : areasDelProyecto;
+  const opcionesCrudas: OpcionAreaTurno[] | null = coordinaEnElProyecto ? coordinacionesEnProyecto : areasDelProyecto;
+  /*
+    TURNOS POR SEDE (03/12/2026): de cada fila, sólo los turnos que valen en su sede (la de la fila, o la
+    principal para la fila sin sede; `turnoValeEnSede`). Uno ya elegido que dejó de valer no desaparece:
+    queda marcado (`yaNoVale`) para que se vea y se pueda cambiar.
+  */
+  const principalParaTurnos = sedePrincipalDe((proyectoElegido as any)?.metadata) ?? sedePrincipalCargada;
+  const opcionesDelProyecto: OpcionAreaTurno[] | null = opcionesCrudas
+    ? opcionesCrudas.flatMap((o) => {
+        if (turnoValeEnSede({ sedeIds: o.turnoSedeIds }, o.sedeId ?? principalParaTurnos)) return [o];
+        const yaElegida = formData.areaShiftAssignments.some((a) => a.areaId === o.areaId && a.shiftIds.includes(o.shiftId));
+        return yaElegida ? [{ ...o, yaNoVale: true }] : [];
+      })
+    : null;
   /*
     EL TURNO VA PRIMERO Y EL HORARIO SALE DE ÉL.
 
@@ -3064,6 +3082,7 @@ export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ is
                                   <span className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${elegido ? "border-blue-600" : "border-slate-300 dark:border-slate-600"}`}>{elegido && <span className="h-2 w-2 rounded-full bg-blue-600" />}</span>
                                   <span className="min-w-0">
                                     <span className="block truncate text-sm font-medium">{t.turnoNombre}</span>
+                                    {t.yaNoVale && <span className="block text-[10px] font-bold text-red-600 dark:text-red-400">Ya no vale en esta sede</span>}
                                     {/* Horario y días en que corre: con eso se elige el turno, no sólo con el nombre. */}
                                     {(t.horario || t.dias) && <span className="block text-[10px] text-slate-400">{[t.horario, t.dias].filter(Boolean).join(" · ")}</span>}
                                   </span>

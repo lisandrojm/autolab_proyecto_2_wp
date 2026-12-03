@@ -17,7 +17,7 @@ import { areasAPI, Area } from "../../../../api/areas";
 import { shiftsAPI, Shift } from "../../../../api/shifts";
 import { claveOrdenTurno, etiquetaDeTurno, textoDeDias } from "../../../../utils/jerarquiaTurnos";
 import { infoAPI } from "../../../../api/info";
-import { claveAreaTurno, claveFilaArea, partirClaveFilaArea, sedeDe, sedePrincipalDe } from "@compartido/areaTurno";
+import { claveAreaTurno, claveFilaArea, partirClaveFilaArea, sedeDe, sedePrincipalDe, turnoValeEnSede } from "@compartido/areaTurno";
 
 interface MyTeamsProps {
   onNavigate: (view: ViewType) => void;
@@ -76,6 +76,8 @@ export interface TurnoACargo {
   orden: string;
   coordinadorId: string;
   coordinadorNombre: string;
+  /** El turno ya no vale en la sede de la fila (turnos por sede, 03/12/2026): quien está sigue, pero no es destino de un cambio. */
+  yaNoVale?: boolean;
 }
 
 export interface AreaACargo {
@@ -224,6 +226,7 @@ export default function MyTeams({ onNavigate }: MyTeamsProps) {
               orden: claveOrdenTurno(turno),
               coordinadorId: idDe(coord),
               coordinadorNombre: coord && typeof coord === "object" ? `${coord.firstName || ""} ${coord.lastName || ""}`.trim() : "",
+              yaNoVale: !!turno && !turnoValeEnSede(turno, c.sedeId ?? sedePrincipalDe(p.metadata)),
             });
             porArea.set(filaKey, area);
           }

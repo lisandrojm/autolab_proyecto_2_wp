@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faPlus, faLayerGroup, faEdit, faTrash, faTable, faLocationDot, faTriangleExclamation, faXmark } from "@fortawesome/free-solid-svg-icons";
-import { sedeDe } from "@compartido/areaTurno";
+import { sedeDe, sedeDeLaFila, turnoValeEnSede } from "@compartido/areaTurno";
 
 /*
   CONFIGURACIÓN POR ÁREA DEL PROYECTO: qué áreas trabajan, en qué turnos y en qué SEDES (pedido del
@@ -18,8 +18,19 @@ import { sedeDe } from "@compartido/areaTurno";
     · Cada sede agregada es una fila con su `sedeId`.
 
   Se puede quitar la principal y dejar sólo otra sede, o tener las dos. No se repite área + sede.
-  Los turnos son del área: se eligen una vez y valen para todas sus sedes. Era la misma pantalla
-  copiada en tres lugares (detalle del proyecto, Proyectos y Proyectos del cliente); ahora es ésta.
+  Era la misma pantalla copiada en tres lugares (detalle del proyecto, Proyectos y Proyectos del
+  cliente); ahora es ésta.
+
+  TURNOS POR ETIQUETA DE SEDE (03/12/2026, pedido del usuario). Hasta acá los turnos eran del área: se
+  elegían una vez y valían para todas sus sedes. Ahora cada turno del catálogo dice en qué sedes vale
+  (`Shift.sedeIds`, vacío = todas), así que se eligen POR ETIQUETA: la ventana del área tiene una
+  pestaña por sede y cada una ofrece sólo los turnos que valen ahí (`turnoValeEnSede`). El dato no
+  cambió: cada etiqueta ya era una fila de `areasConfig` con sus propios `shiftIds`.
+    · La sede de la etiqueta principal (fila sin `sedeId`) es la principal del proyecto (`sedes[0]`);
+      si el proyecto no tiene sedes no se filtra nada (`sedeDeLaFila`).
+    · Un turno ya elegido que dejó de valer en esa sede (le sacaron la sede en el ABM de Turnos) NO se
+      borra ni se esconde: sigue tildado, marcado «ya no vale en esta sede», y se puede destildar. El
+      ABM de turnos nunca rompe un proyecto por sí solo.
 */
 
 export interface FilaArea {
@@ -33,7 +44,7 @@ interface Props {
   areasConfig: FilaArea[];
   onChange: (next: FilaArea[]) => void;
   areas: Array<{ _id: string; name: string; isSystem?: boolean }>;
-  shifts: Array<{ _id: string; name: string; startTime?: string; endTime?: string; days?: number[] }>;
+  shifts: Array<{ _id: string; name: string; startTime?: string; endTime?: string; days?: number[]; sedeIds?: number[] }>;
   /** Las sedes del proyecto (las elegidas arriba, en «Sede»); la primera es la principal. */
   sedes: Array<{ id: number; nombre: string }>;
 }
@@ -60,9 +71,22 @@ export const nombreDeSede = (catalogo: Array<{ name?: string; data?: any }>, sed
 
 export const ConfiguracionPorArea: React.FC<Props> = ({ areasConfig, onChange, areas, shifts, sedes }) => {
   const [agregando, setAgregando] = useState(false);
-  /** El área cuyos turnos se están eligiendo (los turnos valen para todas sus sedes). */
+  /** El área cuyos turnos se están eligiendo, y en qué etiqueta (fila de `areasConfig`) de esa área. */
   const [configurando, setConfigurando] = useState<string | null>(null);
+  const [filaElegida, setFilaElegida] = useState<number | null>(null);
   const principal = sedes[0] || null;
+  /** La sede contra la que se miran los turnos de una fila: la suya o la principal; null = sin filtro. */
+  const sedeParaTurnos = (fila: FilaArea) => sedeDeLaFila(fila, principal?.id);
+  const turnoPorId = useMemo(() => new Map(shifts.map((t) => [t._id, t])), [shifts]);
+  /** Turnos tildados en la fila que ya no valen en su sede (alguien le sacó la sede al turno). */
+  const turnosQueNoValen = (fila: FilaArea) => fila.shiftIds.filter((id) => {
+    const t = turnoPorId.get(id);
+    return !!t && !turnoValeEnSede(t, sedeParaTurnos(fila));
+  });
+  const abrirTurnos = (areaId: string, indice: number | null = null) => {
+    setConfigurando(areaId);
+    setFilaElegida(indice);
+  };
   const hayVariasSedes = sedes.length > 1;
 
   /** Las áreas en el orden en que aparecen, cada una con sus filas (una por sede). */
@@ -96,8 +120,9 @@ export const ConfiguracionPorArea: React.FC<Props> = ({ areasConfig, onChange, a
   };
 
   const sumarSede = (areaId: string, sedeId: number | null) => {
-    // La sede nueva arranca con los turnos que ya tiene el área.
-    const turnos = areasConfig.find((f) => f.areaId === areaId)?.shiftIds || [];
+    // La sede nueva arranca con los turnos que ya tiene el área, los que valen en esa sede.
+    const sedeNueva = sedeDeLaFila({ sedeId }, principal?.id);
+    const turnos = (areasConfig.find((f) => f.areaId === areaId)?.shiftIds || []).filter((id) => turnoValeEnSede(turnoPorId.get(id), sedeNueva));
     const ultimo = areasConfig.map((f) => f.areaId).lastIndexOf(areaId);
     const next = [...areasConfig];
     next.splice(ultimo + 1, 0, { areaId, shiftIds: [...turnos], ...(sedeId != null ? { sedeId } : { sedeId: null }) });
@@ -111,15 +136,17 @@ export const ConfiguracionPorArea: React.FC<Props> = ({ areasConfig, onChange, a
     // Un área nueva va en la sede principal (la fila sin sede, como siempre).
     onChange([...areasConfig, { areaId, shiftIds: [], sedeId: null }]);
     setAgregando(false);
-    setConfigurando(areaId);
+    abrirTurnos(areaId);
   };
   const areasParaAgregar = areas.filter((a) => !areasConfig.some((f) => f.areaId === a._id));
 
-  /** Prende o apaga un turno en TODAS las sedes del área. */
-  const alternarTurno = (areaId: string, shiftId: string, prender: boolean) =>
-    onChange(areasConfig.map((f) => (f.areaId !== areaId ? f : { ...f, shiftIds: prender ? (f.shiftIds.includes(shiftId) ? f.shiftIds : [...f.shiftIds, shiftId]) : f.shiftIds.filter((id) => id !== shiftId) })));
+  /** Prende o apaga un turno en UNA etiqueta (fila) del área. */
+  const alternarTurno = (indice: number, shiftId: string, prender: boolean) =>
+    onChange(areasConfig.map((f, j) => (j !== indice ? f : { ...f, shiftIds: prender ? (f.shiftIds.includes(shiftId) ? f.shiftIds : [...f.shiftIds, shiftId]) : f.shiftIds.filter((id) => id !== shiftId) })));
 
-  const filasConfigurando = configurando ? areasConfig.filter((f) => f.areaId === configurando) : [];
+  const filasConfigurando = configurando ? areasConfig.map((fila, indice) => ({ fila, indice })).filter(({ fila }) => fila.areaId === configurando) : [];
+  // La pestaña abierta: la elegida si sigue siendo de esta área; si no, la primera.
+  const pestania = filasConfigurando.find(({ indice }) => indice === filaElegida) || filasConfigurando[0] || null;
 
   return (
     <div className="border-t border-gray-200 dark:border-gray-700 pt-6 mt-6">
@@ -159,6 +186,12 @@ export const ConfiguracionPorArea: React.FC<Props> = ({ areasConfig, onChange, a
                       {area.isSystem && <span className="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-orange-500/10 text-orange-500 border border-orange-500/50 uppercase tracking-wider">Sistema</span>}
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                      {!conSedes && filas.some(({ fila }) => turnosQueNoValen(fila).length > 0) && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300" title="Tiene turnos que ya no valen en la sede del proyecto">
+                          <FontAwesomeIcon icon={faTriangleExclamation} className="h-2.5 w-2.5" />
+                          Turno que ya no vale
+                        </span>
+                      )}
                       <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider ${turnos.size > 0 ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400" : "bg-gray-100 text-gray-400 dark:bg-gray-800 dark:text-gray-500"}`}>
                         {turnos.size} {turnos.size === 1 ? "Turno" : "Turnos"}
                       </span>
@@ -167,14 +200,23 @@ export const ConfiguracionPorArea: React.FC<Props> = ({ areasConfig, onChange, a
                         filas.map(({ fila, indice }) => {
                           const sede = sedeDe(fila.sedeId);
                           const fuera = sede != null && !sedes.some((s) => s.id === sede);
+                          const noValen = turnosQueNoValen(fila).length;
                           return (
                             <span
                               key={`${sede ?? "principal"}-${indice}`}
                               className={`inline-flex items-center gap-1 pl-2 pr-1 py-0.5 rounded-full text-[10px] font-semibold border ${fuera ? "border-red-300 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-900/20 dark:text-red-300" : "border-orange-200 bg-orange-50 text-orange-700 dark:border-orange-800 dark:bg-orange-900/20 dark:text-orange-300"}`}
                               title={sede == null ? "La sede principal. También toma a quien esté en una sede sin etiqueta propia en esta área." : fuera ? "Esta sede ya no es del proyecto" : undefined}
                             >
-                              <FontAwesomeIcon icon={fuera ? faTriangleExclamation : faLocationDot} className="h-2.5 w-2.5" />
-                              {etiquetaSede(sede)}
+                              <button type="button" onClick={() => abrirTurnos(areaId, indice)} className="inline-flex items-center gap-1 hover:underline" title={`Turnos de ${area.name} en ${etiquetaSede(sede)}: ${fila.shiftIds.length}`}>
+                                <FontAwesomeIcon icon={fuera ? faTriangleExclamation : faLocationDot} className="h-2.5 w-2.5" />
+                                {etiquetaSede(sede)}
+                                <span className="opacity-70">· {fila.shiftIds.length}</span>
+                                {noValen > 0 && (
+                                  <span className="text-red-600 dark:text-red-400" title={`${noValen} turno(s) ya no valen en esta sede`}>
+                                    <FontAwesomeIcon icon={faTriangleExclamation} className="h-2.5 w-2.5" />
+                                  </span>
+                                )}
+                              </button>
                               {/* La última sede no se quita: para sacar el área está el tacho. */}
                               {filas.length > 1 && (
                                 <button type="button" onClick={() => quitarFila(indice)} className="ml-0.5 rounded-full p-0.5 hover:bg-orange-200 dark:hover:bg-orange-800/60" title={`Quitar ${etiquetaSede(sede)} de ${area.name}`}>
@@ -206,7 +248,7 @@ export const ConfiguracionPorArea: React.FC<Props> = ({ areasConfig, onChange, a
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
-                  <button type="button" onClick={() => setConfigurando(areaId)} className="p-2 text-blue-500 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded-xl transition-all" title="Configurar Turnos">
+                  <button type="button" onClick={() => abrirTurnos(areaId)} className="p-2 text-blue-500 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded-xl transition-all" title="Configurar Turnos">
                     <FontAwesomeIcon icon={faEdit} className="h-4 w-4" />
                   </button>
                   {!area.isSystem && (
@@ -260,7 +302,7 @@ export const ConfiguracionPorArea: React.FC<Props> = ({ areasConfig, onChange, a
         </div>
       )}
 
-      {configurando && filasConfigurando.length > 0 && (
+      {configurando && pestania && (
         <div className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm">
           <div className="bg-white dark:bg-gray-900 w-full max-w-md rounded-3xl shadow-2xl border border-gray-100 dark:border-gray-800 overflow-hidden flex flex-col max-h-[80vh]">
             <div className="p-6 bg-gray-50/50 dark:bg-gray-800/50 border-b border-gray-100 dark:border-gray-800 flex items-center justify-between">
@@ -270,40 +312,76 @@ export const ConfiguracionPorArea: React.FC<Props> = ({ areasConfig, onChange, a
                 </div>
                 <div>
                   <h3 className="text-sm font-bold text-gray-900 dark:text-white uppercase tracking-tight">{areas.find((a) => a._id === configurando)?.name}</h3>
-                  <p className="text-[10px] text-gray-500 uppercase font-medium">{filasConfigurando.length > 1 ? "Turnos del área, para todas sus sedes" : "Habilitar turnos para esta área"}</p>
+                  <p className="text-[10px] text-gray-500 uppercase font-medium">{filasConfigurando.length > 1 ? "Turnos de cada sede del área" : "Habilitar turnos para esta área"}</p>
                 </div>
               </div>
               <button type="button" onClick={() => setConfigurando(null)} className="w-8 h-8 rounded-full hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-400 transition-all flex items-center justify-center">
                 <FontAwesomeIcon icon={faPlus} className="h-4 w-4 rotate-45" />
               </button>
             </div>
+            {/* Una pestaña por etiqueta de sede: cada una tiene sus turnos. */}
+            {(filasConfigurando.length > 1 || sedes.length > 0) && (
+              <div className="px-4 pt-3 flex flex-wrap gap-1.5">
+                {filasConfigurando.map(({ fila, indice }) => {
+                  const activa = indice === pestania.indice;
+                  const noValen = turnosQueNoValen(fila).length;
+                  return (
+                    <button
+                      key={indice}
+                      type="button"
+                      onClick={() => setFilaElegida(indice)}
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-semibold border transition-all ${activa ? "border-orange-400 bg-orange-100 text-orange-800 dark:border-orange-600 dark:bg-orange-900/40 dark:text-orange-200" : "border-gray-200 text-gray-500 hover:border-orange-300 dark:border-gray-700 dark:text-gray-400"}`}
+                    >
+                      <FontAwesomeIcon icon={faLocationDot} className="h-2.5 w-2.5" />
+                      {etiquetaSede(sedeDe(fila.sedeId))}
+                      <span className="opacity-70">· {fila.shiftIds.length}</span>
+                      {noValen > 0 && <FontAwesomeIcon icon={faTriangleExclamation} className="h-2.5 w-2.5 text-red-500" />}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
             <div className="p-4 overflow-y-auto space-y-3">
-              {shifts.map((shift) => {
-                // Elegido si está en alguna de sus sedes; tocarlo lo deja igual en todas.
-                const elegido = filasConfigurando.some((f) => f.shiftIds.includes(shift._id));
-                return (
-                  <div
-                    key={shift._id}
-                    onClick={() => alternarTurno(configurando, shift._id, !elegido)}
-                    className={`p-4 rounded-2xl border cursor-pointer transition-all flex items-center justify-between ${elegido ? "bg-emerald-50/50 border-emerald-500/30 dark:bg-emerald-900/10" : "bg-white dark:bg-gray-800 border-gray-100 dark:border-gray-700 hover:border-gray-200 dark:hover:border-gray-600"}`}
-                  >
-                    <div>
-                      <div className="text-xs font-bold text-gray-900 dark:text-white uppercase tracking-tight">{shift.name}</div>
-                      {(shift.startTime || shift.endTime) && <div className="text-[10px] text-gray-500 font-bold uppercase mt-1 tracking-wider">{shift.startTime} — {shift.endTime} hs</div>}
-                      {shift.days && shift.days.length > 0 && (
-                        <div className="flex gap-0.5 mt-1.5">
-                          {DIAS.map((d, k) => (
-                            <span key={k} className={`text-[8px] font-bold px-1.5 py-0.5 rounded-md ${shift.days!.includes(k) ? (elegido ? "bg-emerald-200 text-emerald-800 dark:bg-emerald-800 dark:text-emerald-200" : "bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300") : "bg-gray-100 text-gray-300 dark:bg-gray-800 dark:text-gray-600"}`}>
-                              {d}
-                            </span>
-                          ))}
-                        </div>
-                      )}
+              {(() => {
+                const { fila, indice } = pestania;
+                const sede = sedeParaTurnos(fila);
+                // Los que valen en esta sede, más los ya tildados que dejaron de valer (para poder sacarlos).
+                const visibles = shifts.filter((t) => turnoValeEnSede(t, sede) || fila.shiftIds.includes(t._id));
+                if (visibles.length === 0) return <p className="text-xs text-gray-500 text-center py-6">Ningún turno vale en esta sede. Se configuran en Admin General → Turnos.</p>;
+                return visibles.map((shift) => {
+                  const elegido = fila.shiftIds.includes(shift._id);
+                  const yaNoVale = !turnoValeEnSede(shift, sede);
+                  return (
+                    <div
+                      key={shift._id}
+                      onClick={() => alternarTurno(indice, shift._id, !elegido)}
+                      className={`p-4 rounded-2xl border cursor-pointer transition-all flex items-center justify-between ${yaNoVale ? "bg-red-50/50 border-red-300 dark:bg-red-900/10 dark:border-red-800" : elegido ? "bg-emerald-50/50 border-emerald-500/30 dark:bg-emerald-900/10" : "bg-white dark:bg-gray-800 border-gray-100 dark:border-gray-700 hover:border-gray-200 dark:hover:border-gray-600"}`}
+                      title={yaNoVale ? "Este turno ya no vale en esta sede (se cambió en Turnos). Destildalo para sacarlo." : undefined}
+                    >
+                      <div>
+                        <div className="text-xs font-bold text-gray-900 dark:text-white uppercase tracking-tight">{shift.name}</div>
+                        {yaNoVale && (
+                          <div className="inline-flex items-center gap-1 mt-1 text-[10px] font-bold text-red-600 dark:text-red-400">
+                            <FontAwesomeIcon icon={faTriangleExclamation} className="h-2.5 w-2.5" />
+                            Ya no vale en esta sede
+                          </div>
+                        )}
+                        {(shift.startTime || shift.endTime) && <div className="text-[10px] text-gray-500 font-bold uppercase mt-1 tracking-wider">{shift.startTime} — {shift.endTime} hs</div>}
+                        {shift.days && shift.days.length > 0 && (
+                          <div className="flex gap-0.5 mt-1.5">
+                            {DIAS.map((d, k) => (
+                              <span key={k} className={`text-[8px] font-bold px-1.5 py-0.5 rounded-md ${shift.days!.includes(k) ? (elegido ? "bg-emerald-200 text-emerald-800 dark:bg-emerald-800 dark:text-emerald-200" : "bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300") : "bg-gray-100 text-gray-300 dark:bg-gray-800 dark:text-gray-600"}`}>
+                                {d}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                      <div className={`w-6 h-6 rounded-full border-2 flex items-center justify-center ${elegido ? (yaNoVale ? "bg-red-500 border-red-500" : "bg-emerald-500 border-emerald-500") : "border-gray-200 dark:border-gray-600"}`}>{elegido && <span className="text-white text-xs">✓</span>}</div>
                     </div>
-                    <div className={`w-6 h-6 rounded-full border-2 flex items-center justify-center ${elegido ? "bg-emerald-500 border-emerald-500" : "border-gray-200 dark:border-gray-600"}`}>{elegido && <span className="text-white text-xs">✓</span>}</div>
-                  </div>
-                );
-              })}
+                  );
+                });
+              })()}
             </div>
             <div className="p-4 border-t border-gray-100 dark:border-gray-800 flex justify-end">
               <button type="button" onClick={() => setConfigurando(null)} className="px-6 py-2.5 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-2xl uppercase tracking-widest">

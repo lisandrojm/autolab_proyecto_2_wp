@@ -5,7 +5,7 @@ import { diferenciasConElEquipo, firmaDeAreas, horarioAlElegirTurno, queActualiz
 import { useParams, useNavigate, useLocation, Link } from 'react-router-dom';
 import axios from '../api/axiosConfig';
 import { projectsAPI, Project, AreaShiftMembersResponse } from '../api/projects';
-import { claveAreaTurno, claveFilaArea, sedeDe, sedeEnArea, sedeParaGuardar, sedePrincipalDe } from '@compartido/areaTurno';
+import { claveAreaTurno, claveFilaArea, sedeDe, sedeDeLaFila, sedeEnArea, sedeParaGuardar, sedePrincipalDe, turnoValeEnSede } from '@compartido/areaTurno';
 import { usersAPI, User, Contract } from '../api/users';
 import { useAuthStore } from '../stores/authStore';
 import { sweetAlert } from '../utils/sweetAlert';
@@ -3489,7 +3489,9 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
         const areaObj = allAreas.find((ar) => String(ar._id) === a.areaId);
         if (areaObj?.isSystem && !isCoordinadorRole) return null;
         const allowedShiftIds = ((areaConfig as any).shiftIds || []).map((s: any) => String(typeof s === 'object' ? s._id : s));
-        const shiftIds = a.shiftIds.filter((s) => allowedShiftIds.includes(s));
+        // Heredar es una asignación NUEVA: sólo turnos que valen en la sede de la fila (03/12/2026, turnos por sede).
+        const sedeDeTurnos = sedeDeLaFila(areaConfig as any, sedePrincipalProyecto);
+        const shiftIds = a.shiftIds.filter((s) => allowedShiftIds.includes(s) && turnoValeEnSede(allShifts.find((sh) => String(sh._id) === s), sedeDeTurnos));
         return shiftIds.length > 0 ? { areaId: a.areaId, shiftIds, sedeId: a.sedeId } : null;
       })
       .filter(Boolean) as { areaId: string; shiftIds: string[]; sedeId: number | null }[];
@@ -5559,12 +5561,18 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                         const isCoordinadorArea = areaObj?.isSystem;
                         const isAreaRestricted = isCoordinadorArea && !isCoordinadorRole;
 
-                        const shiftIdsForArea = (ac.shiftIds || []).map((s: any) => String(typeof s === 'object' ? s._id : s));
-                        const shiftsForArea = allShifts.filter((s) => shiftIdsForArea.includes(String(s._id))).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
-
                         // Current assignment for this area
                         const currentAssignment = wizardData.areaShiftAssignments.find((a) => !a.pendienteSede && a.areaId === aId && sedeDe(a.sedeId) === sedeFila);
                         const selectedShiftIds = currentAssignment?.shiftIds || [];
+
+                        /*
+                          TURNOS POR SEDE (03/12/2026): de los turnos de la fila, sólo los que valen en su sede (la de la
+                          fila, o la principal si es la fila sin sede; sin sedes en el proyecto no se filtra). Uno ya
+                          elegido que dejó de valer se sigue mostrando, marcado, para poder sacarlo: no se pierde en silencio.
+                        */
+                        const sedeDeTurnos = sedeDeLaFila(ac, sedePrincipalProyecto);
+                        const shiftIdsForArea = (ac.shiftIds || []).map((s: any) => String(typeof s === 'object' ? s._id : s));
+                        const shiftsForArea = allShifts.filter((s) => shiftIdsForArea.includes(String(s._id)) && (turnoValeEnSede(s, sedeDeTurnos) || selectedShiftIds.includes(String(s._id)))).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
                         const isAreaActive = selectedShiftIds.length > 0;
                         const estaAbierta = areaAbierta === filaKey;
                         // Qué turno quedó elegido, para leerlo con el área cerrada.
@@ -5609,6 +5617,7 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                                 <div className={`grid grid-cols-1 gap-2 px-4 pb-3 sm:grid-cols-2 lg:grid-cols-3 ${isAreaRestricted ? 'pointer-events-none grayscale-[0.5]' : ''}`}>
                                   {shiftsForArea.map((shift) => {
                                     const isSelected = selectedShiftIds.includes(String(shift._id));
+                                    const yaNoVale = !turnoValeEnSede(shift, sedeDeTurnos);
                                     const horario = shift.startTime && shift.endTime ? `${shift.startTime} a ${shift.endTime}` : '';
                                     const dias = textoDeDias(shift.days);
 
@@ -5646,12 +5655,13 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                                                 }) || {}),
                                           }));
                                         }}
-                                        className={`flex items-center gap-2 rounded-lg border px-2.5 py-2 text-left transition-all ${isSelected ? 'border-blue-500 bg-blue-50 text-blue-700 dark:border-blue-600 dark:bg-blue-900/20 dark:text-blue-300' : 'border-gray-200 bg-white text-gray-600 hover:border-blue-300 dark:border-gray-700 dark:bg-gray-800/50 dark:text-gray-300 dark:hover:border-blue-600'}`}
-                                        title={isSelected ? `${shift.name} (tocá para quitarlo)` : shift.name}
+                                        className={`flex items-center gap-2 rounded-lg border px-2.5 py-2 text-left transition-all ${yaNoVale ? 'border-red-400 bg-red-50 text-red-700 dark:border-red-700 dark:bg-red-900/20 dark:text-red-300' : isSelected ? 'border-blue-500 bg-blue-50 text-blue-700 dark:border-blue-600 dark:bg-blue-900/20 dark:text-blue-300' : 'border-gray-200 bg-white text-gray-600 hover:border-blue-300 dark:border-gray-700 dark:bg-gray-800/50 dark:text-gray-300 dark:hover:border-blue-600'}`}
+                                        title={yaNoVale ? `${shift.name}: ya no vale en esta sede (se cambió en Turnos). Tocá para quitarlo.` : isSelected ? `${shift.name} (tocá para quitarlo)` : shift.name}
                                       >
                                         <span className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${isSelected ? 'border-blue-600' : 'border-gray-300 dark:border-gray-600'}`}>{isSelected && <span className="h-2 w-2 rounded-full bg-blue-600" />}</span>
                                         <span className="min-w-0">
                                           <span className="block truncate text-sm font-medium">{shift.name}</span>
+                                          {yaNoVale && <span className="block text-[10px] font-bold text-red-600 dark:text-red-400">Ya no vale en esta sede</span>}
                                           {/* Horario y días en que corre: con eso se elige el turno, no sólo con el nombre. */}
                                           {(horario || dias) && <span className="block text-[10px] text-gray-400">{[horario, dias].filter(Boolean).join(' · ')}</span>}
                                         </span>
