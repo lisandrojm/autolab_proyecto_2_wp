@@ -1,6 +1,6 @@
 import React from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faDownload, faEdit, faTrash, faArrowUpRightFromSquare, faCircleInfo, faFilePdf, faFileSignature, faUpload, faSpinner, faChevronDown } from "@fortawesome/free-solid-svg-icons";
+import { faDownload, faEdit, faTrash, faArrowUpRightFromSquare, faCircleInfo, faFilePdf, faFileSignature, faUpload, faSpinner, faChevronDown, faFileCode } from "@fortawesome/free-solid-svg-icons";
 import { InfoModal } from "../ui/InfoModal";
 import { Contract } from "../../api/users";
 import { ContratoFrameItem } from "../../api/contratosFrame";
@@ -208,6 +208,11 @@ export interface ContractCardProps {
   onDownloadRelease: (release: Release, empresaId?: string) => void;
   /** Sube (o reemplaza) el PDF de "Alta ARCA"/"Alta Servicios" de este contrato. */
   onUploadAltaDocumento?: (file: File) => Promise<void>;
+  /**
+   * Abre el JSON del Padrón de ARCA con la constancia de CUIT de este contrato (03/12/2026). Sólo se muestra el
+   * bloque si el tipo de contrato pide validar el CUIT (trámite Constancia de CUIT y «Valida el CUIT» prendido).
+   */
+  onVerConstanciaCuit?: () => Promise<void>;
 }
 
 /**
@@ -230,6 +235,7 @@ export const ContractCard: React.FC<ContractCardProps> = ({
   onDownloadContract,
   onDownloadRelease,
   onUploadAltaDocumento,
+  onVerConstanciaCuit,
 }) => {
   const [showInexistenteInfo, setShowInexistenteInfo] = React.useState(false);
   /** Solo aplica si la tarjeta es `colapsable`; si no lo es, está siempre desplegada. */
@@ -256,6 +262,22 @@ export const ContractCard: React.FC<ContractCardProps> = ({
   const categoriaAltaDocumento = categoriaAltaDocumentoDe(estadoImpositivo);
   const tituloAltaDocumento = estadoImpositivo?.data?.etiquetaSecundaria?.trim() || (categoriaAltaDocumento === "afip" ? "Alta ARCA" : "Documento de Servicios");
   const tipoContrato = contract.nombre_contrato || template?.data?.nombre || template?.name || "Contrato";
+  /*
+    LA CONSTANCIA DE CUIT (03/12/2026, pedido del usuario: «un link al json de la persona con la constancia de cuit
+    de afip, siempre y cuando se le requiera al tipo de contrato»). Se requiere cuando el trámite del tipo es la
+    Constancia de CUIT y el tipo no tiene apagado «Valida el CUIT» (ver `quedaContratadoAlCrearse` en el server).
+  */
+  const pideConstanciaCuit = estadoImpositivo?.data?.tipoImpositivo === "constancia_cuit" && (typeof template?.contratoId === "object" ? (template.contratoId?.data as any)?.validaCuit !== false : true);
+  const [abriendoConstancia, setAbriendoConstancia] = React.useState(false);
+  const verConstanciaCuit = async () => {
+    if (!onVerConstanciaCuit) return;
+    setAbriendoConstancia(true);
+    try {
+      await onVerConstanciaCuit();
+    } finally {
+      setAbriendoConstancia(false);
+    }
+  };
   // Sin Contrato vinculado (aún no populado) se asume que sí se envía, para no ocultar la descarga de golpe.
   const contratoRequiereFirma = typeof template?.contratoId === "object" ? template.contratoId?.data?.requiereFirma !== false : true;
   // «Se envía a firmar el release» del Tipo de Contrato: el release se descarga para firma sólo si lo piden su tipo de release Y este.
@@ -448,6 +470,34 @@ export const ContractCard: React.FC<ContractCardProps> = ({
                       </button>
                       <input ref={altaDocumentoInputRef} type="file" accept="application/pdf" className="hidden" onChange={handleAltaDocumentoSelected} />
                     </>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {pideConstanciaCuit && (
+              <div className={`mt-3 pt-3 border-t ${dividerClass}`}>
+                <p className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">Constancia de CUIT</p>
+                <div className="flex items-center justify-between gap-2 rounded-md border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 px-2.5 py-1.5">
+                  {(contract as any).constanciaAfipDropboxSubidaAt ? (
+                    <button
+                      type="button"
+                      onClick={verConstanciaCuit}
+                      disabled={abriendoConstancia || !onVerConstanciaCuit}
+                      title="Abrir en Dropbox el JSON del Padrón de ARCA que confirma el CUIT"
+                      className="text-sm text-gray-700 dark:text-gray-200 flex items-center gap-1.5 min-w-0 hover:underline disabled:opacity-50 disabled:cursor-wait"
+                    >
+                      <FontAwesomeIcon icon={abriendoConstancia ? faSpinner : faFileCode} spin={abriendoConstancia} className="h-4 w-4 text-violet-600 shrink-0" />
+                      <span className="truncate">JSON del Padrón</span>
+                      <span className="text-xs text-gray-400 whitespace-nowrap">{new Date((contract as any).constanciaAfipDropboxSubidaAt).toLocaleDateString("es-AR")}</span>
+                    </button>
+                  ) : (
+                    <span className="text-sm text-gray-400 dark:text-gray-500 flex items-center gap-1.5 min-w-0">
+                      <FontAwesomeIcon icon={faFileCode} className="h-4 w-4 shrink-0" />
+                      <span className="truncate">
+                        {(contract as any).constanciaAfipEstado ? `Sin constancia: ARCA dijo «${(contract as any).constanciaAfipEstado}»` : "CUIT sin validar todavía"}
+                      </span>
+                    </span>
                   )}
                 </div>
               </div>

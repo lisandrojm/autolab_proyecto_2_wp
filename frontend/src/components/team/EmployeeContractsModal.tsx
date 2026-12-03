@@ -7,6 +7,7 @@ import { User, Contract, usersAPI } from "../../api/users";
 import { contratoFrameAPI, ContratoFrameItem } from "../../api/contratosFrame";
 import { releasesAPI, Release } from "../../api/release";
 import { sweetAlert } from "../../utils/sweetAlert";
+import { afipAPI } from "../../api/afip";
 import { getContratoActivo, ordenarContratosDesc } from "../../utils/contratoVigencia";
 import { ContractCard, EmpresaOption, findTemplate, templateHasContent } from "./ContractCard";
 
@@ -225,6 +226,19 @@ export const EmployeeContractsModal: React.FC<EmployeeContractsModalProps> = ({ 
                 deleteTitle="Sacar a la persona del proyecto (para anular un contrato: «Todos los contratos»)"
                 onDownloadContract={(empresaId) => handleDownloadContract(contract, empresaId)}
                 onDownloadRelease={(release, empresaId) => handleDownloadRelease(release, contract, empresaId)}
+                // El link de Dropbox vence a las pocas horas: se pide al tocar.
+                onVerConstanciaCuit={
+                  user
+                    ? async () => {
+                        try {
+                          const url = await afipAPI.constanciaLink({ projectId, userId: user._id, contractIndex: indiceEnBD(contract) });
+                          window.open(url, "_blank", "noopener,noreferrer");
+                        } catch (e: any) {
+                          sweetAlert.error("Error", e?.response?.data?.error || "No se pudo abrir el JSON en Dropbox.");
+                        }
+                      }
+                    : undefined
+                }
                 /* Se guarda el parche acá también: el modal ya no lee el array del usuario, así que el
                    documento recién subido no volvería solo. */
                 onUploadAltaDocumento={
