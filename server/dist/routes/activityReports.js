@@ -15,6 +15,8 @@ import { Project } from "../models/Project.js";
 import { User } from "../models/User.js";
 import { Area } from "../models/Area.js";
 import { Shift } from "../models/Shift.js";
+import { sedeDeLaFila, sedePrincipalDe } from "../compartido/areaTurno.js";
+import { conHorarioDelProyecto } from "../compartido/horarioTurno.js";
 import { Holiday } from "../models/Holiday.js";
 import { armarConsolidado } from "../services/consolidadoNovedades.js";
 import { xlsxDesdeHojas } from "../utils/xlsxDesdeHojas.js";
@@ -514,7 +516,7 @@ router.get("/asistencias-del-periodo", async (req, res) => {
             .select(
         // El área y el turno son DEL PARTE, no de la ficha: es dónde y en qué turno se trabajó ese
         // día. El mismo criterio que usa el filtro «Área / Turno» (ver `filtrosDeNovedades`).
-        "date projectId areaId shiftId userId " +
+        "date projectId areaId shiftId sedeId userId " +
             // Los dos textos libres que el reporte exporta, que son cosas distintas: `comments` es UNO
             // por novedad (el del supervisor, el que cuenta la columna «Comentarios» del listado) y
             // `attendance.notes` es la observación de ESA persona ese día, que carga el móvil.
@@ -532,7 +534,7 @@ router.get("/asistencias-del-periodo", async (req, res) => {
         // Quién cargó cada parte (el coordinador de esa área y turno), sólo el nombre.
         const idsCoordinadores = [...new Set(partes.map((p) => String(p.userId || "")).filter(Boolean))];
         const [proyectos, areas, turnos, coordinadores] = await Promise.all([
-            Project.find({ _id: { $in: ids }, tenantId: req.tenantObjectId }).select("name coordinatorAssignments").lean(),
+            Project.find({ _id: { $in: ids }, tenantId: req.tenantObjectId }).select("name coordinatorAssignments areasConfig metadata.sedeIds metadata.sedeId metadata.horariosPorSede").lean(),
             Area.find({ tenantId: req.tenantObjectId }).select("name").lean(),
             Shift.find({ tenantId: req.tenantObjectId }).select("name startTime endTime").lean(),
             User.find({ _id: { $in: idsCoordinadores }, tenantId: req.tenantObjectId }).select("firstName lastName email").lean(),
@@ -551,31 +553,54 @@ router.get("/asistencias-del-periodo", async (req, res) => {
           del proyecto y, si ahí no está, entre todos. Sólo vale una coincidencia única; si no hay (un
           11:00–17:00), viaja el horario solo y el reporte lo muestra así.
         */
+        /*
+          HORARIOS POR PROYECTO Y SEDE (04/12/2026): el horario de un turno es el que fija el proyecto en esa
+          sede (`horarioDelTurno`), no el del catálogo. Los candidatos se comparan con ESE horario: si no,
+          un parte de 08:00–16:00 en Huidobro no encuentra «Mañana» (06:00–12:00 en el catálogo). La sede
+          es la del parte, o la de la asignación del coordinador; sin ninguna, la principal del proyecto.
+        */
+        const proyectoPorId = new Map(proyectos.map((p) => [String(p._id), p]));
         const turnosDelCoordinador = new Map();
+        const turnosDelProyecto = new Map();
+        const sumar = (m, clave, t) => {
+            const lista = m.get(clave) || [];
+            if (!lista.some((x) => String(x._id) === String(t._id) && x.startTime === t.startTime && x.endTime === t.endTime))
+                lista.push(t);
+            m.set(clave, lista);
+        };
         for (const pr of proyectos) {
+            const principal = sedePrincipalDe(pr.metadata);
             for (const ca of pr.coordinatorAssignments || []) {
                 const t = turnoPorId.get(String(ca.shiftId || ""));
                 if (!t)
                     continue;
-                const clave = `${String(pr._id)}|${String(ca.userId || "")}|${String(ca.areaId || "")}`;
-                const lista = turnosDelCoordinador.get(clave) || [];
-                if (!lista.includes(t))
-                    lista.push(t);
-                turnosDelCoordinador.set(clave, lista);
+                sumar(turnosDelCoordinador, `${String(pr._id)}|${String(ca.userId || "")}|${String(ca.areaId || "")}`, conHorarioDelProyecto(t, pr, sedeDeLaFila(ca, principal)));
+            }
+            for (const fila of pr.areasConfig || []) {
+                for (const s of fila.shiftIds || []) {
+                    const t = turnoPorId.get(String(s || ""));
+                    if (t)
+                        sumar(turnosDelProyecto, String(pr._id), conHorarioDelProyecto(t, pr, sedeDeLaFila(fila, principal)));
+                }
             }
         }
+        // Un mismo turno puede aparecer con su horario en dos sedes: cuenta como uno si coincide en uno solo.
         const unicoPorHorario = (candidatos, entrada, salida) => {
             const coinciden = candidatos.filter((t) => t.startTime === entrada && t.endTime === salida);
-            return coinciden.length === 1 ? coinciden[0] : null;
+            return new Set(coinciden.map((t) => String(t._id))).size === 1 ? coinciden[0] : null;
         };
         const turnoPorHorario = (parte, a) => {
             if (parte.shiftId || !a.scheduleInTime || !a.scheduleOutTime)
                 return null;
             const delCoordinador = turnosDelCoordinador.get(`${String(parte.projectId || "")}|${String(parte.userId || "")}|${String(parte.areaId || "")}`) || [];
-            return unicoPorHorario(delCoordinador, a.scheduleInTime, a.scheduleOutTime) || unicoPorHorario(turnos, a.scheduleInTime, a.scheduleOutTime);
+            return (unicoPorHorario(delCoordinador, a.scheduleInTime, a.scheduleOutTime) ||
+                unicoPorHorario(turnosDelProyecto.get(String(parte.projectId || "")) || [], a.scheduleInTime, a.scheduleOutTime) ||
+                unicoPorHorario(turnos, a.scheduleInTime, a.scheduleOutTime));
         };
+        /** El turno del parte (o de la fila) con el horario de su proyecto y sede. */
+        const resuelto = (parte, t) => (t ? conHorarioDelProyecto(t, proyectoPorId.get(String(parte.projectId || "")), parte.sedeId) : t);
         res.json(partes.map((p) => {
-            const turno = turnoPorId.get(String(p.shiftId || ""));
+            const turno = resuelto(p, turnoPorId.get(String(p.shiftId || "")));
             return {
                 date: p.date,
                 projectIdRaw: String(p.projectId || ""),
@@ -607,7 +632,7 @@ router.get("/asistencias-del-periodo", async (req, res) => {
                         if (p.shiftId)
                             return {};
                         // La fila que dice su turno (quien va dos veces en el parte) no necesita deducirlo del horario.
-                        const t = (a.shiftId && turnoPorId.get(String(a.shiftId))) || turnoPorHorario(p, a);
+                        const t = (a.shiftId && resuelto(p, turnoPorId.get(String(a.shiftId)))) || turnoPorHorario(p, a);
                         if (t)
                             return { turnoPorHorario: { name: t.name, startTime: t.startTime || "", endTime: t.endTime || "" } };
                         return a.scheduleInTime && a.scheduleOutTime ? { horario: `${a.scheduleInTime} - ${a.scheduleOutTime}` } : {};

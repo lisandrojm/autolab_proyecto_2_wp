@@ -1,3 +1,4 @@
+import { horarioDelTurno } from "../../compartido/horarioTurno.js";
 import { Types } from "mongoose";
 import { User } from "../../models/User.js";
 import { Project } from "../../models/Project.js";
@@ -47,7 +48,7 @@ export async function armarReemplazoMensual(tenantObjectId, plan, pedido) {
         User.findOne({ _id: pedido.userId, tenantId: tenantObjectId }).select("firstName lastName email metadata.fullName metadata.activo metadata.isSolicitud metadata.id projectIds").lean(),
         Contrato.findById(pedido.contratoId).select("name data").lean(),
         Shift.findById(pedido.shiftId).select("name days startTime endTime").lean(),
-        Project.findOne({ _id: plan.projectId, tenantId: tenantObjectId }).select("name metadata.sedeId metadata.sedeIds areasConfig").lean(),
+        Project.findOne({ _id: plan.projectId, tenantId: tenantObjectId }).select("name metadata.sedeId metadata.sedeIds metadata.horariosPorSede areasConfig").lean(),
         RequestConfig.find({ tenantId: tenantObjectId, isActive: true }).select("name").lean(),
         User.findById(cubreA[0].userId).select("metadata.id").lean(),
     ]);
@@ -68,9 +69,10 @@ export async function armarReemplazoMensual(tenantObjectId, plan, pedido) {
     const data = contrato.data || {};
     if (data.esTiempoIndeterminado)
         avisos.push("El tipo de contrato elegido es de tiempo indeterminado: el reemplazo se pide igual por el mes, con fecha de baja.");
-    // Horario: el del turno; si el turno no lo tiene, el del contrato del primero que se va.
-    const inTime = String(shift?.startTime || primero?.horaInicio || "");
-    const outTime = String(shift?.endTime || primero?.horaFin || "");
+    // Horario: el del turno EN ESTE PROYECTO Y SEDE (04/12/2026, `horarioDelTurno`); si no lo tiene, el del contrato del primero que se va.
+    const horarioTurno = shift ? horarioDelTurno(project, sedeDelGrupo, shift) : null;
+    const inTime = String(horarioTurno?.startTime || primero?.horaInicio || "");
+    const outTime = String(horarioTurno?.endTime || primero?.horaFin || "");
     if (!inTime || !outTime)
         avisos.push("El turno no tiene horario cargado: la solicitud sale sin horario (completalo al aprobar).");
     // La semana: la del tipo de contrato («6x6» → 6 días) sobre los días del turno; sin dato, lunes a viernes.

@@ -1,3 +1,4 @@
+import { horarioDelTurno } from "../../compartido/horarioTurno.js";
 import { Types } from "mongoose";
 import UserProject from "../../models/UserProject.js";
 import { Project } from "../../models/Project.js";
@@ -82,6 +83,7 @@ export async function equipoDeLasPersonas(tid, userIds, hoy = hoyArgentina()) {
                 areasConfig: 1,
                 "metadata.sedeIds": 1,
                 "metadata.sedeId": 1,
+                "metadata.horariosPorSede": 1,
                 "metadata.responsableId": 1,
                 teamConfig: { $filter: { input: { $ifNull: ["$teamConfig", []] }, as: "f", cond: { $in: ["$$f.userId", ids] } } },
             },
@@ -126,7 +128,12 @@ export async function equipoDeLasPersonas(tid, userIds, hoy = hoyArgentina()) {
         idsSedes.length ? Info.find({ type: "sede", "data.id": { $in: idsSedes } }).select("name data.id data.nombre").lean() : [],
     ]);
     const nombreArea = new Map(areas.map((a) => [String(a._id), String(a.name || "")]));
-    const turnoPorId = new Map(turnos.map((t) => [String(t._id), { nombre: etiquetaDeTurno(String(t.name || "")), horario: t.startTime && t.endTime ? `${t.startTime} - ${t.endTime}` : "" }]));
+    const turnoPorId = new Map(turnos.map((t) => [String(t._id), t]));
+    // El horario del turno es el de ESE proyecto en la sede de la fila (04/12/2026), no el del catálogo.
+    const turnoEn = (p, sede, t) => {
+        const h = horarioDelTurno(p, sede ?? null, t);
+        return { nombre: etiquetaDeTurno(String(t.name || "")), horario: h.startTime && h.endTime ? `${h.startTime} - ${h.endTime}${h.origen === "proyecto" ? " · de este proyecto" : ""}` : "" };
+    };
     // El nombre de la sede como en el equipo del proyecto (el de la lista de sedes).
     const nombreSede = new Map(sedes.map((x) => [Number(x.data?.id), String(x.name || x.data?.nombre || "")]));
     for (const { yo, p, asignaciones } of filas) {
@@ -142,8 +149,8 @@ export async function equipoDeLasPersonas(tid, userIds, hoy = hoyArgentina()) {
                 const shiftId = t == null ? "" : idDe(t);
                 const clave = shiftId && sede !== undefined ? claveAreaTurno({ areaId, shiftId, sedeId: sede }) : null;
                 const sups = clave ? [...new Set((p.coordinatorAssignments || []).filter((x) => x?.userId && claveAreaTurno(x) === clave).map((x) => nombreDeUsuario.get(idDe(x.userId)) || "").filter(Boolean))] : [];
-                const turno = shiftId ? turnoPorId.get(shiftId) : undefined;
                 const aNombrar = sedeANombrar(p, a);
+                const turno = shiftId && turnoPorId.get(shiftId) ? turnoEn(p, aNombrar, turnoPorId.get(shiftId)) : undefined;
                 const nombreDeSede = aNombrar ? nombreSede.get(aNombrar) || `Sede ${aNombrar}` : "";
                 lista.push({ proyecto: String(p.name || ""), area: nombreArea.get(areaId) || "", sede: nombreDeSede, ...(sede === undefined ? { faltaSede: true } : {}), turno: turno?.nombre || "", horario: turno?.horario || "", supervisores: sups.sort((x, y) => x.localeCompare(y, "es")), coordinador });
             }
