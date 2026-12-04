@@ -13,17 +13,24 @@ const T = { _id: "T", name: "Tarde", startTime: "12:00", endTime: "18:00", days:
 const N = { _id: "N", name: "Noche", startTime: "18:00", endTime: "00:00", days: TODOS };
 
 describe("ventana y cortes", () => {
-  it("14 h en 3 iguales: 08–12:40, 12:40–17:20, 17:20–22", () => {
+  it("14 h en 3, en horas en punto: 08–13, 13–17, 17–22", () => {
     assert.deepEqual(v, { inicio: 480, largo: 840 });
-    const c = cortesIguales(v.largo, 3, 0);
+    const c = cortesIguales(v.largo, 3, 0, v.inicio);
     assert.deepEqual(tramosDeCortes(v, c, 0), [
-      { desde: "08:00", hasta: "12:40" },
-      { desde: "12:40", hasta: "17:20" },
-      { desde: "17:20", hasta: "22:00" },
+      { desde: "08:00", hasta: "13:00" },
+      { desde: "13:00", hasta: "17:00" },
+      { desde: "17:00", hasta: "22:00" },
+    ]);
+  });
+  it("apertura en media hora: los cortes caen en la hora del reloj", () => {
+    const w = ventanaDeSede({ tipo: "rango", desde: "08:30", hasta: "20:30" })!;
+    assert.deepEqual(tramosDeCortes(w, cortesIguales(w.largo, 2, 0, w.inicio), 0), [
+      { desde: "08:30", hasta: "15:00" },
+      { desde: "15:00", hasta: "20:30" },
     ]);
   });
   it("con pisada de 2 h en 2: 08–16 y 14–22", () => {
-    assert.deepEqual(tramosDeCortes(v, cortesIguales(v.largo, 2, 120), 120), [
+    assert.deepEqual(tramosDeCortes(v, cortesIguales(v.largo, 2, 120, v.inicio), 120), [
       { desde: "08:00", hasta: "16:00" },
       { desde: "14:00", hasta: "22:00" },
     ]);
@@ -35,11 +42,12 @@ describe("ventana y cortes", () => {
   it("pisada que no deja avanzar: []", () => {
     assert.deepEqual(cortesIguales(120, 4, 120), []);
   });
-  it("mover un borde redondea a 5 min y respeta el mínimo", () => {
-    const c = cortesIguales(v.largo, 3, 0);
-    assert.deepEqual(moverCorte(c, 1, 302, v.largo), [0, 300, 560]);
-    assert.deepEqual(moverCorte(c, 1, 5, v.largo), [0, 30, 560]);
-    assert.deepEqual(moverCorte(c, 2, 9999, v.largo), [0, 280, 810]);
+  it("mover un borde redondea a la hora y respeta el mínimo de 1 h", () => {
+    const c = cortesIguales(v.largo, 3, 0, v.inicio);
+    assert.deepEqual(c, [0, 300, 540]);
+    assert.deepEqual(moverCorte(c, 1, 262, v.largo, v.inicio), [0, 240, 540]);
+    assert.deepEqual(moverCorte(c, 1, 5, v.largo, v.inicio), [0, 60, 540]);
+    assert.deepEqual(moverCorte(c, 2, 9999, v.largo, v.inicio), [0, 300, 780]);
     assert.deepEqual(moverCorte(c, 0, 100, v.largo), c, "el primero no se mueve");
   });
 });
@@ -73,6 +81,10 @@ describe("grupos de días", () => {
     const g = estadoInicial(v, TODOS, [M, T], { metadata: { sedeIds: [3] } }, 3, []);
     assert.deepEqual(g.map((x) => [x.dias, x.shiftIds, x.cortes]), [[TODOS, ["M", "T"], [0, 240]]]);
   });
+  it("estado inicial con horarios no redondos: la pisada queda en horas enteras", () => {
+    const p = { metadata: { sedeIds: [3], horariosPorSede: [{ sedeId: 3, shiftId: "M", startTime: "08:00", endTime: "14:00" }, { sedeId: 3, shiftId: "T", startTime: "12:25", endTime: "22:00" }] } };
+    assert.equal(estadoInicial(v, TODOS, [M, T], p, 3, [])[0].pisada, 120);
+  });
   it("un día está en un solo grupo; copiar a sábado crea un grupo nuevo", () => {
     const base = estadoInicial(v, TODOS, [], { metadata: {} }, 3, ["M", "T", "N"]);
     const lv = asignarDias(base, 0, [1, 2, 3, 4, 5]);
@@ -94,16 +106,16 @@ describe("grupos de días", () => {
 describe("resultado del reparto", () => {
   it("Lu–Vi en 3 y Sá en 1: filas con días; la Tarde y la Noche sólo Lu–Vi", () => {
     const grupos = [
-      { dias: [1, 2, 3, 4, 5], shiftIds: ["M", "T", "N"], cortes: cortesIguales(v.largo, 3, 0), pisada: 0, modo: "iguales" as const },
+      { dias: [1, 2, 3, 4, 5], shiftIds: ["M", "T", "N"], cortes: cortesIguales(v.largo, 3, 0, v.inicio), pisada: 0, modo: "iguales" as const },
       { dias: [6], shiftIds: ["M"], cortes: [0], pisada: 0, modo: "iguales" as const },
     ];
     const r = resultadoDelReparto(v, grupos, [M, T, N], 3);
     assert.deepEqual(r.shiftIds, ["M", "T", "N"]);
     assert.deepEqual(r.filasPorTurno.get("M"), [
-      { startTime: "08:00", endTime: "12:40", dias: [1, 2, 3, 4, 5] },
+      { startTime: "08:00", endTime: "13:00", dias: [1, 2, 3, 4, 5] },
       { startTime: "08:00", endTime: "22:00", dias: [6] },
     ]);
-    assert.deepEqual(r.filasPorTurno.get("T"), [{ startTime: "12:40", endTime: "17:20", dias: [1, 2, 3, 4, 5] }]);
+    assert.deepEqual(r.filasPorTurno.get("T"), [{ startTime: "13:00", endTime: "17:00", dias: [1, 2, 3, 4, 5] }]);
   });
   it("todos los días con un mismo horario: fila sin días", () => {
     const r = resultadoDelReparto(v, [{ dias: TODOS, shiftIds: ["M", "T"], cortes: cortesIguales(v.largo, 2, 120), pisada: 120, modo: "iguales" }], [M, T], 3);

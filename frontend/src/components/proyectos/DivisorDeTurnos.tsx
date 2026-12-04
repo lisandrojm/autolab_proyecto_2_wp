@@ -21,7 +21,7 @@ import {
 
 /*
   DIVISOR DE TURNOS (04/12/2026): reemplaza al sugeridor. Parte la ventana de la sede en 1 a 4 turnos,
-  iguales o a medida (arrastrando los bordes), con un reparto por grupo de días (Lu–Vi en 3, Sá en 1).
+  en partes parejas (tocando el número) o a mano (arrastrando los bordes), siempre en horas en punto, con un reparto por grupo de días (Lu–Vi en 3, Sá en 1).
   Doble clic en un tramo para elegir qué turno del catálogo es. La lógica está en @compartido/divisorTurnos.
 */
 
@@ -45,7 +45,9 @@ interface Props {
 
 const DIAS = ["Do", "Lu", "Ma", "Mi", "Ju", "Vi", "Sá"];
 const ORDEN_DIAS = [0, 1, 2, 3, 4, 5, 6];
-const PISADAS = [0, 30, 60, 120, 180];
+const PISADAS = [0, 60, 120, 180];
+/** «08:00» → «08», «08:30» se deja: en el divisor todo cae en horas en punto. */
+const corta = (h: string) => (h.endsWith(":00") ? h.slice(0, 2) : h);
 const COLORES = ["bg-sky-500/80", "bg-amber-500/80", "bg-indigo-500/80", "bg-emerald-500/80"];
 
 export const DivisorDeTurnos: React.FC<Props> = ({ sede, turnos, tildados, proyecto, genericos, tieneAlgo, onAplicar, onCerrar }) => {
@@ -73,9 +75,9 @@ export const DivisorDeTurnos: React.FC<Props> = ({ sede, turnos, tildados, proye
     return out;
   };
 
-  const elegirCantidad = (n: number) => cambiarGrupo({ shiftIds: completar(g.shiftIds, n), cortes: cortesIguales(v.largo, n, g.pisada), modo: "iguales" });
-  const elegirModo = (modo: "iguales" | "medida") => cambiarGrupo(modo === "iguales" ? { modo, cortes: cortesIguales(v.largo, g.shiftIds.length, g.pisada) } : { modo });
-  const elegirPisada = (pisada: number) => cambiarGrupo(g.modo === "iguales" ? { pisada, cortes: cortesIguales(v.largo, g.shiftIds.length, pisada) } : { pisada });
+  // Tocar el número reparte parejo (en horas en punto); arrastrar un borde lo ajusta a mano.
+  const elegirCantidad = (n: number) => cambiarGrupo({ shiftIds: completar(g.shiftIds, n), cortes: cortesIguales(v.largo, n, g.pisada, v.inicio), modo: "iguales" });
+  const elegirPisada = (pisada: number) => cambiarGrupo(g.modo === "iguales" ? { pisada, cortes: cortesIguales(v.largo, g.shiftIds.length, pisada, v.inicio) } : { pisada });
 
   const ponerDias = (dias: number[]) => {
     if (!dias.length) return;
@@ -98,7 +100,7 @@ export const DivisorDeTurnos: React.FC<Props> = ({ sede, turnos, tildados, proye
     const mover = (ev: PointerEvent) => {
       const r = el.getBoundingClientRect();
       const minuto = ((ev.clientX - r.left) / r.width) * v.largo;
-      setGrupos((gs) => gs.map((x, j) => (j === activo ? { ...x, cortes: moverCorte(x.cortes, i, minuto, v.largo), modo: "medida" } : x)));
+      setGrupos((gs) => gs.map((x, j) => (j === activo ? { ...x, cortes: moverCorte(x.cortes, i, minuto, v.largo, v.inicio), modo: "medida" } : x)));
     };
     const soltar = () => {
       window.removeEventListener("pointermove", mover);
@@ -148,33 +150,28 @@ export const DivisorDeTurnos: React.FC<Props> = ({ sede, turnos, tildados, proye
             <span className="text-gray-400 font-semibold">({textoDuracion(aHora(v.inicio), aHora(v.inicio + v.largo)) || "24 h"})</span>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
-            <span className="text-[10px] uppercase tracking-widest text-gray-400 w-16">Dividir en</span>
-            <div className="flex gap-1">
-              {[1, 2, 3, 4].map((n) => (
-                <button key={n} type="button" onClick={() => elegirCantidad(n)} className={boton(g.shiftIds.length === n)} aria-label={`${n} turnos`}>
-                  {n}
-                </button>
-              ))}
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+            <div className="flex items-center gap-2">
+              <span className="text-[10px] uppercase tracking-widest text-gray-400">Turnos</span>
+              <div className="flex gap-1">
+                {[1, 2, 3, 4].map((n) => (
+                  <button key={n} type="button" onClick={() => elegirCantidad(n)} className={boton(g.shiftIds.length === n)} aria-label={`${n} turnos`} title="Reparte la ventana en partes parejas">
+                    {n}
+                  </button>
+                ))}
+              </div>
             </div>
-            <span className="text-xs text-gray-500">turnos</span>
-            <label className="flex items-center gap-1 text-xs text-gray-600 dark:text-gray-300">
-              <input type="radio" checked={g.modo === "iguales"} onChange={() => elegirModo("iguales")} /> iguales
-            </label>
-            <label className="flex items-center gap-1 text-xs text-gray-600 dark:text-gray-300">
-              <input type="radio" checked={g.modo === "medida"} onChange={() => elegirModo("medida")} /> a medida
-            </label>
             {g.shiftIds.length > 1 && (
-              <label className="flex items-center gap-1 text-xs text-gray-600 dark:text-gray-300 ml-auto">
-                se pisan
-                <select value={g.pisada} onChange={(e) => elegirPisada(Number(e.target.value))} className="rounded-md border border-gray-200 bg-white px-1.5 py-0.5 dark:border-gray-700 dark:bg-gray-800" aria-label="Pisada">
+              <div className="flex items-center gap-2">
+                <span className="text-[10px] uppercase tracking-widest text-gray-400">Se pisan</span>
+                <div className="flex gap-1" role="group" aria-label="Pisada">
                   {PISADAS.map((m) => (
-                    <option key={m} value={m}>
-                      {m === 0 ? "nada" : m < 60 ? `${m} min` : `${m / 60} h`}
-                    </option>
+                    <button key={m} type="button" onClick={() => elegirPisada(m)} className={boton(g.pisada === m)}>
+                      {m === 0 ? "Nada" : `${m / 60} h`}
+                    </button>
                   ))}
-                </select>
-              </label>
+                </div>
+              </div>
             )}
           </div>
 
@@ -214,8 +211,8 @@ export const DivisorDeTurnos: React.FC<Props> = ({ sede, turnos, tildados, proye
                     ) : (
                       <span className="text-xs font-bold truncate max-w-full">{nombre(g.shiftIds[i])}</span>
                     )}
-                    <span className="text-[10px] font-semibold opacity-90 truncate max-w-full">
-                      {t.desde}–{t.hasta}
+                    <span className="text-[11px] font-semibold opacity-90 truncate max-w-full">
+                      {corta(t.desde)}–{corta(t.hasta)}
                     </span>
                   </div>
                 );
@@ -233,7 +230,26 @@ export const DivisorDeTurnos: React.FC<Props> = ({ sede, turnos, tildados, proye
                 </div>
               ))}
             </div>
-            <p className="mt-1 text-[10px] text-gray-400">↔ arrastrá los bordes · doble clic en un tramo para elegir el turno</p>
+            {/* Regla de horas: una marca por hora en punto, con número cada 1, 2 o 3 h según el largo. */}
+            <div className="relative h-4 mt-1 text-[9px] font-semibold text-gray-400" aria-hidden>
+              {(() => {
+                const cada = v.largo <= 10 * 60 ? 1 : v.largo <= 16 * 60 ? 2 : 3;
+                const primera = (60 - (v.inicio % 60)) % 60;
+                const marcas: number[] = [];
+                for (let m = primera; m <= v.largo; m += 60) marcas.push(m);
+                return marcas.map((m) => {
+                  const hora = Math.round(((v.inicio + m) % 1440) / 60);
+                  const conNumero = hora % cada === 0 || m === 0 || m === v.largo;
+                  return (
+                    <span key={m} className="absolute -translate-x-1/2 flex flex-col items-center" style={{ left: `${(m / v.largo) * 100}%` }}>
+                      <span className="w-px h-1 bg-gray-300 dark:bg-gray-600" />
+                      {conNumero && <span>{String(hora % 24).padStart(2, "0")}</span>}
+                    </span>
+                  );
+                });
+              })()}
+            </div>
+            <p className="mt-2 text-[10px] text-gray-400">↔ arrastrá los bordes (de a 1 hora) · doble clic en un tramo para elegir el turno</p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -257,11 +273,6 @@ export const DivisorDeTurnos: React.FC<Props> = ({ sede, turnos, tildados, proye
                   Copiar a Sá
                 </button>
               )}
-              {!(g.dias.length === 1 && g.dias[0] === 0) && (
-                <button type="button" onClick={() => copiar(0)} className={boton(false)}>
-                  Copiar a Do
-                </button>
-              )}
             </div>
           </div>
 
@@ -271,7 +282,7 @@ export const DivisorDeTurnos: React.FC<Props> = ({ sede, turnos, tildados, proye
                 <span className="font-bold text-gray-900 dark:text-white w-24">{textoDeDiasCortos(x.dias)}</span>
                 {tramosDeCortes(v, x.cortes, x.pisada).map((t, j) => (
                   <span key={j} className="text-gray-600 dark:text-gray-300">
-                    <span className="font-semibold">{nombre(x.shiftIds[j])}</span> {t.desde}–{t.hasta} <span className="text-gray-400">· {textoDuracion(t.desde, t.hasta)}</span>
+                    <span className="font-semibold">{nombre(x.shiftIds[j])}</span> {corta(t.desde)}–{corta(t.hasta)} <span className="text-gray-400">· {textoDuracion(t.desde, t.hasta)}</span>
                   </span>
                 ))}
               </div>

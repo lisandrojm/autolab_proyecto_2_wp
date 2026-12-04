@@ -1,10 +1,13 @@
 import { horarioDelCatalogo, horarioDelTurno, mismaSemana } from "./horarioTurno.js";
 const DIA = 1440;
 const HORA = /^([01]\d|2[0-3]):([0-5]\d)$/;
-/** Paso al repartir y al arrastrar (12:40 en una ventana de 14 h en 3). */
-export const PASO_MINUTOS = 5;
+/**
+ * Paso al repartir y al arrastrar: horas en punto (pedido del usuario, 04/12/2026: «números redondos y más
+ * simples»). 14 h en 3 = 08–13, 13–17, 17–22, no 08–12:40.
+ */
+export const PASO_MINUTOS = 60;
 /** Lo mínimo que dura un turno al arrastrar. */
-export const MINIMO_MINUTOS = 30;
+export const MINIMO_MINUTOS = 60;
 const aMin = (h) => {
     const [a, b] = h.split(":").map(Number);
     return a * 60 + b;
@@ -13,7 +16,8 @@ export const aHora = (m) => {
     const x = ((Math.round(m) % DIA) + DIA) % DIA;
     return `${String(Math.floor(x / 60)).padStart(2, "0")}:${String(x % 60).padStart(2, "0")}`;
 };
-const redondear = (m) => Math.round(m / PASO_MINUTOS) * PASO_MINUTOS;
+/** Redondea `m` (minutos desde la apertura) a la hora en punto del RELOJ: con apertura 08:30, los cortes caen en 09:00, 10:00… */
+const redondear = (m, inicio = 0) => Math.round((inicio + m) / PASO_MINUTOS) * PASO_MINUTOS - inicio;
 /** La ventana de la sede; null sin horario cargado. 24 hs = 06:00 → 06:00. */
 export function ventanaDeSede(horario) {
     if (!horario)
@@ -28,14 +32,14 @@ export function ventanaDeSede(horario) {
         b += DIA;
     return { inicio: a, largo: b - a };
 }
-/** Cortes de `n` turnos iguales que se pisan `pisada` minutos. [] si la pisada no deja avanzar. */
-export function cortesIguales(largo, n, pisada) {
+/** Cortes de `n` turnos lo más parejos posible, en horas en punto, que se pisan `pisada` minutos. [] si la pisada no deja avanzar. */
+export function cortesIguales(largo, n, pisada, inicio = 0) {
     const cant = Math.max(1, Math.min(4, Math.trunc(n)));
     const p = cant > 1 ? Math.max(0, pisada) : 0;
     const paso = (largo + (cant - 1) * p) / cant - p;
     if (cant > 1 && paso <= 0)
         return [];
-    return Array.from({ length: cant }, (_, i) => redondear(i * paso));
+    return Array.from({ length: cant }, (_, i) => (i === 0 ? 0 : redondear(i * paso, inicio)));
 }
 /** Los tramos (HH:mm) de unos cortes en la ventana. */
 export function tramosDeCortes(v, cortes, pisada) {
@@ -45,14 +49,14 @@ export function tramosDeCortes(v, cortes, pisada) {
     });
 }
 /** Mueve el corte `i` (≥ 1) a `minuto`, redondeado y sin dejar un turno de menos de MINIMO_MINUTOS. */
-export function moverCorte(cortes, i, minuto, largo) {
+export function moverCorte(cortes, i, minuto, largo, inicio = 0) {
     if (i <= 0 || i >= cortes.length)
         return cortes;
     const min = cortes[i - 1] + MINIMO_MINUTOS;
     const max = (i + 1 < cortes.length ? cortes[i + 1] : largo) - MINIMO_MINUTOS;
     if (min > max)
         return cortes;
-    const nuevo = Math.max(min, Math.min(max, redondear(minuto)));
+    const nuevo = Math.max(min, Math.min(max, redondear(minuto, inicio)));
     return cortes.map((c, j) => (j === i ? nuevo : c));
 }
 /**
@@ -87,13 +91,14 @@ export function estadoInicial(v, diasSede, turnosTildados, proyecto, sedeId, gen
             porFirma.set(firma, { dias: [d], tramos });
     }
     const grupos = [...porFirma.values()].map(({ dias, tramos }) => {
-        const pisada = tramos.length > 1 ? Math.max(0, tramos[0].b - tramos[1].a) : 0;
+        // En horas enteras: un horario viejo no redondo (13:25) no deja una pisada de 95 min colgada.
+        const pisada = tramos.length > 1 ? Math.max(0, Math.round((tramos[0].b - tramos[1].a) / PASO_MINUTOS) * PASO_MINUTOS) : 0;
         return { dias, shiftIds: tramos.map((x) => x.id), cortes: [0, ...tramos.slice(1).map((x) => x.a)], pisada, modo: "medida" };
     });
     if (grupos.length)
         return grupos;
     const ids = genericos.slice(0, porDefecto);
-    return [{ dias: diasSede.length ? [...diasSede] : [0, 1, 2, 3, 4, 5, 6], shiftIds: ids, cortes: cortesIguales(v.largo, ids.length || porDefecto, 0), pisada: 0, modo: "iguales" }];
+    return [{ dias: diasSede.length ? [...diasSede] : [0, 1, 2, 3, 4, 5, 6], shiftIds: ids, cortes: cortesIguales(v.largo, ids.length || porDefecto, 0, v.inicio), pisada: 0, modo: "iguales" }];
 }
 /** Pone `dias` en el grupo `i` y los saca de los demás (un día está en un solo grupo). Borra los grupos vacíos. */
 export function asignarDias(grupos, i, dias) {

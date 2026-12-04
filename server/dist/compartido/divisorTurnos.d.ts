@@ -5,7 +5,7 @@
  *   Dividir en: [1] [2] [3] [4] turnos   ○ iguales  ○ a medida
  *    ┌──────────┬─────────────┬──────────┐
  *    │ Mañana   │ Tarde       │ Noche    │
- *    │ 08–12:40 │ 12:40–17:20 │ 17:20–22 │
+ *    │ 08–13    │ 13–17       │ 17–22    │
  *    └──────────┴─────────────┴──────────┘
  *   Días:  Do Lu Ma Mi Ju Vi Sá     [Lu–Vi] [Todos] [Copiar a Sá]
  *
@@ -22,10 +22,13 @@
  * Puro, sin imports de modelos: lo usan el server (tests) y el front.
  */
 import type { HorarioSede } from "./sedeDatos.js";
-/** Paso al repartir y al arrastrar (12:40 en una ventana de 14 h en 3). */
-export declare const PASO_MINUTOS = 5;
+/**
+ * Paso al repartir y al arrastrar: horas en punto (pedido del usuario, 04/12/2026: «números redondos y más
+ * simples»). 14 h en 3 = 08–13, 13–17, 17–22, no 08–12:40.
+ */
+export declare const PASO_MINUTOS = 60;
 /** Lo mínimo que dura un turno al arrastrar. */
-export declare const MINIMO_MINUTOS = 30;
+export declare const MINIMO_MINUTOS = 60;
 export declare const aHora: (m: number) => string;
 export interface Ventana {
     /** Minutos desde las 00:00 en que abre. */
@@ -35,8 +38,8 @@ export interface Ventana {
 }
 /** La ventana de la sede; null sin horario cargado. 24 hs = 06:00 → 06:00. */
 export declare function ventanaDeSede(horario: HorarioSede | null | undefined): Ventana | null;
-/** Cortes de `n` turnos iguales que se pisan `pisada` minutos. [] si la pisada no deja avanzar. */
-export declare function cortesIguales(largo: number, n: number, pisada: number): number[];
+/** Cortes de `n` turnos lo más parejos posible, en horas en punto, que se pisan `pisada` minutos. [] si la pisada no deja avanzar. */
+export declare function cortesIguales(largo: number, n: number, pisada: number, inicio?: number): number[];
 export interface Tramo {
     desde: string;
     hasta: string;
@@ -44,7 +47,7 @@ export interface Tramo {
 /** Los tramos (HH:mm) de unos cortes en la ventana. */
 export declare function tramosDeCortes(v: Ventana, cortes: number[], pisada: number): Tramo[];
 /** Mueve el corte `i` (≥ 1) a `minuto`, redondeado y sin dejar un turno de menos de MINIMO_MINUTOS. */
-export declare function moverCorte(cortes: number[], i: number, minuto: number, largo: number): number[];
+export declare function moverCorte(cortes: number[], i: number, minuto: number, largo: number, inicio?: number): number[];
 export interface GrupoDelDivisor {
     /** Días (0 = domingo … 6) de este reparto. */
     dias: number[];
