@@ -453,7 +453,21 @@ export const TeamJerarquiaTab: React.FC<Props> = ({ project, teamMembers, allAre
     if (!e.over || !persona) return;
 
     const zona = String(e.over.id);
-    if (!zonaAcepta(zona)) return;
+    if (!zonaAcepta(zona)) {
+      /*
+        EXPLÍCITO (04/12/2026): si la zona no acepta por un turno que ya no vale en esa sede, se dice. Si no,
+        «no me deja asignar» parece un bug, cuando en realidad alguien le sacó la sede al turno en Turnos.
+      */
+      const columna = bloques.flatMap((b) => b.turnos.map((c) => ({ b, c }))).find(({ c }) => c.clave === zona);
+      if (columna?.c.yaNoVale) {
+        sweetAlert.mensaje(
+          "Este turno ya no vale en esta sede",
+          `«${columna.c.turnoNombre}» dejó de valer en ${columna.b.sedeNombre || "la sede principal"}: alguien le sacó esa sede en Admin General › Turnos. ` +
+            "Quien ya estaba sigue, pero no se puede sumar gente nueva. Para volver a asignar: en Turnos agregale la sede al turno, o en el proyecto elegí otro turno para esta área.",
+        );
+      }
+      return;
+    }
 
     /*
       SACAR A ALGUIEN DE COORDINAR ES UNA DECISIÓN, NO UN EFECTO COLATERAL.
@@ -713,11 +727,16 @@ export const TeamJerarquiaTab: React.FC<Props> = ({ project, teamMembers, allAre
                         </ZonaSoltar>
 
                         {/* Y su gente. */}
-                        <ZonaSoltar id={c.clave} activa className="flex-1">
+                        <ZonaSoltar id={c.clave} activa={zonaAcepta(c.clave)} className="flex-1">
                           <p className="mb-1 flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-gray-500 dark:text-gray-400">
                             <FontAwesomeIcon icon={faUsers} />
                             Colaboradores ({c.colaboradores.length}){tarjetaCoordEnTurno && " + supervisor"}
                           </p>
+                          {c.yaNoVale && (
+                            <p className="mb-2 rounded-lg border border-red-200 bg-red-50 px-2 py-1.5 text-[11px] text-red-800 dark:border-red-800 dark:bg-red-900/20 dark:text-red-300">
+                              <strong>No acepta gente nueva.</strong> Este turno dejó de valer en {b.sedeNombre || "la sede principal"} (se le sacó la sede en Admin General › Turnos). Quien ya está, sigue. Para volver a asignar acá: agregale la sede al turno en Turnos, o elegí otro turno para esta área en el proyecto.
+                            </p>
+                          )}
                           {detalle && detalle.total > 0 && (
                             <p
                               className="mb-2 rounded-lg border border-green-200 bg-green-50 px-2 py-1.5 text-[11px] text-green-800 dark:border-green-800 dark:bg-green-900/20 dark:text-green-300"
