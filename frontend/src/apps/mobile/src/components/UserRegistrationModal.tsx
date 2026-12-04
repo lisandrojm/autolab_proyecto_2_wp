@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { claveFilaArea, sedeDe, sedePrincipalDe, turnoValeEnSede } from "@compartido/areaTurno";
+import { conHorarioDelProyecto, textoHorarioTurno } from "@compartido/horarioTurno";
 import { valoracionesDeCategoria } from "@compartido/valoracionesDeCategoria";
 import { Modal } from "./Modal";
 import { CampoTipoContrato, ModalTipoContrato } from "./contratacion/SelectorTipoContrato";
@@ -99,16 +100,20 @@ interface OpcionAreaTurno {
   yaNoVale?: boolean;
 }
 
-/** Arma la opción a partir de área y turno, poblados (con nombre) o como id pelado, y la sede de la fila. */
-const opcionAreaTurno = (area: any, turno: any, sedeId: unknown = null): OpcionAreaTurno => {
+/**
+ * Arma la opción a partir de área y turno, poblados (con nombre) o como id pelado, y la sede de la fila.
+ * El horario es el que fija `proyecto` para el turno en esa sede (`compartido/horarioTurno.ts`): es el que se
+ * precarga en la solicitud y contra el que se avisa «se sale del turno».
+ */
+const opcionAreaTurno = (area: any, turno: any, sedeId: unknown = null, proyecto: any = null): OpcionAreaTurno => {
   const idDe = (x: any) => (x && typeof x === "object" ? String(x._id) : String(x || ""));
-  const t = turno && typeof turno === "object" ? turno : null;
+  const t = turno && typeof turno === "object" ? conHorarioDelProyecto(turno, proyecto, sedeId) : null;
   return {
     areaId: idDe(area),
     areaNombre: (area && typeof area === "object" && area.name) || "Área",
     shiftId: idDe(turno),
     turnoNombre: t?.name || "Turno",
-    horario: t?.startTime && t?.endTime ? `${t.startTime} a ${t.endTime}` : "",
+    horario: textoHorarioTurno(t, " a "),
     inicio: t?.startTime || "",
     fin: t?.endTime || "",
     dias: Array.isArray(t?.days) && t.days.length > 0 ? textoDeDias(t.days) : "",
@@ -1009,7 +1014,7 @@ export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ is
   const coordinacionesEnProyecto = useMemo<OpcionAreaTurno[]>(() => {
     return ((proyectoElegido as any)?.coordinatorAssignments || [])
       .filter((a: any) => a?.areaId && a?.shiftId)
-      .map((a: any) => opcionAreaTurno(a.areaId, a.shiftId, a.sedeId));
+      .map((a: any) => opcionAreaTurno(a.areaId, a.shiftId, a.sedeId, proyectoElegido));
   }, [proyectoElegido]);
 
   /*
@@ -1048,7 +1053,7 @@ export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ is
       .then((p) => {
         if (cancelado) return;
         setSedePrincipalCargada(sedePrincipalDe((p as any).metadata));
-        setAreasDelProyecto(((p.areasConfig || []) as any[]).flatMap((ac) => (ac.shiftIds || []).map((s: any) => opcionAreaTurno(ac.areaId, s, ac.sedeId))));
+        setAreasDelProyecto(((p.areasConfig || []) as any[]).flatMap((ac) => (ac.shiftIds || []).map((s: any) => opcionAreaTurno(ac.areaId, s, ac.sedeId, p))));
       })
       .catch(() => !cancelado && setAreasDelProyecto([]));
     return () => {

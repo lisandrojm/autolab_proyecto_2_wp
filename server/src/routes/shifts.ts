@@ -1,6 +1,8 @@
 import { Router } from "express";
 import { z } from "zod";
 import { Shift } from "../models/Shift.js";
+import { Project } from "../models/Project.js";
+import { proyectosQueUsanElTurno } from "../compartido/horarioTurno.js";
 import { User } from "../models/User.js";
 import { authenticateToken, AuthenticatedRequest } from "../middleware/auth.js";
 import { requireTenant, TenantRequest } from "../middleware/tenant.js";
@@ -135,6 +137,40 @@ router.post("/", requireTenant, authenticateToken, requirePermission("admin_user
     }
 
     console.error("Create shift error:", error);
+    res.status(500).json({ error: "Internal server error" });
+  }
+});
+
+/*
+  GET /shifts/:id/uso?motivo=horario | motivo=sedes&quedan=3,5 (04/12/2026)
+  Qué proyectos ACTIVOS alcanza un cambio en el ABM, para avisar antes de guardar (no frena nada). Ver
+  `proyectosQueUsanElTurno`: el horario mueve a quien sigue al catálogo en esa sede; quitar sedes, a quien
+  usa el turno en una que ya no queda.
+*/
+router.get("/:id/uso", requireTenant, authenticateToken, requirePermission("admin_users:view"), async (req: AuthenticatedRequest & TenantRequest, res) => {
+  try {
+    const shiftId = toObjectIdOrNull(req.params.id);
+    const tenantId = toObjectIdOrNull(req.tenantObjectId);
+    if (!shiftId || !tenantId) {
+      res.status(400).json({ error: "Invalid shift or tenant ID" });
+      return;
+    }
+    const motivo = String(req.query.motivo || "");
+    if (motivo !== "horario" && motivo !== "sedes") {
+      res.status(400).json({ error: "motivo debe ser horario o sedes" });
+      return;
+    }
+    const quedan = String(req.query.quedan || "")
+      .split(",")
+      .map(Number)
+      .filter((n) => Number.isInteger(n) && n > 0);
+    const proyectos = await Project.find({ tenantId, status: "active", "areasConfig.shiftIds": shiftId })
+      .select("name areasConfig.shiftIds areasConfig.sedeId metadata.sedeIds metadata.sedeId metadata.horariosPorSede")
+      .lean();
+    const usos = proyectosQueUsanElTurno(proyectos as any[], String(shiftId), motivo === "horario" ? { motivo } : { motivo, quedan });
+    res.json({ total: usos.length, proyectos: usos });
+  } catch (error) {
+    console.error("Get shift usage error:", error);
     res.status(500).json({ error: "Internal server error" });
   }
 });

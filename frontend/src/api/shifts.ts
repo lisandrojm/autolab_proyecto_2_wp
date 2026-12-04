@@ -61,6 +61,16 @@ export const shiftsAPI = {
     return response.data;
   },
 
+  /**
+   * Qué proyectos activos alcanza un cambio (para avisar antes de guardar; ver `GET /shifts/:id/uso`).
+   * `horario`: los que siguen al catálogo en alguna sede. `sedes`: los que lo usan en una sede que no está en `quedan`.
+   */
+  uso: async (id: string, cambio: { motivo: "horario" } | { motivo: "sedes"; quedan: number[] }): Promise<{ total: number; proyectos: { projectId: string; nombre: string; sedes: (number | null)[] }[] }> => {
+    const params = cambio.motivo === "sedes" ? { motivo: "sedes", quedan: cambio.quedan.join(",") } : { motivo: "horario" };
+    const response = await axios.get(`/shifts/${id}/uso`, { params });
+    return response.data;
+  },
+
   update: async (id: string, data: Partial<ShiftFormData>): Promise<Shift> => {
     const response = await axios.patch(`/shifts/${id}`, data);
     return response.data;

@@ -766,7 +766,9 @@ export const RequestsPage: React.FC = () => {
           </span>
         ))}
         {Array.from(distinctShifts.values()).map((shift) => {
-          const scheduleText = shift.startTime && shift.endTime ? ` (${shift.startTime} - ${shift.endTime})` : "";
+          // Sólo el nombre (04/12/2026): el horario de un turno lo fija cada proyecto en cada sede
+          // (`compartido/horarioTurno.ts`), y el del catálogo acá diría una hora que ese proyecto no usa.
+          const scheduleText = "";
           return (
             <span key={shift.name} className={`inline-flex items-center whitespace-nowrap px-2 py-0.5 rounded font-medium bg-purple-50 dark:bg-purple-900/30 text-purple-700 dark:text-purple-300 border border-purple-100 dark:border-purple-800 ${textClass} w-fit`}>
               <FontAwesomeIcon icon={faClock} className={`${iconClass}`} />
@@ -879,7 +881,9 @@ export const RequestsPage: React.FC = () => {
           </span>
         ))}
         {Array.from(distinctShifts.values()).map((shift) => {
-          const scheduleText = shift.startTime && shift.endTime ? ` (${shift.startTime} - ${shift.endTime})` : "";
+          // Sólo el nombre (04/12/2026): el horario de un turno lo fija cada proyecto en cada sede
+          // (`compartido/horarioTurno.ts`), y el del catálogo acá diría una hora que ese proyecto no usa.
+          const scheduleText = "";
           return (
             <span key={shift.name} className="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-semibold bg-purple-50 dark:bg-purple-900/30 text-purple-700 dark:text-purple-300 border border-purple-100 dark:border-purple-800">
               <FontAwesomeIcon icon={faClock} className="text-purple-400 mr-1.5 text-xs" />

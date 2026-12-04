@@ -43,6 +43,7 @@ import { buscarArchivos, getTenantDropboxConfig } from "../services/dropboxServi
 const cicloDe = (k?: ConstanciaEnPantalla) => (k ? { clave: k.clave, estado: k.estado, intentos: k.intentos, proximoIntentoEl: k.proximoIntentoEl, motivoRevision: k.motivoRevision, redescarga: k.redescarga } : null);
 import { claveAreaTurnoDelMiembro } from "../utils/areaTurno.js";
 import { partirClaveAreaTurno, sedeDe, sedePrincipalDe, pendientesDeSede, idDe as idDeArea } from "../compartido/areaTurno.js";
+import { HORA_HHMM } from "../compartido/horarioTurno.js";
 import { ponerSedeEnArea } from "../services/sedeDeArea.js";
 import { llevarAreasAlContratoQueRige } from "../services/areasDelContratoQueRige.js";
 import { asignarAreasDeMiembro, type AsignacionDeArea } from "../services/areasDeMiembro.js";
@@ -264,6 +265,23 @@ const sedesDelProyecto = (meta: any): number[] => {
 };
 
 /** Lo que pide el formulario: la lista (sin repetidos) y la principal. `undefined` = no tocar. */
+/**
+ * `metadata.horariosPorSede` validado (04/12/2026): cada sede tiene que ser del proyecto y cada turno del
+ * tenant. Un (sede, turno) repetido queda con la última fila. Devuelve el error para un 400, o la lista.
+ */
+async function horariosPorSedeValidados(tenantId: any, pedidos: any[] | null | undefined, sedes: number[]): Promise<{ error: string } | { lista: any[] }> {
+  if (!pedidos || pedidos.length === 0) return { lista: [] };
+  const ajena = pedidos.find((h) => !sedes.includes(Number(h.sedeId)));
+  if (ajena) return { error: `El horario de un turno es de una sede que no es de este proyecto (sede ${ajena.sedeId}).` };
+  const ids = [...new Set(pedidos.map((h) => String(h.shiftId)))];
+  const existentes = new Set((await Shift.find({ tenantId, _id: { $in: ids } }).select("_id").lean()).map((t: any) => String(t._id)));
+  const faltante = ids.find((id) => !existentes.has(id));
+  if (faltante) return { error: "El horario de un turno es de un turno que no existe en este tenant." };
+  const porClave = new Map<string, any>();
+  for (const h of pedidos) porClave.set(`${h.sedeId}::${h.shiftId}`, { sedeId: Number(h.sedeId), shiftId: new Types.ObjectId(String(h.shiftId)), startTime: h.startTime, endTime: h.endTime });
+  return { lista: [...porClave.values()] };
+}
+
 const sedesPedidas = (meta: any): { sedeIds: number[]; sedeId: number | undefined } | undefined => {
   if (Array.isArray(meta?.sedeIds)) {
     const ids = sedesDelProyecto({ sedeIds: meta.sedeIds });
@@ -352,6 +370,18 @@ const createProjectSchema = z.object({
     sedeId: z.number().optional().nullable(),
     // Varias sedes; la primera es la principal y se copia a `sedeId`.
     sedeIds: z.array(z.number()).optional().nullable(),
+    // Horario de cada turno en cada sede de ESTE proyecto (override del catálogo; ver `compartido/horarioTurno.ts`).
+    horariosPorSede: z
+      .array(
+        z.object({
+          sedeId: z.number().int().positive(),
+          shiftId: z.string().refine((v) => Types.ObjectId.isValid(v), "Turno inválido."),
+          startTime: z.string().regex(HORA_HHMM, "Hora de inicio inválida (HH:mm)."),
+          endTime: z.string().regex(HORA_HHMM, "Hora de fin inválida (HH:mm)."),
+        }),
+      )
+      .optional()
+      .nullable(),
     centroCostoId: z.number().optional().nullable(),
     centroCostoEmpresaTangoId: z.number().optional().nullable(),
     clienteId: z.number().optional().nullable(),
@@ -497,7 +527,7 @@ router.get("/projects", requireTenant, authenticateToken, requireAnyRole, async 
         // proyecto y muestra su tag. Sin estos dos campos ese filtro no se aplicaba nunca —se ofrecían todas las
         // categorías, de cualquier nivel— y el tag decía «sin valorar» en un proyecto que sí lo estaba.
         // `metadata.centroCosto*`: la solicitud muestra el centro de costo de cada proyecto al elegirlo (19/10/2026).
-        .select("name status clientId contratoEmpresas convenioIds coordinatorAssignments metadata.responsableId metadata.sedeId metadata.sedeIds metadata.centroCostoId metadata.centroCostoEmpresaTangoId valoracionId valoracionManual valoracionesPorRol")
+        .select("name status clientId contratoEmpresas convenioIds coordinatorAssignments metadata.responsableId metadata.sedeId metadata.sedeIds metadata.horariosPorSede metadata.centroCostoId metadata.centroCostoEmpresaTangoId valoracionId valoracionManual valoracionesPorRol")
         .populate("clientId", "name")
         .populate("coordinatorAssignments.areaId", "name")
         .populate("coordinatorAssignments.shiftId", "name startTime endTime order days sedeIds")
@@ -917,7 +947,13 @@ router.post("/clients/:clientId/projects", requireTenant, authenticateToken, req
       sedeId: sedesPedidas(data.metadata)?.sedeId as number,
       sedeIds: sedesPedidas(data.metadata)?.sedeIds,
       centroCostoId: data.metadata?.centroCostoId,
+      horariosPorSede: undefined,
     };
+    {
+      const r = await horariosPorSedeValidados(req.tenantObjectId, data.metadata?.horariosPorSede, sedesPedidas(data.metadata)?.sedeIds || []);
+      if ("error" in r) return res.status(400).json({ error: r.error });
+      if (r.lista.length) project.metadata.horariosPorSede = r.lista;
+    }
 
 
     await project.save();
@@ -1487,6 +1523,12 @@ router.patch("/projects/:projectId", requireTenant, authenticateToken, requireAn
         currentProject.metadata.sedeIds = pedidas.sedeIds;
       }
       if (updateData.metadata.centroCostoId !== undefined) currentProject.metadata.centroCostoId = updateData.metadata.centroCostoId;
+      if (updateData.metadata.horariosPorSede !== undefined) {
+        const r = await horariosPorSedeValidados(req.tenantObjectId, updateData.metadata.horariosPorSede, sedesDelProyecto(currentProject.metadata));
+        if ("error" in r) return res.status(400).json({ error: r.error });
+        currentProject.metadata.horariosPorSede = r.lista;
+        currentProject.markModified("metadata.horariosPorSede");
+      }
     }
 
     /*

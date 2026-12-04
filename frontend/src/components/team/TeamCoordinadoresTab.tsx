@@ -15,6 +15,7 @@ import { sweetAlert } from "../../utils/sweetAlert";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faSave, faUserTie, faInfoCircle, faTable, faLocationDot, faXmark } from "@fortawesome/free-solid-svg-icons";
 import { TablaConEncabezadoFijo } from "../ui/TablaConEncabezadoFijo";
+import { horarioDelTurno, textoHorarioTurno } from "@compartido/horarioTurno";
 
 interface TeamCoordinadoresTabProps {
   projectId: string;
@@ -426,7 +427,7 @@ export const TeamCoordinadoresTab: React.FC<TeamCoordinadoresTabProps> = ({ proj
                           <td className="px-6 py-3.5">
                             <div className="flex flex-col">
                               <span className="text-sm font-semibold text-gray-800 dark:text-gray-200">{shift.name}</span>
-                              <span className="text-xs text-gray-500 mt-0.5">{shift.startTime} - {shift.endTime}</span>
+                              <span className="text-xs text-gray-500 mt-0.5">{textoHorarioTurno(horarioDelTurno(project, sedeId, shift), " - ")}</span>
                             </div>
                           </td>
                           <td className="px-6 py-3.5">

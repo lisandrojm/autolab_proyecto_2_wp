@@ -109,6 +109,17 @@ const projectSchema = new Schema({
         fechaAlta: { type: String },
         sedeId: { type: Number },
         sedeIds: { type: [Number], default: undefined },
+        horariosPorSede: {
+            type: [
+                new Schema({
+                    sedeId: { type: Number, required: true },
+                    shiftId: { type: Schema.Types.ObjectId, ref: "Shift", required: true },
+                    startTime: { type: String, required: true },
+                    endTime: { type: String, required: true },
+                }, { _id: false }),
+            ],
+            default: undefined,
+        },
         activo: { type: Boolean },
         centroCostoId: { type: Number },
         centroCostoEmpresaTangoId: { type: Number },

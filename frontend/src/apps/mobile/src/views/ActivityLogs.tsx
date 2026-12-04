@@ -10,7 +10,8 @@ import { areasAPI, Area } from "../../../../api/areas";
 import { shiftsAPI, Shift } from "../../../../api/shifts";
 import { vacationsAPI } from "../../../../api/vacations";
 import { infoAPI } from "../../../../api/info";
-import { claveAreaTurno, claveFilaArea, partirClaveAreaTurno, partirClaveFilaArea, sedeDe, sedePrincipalDe } from "@compartido/areaTurno";
+import { claveAreaTurno, claveFilaArea, idDe as idDeCompartido, partirClaveAreaTurno, partirClaveFilaArea, sedeDe, sedeEnArea, sedePrincipalDe } from "@compartido/areaTurno";
+import { conHorarioDelProyecto, horarioDelTurno } from "@compartido/horarioTurno";
 import { sedesDelForm } from "../../../../utils/sedesProyecto";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faUsers, faPlus, faTimes, faTrash, faCalendar, faUserTie, faLayerGroup, faBriefcase, faInfoCircle, faClock, faCheck, faChevronRight, faChevronLeft, faFileText, faUserPlus, faUserSlash, faSearch, faFilter, faExclamationTriangle, faUmbrellaBeach, faPen, faLocationDot, faSpinner } from "@fortawesome/free-solid-svg-icons";
@@ -230,6 +231,51 @@ const getProjectEndTime = (project: Project, dateStr: string): string => {
   return "";
 };
 
+/*
+  EL HORARIO DEL TURNO DE LA PERSONA EN ESTE PROYECTO (04/12/2026), para quien no tiene horario en el contrato
+  ni uno propio en el equipo. Antes caía directo al horario general del proyecto; ahora, si en el equipo tiene
+  UN horario de turno sin ambigüedad (un turno, o varios que en sus sedes dan la misma hora), va ése: el que
+  fija el proyecto en esa sede (`compartido/horarioTurno.ts`) o, si no lo fija, el del catálogo. Con turnos de
+  horarios distintos no se adivina: sigue el horario general. El día que el turno no trabaja, tampoco.
+*/
+const horarioDelTurnoEnElEquipo = (project: Project, employeeId: string, dateStr: string): { startTime: string; endTime: string } | null => {
+  const fila = project.teamConfig?.find((c) => String(idDe(c.userId)) === idReal(employeeId));
+  const asignaciones = fila?.areaShiftAssignments || [];
+  if (asignaciones.length === 0) return null;
+  const [y, m, d] = dateStr.split("-").map(Number);
+  const dia = new Date(y, m - 1, d).getDay();
+  const principal = sedePrincipalDe(project.metadata);
+  const horarios = new Set<string>();
+  let fueraDeDia = false;
+  for (const a of asignaciones) {
+    const sede = sedeEnArea((project.areasConfig || []) as any[], idDeCompartido(a.areaId), a.sedeId, principal);
+    for (const t of a.shiftIds || []) {
+      const h = horarioDelTurno(project, sede ?? null, t);
+      if (!h.startTime || !h.endTime) continue;
+      const dias = typeof t === "object" && Array.isArray(t?.days) ? (t.days as number[]) : [];
+      if (dias.length && !dias.includes(dia)) fueraDeDia = true;
+      horarios.add(`${h.startTime}|${h.endTime}`);
+    }
+  }
+  if (horarios.size !== 1 || fueraDeDia) return null;
+  const [startTime, endTime] = [...horarios][0].split("|");
+  return { startTime, endTime };
+};
+
+/**
+ * El turno del catálogo cuyo horario es éste EN ESTE PROYECTO: el que fija el proyecto en alguna de sus sedes o,
+ * si no, el del catálogo. Para deducir el turno de un contrato que sólo dice la hora (el catálogo ya no tiene un
+ * turno por sede y horario: «Mañana» va 08–16 en una sede y 06–12 en otra).
+ */
+const turnoPorHorario = <T extends { _id?: any; id?: any; startTime?: string; endTime?: string }>(turnos: T[], project: Project | null | undefined, inicio: string, fin: string): T | undefined => {
+  const sedes: (number | null)[] = project ? sedesDelForm(project.metadata) : [];
+  if (sedes.length === 0) sedes.push(null);
+  return turnos.find((t) => sedes.some((sede) => {
+    const h = horarioDelTurno(project, sede, t);
+    return h.startTime === inicio && h.endTime === fin;
+  })) || turnos.find((t) => t.startTime === inicio && t.endTime === fin);
+};
+
 const getEmployeeEndTime = (project: Project, employeeId: string, dateStr: string, employee?: EmployeeOption): string => {
   // La fila de quien va más de una vez: el horario de ESE contrato (ver `utils/filasPorContrato.ts`).
   if (employee?.turnoDeFila?.endTime) return employee.turnoDeFila.endTime;
@@ -261,7 +307,11 @@ const getEmployeeEndTime = (project: Project, employeeId: string, dateStr: strin
     return userConfig.endTime;
   }
 
-  // 2. Otherwise use project general schedule
+  // 2. El horario de su turno en este proyecto (sede incluida), si no es ambiguo.
+  const delTurno = horarioDelTurnoEnElEquipo(project, employeeId, dateStr);
+  if (delTurno) return delTurno.endTime;
+
+  // 3. Otherwise use project general schedule
   return getProjectEndTime(project, dateStr);
 };
 
@@ -344,7 +394,11 @@ const getEmployeeStartTime = (project: Project, employeeId: string, dateStr: str
     return userConfig.startTime;
   }
 
-  // 2. Otherwise use project general schedule
+  // 2. El horario de su turno en este proyecto (sede incluida), si no es ambiguo.
+  const delTurno = horarioDelTurnoEnElEquipo(project, employeeId, dateStr);
+  if (delTurno) return delTurno.startTime;
+
+  // 3. Otherwise use project general schedule
   return getProjectStartTime(project, dateStr);
 };
 
@@ -621,7 +675,7 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
           if (!shiftName && (projMeta.shiftId as any)?.name) shiftName = (projMeta.shiftId as any).name;
           
           if (!shiftName && shiftId && projMeta.contractStartTime && projMeta.contractEndTime) {
-            const matchingShift = allShifts.find((s) => String(s._id || s.id) === shiftId || (s.startTime === projMeta.contractStartTime && s.endTime === projMeta.contractEndTime));
+            const matchingShift = allShifts.find((s) => String(s._id || s.id) === shiftId) || turnoPorHorario(allShifts, selectedProject, projMeta.contractStartTime, projMeta.contractEndTime);
             if (matchingShift) {
               shiftId = String(matchingShift._id || matchingShift.id);
               if (!shiftName) shiftName = matchingShift.name || "";
@@ -1612,7 +1666,7 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
 
         // Infer shiftId from contract hours if missing (workaround for /users API not selecting shiftId)
         if (!pShiftId && projMeta?.contractStartTime && projMeta?.contractEndTime) {
-          const matchingShift = allShifts.find((s) => s.startTime === projMeta.contractStartTime && s.endTime === projMeta.contractEndTime);
+          const matchingShift = turnoPorHorario(allShifts, selectedProject, projMeta.contractStartTime, projMeta.contractEndTime);
           if (matchingShift) {
             pShiftId = String(matchingShift._id || matchingShift.id);
           }
@@ -1697,7 +1751,10 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
       return !acotadoAMisFilas || misClaves.has(k);
     };
     const filas: EmployeeOption[] = filtered.flatMap((e) => {
-      const propias = filasPorContrato(String(e.id), estadoEquipo?.get(String(e.id))?.porContrato, enAlcance, (shiftId) => allShifts.find((t) => String(t._id || (t as any).id) === shiftId));
+      const propias = filasPorContrato(String(e.id), estadoEquipo?.get(String(e.id))?.porContrato, enAlcance, (shiftId, sedeId) => {
+        const t = allShifts.find((x) => String(x._id || (x as any).id) === shiftId);
+        return t ? conHorarioDelProyecto(t, selectedProject, sedeId) : undefined;
+      });
       if (propias.length === 0) return [e];
       return propias.map(({ id, turnoDeFila, contrato: c }): EmployeeOption => ({
         ...e,

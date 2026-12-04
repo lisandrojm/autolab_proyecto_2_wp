@@ -45,6 +45,13 @@ import { calificacionesAPI, ResumenCalificacion } from '../api/calificaciones';
 import { CalificacionesModal, CalificacionesPanel } from '../components/calificaciones/CalificacionesModal';
 import { CalificacionPromedio } from '../components/calificaciones/Estrellas';
 import { TablaConEncabezadoFijo } from '../components/ui/TablaConEncabezadoFijo';
+import { horarioDelTurno, textoHorarioTurno } from "@compartido/horarioTurno";
+
+/** « (08:00 - 16:00 · de este proyecto)»: el horario que fija el proyecto para el turno en esa sede, o el del catálogo. */
+const horarioEntreParentesis = (project: any, sedeId: number | null, shift: any): string => {
+  const texto = textoHorarioTurno(horarioDelTurno(project, sedeId, shift), " - ");
+  return texto ? ` (${texto})` : "";
+};
 
 const HELP_KEY = 'users' as const;
 
@@ -1828,7 +1835,7 @@ export const UsersPage: React.FC = () => {
                                       const actualSid = typeof sid === 'object' ? sid?._id : sid;
                                       const shift = allShifts.find((s) => String(s._id) === String(actualSid));
                                       if (shift) {
-                                        const timeStr = shift.startTime && shift.endTime ? ` (${shift.startTime} - ${shift.endTime})` : '';
+                                        const timeStr = horarioEntreParentesis(project, areaAssign.sedeId ?? null, shift);
                                         shiftsForArea.push(`${shift.name}${timeStr}`);
                                       }
                                     });
@@ -1845,7 +1852,7 @@ export const UsersPage: React.FC = () => {
                                       const sId = typeof asm.shiftId === 'object' ? asm.shiftId?._id : asm.shiftId;
                                       const shift = allShifts.find((s) => String(s._id) === String(sId));
                                       if (shift) {
-                                        const timeStr = shift.startTime && shift.endTime ? ` (${shift.startTime} - ${shift.endTime})` : '';
+                                        const timeStr = horarioEntreParentesis(project, asm.sedeId ?? null, shift);
                                         shiftsForArea.push(`${shift.name}${timeStr}`);
                                       }
                                     });
@@ -1857,7 +1864,7 @@ export const UsersPage: React.FC = () => {
                                     const finalShiftId = c.shiftId || userConfig?.shiftId || shiftIdFromUser;
                                     const shift = allShifts.find((sh) => String(sh._id) === String(finalShiftId));
                                     if (shift) {
-                                      const timeStr = shift.startTime && shift.endTime ? ` (${shift.startTime} - ${shift.endTime})` : '';
+                                      const timeStr = horarioEntreParentesis(project, null, shift);
                                       shiftsForArea.push(`${shift.name}${timeStr}`);
                                     } else if (c.nombre_turno) {
                                       shiftsForArea.push(c.nombre_turno);
@@ -1891,7 +1898,7 @@ export const UsersPage: React.FC = () => {
                                     const aName = typeof asm.areaId === 'object' ? asm.areaId?.name : areas.find((a) => String(a._id) === String(aId))?.name || 'Área Supervisada';
                                     const sId = typeof asm.shiftId === 'object' ? asm.shiftId?._id : asm.shiftId;
                                     const shift = allShifts.find((s) => String(s._id) === String(sId));
-                                    const sName = shift ? `${shift.name}${shift.startTime && shift.endTime ? ` (${shift.startTime} - ${shift.endTime})` : ''}` : typeof asm.shiftId === 'object' ? asm.shiftId?.name : undefined;
+                                    const sName = shift ? `${shift.name}${horarioEntreParentesis(project, asm.sedeId ?? null, shift)}` : typeof asm.shiftId === 'object' ? asm.shiftId?.name : undefined;
 
                                     if (aId && sName) {
                                       const key = String(aId);

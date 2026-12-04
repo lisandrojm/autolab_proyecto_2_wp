@@ -6,6 +6,7 @@ import { useParams, useNavigate, useLocation, Link } from 'react-router-dom';
 import axios from '../api/axiosConfig';
 import { projectsAPI, Project, AreaShiftMembersResponse } from '../api/projects';
 import { claveAreaTurno, claveFilaArea, sedeDe, sedeDeLaFila, sedeEnArea, sedeParaGuardar, sedePrincipalDe, turnoValeEnSede } from '@compartido/areaTurno';
+import { conHorarioDelProyecto, horarioDelTurno, textoHorarioTurno } from '@compartido/horarioTurno';
 import { usersAPI, User, Contract } from '../api/users';
 import { useAuthStore } from '../stores/authStore';
 import { sweetAlert } from '../utils/sweetAlert';
@@ -449,7 +450,7 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
   const [comentarioRevision, setComentarioRevision] = useState('');
   // Se incrementa tras aprobar para que la pestaña Solicitudes recargue su lista.
   const [solicitudesRefresh, setSolicitudesRefresh] = useState(0);
-  const [viewingShiftsData, setViewingShiftsData] = useState<{ user: User; areaId: string; areaName: string } | null>(null);
+  const [viewingShiftsData, setViewingShiftsData] = useState<{ user: User; areaId: string; areaName: string; sedeId?: number | null } | null>(null);
 
   /* ------------------------- Convenio: FILTRO, no dato -------------------------
    * El CCT no se guarda en ninguna parte: ARCA lo deduce de la categoría profesional, y el TXT lo
@@ -1400,7 +1401,8 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
         const area = allAreas.find((x: any) => String(x._id) === String(a.areaId)) as any;
         return a.shiftIds.map((sid) => {
           const turno = allShifts.find((x: any) => String(x._id) === String(sid)) as any;
-          const horario = turno?.startTime && turno?.endTime ? ` (${turno.startTime} a ${turno.endTime})` : '';
+          const h = turno ? textoHorarioTurno(horarioDelTurno(project as any, sedeDe(a.sedeId), turno), ' a ') : '';
+          const horario = h ? ` (${h})` : '';
           const sede = nombreDeSedeId(sedeDe(a.sedeId));
           return `${area?.name || 'Área'}${sede ? ` · ${sede}` : ''} · ${turno?.name || 'Turno'}${horario}`;
         });
@@ -1517,10 +1519,14 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
   const turnosFueraDeHorario = useMemo(() => {
     if (!wizardData.hora_inicio || !wizardData.hora_fin) return [];
     return wizardData.areaShiftAssignments
-      .flatMap((a) => a.shiftIds.map((id) => allShifts.find((s) => String(s._id) === String(id))))
+      // El horario del turno en este proyecto y sede (04/12/2026): contra ése se avisa, no contra el del catálogo.
+      .flatMap((a) => a.shiftIds.map((id) => {
+        const sh = allShifts.find((s) => String(s._id) === String(id));
+        return sh ? conHorarioDelProyecto(sh, project as any, sedeDe((a as any).sedeId)) : undefined;
+      }))
       .filter((sh): sh is NonNullable<typeof sh> => !!sh && !!sh.startTime && !!sh.endTime)
       .filter((sh) => !horarioDentroDelTurno(sh.startTime, sh.endTime, wizardData.hora_inicio, wizardData.hora_fin));
-  }, [wizardData.areaShiftAssignments, wizardData.hora_inicio, wizardData.hora_fin, allShifts]);
+  }, [wizardData.areaShiftAssignments, wizardData.hora_inicio, wizardData.hora_fin, allShifts, project]);
   /*
     CÓMO TRABAJA EN ESE TURNO: los días, el horario y las jornadas, adentro del turno que se eligió.
 
@@ -2185,7 +2191,7 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
   // persona: el modal del área no muestra turnos del área que el coordinador no tiene asignados.
   const handleOpenAreaShiftDetail = async (areaId: string, areaName: string, shift: any | null, shiftsDelArea?: any[], sedeId?: number | null) => {
     if (!projectId) return;
-    setViewingAreaShift({ areaId, areaName, shift, shifts: shiftsDelArea });
+    setViewingAreaShift({ areaId, areaName, shift, shifts: shiftsDelArea, sedeId } as any);
     setAreaShiftMembers(null);
     setLoadingAreaShiftMembers(true);
     try {
@@ -3740,7 +3746,7 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
             const isCoord = checkIsCoordinator(user);
 
             // Build area data list
-            let areaData: { id: string; name: string; sede?: string; faltaSede?: boolean }[] = [];
+            let areaData: { id: string; name: string; sede?: string; sedeNum?: number | null; faltaSede?: boolean }[] = [];
             // La sede en que cae en esa área (sólo si el proyecto tiene esa área por sede): se muestra «Edición · Libertador».
             const filaDe = (asa: any, aId: any) => sedeEnArea(project?.areasConfig as any, aId, asa?.sedeId, sedePrincipalDe(project?.metadata));
             // La fila sin sede es la de la sede PRINCIPAL del proyecto: se nombra también («Técnica · La corte»),
@@ -3757,9 +3763,9 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                 .map((asa: any) => {
                   const aId = typeof asa.areaId === 'object' ? asa.areaId?._id : asa.areaId;
                   const aName = typeof asa.areaId === 'object' ? asa.areaId?.name : allAreas.find((a) => String(a._id) === String(aId) || String(a.data?.id) === String(aId))?.name;
-                  return aName ? { id: String(aId), name: aName, sede: sedeDeLaFila(asa, aId), faltaSede: filaDe(asa, aId) === undefined } : null;
+                  return aName ? { id: String(aId), name: aName, sede: sedeDeLaFila(asa, aId), sedeNum: filaDe(asa, aId) ?? sedeDe(asa?.sedeId) ?? null, faltaSede: filaDe(asa, aId) === undefined } : null;
                 })
-                .filter(Boolean) as { id: string; name: string; sede?: string; faltaSede?: boolean }[];
+                .filter(Boolean) as { id: string; name: string; sede?: string; sedeNum?: number | null; faltaSede?: boolean }[];
             }
 
             // 1b. Alternative: Check last contract in projects metadata (backup source)
@@ -3769,9 +3775,9 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                 .map((asa: any) => {
                   const aId = typeof asa.areaId === 'object' ? asa.areaId?._id : asa.areaId;
                   const aName = typeof asa.areaId === 'object' ? asa.areaId?.name : allAreas.find((a) => String(a._id) === String(aId))?.name;
-                  return aName ? { id: String(aId), name: aName, sede: sedeDeLaFila(asa, aId), faltaSede: filaDe(asa, aId) === undefined } : null;
+                  return aName ? { id: String(aId), name: aName, sede: sedeDeLaFila(asa, aId), sedeNum: filaDe(asa, aId) ?? sedeDe(asa?.sedeId) ?? null, faltaSede: filaDe(asa, aId) === undefined } : null;
                 })
-                .filter(Boolean) as { id: string; name: string; sede?: string; faltaSede?: boolean }[];
+                .filter(Boolean) as { id: string; name: string; sede?: string; sedeNum?: number | null; faltaSede?: boolean }[];
             }
             // 2. Secondary: If coordinator and no detailed config, check coordinatorAssignments
             if (areaData.length === 0 && isCoord && project?.coordinatorAssignments) {
@@ -3802,7 +3808,8 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
             return (
               <div className="flex flex-wrap items-center gap-1.5">
                 {areaData.map((ad, i) => {
-                  const shifts = getStandardShifts(user, userConfig, activeContract, ad.id, ad.name);
+                  // Con el horario de este proyecto en la sede de la fila (04/12/2026).
+                  const shifts = getStandardShifts(user, userConfig, activeContract, ad.id, ad.name).map((s: any) => (s && typeof s === 'object' ? conHorarioDelProyecto(s, project as any, ad.sedeNum ?? null) : s));
                   return (
                     <div key={i} className="flex flex-col gap-1">
                       <div className="group relative flex items-center gap-1.5 bg-blue-50 dark:bg-blue-900/20 pl-2 pr-1 py-1 rounded-lg border border-blue-100 dark:border-blue-800 hover:border-blue-300 dark:hover:border-blue-600 transition-all w-fit">
@@ -3816,7 +3823,7 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            setViewingShiftsData({ user, areaId: ad.id, areaName: ad.name, assignmentType: 'standard' });
+                            setViewingShiftsData({ user, areaId: ad.id, areaName: ad.name, assignmentType: 'standard', sedeId: ad.sedeNum ?? null } as any);
                           }}
                           className="flex items-center justify-center w-4 h-4 rounded-md text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-200 transition-colors text-xs font-black"
                           title="Ver turnos"
@@ -3827,8 +3834,8 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                       {shifts.length > 0 && (
                         <div className="flex flex-col gap-1 mt-0.5 pl-0.5">
                           {shifts.map((s, idx) => (
-                            <span key={idx} className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-semibold bg-blue-50/50 text-blue-700 dark:bg-blue-950/30 dark:text-blue-400 border border-blue-100/50 dark:border-blue-900/40 whitespace-nowrap w-fit" title={`${s.startTime} - ${s.endTime}`}>
-                              {s.name} ({s.startTime} - {s.endTime})
+                            <span key={idx} className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-semibold bg-blue-50/50 text-blue-700 dark:bg-blue-950/30 dark:text-blue-400 border border-blue-100/50 dark:border-blue-900/40 whitespace-nowrap w-fit" title={textoHorarioTurno(s, ' - ')}>
+                              {s.name} ({textoHorarioTurno(s, ' - ')})
                             </span>
                           ))}
                         </div>
@@ -3866,7 +3873,7 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
             return (
               <div className="flex flex-wrap items-center gap-1.5">
                 {coordAreaData.map((ad, i) => {
-                  const shifts = getCoordinatedShifts(user, ad.id, ad.sedeId);
+                  const shifts = getCoordinatedShifts(user, ad.id, ad.sedeId).map((s: any) => (s && typeof s === 'object' ? conHorarioDelProyecto(s, project as any, ad.sedeId ?? null) : s));
                   // Total del área: personas distintas entre todos sus horarios (sin repetir a
                   // quien esté asignado a más de uno).
                   const totalArea = getAreaPeopleCount(
@@ -3892,7 +3899,7 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            setViewingShiftsData({ user, areaId: ad.id, areaName: ad.name, assignmentType: 'coordinated' });
+                            setViewingShiftsData({ user, areaId: ad.id, areaName: ad.name, assignmentType: 'coordinated', sedeId: ad.sedeId ?? null } as any);
                           }}
                           className="flex items-center justify-center w-4 h-4 rounded-md text-amber-600 dark:text-amber-400 hover:text-amber-800 dark:hover:text-amber-200 transition-colors text-xs font-black"
                           title="Ver turnos supervisados"
@@ -3915,7 +3922,7 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                                 className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-semibold bg-amber-50/50 text-amber-700 dark:bg-amber-950/30 dark:text-amber-400 border border-amber-100/50 dark:border-amber-900/40 hover:bg-amber-100 dark:hover:bg-amber-900/40 hover:border-amber-300 dark:hover:border-amber-700 transition-colors whitespace-nowrap w-fit cursor-pointer"
                                 title={`Ver las ${coordinados} persona${coordinados === 1 ? '' : 's'} activa${coordinados === 1 ? '' : 's'} con contrato vigente en ${ad.name} / ${s.name}`}
                               >
-                                {s.name} ({s.startTime} - {s.endTime})<span className="font-black text-amber-800 dark:text-amber-300">({coordinados})</span>
+                                {s.name} ({textoHorarioTurno(s, ' - ')})<span className="font-black text-amber-800 dark:text-amber-300">({coordinados})</span>
                               </button>
                             );
                           })}
@@ -4656,9 +4663,10 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
             // tabla ya muestra sólo las áreas, así que es el camino para ver un horario puntual.
             const abrirDetalle = (s: any) => {
               setViewingShiftsData(null);
-              handleOpenAreaShiftDetail(areaId, viewingShiftsData.areaName, s);
+              handleOpenAreaShiftDetail(areaId, viewingShiftsData.areaName, s, undefined, viewingShiftsData.sedeId ?? undefined);
             };
-            return shifts.map((s, idx) => (
+            // Con el horario de este proyecto en la sede de la fila (04/12/2026).
+            return shifts.map((sh: any) => (sh && typeof sh === 'object' ? conHorarioDelProyecto(sh, project as any, viewingShiftsData.sedeId ?? null) : sh)).map((s, idx) => (
               <div key={idx} onClick={assignmentType === 'coordinated' ? () => abrirDetalle(s) : undefined} title={assignmentType === 'coordinated' ? 'Ver las personas de este turno' : undefined} className={`p-4 rounded-2xl bg-blue-50/50 dark:bg-blue-900/10 border border-blue-100 dark:border-blue-800 flex flex-col gap-3 ${assignmentType === 'coordinated' ? 'cursor-pointer hover:border-amber-300 dark:hover:border-amber-600 transition-colors' : ''}`}>
                 <div className="flex justify-between items-center">
                   <span className="text-sm font-black text-gray-900 dark:text-white uppercase tracking-tighter">
@@ -4666,7 +4674,7 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                     {assignmentType === 'coordinated' && <span className="ml-1.5 text-amber-600 dark:text-amber-400">({getAreaShiftPeopleCount(areaId, String(s._id))})</span>}
                   </span>
                   <span className="px-2 py-1 bg-blue-500 text-white rounded-lg text-[10px] font-black shadow-sm">
-                    {s.startTime} — {s.endTime} HS
+                    {s.startTime} — {s.endTime} HS{s.horarioOrigen === 'proyecto' && <span className="ml-1 font-semibold normal-case opacity-80">· de este proyecto</span>}
                   </span>
                 </div>
                 {s.days && s.days.length > 0 && (
@@ -4692,7 +4700,7 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
           setAreaShiftMembers(null);
         }}
         title={viewingAreaShift ? `Personas en ${viewingAreaShift.areaName}` : 'Personas'}
-        subtitle={viewingAreaShift ? <p className="text-sm font-bold text-amber-600 dark:text-amber-400 mt-1">{viewingAreaShift.shift ? `${viewingAreaShift.shift.name} (${viewingAreaShift.shift.startTime} - ${viewingAreaShift.shift.endTime})` : (viewingAreaShift.shifts || []).map((s: any) => s.name).join(' · ') || 'Todos los horarios del área'}</p> : ''}
+        subtitle={viewingAreaShift ? <p className="text-sm font-bold text-amber-600 dark:text-amber-400 mt-1">{viewingAreaShift.shift ? `${viewingAreaShift.shift.name} (${textoHorarioTurno(conHorarioDelProyecto(viewingAreaShift.shift, project as any, (viewingAreaShift as any).sedeId ?? null), ' - ')})` : (viewingAreaShift.shifts || []).map((s: any) => s.name).join(' · ') || 'Todos los horarios del área'}</p> : ''}
         size="lg"
       >
         {loadingAreaShiftMembers ? (
@@ -4721,10 +4729,11 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                   {mostrarTurnos && (m.shiftIds || []).length > 0 && (
                     <div className="flex flex-wrap gap-1">
                       {(m.shiftIds || []).map((sid) => {
-                        const s: any = allShifts.find((x) => String(x._id) === String(sid));
+                        const enCatalogo: any = allShifts.find((x) => String(x._id) === String(sid));
+                        const s: any = enCatalogo ? conHorarioDelProyecto(enCatalogo, project as any, (viewingAreaShift as any)?.sedeId ?? null) : null;
                         return (
                           <span key={sid} className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-semibold bg-amber-50/50 text-amber-700 dark:bg-amber-950/30 dark:text-amber-400 border border-amber-100/50 dark:border-amber-900/40 whitespace-nowrap">
-                            {s ? `${s.name} (${s.startTime} - ${s.endTime})` : 'Turno'}
+                            {s ? `${s.name} (${textoHorarioTurno(s, ' - ')})` : 'Turno'}
                           </span>
                         );
                       })}
@@ -5618,7 +5627,9 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                                   {shiftsForArea.map((shift) => {
                                     const isSelected = selectedShiftIds.includes(String(shift._id));
                                     const yaNoVale = !turnoValeEnSede(shift, sedeDeTurnos);
-                                    const horario = shift.startTime && shift.endTime ? `${shift.startTime} a ${shift.endTime}` : '';
+                                    // El horario de este turno en este proyecto y sede (04/12/2026): el que se muestra y el que completa el contrato.
+                                    const shiftEnSede = conHorarioDelProyecto(shift, project as any, sedeDeTurnos);
+                                    const horario = textoHorarioTurno(shiftEnSede, ' a ');
                                     const dias = textoDeDias(shift.days);
 
                                     return (
@@ -5650,8 +5661,11 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                                               : horarioAlElegirTurno({
                                                   horaInicio: prev.hora_inicio,
                                                   horaFin: prev.hora_fin,
-                                                  turnoAnterior: allShifts.find((sh) => String(sh._id) === String(prev.areaShiftAssignments[0]?.shiftIds?.[0])) || null,
-                                                  turnoNuevo: shift,
+                                                  turnoAnterior: (() => {
+                                                    const anterior = allShifts.find((sh) => String(sh._id) === String(prev.areaShiftAssignments[0]?.shiftIds?.[0]));
+                                                    return anterior ? conHorarioDelProyecto(anterior, project as any, sedeDe((prev.areaShiftAssignments[0] as any)?.sedeId) ?? sedePrincipalProyecto ?? null) : null;
+                                                  })(),
+                                                  turnoNuevo: shiftEnSede,
                                                 }) || {}),
                                           }));
                                         }}

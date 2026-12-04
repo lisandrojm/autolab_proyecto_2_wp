@@ -18,6 +18,7 @@ import { shiftsAPI, Shift } from "../../../../api/shifts";
 import { claveOrdenTurno, etiquetaDeTurno, textoDeDias } from "../../../../utils/jerarquiaTurnos";
 import { infoAPI } from "../../../../api/info";
 import { claveAreaTurno, claveFilaArea, partirClaveFilaArea, sedeDe, sedePrincipalDe, turnoValeEnSede } from "@compartido/areaTurno";
+import { conHorarioDelProyecto, textoHorarioTurno } from "@compartido/horarioTurno";
 
 interface MyTeamsProps {
   onNavigate: (view: ViewType) => void;
@@ -212,7 +213,9 @@ export default function MyTeams({ onNavigate }: MyTeamsProps) {
                 turnos: [],
               } as AreaACargo);
             if (area.turnos.some((t) => t.shiftId === c.shiftId)) continue;
-            const turno = turnoPorId.get(c.shiftId);
+            // El horario es el que fija ESTE proyecto en la sede de la fila (`compartido/horarioTurno.ts`).
+            const delCatalogo = turnoPorId.get(c.shiftId);
+            const turno = delCatalogo ? conHorarioDelProyecto(delCatalogo, p, c.sedeId) : undefined;
             const clave = claveAreaTurno(c);
             const coord: any = (p.coordinatorAssignments || []).find((a: any) => claveAreaTurno(a) === clave)?.userId;
             area.turnos.push({
@@ -220,7 +223,7 @@ export default function MyTeams({ onNavigate }: MyTeamsProps) {
               clave,
               shiftId: c.shiftId,
               nombre: etiquetaDeTurno(turno?.name || "Turno"),
-              horario: turno?.startTime && turno?.endTime ? `${turno.startTime} a ${turno.endTime}` : "",
+              horario: textoHorarioTurno(turno, " a "),
               dias: textoDeDias(turno?.days),
               // El orden que se fijó en el admin (Turnos → Ordenar); a igual orden, por horario.
               orden: claveOrdenTurno(turno),

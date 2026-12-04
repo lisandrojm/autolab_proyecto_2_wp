@@ -1,3 +1,4 @@
+import { horarioDelTurno } from "../compartido/horarioTurno.js";
 import { Types } from "mongoose";
 import { z } from "zod";
 import { Project } from "../models/Project.js";
@@ -174,7 +175,7 @@ export const pedidoCambioTurnoSchema = z.object({
 // Dónde está hoy la persona
 // ─────────────────────────────────────────────────────────────────────────────
 
-const SELECT_PROYECTO = "name teamConfig areasConfig metadata.sedeIds metadata.sedeId";
+const SELECT_PROYECTO = "name teamConfig areasConfig metadata.sedeIds metadata.sedeId metadata.horariosPorSede";
 
 interface Situacion {
   proyecto: any | null;
@@ -368,17 +369,20 @@ export async function contextoParaPedir(tenantId: Types.ObjectId, userId: string
   const persona: any = await User.findById(userId).select("projectIds").lean();
   const proyectos: any[] = persona?.projectIds?.length ? await Project.find({ _id: { $in: persona.projectIds }, tenantId }).select(SELECT_PROYECTO).lean() : [];
   const turnos = new Map((await Shift.find({ tenantId }).select("name startTime endTime days sedeIds").lean()).map((t: any) => [String(t._id), t]));
-  const turnoParaPedir = (id: string): TurnoParaPedir | null => {
+  // El horario es el de ESTE proyecto en la sede de la fila (04/12/2026), no el del catálogo.
+  const turnoParaPedir = (proyecto: any, sede: number | null) => (id: string): TurnoParaPedir | null => {
     const t: any = turnos.get(id);
-    return t ? { id, nombre: nombreDeTurno(t), horario: t.startTime && t.endTime ? `${t.startTime} a ${t.endTime}` : "", dias: Array.isArray(t.days) ? t.days : [] } : null;
+    if (!t) return null;
+    const h = horarioDelTurno(proyecto, sede, t);
+    return { id, nombre: nombreDeTurno(t), horario: h.startTime && h.endTime ? `${h.startTime} a ${h.endTime}${h.origen === "proyecto" ? " · de este proyecto" : ""}` : "", dias: Array.isArray(t.days) ? t.days : [] };
   };
 
   const areaIds = new Set<string>();
   const sedeIds = new Set<number>();
-  const filasPorProyecto: { projectId: string; nombre: string; filas: { areaId: string; sedeId: number | null; actuales: string[]; posibles: string[] }[] }[] = [];
+  const filasPorProyecto: { projectId: string; nombre: string; proyecto: any; filas: { areaId: string; sedeId: number | null; sedeDeTurnos: number | null; actuales: string[]; posibles: string[] }[] }[] = [];
   for (const p of proyectos) {
     const { claves, ctxSede } = await situacionEnElProyecto(tenantId, userId, p, hoy);
-    const filas: { areaId: string; sedeId: number | null; actuales: string[]; posibles: string[] }[] = [];
+    const filas: { areaId: string; sedeId: number | null; sedeDeTurnos: number | null; actuales: string[]; posibles: string[] }[] = [];
     for (const f of (p.areasConfig || []) as any[]) {
       const areaId = idDe(f.areaId);
       const sedeId = sedeDe(f.sedeId);
@@ -387,11 +391,11 @@ export async function contextoParaPedir(tenantId: Types.ObjectId, userId: string
       // Destinos: los turnos de la fila que valen en su sede (03/12/2026). El actual se muestra aunque ya no valga.
       const sedeDeTurnos = sedeDeLaFila(f, sedePrincipalDe(p.metadata));
       const posibles = (f.shiftIds || []).map(idDe).filter((s: string) => !actuales.includes(s) && turnoValeEnSede(turnos.get(s), sedeDeTurnos));
-      filas.push({ areaId, sedeId, actuales, posibles });
+      filas.push({ areaId, sedeId, sedeDeTurnos, actuales, posibles });
       areaIds.add(areaId);
       if (sedeId) sedeIds.add(sedeId);
     }
-    if (filas.length) filasPorProyecto.push({ projectId: String(p._id), nombre: String(p.name || ""), filas });
+    if (filas.length) filasPorProyecto.push({ projectId: String(p._id), nombre: String(p.name || ""), proyecto: p, filas });
     void ctxSede;
   }
 
@@ -415,8 +419,8 @@ export async function contextoParaPedir(tenantId: Types.ObjectId, userId: string
           areaNombre: nombreArea.get(f.areaId) || "Área",
           sedeId: f.sedeId,
           sedeNombre: f.sedeId ? nombreSede.get(f.sedeId) || `Sede ${f.sedeId}` : "",
-          turnosActuales: f.actuales.map(turnoParaPedir).filter((t): t is TurnoParaPedir => !!t),
-          turnosPosibles: f.posibles.map(turnoParaPedir).filter((t): t is TurnoParaPedir => !!t),
+          turnosActuales: f.actuales.map(turnoParaPedir(p.proyecto, f.sedeDeTurnos)).filter((t): t is TurnoParaPedir => !!t),
+          turnosPosibles: f.posibles.map(turnoParaPedir(p.proyecto, f.sedeDeTurnos)).filter((t): t is TurnoParaPedir => !!t),
         })),
       }))
       .sort((a, b) => a.nombre.localeCompare(b.nombre)),

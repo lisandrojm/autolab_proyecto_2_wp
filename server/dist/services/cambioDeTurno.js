@@ -1,3 +1,4 @@
+import { horarioDelTurno } from "../compartido/horarioTurno.js";
 import { Types } from "mongoose";
 import { z } from "zod";
 import { Project } from "../models/Project.js";
@@ -133,7 +134,7 @@ export const pedidoCambioTurnoSchema = z.object({
 // ─────────────────────────────────────────────────────────────────────────────
 // Dónde está hoy la persona
 // ─────────────────────────────────────────────────────────────────────────────
-const SELECT_PROYECTO = "name teamConfig areasConfig metadata.sedeIds metadata.sedeId";
+const SELECT_PROYECTO = "name teamConfig areasConfig metadata.sedeIds metadata.sedeId metadata.horariosPorSede";
 /** Las claves de UNA persona en UN proyecto: su fila del equipo con el contrato que rige encima. */
 export async function situacionEnElProyecto(tenantId, userId, proyecto, hoy) {
     const ctxSede = { areasConfig: proyecto?.areasConfig || [], sedePrincipal: sedePrincipalDe(proyecto?.metadata) };
@@ -245,9 +246,13 @@ export async function contextoParaPedir(tenantId, userId, reglas) {
     const persona = await User.findById(userId).select("projectIds").lean();
     const proyectos = persona?.projectIds?.length ? await Project.find({ _id: { $in: persona.projectIds }, tenantId }).select(SELECT_PROYECTO).lean() : [];
     const turnos = new Map((await Shift.find({ tenantId }).select("name startTime endTime days sedeIds").lean()).map((t) => [String(t._id), t]));
-    const turnoParaPedir = (id) => {
+    // El horario es el de ESTE proyecto en la sede de la fila (04/12/2026), no el del catálogo.
+    const turnoParaPedir = (proyecto, sede) => (id) => {
         const t = turnos.get(id);
-        return t ? { id, nombre: nombreDeTurno(t), horario: t.startTime && t.endTime ? `${t.startTime} a ${t.endTime}` : "", dias: Array.isArray(t.days) ? t.days : [] } : null;
+        if (!t)
+            return null;
+        const h = horarioDelTurno(proyecto, sede, t);
+        return { id, nombre: nombreDeTurno(t), horario: h.startTime && h.endTime ? `${h.startTime} a ${h.endTime}${h.origen === "proyecto" ? " · de este proyecto" : ""}` : "", dias: Array.isArray(t.days) ? t.days : [] };
     };
     const areaIds = new Set();
     const sedeIds = new Set();
@@ -264,13 +269,13 @@ export async function contextoParaPedir(tenantId, userId, reglas) {
             // Destinos: los turnos de la fila que valen en su sede (03/12/2026). El actual se muestra aunque ya no valga.
             const sedeDeTurnos = sedeDeLaFila(f, sedePrincipalDe(p.metadata));
             const posibles = (f.shiftIds || []).map(idDe).filter((s) => !actuales.includes(s) && turnoValeEnSede(turnos.get(s), sedeDeTurnos));
-            filas.push({ areaId, sedeId, actuales, posibles });
+            filas.push({ areaId, sedeId, sedeDeTurnos, actuales, posibles });
             areaIds.add(areaId);
             if (sedeId)
                 sedeIds.add(sedeId);
         }
         if (filas.length)
-            filasPorProyecto.push({ projectId: String(p._id), nombre: String(p.name || ""), filas });
+            filasPorProyecto.push({ projectId: String(p._id), nombre: String(p.name || ""), proyecto: p, filas });
         void ctxSede;
     }
     const [areas, sedes] = await Promise.all([
@@ -292,8 +297,8 @@ export async function contextoParaPedir(tenantId, userId, reglas) {
                 areaNombre: nombreArea.get(f.areaId) || "Área",
                 sedeId: f.sedeId,
                 sedeNombre: f.sedeId ? nombreSede.get(f.sedeId) || `Sede ${f.sedeId}` : "",
-                turnosActuales: f.actuales.map(turnoParaPedir).filter((t) => !!t),
-                turnosPosibles: f.posibles.map(turnoParaPedir).filter((t) => !!t),
+                turnosActuales: f.actuales.map(turnoParaPedir(p.proyecto, f.sedeDeTurnos)).filter((t) => !!t),
+                turnosPosibles: f.posibles.map(turnoParaPedir(p.proyecto, f.sedeDeTurnos)).filter((t) => !!t),
             })),
         }))
             .sort((a, b) => a.nombre.localeCompare(b.nombre)),

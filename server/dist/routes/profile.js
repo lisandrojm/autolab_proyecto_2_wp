@@ -1,3 +1,5 @@
+import { conHorarioDelProyecto } from '../compartido/horarioTurno.js';
+import { sedeDeLaFila, sedePrincipalDe } from '../compartido/areaTurno.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import { UserProfile } from '../models/UserProfile.js';
@@ -39,7 +41,7 @@ router.get('/', async (req, res) => {
                 populate: [
                     {
                         path: 'projectId',
-                        select: 'name status clientId',
+                        select: 'name status clientId metadata.sedeIds metadata.sedeId metadata.horariosPorSede',
                         populate: { path: 'clientId', select: 'name' },
                     },
                     {
@@ -177,6 +179,19 @@ router.get('/', async (req, res) => {
             projectDates: Array.from(userProjectDates),
         };
         const metadata = user?.metadata ? user.metadata.toObject() : undefined;
+        // El horario de cada turno de sus contratos es el de ESE proyecto en la sede de la asignación (04/12/2026).
+        for (const up of (metadata?.projects || [])) {
+            const proyecto = up?.projectId && typeof up.projectId === 'object' ? up.projectId : null;
+            if (!proyecto)
+                continue;
+            for (const c of up.contracts || []) {
+                for (const asa of c?.areaShiftAssignments || []) {
+                    if (!Array.isArray(asa?.shiftIds))
+                        continue;
+                    asa.shiftIds = asa.shiftIds.map((t) => (t && typeof t === 'object' && t._id ? conHorarioDelProyecto(t, proyecto, sedeDeLaFila(asa, sedePrincipalDe(proyecto.metadata))) : t));
+                }
+            }
+        }
         if (metadata && metadata.projects && Array.isArray(metadata.projects)) {
             metadata.projects.forEach((up) => {
                 // Enrich Project Name if missing

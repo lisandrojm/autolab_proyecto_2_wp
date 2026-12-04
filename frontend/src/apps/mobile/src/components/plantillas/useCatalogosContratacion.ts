@@ -15,6 +15,7 @@ import { TipoImpositivo, tipoImpositivoDeContrato } from "../../../../../utils/t
 import { claveOrdenTurno, textoDeDias } from "../../../../../utils/jerarquiaTurnos";
 import { useProfile } from "../../hooks/useProfile";
 import { valoracionParaRoles } from "@compartido/valoracionPorRol";
+import { conHorarioDelProyecto } from "@compartido/horarioTurno";
 
 /*
   LOS CATÁLOGOS DE LA CONTRATACIÓN, para las plantillas de equipo.
@@ -40,8 +41,9 @@ export interface OpcionAreaTurno {
 
 const idDe = (x: any) => (x && typeof x === "object" ? String(x._id) : String(x || ""));
 
-export const opcionAreaTurno = (area: any, turno: any): OpcionAreaTurno => {
-  const t = turno && typeof turno === "object" ? turno : null;
+/** El horario es el que fija `proyecto` para el turno en la sede de la fila (`compartido/horarioTurno.ts`); sin proyecto, el del catálogo. */
+export const opcionAreaTurno = (area: any, turno: any, sedeId: unknown = null, proyecto: any = null): OpcionAreaTurno => {
+  const t = turno && typeof turno === "object" ? conHorarioDelProyecto(turno, proyecto, sedeId) : null;
   return {
     areaId: idDe(area),
     areaNombre: (area && typeof area === "object" && area.name) || "Área",
@@ -276,7 +278,7 @@ export function useAreasDelProyecto(projectId: string | null | undefined) {
     let cancelado = false;
     projectsAPI
       .getProject(projectId, { team: "ids" })
-      .then((p) => !cancelado && setOpciones(((p.areasConfig || []) as any[]).flatMap((ac) => (ac.shiftIds || []).map((s: any) => opcionAreaTurno(ac.areaId, s))).sort((a, b) => `${a.areaNombre}${a.orden}`.localeCompare(`${b.areaNombre}${b.orden}`))))
+      .then((p) => !cancelado && setOpciones(((p.areasConfig || []) as any[]).flatMap((ac) => (ac.shiftIds || []).map((s: any) => opcionAreaTurno(ac.areaId, s, ac.sedeId, p))).sort((a, b) => `${a.areaNombre}${a.orden}`.localeCompare(`${b.areaNombre}${b.orden}`))))
       .catch(() => !cancelado && setOpciones([]));
     return () => {
       cancelado = true;

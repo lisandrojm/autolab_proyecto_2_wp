@@ -28,6 +28,8 @@ import { ObraSocial } from "../models/ObraSocial.js";
 import { CONVENIO_EXCLUIDO } from "../compartido/arca/afipCompleteness.js";
 import { fechaISO } from "../utils/contratoVigencia.js";
 import { consolidarNovedades } from "../utils/consolidadoNovedades.js";
+import { sedeDeLaFila, sedePrincipalDe } from "../compartido/areaTurno.js";
+import { conHorarioDelProyecto } from "../compartido/horarioTurno.js";
 const oid = (v) => (v && Types.ObjectId.isValid(String(v)) ? new Types.ObjectId(String(v)) : null);
 const str = (v) => (v === null || v === undefined ? "" : String(v)).trim();
 const num = (v) => { const n = Number(v); return v === null || v === undefined || v === "" || !Number.isFinite(n) ? null : n; };
@@ -35,7 +37,7 @@ const etiquetaTurno = (t) => (t ? `${t.name}${t.startTime && t.endTime ? ` (${t.
 /** La entrada de la regla pura (personas, contratos, partes, feriados, motivos), ya con nombres resueltos. Sirve sola para medir (scripts). */
 export async function entradaDelConsolidado(tenantId, o) {
     const proyectoOids = o.proyectoIds.map(oid).filter(Boolean);
-    const proyectosRaw = await Project.find({ _id: { $in: proyectoOids }, tenantId }).select("name clientId metadata.centroCostoId metadata.centroCostoEmpresaTangoId").lean();
+    const proyectosRaw = await Project.find({ _id: { $in: proyectoOids }, tenantId }).select("name clientId areasConfig metadata.centroCostoId metadata.centroCostoEmpresaTangoId metadata.sedeIds metadata.sedeId metadata.horariosPorSede").lean();
     const clientes = await Client.find({ _id: { $in: proyectosRaw.map((p) => p.clientId).filter(Boolean) } }).select("name").lean();
     const centrosRaw = await CentroCosto.find({ "data.id": { $in: proyectosRaw.map((p) => p.metadata?.centroCostoId).filter((x) => Number.isFinite(Number(x)) && x !== null) } }).select("codAuxiliar descAuxiliar name data empresaTangoId").lean();
     const nombreCliente = new Map(clientes.map((c) => [String(c._id), str(c.name)]));
@@ -53,7 +55,7 @@ export async function entradaDelConsolidado(tenantId, o) {
     const proyectoDe = new Map(proyectos.map((p) => [p.id, p]));
     const idsProyecto = proyectos.map((p) => new Types.ObjectId(p.id));
     const [partesRaw, ups, areas, turnos, empresas, categorias, tipos, motivosRaw, feriadosRaw, convenios, obrasSociales] = await Promise.all([
-        Request.find({ tenantId, projectId: { $in: idsProyecto }, date: { $gte: o.desde, $lte: o.hasta } }).select("reportNumber date projectId areaId shiftId userId comments attendance").lean(),
+        Request.find({ tenantId, projectId: { $in: idsProyecto }, date: { $gte: o.desde, $lte: o.hasta } }).select("reportNumber date projectId areaId shiftId sedeId userId comments attendance").lean(),
         UserProject.find({ projectId: { $in: idsProyecto } }).select("userId projectId contracts").lean(),
         Area.find({ tenantId }).select("name").lean(),
         Shift.find({ tenantId }).select("name startTime endTime").lean(),
@@ -88,8 +90,29 @@ export async function entradaDelConsolidado(tenantId, o) {
         return { codigo: "", origen: "" };
     };
     const tipoPorNum = new Map(tipos.map((t) => [Number(t.data?.id), str(t.name)]));
-    const unicoPorHorario = (entrada, salida) => { if (!entrada || !salida)
-        return null; const m = turnos.filter((t) => t.startTime === entrada && t.endTime === salida); return m.length === 1 ? m[0] : null; };
+    /*
+      HORARIOS POR PROYECTO Y SEDE (04/12/2026): el turno se muestra y se deduce con el horario que le fija
+      el proyecto en la sede del parte (`horarioDelTurno`), no con el del catálogo. Para deducir el turno de
+      una fila sin turno se mira primero entre los turnos del proyecto (cada fila de áreas con su sede) y,
+      si ahí no hay uno solo que coincida, en el catálogo como antes.
+    */
+    const proyectoRawPorId = new Map(proyectosRaw.map((p) => [String(p._id), p]));
+    const resuelto = (parte, t) => (t ? conHorarioDelProyecto(t, proyectoRawPorId.get(String(parte.projectId || "")), parte.sedeId) : t);
+    const turnosDelProyecto = new Map();
+    for (const pr of proyectosRaw) {
+        const lista = [];
+        for (const fila of pr.areasConfig || []) {
+            for (const s of fila.shiftIds || []) {
+                const t = turnoPorId.get(String(s || ""));
+                if (t)
+                    lista.push(conHorarioDelProyecto(t, pr, sedeDeLaFila(fila, sedePrincipalDe(pr.metadata))));
+            }
+        }
+        turnosDelProyecto.set(String(pr._id), lista);
+    }
+    const unicoEn = (lista, entrada, salida) => { const m = lista.filter((t) => t.startTime === entrada && t.endTime === salida); return new Set(m.map((t) => String(t._id))).size === 1 ? m[0] : null; };
+    const unicoPorHorario = (parte, entrada, salida) => { if (!entrada || !salida)
+        return null; return unicoEn(turnosDelProyecto.get(String(parte.projectId || "")) || [], entrada, salida) || unicoEn(turnos, entrada, salida); };
     // Personas: vínculos del proyecto, quien figure en un parte, reemplazantes y responsables.
     const idsPersonas = new Set();
     for (const up of ups)
@@ -160,7 +183,7 @@ export async function entradaDelConsolidado(tenantId, o) {
     }
     const partes = partesRaw.map((p) => {
         const proyecto = proyectoDe.get(String(p.projectId || ""));
-        const turnoParte = turnoPorId.get(String(p.shiftId || ""));
+        const turnoParte = resuelto(p, turnoPorId.get(String(p.shiftId || "")));
         return {
             numero: str(p.reportNumber),
             fecha: str(p.date).slice(0, 10),
@@ -173,7 +196,7 @@ export async function entradaDelConsolidado(tenantId, o) {
             registros: (p.attendance || []).map((a) => {
                 const entradaPrevista = str(a.scheduleInTime), salidaPrevista = str(a.scheduleOutTime);
                 // El turno de la fila: el suyo si va dos veces en el parte, el del parte, o el único que tiene ese horario.
-                const turno = turnoPorId.get(String(a.shiftId || "")) || turnoParte || unicoPorHorario(entradaPrevista, salidaPrevista);
+                const turno = resuelto(p, turnoPorId.get(String(a.shiftId || ""))) || turnoParte || unicoPorHorario(p, entradaPrevista, salidaPrevista);
                 return {
                     personaId: String(a.employeeId || ""),
                     status: str(a.status),

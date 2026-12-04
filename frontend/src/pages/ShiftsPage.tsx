@@ -152,6 +152,39 @@ export const ShiftsPage: React.FC = () => {
     setShowModal(true);
   };
 
+  /*
+    ANTES DE GUARDAR, A QUIÉN TOCA EL CAMBIO (04/12/2026). Cada proyecto fija el horario de cada turno en cada
+    sede; los que no lo fijan siguen al catálogo y se mueven con este cambio. Y quitarle una sede al turno
+    deja la fila de ese proyecto con un turno que ya no vale ahí (pasó con La Nación). No frena: avisa con
+    la lista y se puede guardar igual. Si la consulta falla, se guarda como antes.
+  */
+  const confirmarProyectosAlcanzados = async (antes: Shift): Promise<boolean> => {
+    const cambiaHorario = antes.startTime !== formData.startTime || antes.endTime !== formData.endTime;
+    const previas = antes.sedeIds || [];
+    const quedan = formData.sedeIds || [];
+    const quitaSedes = quedan.length > 0 && (previas.length === 0 || previas.some((s) => !quedan.includes(s)));
+    if (!cambiaHorario && !quitaSedes) return true;
+    try {
+      const nombreSede = (id: number | null) => (id == null ? "sin sede" : sedesCatalogo.find((x) => x.id === id)?.nombre || `Sede ${id}`);
+      const linea = (u: { nombre: string; sedes: (number | null)[] }) => `${u.nombre} (${u.sedes.map(nombreSede).join(", ")})`;
+      const parrafos: string[] = [];
+      if (cambiaHorario) {
+        const r = await shiftsAPI.uso(antes._id, { motivo: "horario" });
+        if (r.total > 0) parrafos.push(`${r.total} ${r.total === 1 ? "proyecto activo usa" : "proyectos activos usan"} este turno con el horario del catálogo y ${r.total === 1 ? "pasa" : "pasan"} a ${formData.startTime}–${formData.endTime}: ${r.proyectos.map(linea).join("; ")}.`);
+      }
+      if (quitaSedes) {
+        const r = await shiftsAPI.uso(antes._id, { motivo: "sedes", quedan });
+        if (r.total > 0) parrafos.push(`${r.total} ${r.total === 1 ? "proyecto activo usa" : "proyectos activos usan"} este turno en una sede que le sacás: ${r.proyectos.map(linea).join("; ")}. Ahí el turno queda marcado como que ya no vale.`);
+      }
+      if (parrafos.length === 0) return true;
+      parrafos.push("Para que un proyecto no se mueva, fijale el horario en Configuración por Área.");
+      const r = await sweetAlert.confirmParrafos("Este cambio alcanza a otros proyectos", parrafos, "Guardar igual");
+      return !!r.isConfirmed;
+    } catch {
+      return true;
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (formData.days.length === 0) {
@@ -159,6 +192,7 @@ export const ShiftsPage: React.FC = () => {
       return;
     }
     try {
+      if (editingShift && !(await confirmarProyectosAlcanzados(editingShift))) return;
       if (editingShift) {
         await shiftsAPI.update(editingShift._id, formData);
         sweetAlert.success('Turno actualizado', 'Los cambios se guardaron con éxito');
