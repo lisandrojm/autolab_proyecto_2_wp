@@ -63,4 +63,34 @@ export declare function fijarHorarioEnSede(lista: unknown, sedeId: number, shift
     startTime: string;
     endTime: string;
 } | null): HorarioPorSede[];
+export interface UsoDelTurno {
+    projectId: string;
+    nombre: string;
+    /** Las sedes de ese proyecto donde el cambio lo alcanza (null = fila de un proyecto sin sedes). */
+    sedes: (number | null)[];
+}
+/**
+ * ¿QUÉ PROYECTOS TOCA UN CAMBIO EN EL ABM DE TURNOS? (04/12/2026) Para avisar antes de guardar, sin frenar.
+ *
+ * - `motivo: "horario"`: cambiar el horario del catálogo mueve sólo a quien lo sigue. Cuenta las filas de
+ *   `areasConfig` con el turno en una sede donde el proyecto NO fija su propio horario.
+ * - `motivo: "sedes"`: quitarle sedes. `quitadas` son las sedes que deja de cubrir; `quedan` es la lista nueva
+ *   (vacía = todas, no toca a nadie). Cuenta las filas con el turno en una sede que ya no queda.
+ *
+ * La sede de cada fila es la de `sedeDeLaFila`: sin sede, la principal. Puro: el server le pasa los proyectos.
+ */
+export declare function proyectosQueUsanElTurno(proyectos: {
+    _id: unknown;
+    name?: string;
+    areasConfig?: {
+        shiftIds?: unknown[];
+        sedeId?: unknown;
+    }[];
+    metadata?: any;
+}[], shiftId: string, cambio: {
+    motivo: "horario";
+} | {
+    motivo: "sedes";
+    quedan: number[];
+}): UsoDelTurno[];
 export {};

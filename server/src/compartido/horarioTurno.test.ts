@@ -3,7 +3,7 @@
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { horarioDelTurno, conHorarioDelProyecto, textoHorarioTurno, duracionMinutos, textoDuracion, fijarHorarioEnSede, horariosPorSedeDe } from "./horarioTurno.js";
+import { horarioDelTurno, conHorarioDelProyecto, textoHorarioTurno, duracionMinutos, textoDuracion, fijarHorarioEnSede, horariosPorSedeDe, proyectosQueUsanElTurno } from "./horarioTurno.js";
 
 const MANANA = { _id: "M", startTime: "06:00", endTime: "12:00" };
 const TARDE = { _id: "T", startTime: "12:00", endTime: "18:00" };
@@ -72,5 +72,31 @@ describe("fijarHorarioEnSede", () => {
   });
   it("un horario inválido no se escribe", () => {
     assert.equal(fijarHorarioEnSede([], 3, "M", { startTime: "8:00", endTime: "16:00" }).length, 0);
+  });
+});
+
+describe("proyectosQueUsanElTurno (aviso del ABM)", () => {
+  const MANANA = "64b000000000000000000001";
+  const TARDE = "64b000000000000000000002";
+  const proyectos = [
+    // Huidobro (3) principal, La corte (5): Mañana en las dos, con horario propio sólo en Huidobro.
+    { _id: "p1", name: "Uno", metadata: { sedeIds: [3, 5], horariosPorSede: [{ sedeId: 3, shiftId: MANANA, startTime: "08:00", endTime: "16:00" }] }, areasConfig: [{ shiftIds: [MANANA] }, { shiftIds: [MANANA, TARDE], sedeId: 5 }] },
+    // Sólo La corte, sin horarios propios.
+    { _id: "p2", name: "Dos", metadata: { sedeIds: [5] }, areasConfig: [{ shiftIds: [MANANA] }] },
+    { _id: "p3", name: "Tres", metadata: { sedeIds: [3] }, areasConfig: [{ shiftIds: [TARDE] }] },
+  ];
+  it("horario: sólo las sedes que siguen al catálogo (el horario propio no se mueve)", () => {
+    assert.deepEqual(proyectosQueUsanElTurno(proyectos, MANANA, { motivo: "horario" }).map((u) => [u.nombre, u.sedes]), [
+      ["Dos", [5]],
+      ["Uno", [5]],
+    ]);
+  });
+  it("sedes: las filas en una sede que deja de cubrir; lista vacía = todas, no toca a nadie", () => {
+    assert.deepEqual(proyectosQueUsanElTurno(proyectos, MANANA, { motivo: "sedes", quedan: [3] }).map((u) => [u.nombre, u.sedes]), [
+      ["Dos", [5]],
+      ["Uno", [5]],
+    ]);
+    assert.deepEqual(proyectosQueUsanElTurno(proyectos, MANANA, { motivo: "sedes", quedan: [] }), []);
+    assert.deepEqual(proyectosQueUsanElTurno(proyectos, TARDE, { motivo: "sedes", quedan: [5] }).map((u) => u.nombre), ["Tres"]);
   });
 });
