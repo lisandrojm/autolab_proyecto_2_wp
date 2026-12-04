@@ -8,7 +8,7 @@ import { Shift } from "../models/Shift.js";
 import { Info } from "../models/Info.js";
 import { idDe, sedeDe, sedePrincipalDe } from "../compartido/areaTurno.js";
 import { horarioDelTurno, horariosDeSedeDelTurno, type HorarioDeSede } from "../compartido/horarioTurno.js";
-import { huecosDeCobertura } from "../compartido/coberturaTurnos.js";
+import { huecosDeCobertura, textoDeDiasCortos } from "../compartido/coberturaTurnos.js";
 import { normalizarDias, normalizarHorario } from "../compartido/sedeDatos.js";
 import { contextoDeScript } from "../utils/contextoAuditoria.js";
 
@@ -22,7 +22,7 @@ import { contextoDeScript } from "../utils/contextoAuditoria.js";
  *   Mañana → Huidobro 08:00–16:00, Tronador 09:00–15:00
  *   Tarde  → Huidobro 14:00–22:00, Tronador 11:00–17:00
  *
- * Sólo toca esas filas: el horario por sede de otras sedes que el turno ya tenga queda como está. No toca
+ * Sólo toca esas sedes (todas sus filas, si están separadas por días): las demás quedan como están. No toca
  * proyectos (sus overrides siguen ganando) ni contratos.
  *
  * Antes de escribir cuenta, por sede, cuántos proyectos activos pasan a cubrir todo el horario de la sede con
@@ -46,8 +46,10 @@ export const HORARIOS: { turno: string; sede: string; startTime: string; endTime
 const norm = (s: unknown) => String(s || "").normalize("NFC").trim().toLowerCase();
 
 /**
- * El horario por sede del turno con los `deseados` aplicados (puro). Las sedes que no están en `deseados`
- * quedan como estaban. `null` si no cambia nada.
+ * El horario por sede del turno con los `deseados` aplicados (puro). Una sede puede tener VARIAS filas
+ * (separadas por días, divisor de turnos): se corrige la hora de cada una y se les dejan sus días. Una sede
+ * deseada sin ninguna fila se agrega sin días. Las sedes que no están en `deseados` quedan como estaban.
+ * `null` si no cambia nada.
  */
 export function horariosConLosDeseados(actuales: HorarioDeSede[], deseados: HorarioDeSede[]): HorarioDeSede[] | null {
   let cambia = false;
@@ -55,7 +57,7 @@ export function horariosConLosDeseados(actuales: HorarioDeSede[], deseados: Hora
     const d = deseados.find((x) => x.sedeId === h.sedeId);
     if (!d || (d.startTime === h.startTime && d.endTime === h.endTime)) return h;
     cambia = true;
-    return { sedeId: h.sedeId, startTime: d.startTime, endTime: d.endTime };
+    return { ...h, startTime: d.startTime, endTime: d.endTime };
   });
   for (const d of deseados) {
     if (resultado.some((h) => h.sedeId === d.sedeId)) continue;
@@ -129,7 +131,7 @@ async function main() {
     const deseados = HORARIOS.filter((h) => h.turno === nombre).map((h) => ({ sedeId: idDeSede(h.sede), startTime: h.startTime, endTime: h.endTime }));
     const actuales = horariosDeSedeDelTurno(t);
     const nuevos = horariosConLosDeseados(actuales, deseados);
-    const texto = (l: HorarioDeSede[]) => (l.length ? l.map((h) => `${sedes.get(h.sedeId)?.nombre || `sede ${h.sedeId}`} ${h.startTime}–${h.endTime}`).join(", ") : "ninguno");
+    const texto = (l: HorarioDeSede[]) => (l.length ? l.map((h) => `${sedes.get(h.sedeId)?.nombre || `sede ${h.sedeId}`}${h.dias?.length ? ` ${textoDeDiasCortos(h.dias)}` : ""} ${h.startTime}–${h.endTime}`).join(", ") : "ninguno");
     if (!nuevos) {
       console.log(`  · «${t.name}» ya tiene ${texto(actuales)}: nada que hacer`);
       continue;

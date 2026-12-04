@@ -26,6 +26,31 @@ describe("horariosConLosDeseados", () => {
   });
 });
 
+describe("horariosConLosDeseados con varias filas por sede (días)", () => {
+  const deseados = [{ sedeId: 3, startTime: "08:00", endTime: "16:00" }];
+  it("corrige TODAS las filas de la sede y les deja sus días", () => {
+    const actuales = [
+      { sedeId: 3, startTime: "07:00", endTime: "15:00", dias: [1, 2, 3, 4, 5] },
+      { sedeId: 3, startTime: "09:00", endTime: "13:00", dias: [6] },
+      { sedeId: 4, startTime: "09:00", endTime: "15:00" },
+    ];
+    assert.deepEqual(horariosConLosDeseados(actuales, deseados), [
+      { sedeId: 3, startTime: "08:00", endTime: "16:00", dias: [1, 2, 3, 4, 5] },
+      { sedeId: 3, startTime: "08:00", endTime: "16:00", dias: [6] },
+      { sedeId: 4, startTime: "09:00", endTime: "15:00" },
+    ]);
+  });
+  it("idempotente con dos filas ya corregidas; corrige la segunda aunque la primera esté bien", () => {
+    const bien = [
+      { sedeId: 3, startTime: "08:00", endTime: "16:00", dias: [1, 2, 3, 4, 5] },
+      { sedeId: 3, startTime: "08:00", endTime: "16:00", dias: [6] },
+    ];
+    assert.equal(horariosConLosDeseados(bien, deseados), null);
+    const segundaMal = [bien[0], { ...bien[1], startTime: "09:00" }];
+    assert.deepEqual(horariosConLosDeseados(segundaMal, deseados), bien);
+  });
+});
+
 describe("cubreLaSede", () => {
   const huidobro = { horario: { tipo: "rango", desde: "08:00", hasta: "22:00" }, dias: null };
   const manana = { _id: "m", name: "Mañana", startTime: "06:00", endTime: "12:00", days: [] };

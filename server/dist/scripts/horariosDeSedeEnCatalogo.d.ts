@@ -10,7 +10,7 @@ import { type HorarioDeSede } from "../compartido/horarioTurno.js";
  *   Mañana → Huidobro 08:00–16:00, Tronador 09:00–15:00
  *   Tarde  → Huidobro 14:00–22:00, Tronador 11:00–17:00
  *
- * Sólo toca esas filas: el horario por sede de otras sedes que el turno ya tenga queda como está. No toca
+ * Sólo toca esas sedes (todas sus filas, si están separadas por días): las demás quedan como están. No toca
  * proyectos (sus overrides siguen ganando) ni contratos.
  *
  * Antes de escribir cuenta, por sede, cuántos proyectos activos pasan a cubrir todo el horario de la sede con
@@ -30,8 +30,10 @@ export declare const HORARIOS: {
     endTime: string;
 }[];
 /**
- * El horario por sede del turno con los `deseados` aplicados (puro). Las sedes que no están en `deseados`
- * quedan como estaban. `null` si no cambia nada.
+ * El horario por sede del turno con los `deseados` aplicados (puro). Una sede puede tener VARIAS filas
+ * (separadas por días, divisor de turnos): se corrige la hora de cada una y se les dejan sus días. Una sede
+ * deseada sin ninguna fila se agrega sin días. Las sedes que no están en `deseados` quedan como estaban.
+ * `null` si no cambia nada.
  */
 export declare function horariosConLosDeseados(actuales: HorarioDeSede[], deseados: HorarioDeSede[]): HorarioDeSede[] | null;
 /**
