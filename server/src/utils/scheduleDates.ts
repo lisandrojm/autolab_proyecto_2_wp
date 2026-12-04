@@ -10,9 +10,14 @@ import { esSinLimite } from "../compartido/diasPermitidos.js";
 
 export type ScheduleType = "daily" | "workdays" | "custom";
 
-/** Comportamiento (decisión de producto): intersectar con los días del turno y excluir feriados. */
+/**
+ * Comportamiento (decisión de producto): intersectar con los días del turno.
+ * Los feriados NO se excluyen (04/12/2026, pedido del usuario): en un feriado se trabaja y se carga la
+ * novedad como cualquier día (la app sólo pasa las extras al 100%), así que Cumplimiento de supervisores
+ * tiene que mostrar ese día como esperado. Antes el 23/11 (Soberanía Nacional) quedaba en gris, sin estado.
+ */
 export const INTERSECT_SHIFT_DAYS = true;
-export const EXCLUDE_HOLIDAYS = true;
+export const EXCLUDE_HOLIDAYS = false;
 
 /** Día de la semana (0=Dom .. 6=Sáb) de un "YYYY-MM-DD", sin drift de timezone. */
 export function weekdayOf(dateStr: string): number {
@@ -73,7 +78,7 @@ export interface ExpandOptions {
 }
 
 /**
- * Expande el schedule (∩ shiftDays − feriados) a fechas concretas dentro de [from, to],
+ * Expande el schedule (∩ shiftDays, − feriados sólo si EXCLUDE_HOLIDAYS) a fechas concretas dentro de [from, to],
  * sin días futuros. Mirror server-side de `isDayInFrequency` del mobile.
  */
 export function expandExpectedDates(opts: ExpandOptions): string[] {

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { computeOpenWindow } from "./scheduleDates.js";
+import { computeOpenWindow, expandExpectedDates } from "./scheduleDates.js";
 import { SIN_LIMITE } from "../compartido/diasPermitidos.js";
 
 // 2026-11-30 es lunes.
@@ -25,4 +25,10 @@ test("ventana Libre: cualquier día esperado hasta hoy, nunca el futuro ni un d�
 test("sin schedule no hay ventana, ni con Libre", () => {
   assert.equal(computeOpenWindow({ scheduleType: "custom", scheduleDays: [], allowedPastDays: SIN_LIMITE, today: "2026-11-30" }).has("2026-11-30"), false);
   assert.equal(computeOpenWindow({ scheduleType: "daily", allowedPastDays: 0, today: "2026-11-30" }).has("2026-11-30"), false);
+});
+
+test("un feriado es día esperado como cualquier otro (Cumplimiento de supervisores lo muestra)", () => {
+  // 23/11/2026, lunes: Día de la Soberanía Nacional.
+  const dias = expandExpectedDates({ from: "2026-11-22", to: "2026-11-24", scheduleType: "daily", holidays: new Set(["2026-11-23"]), today: "2026-11-30" });
+  assert.deepEqual(dias, ["2026-11-22", "2026-11-23", "2026-11-24"]);
 });
