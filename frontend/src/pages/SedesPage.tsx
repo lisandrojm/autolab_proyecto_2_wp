@@ -4,13 +4,14 @@ import { PageLayout } from "../components/ui/PageLayout";
 import { LoadingSpinner } from "../components/ui/LoadingSpinner";
 import { SearchAndFilters } from "../components/ui/SearchAndFilters";
 import { faBuilding, faTable, faGrip, faPlus, faEdit, faTrash, faGripVertical, faLocationDot, faClock } from "@fortawesome/free-solid-svg-icons";
-import { erroresDeHorario, cruzaMedianoche, normalizarDias, normalizarDireccion, normalizarHorario, textoDias, textoDireccionCorta, textoDireccionCompleta, textoHorario, textoHorarioYDias, type DireccionSede, type HorarioSede } from "@compartido/sedeDatos";
+import { erroresDeHorario, cruzaMedianoche, normalizarDias, normalizarDireccion, normalizarHorario, textoDias, textoDireccionCorta, textoDireccionCompleta, textoHorario, type DireccionSede, type HorarioSede } from "@compartido/sedeDatos";
 import { DIAS_SEMANA } from "../components/contratos/DiasDeTrabajo";
 import { DndContext, closestCenter, KeyboardSensor, PointerSensor, useSensor, useSensors, DragEndEvent } from "@dnd-kit/core";
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { Modal } from "../components/ui/Modal";
+import { Card } from "../components/ui/Card";
 import { sweetAlert } from "../utils/sweetAlert";
 
 import { getHelp, hasHelp } from "../data/help/helpContent";
@@ -33,25 +34,40 @@ const FORM_VACIO: SedeForm = { nombre: "", direccion: DIRECCION_VACIA, horarioTi
 const horarioDelForm = (f: SedeForm): HorarioSede | null =>
   f.horarioTipo === "24hs" ? { tipo: "24hs" } : f.horarioTipo === "rango" ? { tipo: "rango", desde: f.desde, hasta: f.hasta } : null;
 
-/** Las dos líneas grises de la tarjeta (sólo las que tienen dato). */
-const LineasSede: React.FC<{ sede: InfoItem }> = ({ sede }) => {
+/** Lunes primero, como las tarjetas de Turnos. */
+const ORDEN_DIAS = [1, 2, 3, 4, 5, 6, 0];
+
+/**
+ * El cuerpo de la tarjeta de una sede, con la misma estructura que la de Turnos: horario con reloj,
+ * los días como etiquetas y la dirección. Sin días cargados no se muestran etiquetas: los turnos
+ * valen ahí todos los días.
+ */
+const TarjetaSede: React.FC<{ sede: InfoItem }> = ({ sede }) => {
   const direccion = textoDireccionCorta(sede.data?.direccion);
-  const horario = textoHorarioYDias(sede.data?.horario, sede.data?.dias);
+  const horario = textoHorario(sede.data?.horario);
+  const dias = normalizarDias(sede.data?.dias);
   return (
-    <>
+    <div className="space-y-3">
+      <div className="flex items-center gap-2 text-sm font-medium text-gray-700 dark:text-gray-200">
+        <FontAwesomeIcon icon={faClock} className="text-blue-500 dark:text-blue-400 w-4" />
+        <span>{horario ? horario.replace(/(\d{2}:\d{2})–(\d{2}:\d{2})/, "$1 — $2 hs") : "Sin horario"}</span>
+      </div>
+      {dias && (
+        <div className="flex flex-wrap gap-1">
+          {ORDEN_DIAS.filter((d) => dias.includes(d)).map((d) => (
+            <span key={d} className="text-[10px] px-2 py-0.5 bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 rounded-md font-medium uppercase">
+              {DIAS_SEMANA[d].largo.slice(0, 3)}
+            </span>
+          ))}
+        </div>
+      )}
       {direccion && (
-        <p className="mt-1 text-sm text-gray-600 dark:text-gray-300 truncate" title={textoDireccionCompleta(sede.data?.direccion)}>
+        <p className="text-[11px] text-gray-500 dark:text-gray-400 truncate" title={textoDireccionCompleta(sede.data?.direccion)}>
           <FontAwesomeIcon icon={faLocationDot} className="mr-1.5 w-3 text-gray-400" />
           {direccion}
         </p>
       )}
-      {horario && (
-        <p className="mt-0.5 text-sm text-gray-600 dark:text-gray-300">
-          <FontAwesomeIcon icon={faClock} className="mr-1.5 w-3 text-gray-400" />
-          {horario}
-        </p>
-      )}
-    </>
+    </div>
   );
 };
 
@@ -373,26 +389,18 @@ export const SedesPage: React.FC = () => {
       ) : viewMode === "cards" && !ordenando ? (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 mt-6">
           {filteredSedes.map((sede) => (
-            <div key={sede._id} className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-4 flex flex-col gap-3">
-              <div className="flex items-start gap-3 min-w-0">
-                <FontAwesomeIcon icon={faBuilding} className="h-5 w-5 text-primary-600 dark:text-primary-400 mt-0.5 shrink-0" />
-                <div className="min-w-0">
-                  <p className="text-sm font-bold text-gray-900 dark:text-gray-100 truncate">{sede.name}</p>
-                  <LineasSede sede={sede} />
-                </div>
-              </div>
-              <div className="flex items-center justify-between gap-2 pt-2 border-t border-gray-100 dark:border-gray-700/60">
-                <div />
-                <div className="flex items-center gap-1">
-                  <button onClick={() => abrirEditar(sede)} title="Editar sede" className="p-1.5 rounded text-gray-600 dark:text-gray-300 hover:bg-blue-100 dark:hover:bg-blue-900/40 transition-colors">
-                    <FontAwesomeIcon icon={faEdit} className="h-4 w-4" />
-                  </button>
-                  <button onClick={() => eliminar(sede)} title="Eliminar sede" className="p-1.5 rounded text-gray-600 dark:text-gray-300 hover:bg-red-50 dark:hover:bg-red-900/30 hover:text-red-600 dark:hover:text-red-400 transition-colors">
-                    <FontAwesomeIcon icon={faTrash} className="h-4 w-4" />
-                  </button>
-                </div>
-              </div>
-            </div>
+            <Card
+              key={sede._id}
+              header={{ title: sede.name, icon: faBuilding }}
+              footer={{
+                actions: [
+                  { icon: faEdit, onClick: () => abrirEditar(sede), title: "Editar sede" },
+                  { icon: faTrash, onClick: () => eliminar(sede), title: "Eliminar sede" },
+                ],
+              }}
+            >
+              <TarjetaSede sede={sede} />
+            </Card>
           ))}
         </div>
       ) : (
