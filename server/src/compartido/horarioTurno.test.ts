@@ -3,7 +3,7 @@
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { horarioDelTurno, conHorarioDelProyecto, textoHorarioTurno, duracionMinutos, textoDuracion, fijarHorarioEnSede, horariosPorSedeDe, proyectosQueUsanElTurno } from "./horarioTurno.js";
+import { horarioDelTurno, conHorarioDelProyecto, textoHorarioTurno, duracionMinutos, textoDuracion, fijarHorarioEnSede, horariosPorSedeDe, proyectosQueUsanElTurno, horarioDelCatalogo, horariosDeSedeDelTurno } from "./horarioTurno.js";
 
 const MANANA = { _id: "M", startTime: "06:00", endTime: "12:00" };
 const TARDE = { _id: "T", startTime: "12:00", endTime: "18:00" };
@@ -98,5 +98,43 @@ describe("proyectosQueUsanElTurno (aviso del ABM)", () => {
     ]);
     assert.deepEqual(proyectosQueUsanElTurno(proyectos, MANANA, { motivo: "sedes", quedan: [] }), []);
     assert.deepEqual(proyectosQueUsanElTurno(proyectos, TARDE, { motivo: "sedes", quedan: [5] }).map((u) => u.nombre), ["Tres"]);
+  });
+});
+
+describe("horario por sede en el catálogo (proyecto → sede → por defecto)", () => {
+  const MANANA = "64b000000000000000000001";
+  const manana = { _id: MANANA, startTime: "06:00", endTime: "12:00", horariosPorSede: [{ sedeId: 3, startTime: "08:00", endTime: "16:00" }, { sedeId: 4, startTime: "09:00", endTime: "15:00" }] };
+  const sinOverride = { metadata: { sedeIds: [3, 1] } };
+  const conOverride = { metadata: { sedeIds: [3], horariosPorSede: [{ sedeId: 3, shiftId: MANANA, startTime: "07:00", endTime: "15:00" }] } };
+  it("sin override del proyecto: el de la sede del catálogo, origen «sede»", () => {
+    assert.deepEqual(horarioDelTurno(sinOverride, 3, manana), { startTime: "08:00", endTime: "16:00", origen: "sede" });
+    // Sin sede → la principal del proyecto (3).
+    assert.deepEqual(horarioDelTurno(sinOverride, null, manana), { startTime: "08:00", endTime: "16:00", origen: "sede" });
+  });
+  it("la sede sin horario propio en el catálogo usa el por defecto, origen «catalogo»", () => {
+    assert.deepEqual(horarioDelTurno(sinOverride, 1, manana), { startTime: "06:00", endTime: "12:00", origen: "catalogo" });
+  });
+  it("el override del proyecto le gana al de la sede", () => {
+    assert.deepEqual(horarioDelTurno(conOverride, 3, manana), { startTime: "07:00", endTime: "15:00", origen: "proyecto" });
+  });
+  it("horarioDelCatalogo ignora el proyecto; filas rotas o repetidas no cuentan (vale la primera)", () => {
+    assert.equal(horarioDelCatalogo(manana, 4).startTime, "09:00");
+    const raro = { startTime: "06:00", endTime: "12:00", horariosPorSede: [{ sedeId: 3, startTime: "8", endTime: "16:00" }, { sedeId: 4, startTime: "10:00", endTime: "14:00" }, { sedeId: 4, startTime: "11:00", endTime: "15:00" }] };
+    assert.deepEqual(horariosDeSedeDelTurno(raro), [{ sedeId: 4, startTime: "10:00", endTime: "14:00" }]);
+    assert.equal(horarioDelCatalogo(raro, 3).origen, "catalogo");
+  });
+  it("el texto dice de dónde sale", () => {
+    assert.equal(textoHorarioTurno(horarioDelTurno(sinOverride, 3, manana)), "08:00–16:00 · de la sede");
+    assert.equal(textoHorarioTurno(horarioDelTurno(sinOverride, 1, manana)), "06:00–12:00");
+    assert.equal(textoHorarioTurno(horarioDelTurno(conOverride, 3, manana)), "07:00–15:00 · de este proyecto");
+  });
+  it("aviso del ABM: el horario de Huidobro alcanza a los proyectos de Huidobro sin override; el por defecto, a los que no tienen ni override ni sede", () => {
+    const proyectos = [
+      { _id: "p1", name: "Huidobro sin override", metadata: { sedeIds: [3] }, areasConfig: [{ shiftIds: [MANANA] }] },
+      { _id: "p2", name: "Huidobro con override", ...conOverride, areasConfig: [{ shiftIds: [MANANA] }] },
+      { _id: "p3", name: "La corte", metadata: { sedeIds: [1] }, areasConfig: [{ shiftIds: [MANANA] }] },
+    ];
+    assert.deepEqual(proyectosQueUsanElTurno(proyectos, manana, { motivo: "horarioSede", sedes: [3] }).map((u) => u.nombre), ["Huidobro sin override"]);
+    assert.deepEqual(proyectosQueUsanElTurno(proyectos, manana, { motivo: "horario" }).map((u) => u.nombre), ["La corte"]);
   });
 });

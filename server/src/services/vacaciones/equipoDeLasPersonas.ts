@@ -1,4 +1,4 @@
-import { horarioDelTurno } from "../../compartido/horarioTurno.js";
+import { horarioDelTurno, textoHorarioTurno } from "../../compartido/horarioTurno.js";
 import { Types } from "mongoose";
 import UserProject from "../../models/UserProject.js";
 import { Project } from "../../models/Project.js";
@@ -144,7 +144,7 @@ export async function equipoDeLasPersonas(tid: Types.ObjectId, userIds: string[]
   const idsSedes = [...new Set(filas.flatMap((f) => f.asignaciones.map((a) => sedeANombrar(f.p, a)).filter((x): x is number => typeof x === "number")))];
   const [areas, turnos, sedes] = await Promise.all([
     Area.find({ _id: { $in: valido(filas.flatMap((f) => f.asignaciones.map((a) => idDe(a.areaId)))) } }).select("name").lean(),
-    Shift.find({ _id: { $in: valido(filas.flatMap((f) => f.asignaciones.flatMap((a) => (a.shiftIds || []).map(idDe)))) } }).select("name startTime endTime").lean(),
+    Shift.find({ _id: { $in: valido(filas.flatMap((f) => f.asignaciones.flatMap((a) => (a.shiftIds || []).map(idDe)))) } }).select("name startTime endTime horariosPorSede").lean(),
     idsSedes.length ? Info.find({ type: "sede", "data.id": { $in: idsSedes } }).select("name data.id data.nombre").lean() : [],
   ]);
   const nombreArea = new Map((areas as any[]).map((a) => [String(a._id), String(a.name || "")]));
@@ -152,7 +152,7 @@ export async function equipoDeLasPersonas(tid: Types.ObjectId, userIds: string[]
   // El horario del turno es el de ESE proyecto en la sede de la fila (04/12/2026), no el del catálogo.
   const turnoEn = (p: any, sede: number | null | undefined, t: any) => {
     const h = horarioDelTurno(p, sede ?? null, t);
-    return { nombre: etiquetaDeTurno(String(t.name || "")), horario: h.startTime && h.endTime ? `${h.startTime} - ${h.endTime}${h.origen === "proyecto" ? " · de este proyecto" : ""}` : "" };
+    return { nombre: etiquetaDeTurno(String(t.name || "")), horario: textoHorarioTurno(h, " - ") };
   };
   // El nombre de la sede como en el equipo del proyecto (el de la lista de sedes).
   const nombreSede = new Map((sedes as any[]).map((x) => [Number(x.data?.id), String(x.name || x.data?.nombre || "")]));

@@ -15,6 +15,12 @@ export interface IShift extends Document {
    * (`turnoValeEnSede`).
    */
   sedeIds: number[];
+  /**
+   * El horario del turno EN CADA SEDE (04/12/2026): «Mañana» va 08–16 en Huidobro y 09–15 en Tronador sin
+   * que cada proyecto lo tenga que fijar. Entre el override del proyecto y el horario por defecto
+   * (`startTime`/`endTime`); el orden está en `compartido/horarioTurno.ts` (`horarioDelTurno`).
+   */
+  horariosPorSede: { sedeId: number; startTime: string; endTime: string }[];
   createdAt: Date;
 
   updatedAt: Date;
@@ -31,6 +37,10 @@ const shiftSchema = new Schema<IShift>(
     description: { type: String, trim: true },
     isSystem: { type: Boolean, default: false },
     sedeIds: { type: [Number], default: [] },
+    horariosPorSede: {
+      type: [new Schema({ sedeId: { type: Number, required: true }, startTime: { type: String, required: true }, endTime: { type: String, required: true } }, { _id: false })],
+      default: [],
+    },
   },
 
   { timestamps: true }

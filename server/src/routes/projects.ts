@@ -530,7 +530,7 @@ router.get("/projects", requireTenant, authenticateToken, requireAnyRole, async 
         .select("name status clientId contratoEmpresas convenioIds coordinatorAssignments metadata.responsableId metadata.sedeId metadata.sedeIds metadata.horariosPorSede metadata.centroCostoId metadata.centroCostoEmpresaTangoId valoracionId valoracionManual valoracionesPorRol")
         .populate("clientId", "name")
         .populate("coordinatorAssignments.areaId", "name")
-        .populate("coordinatorAssignments.shiftId", "name startTime endTime order days sedeIds")
+        .populate("coordinatorAssignments.shiftId", "name startTime endTime order days sedeIds horariosPorSede")
         .sort({ name: 1 })
         .lean();
 
@@ -567,9 +567,9 @@ router.get("/projects", requireTenant, authenticateToken, requireAnyRole, async 
         .populate("clientId", "name")
         .populate("turnos", "name")
         .populate("areasConfig.areaId", "name")
-        .populate("areasConfig.shiftIds", "name order startTime endTime days sedeIds")
+        .populate("areasConfig.shiftIds", "name order startTime endTime days sedeIds horariosPorSede")
         .populate("coordinatorAssignments.areaId", "name")
-        .populate("coordinatorAssignments.shiftId", "name order startTime endTime days sedeIds")
+        .populate("coordinatorAssignments.shiftId", "name order startTime endTime days sedeIds horariosPorSede")
         .populate("coordinatorAssignments.userId", "firstName lastName email")
         .select("-objectives -workSchedule -teamConfig") // Exclude heavy/unused fields in list
         .lean(),
@@ -823,7 +823,7 @@ router.get(
           .populate("clientId", "name")
           .populate("turnos", "name")
           .populate("areasConfig.areaId", "name")
-          .populate("areasConfig.shiftIds", "name order startTime endTime days sedeIds")
+          .populate("areasConfig.shiftIds", "name order startTime endTime days sedeIds horariosPorSede")
           .select("-objectives -workSchedule -teamConfig")
           .lean(),
         Project.countDocuments(filter),

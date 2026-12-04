@@ -4674,7 +4674,7 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                     {assignmentType === 'coordinated' && <span className="ml-1.5 text-amber-600 dark:text-amber-400">({getAreaShiftPeopleCount(areaId, String(s._id))})</span>}
                   </span>
                   <span className="px-2 py-1 bg-blue-500 text-white rounded-lg text-[10px] font-black shadow-sm">
-                    {s.startTime} — {s.endTime} HS{s.horarioOrigen === 'proyecto' && <span className="ml-1 font-semibold normal-case opacity-80">· de este proyecto</span>}
+                    {s.startTime} — {s.endTime} HS{s.horarioOrigen === 'proyecto' && <span className="ml-1 font-semibold normal-case opacity-80">· de este proyecto</span>}{s.horarioOrigen === 'sede' && <span className="ml-1 font-semibold normal-case opacity-80">· de la sede</span>}
                   </span>
                 </div>
                 {s.days && s.days.length > 0 && (

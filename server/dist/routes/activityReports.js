@@ -536,7 +536,7 @@ router.get("/asistencias-del-periodo", async (req, res) => {
         const [proyectos, areas, turnos, coordinadores] = await Promise.all([
             Project.find({ _id: { $in: ids }, tenantId: req.tenantObjectId }).select("name coordinatorAssignments areasConfig metadata.sedeIds metadata.sedeId metadata.horariosPorSede").lean(),
             Area.find({ tenantId: req.tenantObjectId }).select("name").lean(),
-            Shift.find({ tenantId: req.tenantObjectId }).select("name startTime endTime").lean(),
+            Shift.find({ tenantId: req.tenantObjectId }).select("name startTime endTime horariosPorSede").lean(),
             User.find({ _id: { $in: idsCoordinadores }, tenantId: req.tenantObjectId }).select("firstName lastName email").lean(),
         ]);
         const nombreDeCoordinador = new Map(coordinadores.map((u) => [String(u._id), `${u.firstName || ""} ${u.lastName || ""}`.trim() || u.email || ""]));

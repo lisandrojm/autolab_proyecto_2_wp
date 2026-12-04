@@ -139,7 +139,7 @@ async function gruposDe(tenantObjectId, project, equipo) {
     const sedeIds = [...new Set(equipo.flatMap((m) => m.grupos.map((g) => sedeDe(g.sedeId)).filter((x) => x != null)))];
     const [areasDoc, shiftsDoc, sedesDoc] = await Promise.all([
         areaIds.length ? Area.find({ _id: { $in: areaIds } }).select("name").lean() : [],
-        shiftIds.length ? Shift.find({ _id: { $in: shiftIds } }).select("name order startTime endTime").lean() : [],
+        shiftIds.length ? Shift.find({ _id: { $in: shiftIds } }).select("name order startTime endTime horariosPorSede").lean() : [],
         // Los nombres de las sedes de las filas con sede (sin sedes por área no se consulta nada). El catálogo
         // de sedes (`Info` type "sede") es global, sin tenantId: igual que en `routes/projects.ts`.
         sedeIds.length ? Info.find({ type: "sede", "data.id": { $in: sedeIds } }).select("name data.id data.nombre").lean() : [],

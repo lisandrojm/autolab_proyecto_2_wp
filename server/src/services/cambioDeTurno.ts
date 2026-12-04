@@ -1,4 +1,4 @@
-import { horarioDelTurno } from "../compartido/horarioTurno.js";
+import { horarioDelTurno, textoHorarioTurno } from "../compartido/horarioTurno.js";
 import { Types } from "mongoose";
 import { z } from "zod";
 import { Project } from "../models/Project.js";
@@ -368,13 +368,13 @@ export async function contextoParaPedir(tenantId: Types.ObjectId, userId: string
   const hoy = hoyArgentina();
   const persona: any = await User.findById(userId).select("projectIds").lean();
   const proyectos: any[] = persona?.projectIds?.length ? await Project.find({ _id: { $in: persona.projectIds }, tenantId }).select(SELECT_PROYECTO).lean() : [];
-  const turnos = new Map((await Shift.find({ tenantId }).select("name startTime endTime days sedeIds").lean()).map((t: any) => [String(t._id), t]));
+  const turnos = new Map((await Shift.find({ tenantId }).select("name startTime endTime days sedeIds horariosPorSede").lean()).map((t: any) => [String(t._id), t]));
   // El horario es el de ESTE proyecto en la sede de la fila (04/12/2026), no el del catálogo.
   const turnoParaPedir = (proyecto: any, sede: number | null) => (id: string): TurnoParaPedir | null => {
     const t: any = turnos.get(id);
     if (!t) return null;
     const h = horarioDelTurno(proyecto, sede, t);
-    return { id, nombre: nombreDeTurno(t), horario: h.startTime && h.endTime ? `${h.startTime} a ${h.endTime}${h.origen === "proyecto" ? " · de este proyecto" : ""}` : "", dias: Array.isArray(t.days) ? t.days : [] };
+    return { id, nombre: nombreDeTurno(t), horario: textoHorarioTurno(h, " a "), dias: Array.isArray(t.days) ? t.days : [] };
   };
 
   const areaIds = new Set<string>();
