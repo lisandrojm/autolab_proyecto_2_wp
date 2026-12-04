@@ -3,7 +3,7 @@
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { huecosDeCobertura, textoDeDiasCortos } from "./coberturaTurnos.js";
+import { huecosDeCobertura, sugerirReparto, textoDeDiasCortos } from "./coberturaTurnos.js";
 const LV = [1, 2, 3, 4, 5];
 const TODOS = [0, 1, 2, 3, 4, 5, 6];
 const rango = (desde, hasta) => ({ tipo: "rango", desde, hasta });
@@ -57,5 +57,48 @@ describe("textoDeDiasCortos", () => {
         assert.equal(textoDeDiasCortos([6, 0]), "sáb y dom");
         assert.equal(textoDeDiasCortos([1, 3, 5]), "lun, mié, vie");
         assert.equal(textoDeDiasCortos([0]), "dom");
+    });
+});
+describe("sugerirReparto", () => {
+    const rango = (desde, hasta) => ({ tipo: "rango", desde, hasta });
+    const h24 = { tipo: "24hs" };
+    const pares = (r) => (r || []).map((t) => `${t.desde}-${t.hasta}`);
+    it("Huidobro 08–22, 2 turnos pisándose 2 h → 08–16 y 14–22", () => {
+        assert.deepEqual(pares(sugerirReparto(rango("08:00", "22:00"), 2, 120)), ["08:00-16:00", "14:00-22:00"]);
+    });
+    it("Tronador 09–17, 2 turnos pisándose 4 h → 09–15 y 11–17", () => {
+        assert.deepEqual(pares(sugerirReparto(rango("09:00", "17:00"), 2, 240)), ["09:00-15:00", "11:00-17:00"]);
+    });
+    it("24 hs, 4 turnos sin pisada → los cuatro de 6 h desde las 06", () => {
+        assert.deepEqual(pares(sugerirReparto(h24, 4, 0)), ["06:00-12:00", "12:00-18:00", "18:00-00:00", "00:00-06:00"]);
+    });
+    it("24 hs, 3 turnos sin pisada → 06–14, 14–22, 22–06", () => {
+        assert.deepEqual(pares(sugerirReparto(h24, 3, 0)), ["06:00-14:00", "14:00-22:00", "22:00-06:00"]);
+    });
+    it("1 turno: toda la apertura (24 hs = 06 a 06)", () => {
+        assert.deepEqual(pares(sugerirReparto(rango("08:00", "22:00"), 1, 120)), ["08:00-22:00"]);
+        assert.deepEqual(pares(sugerirReparto(h24, 1, 0)), ["06:00-06:00"]);
+    });
+    it("el redondeo a 15 min se corrige estirando el último hasta el cierre", () => {
+        // 08:00–21:10 en 3 sin pisada: 263,33 min → 255 (múltiplo de 15); el último se estira a 21:10.
+        const r = sugerirReparto(rango("08:00", "21:10"), 3, 0);
+        assert.equal(r[0].desde, "08:00");
+        assert.equal(r[r.length - 1].hasta, "21:10");
+    });
+    it("sede sin horario → null; pisada que no deja avanzar → []", () => {
+        assert.equal(sugerirReparto(null, 2, 0), null);
+        assert.deepEqual(sugerirReparto(rango("09:00", "11:00"), 2, 240), []);
+    });
+    it("cualquier reparto sugerido cubre la sede sin huecos", () => {
+        const sedes = [rango("08:00", "22:00"), rango("09:00", "17:00"), rango("18:00", "02:00"), rango("07:30", "19:45"), h24];
+        for (const s of sedes)
+            for (const n of [1, 2, 3, 4])
+                for (const p of [0, 60, 120, 180, 240]) {
+                    const r = sugerirReparto(s, n, p);
+                    if (!r || r.length === 0)
+                        continue;
+                    const huecos = huecosDeCobertura(s, null, r.map((t) => ({ startTime: t.desde, endTime: t.hasta })));
+                    assert.deepEqual(huecos, [], `${JSON.stringify(s)} n=${n} p=${p} → ${pares(r).join(", ")}`);
+                }
     });
 });

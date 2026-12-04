@@ -46,3 +46,20 @@ export declare function textoDeDiasCortos(dias: number[]): string;
  * tiene horario cargado). `[]` = cubre todo.
  */
 export declare function huecosDeCobertura(horarioSede: HorarioSede | null | undefined, diasSede: unknown, turnos: TurnoParaCobertura[]): HuecoDeCobertura[] | null;
+export interface TramoSugerido {
+    desde: string;
+    hasta: string;
+}
+/**
+ * SUGERIDOR DE TURNOS (04/12/2026): reparte el horario de apertura de la sede en `cantidad` turnos de la
+ * misma duración, cada uno empezando `pisadaMinutos` antes de que termine el anterior.
+ *
+ * - Cubre exactamente la apertura: el primero arranca a la apertura y el último cierra al cierre.
+ * - Duración = (apertura + (n − 1) × pisada) / n, redondeada a 15 min. Si por el redondeo el último no
+ *   llega (o se pasa), se lo estira (o acorta) hasta el cierre.
+ * - Sede 24 hs: se reparte desde las 06:00 hasta las 06:00 del día siguiente (4 × 6 h = 06–12, 12–18,
+ *   18–00, 00–06, como los turnos de siempre).
+ * - Sede sin horario cargado → null (no se sugiere).
+ * - [] si la pisada no deja avanzar (cada turno empezaría donde empezó el anterior o antes).
+ */
+export declare function sugerirReparto(horarioSede: HorarioSede | null | undefined, cantidad: 1 | 2 | 3 | 4, pisadaMinutos: number): TramoSugerido[] | null;

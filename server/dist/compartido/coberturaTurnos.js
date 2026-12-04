@@ -100,3 +100,45 @@ export function huecosDeCobertura(horarioSede, diasSede, turnos) {
         texto: `${textoDeDiasCortos(g.dias)} ${g.sinTurnos ? "sin turnos" : g.franjas.map((f) => `${f.desde}–${f.hasta}`).join(", ")}`,
     }));
 }
+/**
+ * SUGERIDOR DE TURNOS (04/12/2026): reparte el horario de apertura de la sede en `cantidad` turnos de la
+ * misma duración, cada uno empezando `pisadaMinutos` antes de que termine el anterior.
+ *
+ * - Cubre exactamente la apertura: el primero arranca a la apertura y el último cierra al cierre.
+ * - Duración = (apertura + (n − 1) × pisada) / n, redondeada a 15 min. Si por el redondeo el último no
+ *   llega (o se pasa), se lo estira (o acorta) hasta el cierre.
+ * - Sede 24 hs: se reparte desde las 06:00 hasta las 06:00 del día siguiente (4 × 6 h = 06–12, 12–18,
+ *   18–00, 00–06, como los turnos de siempre).
+ * - Sede sin horario cargado → null (no se sugiere).
+ * - [] si la pisada no deja avanzar (cada turno empezaría donde empezó el anterior o antes).
+ */
+export function sugerirReparto(horarioSede, cantidad, pisadaMinutos) {
+    if (!horarioSede)
+        return null;
+    let inicio;
+    let largo;
+    if (horarioSede.tipo === "24hs") {
+        inicio = 6 * 60;
+        largo = DIA;
+    }
+    else {
+        if (!HORA.test(horarioSede.desde) || !HORA.test(horarioSede.hasta))
+            return null;
+        const [a, b] = intervalo(0, horarioSede.desde, horarioSede.hasta);
+        inicio = a;
+        largo = b - a;
+    }
+    const n = Math.max(1, Math.min(4, Math.trunc(cantidad)));
+    const pisada = n > 1 ? Math.max(0, Math.round(pisadaMinutos / 15) * 15) : 0;
+    const duracion = Math.max(15, Math.round((largo + (n - 1) * pisada) / n / 15) * 15);
+    const paso = duracion - pisada;
+    if (n > 1 && paso <= 0)
+        return [];
+    const tramos = [];
+    for (let i = 0; i < n; i++) {
+        const desde = inicio + i * paso;
+        const hasta = i === n - 1 ? inicio + largo : desde + duracion;
+        tramos.push({ desde: aHora(desde), hasta: aHora(hasta) });
+    }
+    return tramos;
+}
