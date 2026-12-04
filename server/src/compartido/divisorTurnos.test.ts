@@ -81,6 +81,10 @@ describe("grupos de días", () => {
     const g = estadoInicial(v, TODOS, [M, T], { metadata: { sedeIds: [3] } }, 3, []);
     assert.deepEqual(g.map((x) => [x.dias, x.shiftIds, x.cortes]), [[TODOS, ["M", "T"], [0, 240]]]);
   });
+  it("estado inicial sólo con los días de la sede: Mañana todos los días en una sede Lu–Vi arma Lu–Vi", () => {
+    const g = estadoInicial(v, [1, 2, 3, 4, 5], [M, T], { metadata: { sedeIds: [3] } }, 3, []);
+    assert.deepEqual(g.map((x) => x.dias), [[1, 2, 3, 4, 5]]);
+  });
   it("estado inicial con horarios no redondos: la pisada queda en horas enteras", () => {
     const p = { metadata: { sedeIds: [3], horariosPorSede: [{ sedeId: 3, shiftId: "M", startTime: "08:00", endTime: "14:00" }, { sedeId: 3, shiftId: "T", startTime: "12:25", endTime: "22:00" }] } };
     assert.equal(estadoInicial(v, TODOS, [M, T], p, 3, [])[0].pisada, 120);

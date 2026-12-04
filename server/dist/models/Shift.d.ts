@@ -2,6 +2,11 @@ import mongoose, { Document, Types } from "mongoose";
 export interface IShift extends Document {
     tenantId: Types.ObjectId;
     name: string;
+    /**
+     * Días en que se trabaja el turno (0 = domingo … 6). DERIVADO (04/12/2026): no se carga, sale de los días en
+     * que abren las sedes donde vale (`compartido/diasDesdeSedes.ts`, lo escribe `services/diasDeTurnos.ts`).
+     * Queda en el modelo porque lo leen cumplimiento, superposición, reemplazos, mobile, etc.
+     */
     days: number[];
     startTime: string;
     endTime: string;
@@ -18,6 +23,7 @@ export interface IShift extends Document {
      * El horario del turno EN CADA SEDE (04/12/2026): «Mañana» va 08–16 en Huidobro y 09–15 en Tronador sin
      * que cada proyecto lo tenga que fijar. Entre el override del proyecto y el horario por defecto
      * (`startTime`/`endTime`); el orden está en `compartido/horarioTurno.ts` (`horarioDelTurno`).
+     * `dias` también es DERIVADO: son los días en que abre esa sede (una fila por sede).
      */
     horariosPorSede: {
         sedeId: number;

@@ -67,7 +67,9 @@ export function moverCorte(cortes, i, minuto, largo, inicio = 0) {
 export function estadoInicial(v, diasSede, turnosTildados, proyecto, sedeId, genericos, porDefecto = 3) {
     const offset = (h) => (((aMin(h) - v.inicio) % DIA) + DIA) % DIA;
     const porFirma = new Map();
-    for (let d = 0; d < 7; d++) {
+    // Sólo los días en que abre la sede: un turno heredado que se trabaja el sábado en una sede de Lu–Vi no arma grupo.
+    const abiertos = diasSede.length ? diasSede : [0, 1, 2, 3, 4, 5, 6];
+    for (const d of [...abiertos].sort((a, b) => a - b)) {
         const tramos = turnosTildados
             .map((t) => ({ t, h: horarioDelTurno(proyecto, sedeId, t, d) }))
             .filter(({ h }) => h.dias.includes(d) && h.startTime && h.endTime)
@@ -98,7 +100,7 @@ export function estadoInicial(v, diasSede, turnosTildados, proyecto, sedeId, gen
     if (grupos.length)
         return grupos;
     const ids = genericos.slice(0, porDefecto);
-    return [{ dias: diasSede.length ? [...diasSede] : [0, 1, 2, 3, 4, 5, 6], shiftIds: ids, cortes: cortesIguales(v.largo, ids.length || porDefecto, 0, v.inicio), pisada: 0, modo: "iguales" }];
+    return [{ dias: [...abiertos], shiftIds: ids, cortes: cortesIguales(v.largo, ids.length || porDefecto, 0, v.inicio), pisada: 0, modo: "iguales" }];
 }
 /** Pone `dias` en el grupo `i` y los saca de los demás (un día está en un solo grupo). Borra los grupos vacíos. */
 export function asignarDias(grupos, i, dias) {

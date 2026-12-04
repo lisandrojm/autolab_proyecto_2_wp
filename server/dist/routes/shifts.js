@@ -6,6 +6,7 @@ import { proyectosQueUsanElTurno } from "../compartido/horarioTurno.js";
 import { User } from "../models/User.js";
 import { errorDeFilasSuperpuestas } from "../compartido/horarioTurno.js";
 import { Info } from "../models/Info.js";
+import { diasSegunSedes } from "../services/diasDeTurnos.js";
 import { authenticateToken } from "../middleware/auth.js";
 import { requireTenant } from "../middleware/tenant.js";
 import { requirePermission } from "../middleware/permissions.js";
@@ -13,9 +14,14 @@ import { toObjectIdOrNull } from "../utils/mongoIds.js";
 import { createFuzzySearchRegex } from "../utils/searchHelpers.js";
 const router = Router();
 const HORA = /^([01]\d|2[0-3]):([0-5]\d)$/;
+/*
+  LOS DÍAS NO SE CARGAN EN EL TURNO (04/12/2026): salen de las sedes (`compartido/diasDesdeSedes.ts`).
+  `days` y `horariosPorSede[].dias` se aceptan en el body para no romper clientes viejos, pero se ignoran:
+  lo que se guarda lo deriva `diasSegunSedes` de los días en que abre cada sede.
+*/
 const createShiftSchema = z.object({
     name: z.string().min(1).max(100),
-    days: z.array(z.number().min(0).max(6)),
+    days: z.array(z.number().min(0).max(6)).optional(),
     startTime: z.string().regex(/^([01]\d|2[0-3]):([0-5]\d)$/, "Formato de hora de entrada inválido (HH:mm)"),
     endTime: z.string().regex(/^([01]\d|2[0-3]):([0-5]\d)$/, "Formato de hora de salida inválido (HH:mm)"),
     description: z.string().optional(),
@@ -31,11 +37,12 @@ const createShiftSchema = z.object({
         sedeId: z.number().int().positive("Cada sede tiene que ser un número mayor a 0"),
         startTime: z.string().regex(HORA, "Formato de hora de inicio inválido (HH:mm)"),
         endTime: z.string().regex(HORA, "Formato de hora de fin inválido (HH:mm)"),
-        // Días en que vale esa fila (0 = domingo … 6); sin días = los del turno. Varias filas por sede, sin pisarse.
+        // Se ignora: los días de la fila son los de su sede.
         dias: z.array(z.number().int().min(0).max(6)).optional(),
     }))
         .optional()
-        .refine((v) => !v || !errorDeFilasSuperpuestas(v.map((h) => ({ clave: String(h.sedeId), dias: h.dias }))), "Una sede tiene dos horarios para el mismo día en el horario por sede"),
+        // Una fila por sede: los días ya no separan filas, los pone la sede.
+        .refine((v) => !v || !errorDeFilasSuperpuestas(v.map((h) => ({ clave: String(h.sedeId) }))), "Una sede tiene dos horarios en el horario por sede"),
 });
 /** Las sedes de `horariosPorSede` que no existen en el catálogo de sedes (global, Info «sede»). */
 async function sedesQueNoExisten(horarios) {
@@ -131,6 +138,7 @@ router.post("/", requireTenant, authenticateToken, requirePermission("admin_user
         }
         const shift = new Shift({
             ...data,
+            ...(await diasSegunSedes({ sedeIds: data.sedeIds, horariosPorSede: data.horariosPorSede })),
             order: newOrder,
             tenantId: req.tenantObjectId,
         });
@@ -272,7 +280,11 @@ router.patch("/:id", requireTenant, authenticateToken, requirePermission("admin_
                 return;
             }
         }
-        const shift = await Shift.findOneAndUpdate({ _id: shiftId, tenantId: req.tenantObjectId }, data, { new: true, runValidators: true });
+        // Los días siguen a las sedes: se derivan de las sedes y filas que quedan después del cambio.
+        const sedeIds = data.sedeIds ?? currentShift.sedeIds;
+        const horariosPorSede = data.horariosPorSede ?? currentShift.horariosPorSede;
+        const derivados = await diasSegunSedes({ sedeIds, horariosPorSede });
+        const shift = await Shift.findOneAndUpdate({ _id: shiftId, tenantId: req.tenantObjectId }, { ...data, ...derivados }, { new: true, runValidators: true });
         if (!shift) {
             res.status(404).json({ error: "Turno no encontrado" });
             return;

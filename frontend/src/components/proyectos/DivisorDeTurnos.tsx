@@ -112,7 +112,7 @@ export const DivisorDeTurnos: React.FC<Props> = ({ sede, turnos, tildados, proye
 
   const tramos = tramosDeCortes(v, g.cortes, g.pisada);
   const nombre = (id: string) => turnos.find((t) => t._id === id)?.name || "Elegir turno";
-  const sinTurnos = ORDEN_DIAS.filter((d) => !grupos.some((x) => x.dias.includes(d)));
+  const sinTurnos = diasSede.filter((d) => !grupos.some((x) => x.dias.includes(d)));
   const boton = (on: boolean) => `px-2.5 py-1 rounded-lg text-xs font-bold border transition-all ${on ? "border-blue-500 bg-blue-600 text-white" : "border-gray-200 text-gray-600 hover:border-blue-300 dark:border-gray-700 dark:text-gray-300"}`;
   const fin = (i: number) => (i === g.cortes.length - 1 ? v.largo : g.cortes[i + 1]);
 
@@ -255,20 +255,23 @@ export const DivisorDeTurnos: React.FC<Props> = ({ sede, turnos, tildados, proye
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-[10px] uppercase tracking-widest text-gray-400 w-16">Días</span>
             <div className="flex gap-1">
-              {ORDEN_DIAS.map((d) => (
+              {/* Sólo los días en que abre la sede: los demás no se pueden elegir. */}
+              {ORDEN_DIAS.filter((d) => diasSede.includes(d)).map((d) => (
                 <button key={d} type="button" onClick={() => alternarDia(d)} className={boton(g.dias.includes(d))} aria-pressed={g.dias.includes(d)}>
                   {DIAS[d]}
                 </button>
               ))}
             </div>
             <div className="flex gap-1 ml-auto">
-              <button type="button" onClick={() => ponerDias([1, 2, 3, 4, 5])} className={boton(false)}>
-                Lu–Vi
-              </button>
-              <button type="button" onClick={() => ponerDias(ORDEN_DIAS)} className={boton(false)}>
+              {[1, 2, 3, 4, 5].some((d) => diasSede.includes(d)) && diasSede.some((d) => d === 0 || d === 6) && (
+                <button type="button" onClick={() => ponerDias([1, 2, 3, 4, 5].filter((d) => diasSede.includes(d)))} className={boton(false)}>
+                  Lu–Vi
+                </button>
+              )}
+              <button type="button" onClick={() => ponerDias(diasSede)} className={boton(false)}>
                 Todos
               </button>
-              {!(g.dias.length === 1 && g.dias[0] === 6) && (
+              {diasSede.includes(6) && !(g.dias.length === 1 && g.dias[0] === 6) && (
                 <button type="button" onClick={() => copiar(6)} className={boton(false)}>
                   Copiar a Sá
                 </button>

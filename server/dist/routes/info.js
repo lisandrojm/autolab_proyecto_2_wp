@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { errorDeHorario, normalizarDias, normalizarDireccion, normalizarHorario } from "../compartido/sedeDatos.js";
 import { Info } from "../models/Info.js";
+import { recalcularDiasDeTurnosSinFrenar } from "../services/diasDeTurnos.js";
 import { authenticateToken } from "../middleware/auth.js";
 import { requireTenant } from "../middleware/tenant.js";
 import { PROPOSITOS, esProposito } from "../utils/propositosCarpeta.js";
@@ -565,6 +566,8 @@ router.post("/sede", requireTenant, authenticateToken, async (req, res) => {
             externalId: externalIdIn || `local:${id}`,
             data: { id, nombre, codigoSucursal, orden, ...(direccion ? { direccion } : {}), ...(horario ? { horario } : {}), ...(dias ? { dias } : {}) },
         });
+        // Los turnos que valen en todas las sedes suman los días de ésta (`compartido/diasDesdeSedes.ts`).
+        await recalcularDiasDeTurnosSinFrenar("sede creada");
         res.status(201).json(created.toObject());
     }
     catch (error) {
@@ -655,6 +658,9 @@ router.patch("/sede/:id", requireTenant, authenticateToken, async (req, res) => 
             res.status(404).json({ error: "Sede no encontrada" });
             return;
         }
+        // Los días de los turnos salen de los de la sede: si cambiaron, se reescriben en todos los turnos que la usan.
+        if (req.body?.dias !== undefined)
+            await recalcularDiasDeTurnosSinFrenar("sede editada");
         res.json(sede);
     }
     catch (error) {
@@ -670,6 +676,7 @@ router.delete("/sede/:id", requireTenant, authenticateToken, async (req, res) =>
             res.status(404).json({ error: "Sede no encontrada" });
             return;
         }
+        await recalcularDiasDeTurnosSinFrenar("sede eliminada");
         res.json({ message: "Sede eliminada correctamente" });
     }
     catch (error) {
