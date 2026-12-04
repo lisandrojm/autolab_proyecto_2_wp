@@ -24,7 +24,8 @@ import { Modal } from '../components/ui/Modal';
 import { InfoModal } from '../components/ui/InfoModal';
 import { ConveniosDelProyecto, precargarConvenios } from '../components/proyectos/ConveniosDelProyecto';
 import { SedesDelProyecto } from '../components/proyectos/SedesDelProyecto';
-import { ConfiguracionPorArea, sedesDelProyectoConNombre } from '../components/proyectos/ConfiguracionPorArea';
+import { ConfiguracionPorArea, sedesDelProyectoConNombre, huecosDelProyecto, parrafosDeHuecos, horariosParaGuardar } from '../components/proyectos/ConfiguracionPorArea';
+import type { HorarioPorSede } from '@compartido/horarioTurno';
 import { CompanyMultiSelect } from '../components/CompanyMultiSelect';
 import { sedesDelForm, nombresDeSedes, sedesParaElForm } from '../utils/sedesProyecto';
 import { LoadingSpinner } from '../components/ui/LoadingSpinner';
@@ -94,6 +95,8 @@ export const ProjectsPage: React.FC = () => {
       sedeId: undefined as number | undefined,
       sedeIds: [] as number[],
       responsableId: undefined as number | undefined,
+      // Horario de cada turno en cada sede de este proyecto (override del catálogo; ver `compartido/horarioTurno.ts`).
+      horariosPorSede: [] as HorarioPorSede[],
     },
   });
 
@@ -289,6 +292,7 @@ export const ProjectsPage: React.FC = () => {
         sedeId: undefined,
         sedeIds: [],
         responsableId: undefined,
+        horariosPorSede: [],
       },
     });
     setShowCreateModal(true);
@@ -324,6 +328,7 @@ export const ProjectsPage: React.FC = () => {
         sedeId: project.metadata?.sedeId,
         sedeIds: sedesDelForm(project.metadata),
         responsableId: project.metadata?.responsableId,
+        horariosPorSede: (project.metadata as any)?.horariosPorSede || [],
       },
     });
     setShowCreateModal(true);
@@ -378,9 +383,21 @@ export const ProjectsPage: React.FC = () => {
         return;
       }
 
+      // Huecos de cobertura: se avisan, no se bloquea.
+      const huecos = huecosDelProyecto(formData.areasConfig, availableAreas, availableShifts, sedesDelProyectoConNombre(availableSedes, sedesDelForm(formData.metadata)), formData.metadata.horariosPorSede);
+      if (huecos.length > 0) {
+        const r = await sweetAlert.confirmParrafos('Hay horario de sede sin turno', parrafosDeHuecos(huecos), 'Guardar igual');
+        if (!r.isConfirmed) {
+          setCreating(false);
+          return;
+        }
+      }
+      const metadataParaGuardar = { ...formData.metadata, horariosPorSede: horariosParaGuardar(formData.metadata.horariosPorSede, sedesDelForm(formData.metadata)) };
+
       if (modalMode === 'edit' && editingProject) {
         await projectsAPI.updateProject(editingProject._id, {
           ...formData,
+          metadata: metadataParaGuardar,
           margen: formData.margen.trim() === '' ? null : Number(formData.margen),
           ...cambiosDeValoracion(valoracionElegida, editingProject),
         } as any);
@@ -388,6 +405,7 @@ export const ProjectsPage: React.FC = () => {
       } else {
         await projectsAPI.createProject(selectedClientId, {
           ...formData,
+          metadata: metadataParaGuardar,
           margen: formData.margen.trim() === '' ? null : Number(formData.margen),
           ...cambiosDeValoracion(valoracionElegida),
         } as any);
@@ -922,7 +940,7 @@ export const ProjectsPage: React.FC = () => {
               </div>
 
               {/* Áreas y Turnos (y la sede de cada área, si el proyecto trabaja en varias): ver `ConfiguracionPorArea`. */}
-              <div className="col-span-2"><ConfiguracionPorArea areasConfig={formData.areasConfig} onChange={(next) => setFormData((p) => ({ ...p, areasConfig: next }))} areas={availableAreas} shifts={availableShifts} sedes={sedesDelProyectoConNombre(availableSedes, sedesDelForm(formData.metadata))} /></div>
+              <div className="col-span-2"><ConfiguracionPorArea areasConfig={formData.areasConfig} onChange={(next) => setFormData((p) => ({ ...p, areasConfig: next }))} areas={availableAreas} shifts={availableShifts} sedes={sedesDelProyectoConNombre(availableSedes, sedesDelForm(formData.metadata))} horariosPorSede={formData.metadata.horariosPorSede} onHorariosChange={(h) => setFormData((p) => ({ ...p, metadata: { ...p.metadata, horariosPorSede: h } }))} /></div>
 
 
 

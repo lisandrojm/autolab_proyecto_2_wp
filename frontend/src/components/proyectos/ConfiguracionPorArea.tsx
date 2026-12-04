@@ -1,7 +1,10 @@
 import React, { useMemo, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faPlus, faLayerGroup, faEdit, faTrash, faTable, faLocationDot, faTriangleExclamation, faXmark } from "@fortawesome/free-solid-svg-icons";
+import { faPlus, faLayerGroup, faEdit, faTrash, faTable, faLocationDot, faTriangleExclamation, faXmark, faRotateLeft, faCircleCheck } from "@fortawesome/free-solid-svg-icons";
 import { sedeDe, sedeDeLaFila, turnoValeEnSede } from "@compartido/areaTurno";
+import { horarioDelTurno, fijarHorarioEnSede, textoDuracion, type HorarioPorSede } from "@compartido/horarioTurno";
+import { huecosDeCobertura, type HuecoDeCobertura } from "@compartido/coberturaTurnos";
+import { normalizarHorario, normalizarDias, textoHorario, type HorarioSede } from "@compartido/sedeDatos";
 
 /*
   CONFIGURACIÓN POR ÁREA DEL PROYECTO: qué áreas trabajan, en qué turnos y en qué SEDES (pedido del
@@ -31,6 +34,15 @@ import { sedeDe, sedeDeLaFila, turnoValeEnSede } from "@compartido/areaTurno";
     · Un turno ya elegido que dejó de valer en esa sede (le sacaron la sede en el ABM de Turnos) NO se
       borra ni se esconde: sigue tildado, marcado «ya no vale en esta sede», y se puede destildar. El
       ABM de turnos nunca rompe un proyecto por sí solo.
+
+  HORARIO DE CADA TURNO EN CADA SEDE (04/12/2026). El catálogo tiene pocos turnos genéricos; el
+  proyecto fija a qué hora va cada uno en cada sede (`metadata.horariosPorSede`, override del catálogo,
+  ver `compartido/horarioTurno.ts`). Junto a cada turno tildado hay inicio y fin precargados con el
+  horario resuelto: editarlo escribe el override de (esa sede, ese turno), que vale para TODAS las áreas
+  del proyecto en esa sede (por eso cambiarlo en un área se ve en las demás etiquetas de la misma sede).
+  Debajo, la COBERTURA: si los turnos tildados cubren todo el horario de apertura de la sede
+  (`compartido/coberturaTurnos.ts`). Superponerse está bien; los huecos se muestran en ámbar y, al
+  guardar el proyecto, se avisan (no se bloquea: ver `huecosDelProyecto`).
 */
 
 export interface FilaArea {
@@ -40,26 +52,73 @@ export interface FilaArea {
   sedeId?: number | null;
 }
 
+type TurnoDelCatalogo = { _id: string; name: string; startTime?: string; endTime?: string; days?: number[]; sedeIds?: number[] };
+/** Una sede del proyecto con su horario de apertura (sin horario cargado = no se controla la cobertura). */
+export type SedeDelProyecto = { id: number; nombre: string; horario?: HorarioSede | null; dias?: number[] | null };
+
 interface Props {
   areasConfig: FilaArea[];
   onChange: (next: FilaArea[]) => void;
   areas: Array<{ _id: string; name: string; isSystem?: boolean }>;
-  shifts: Array<{ _id: string; name: string; startTime?: string; endTime?: string; days?: number[]; sedeIds?: number[] }>;
+  shifts: TurnoDelCatalogo[];
   /** Las sedes del proyecto (las elegidas arriba, en «Sede»); la primera es la principal. */
-  sedes: Array<{ id: number; nombre: string }>;
+  sedes: SedeDelProyecto[];
+  /** `metadata.horariosPorSede` del formulario. Sin `onHorariosChange` los horarios se muestran pero no se editan. */
+  horariosPorSede?: HorarioPorSede[] | null;
+  onHorariosChange?: (next: HorarioPorSede[]) => void;
 }
 
 const DIAS = ["Do", "Lu", "Ma", "Mi", "Ju", "Vi", "Sa"];
 
 /** Las sedes del proyecto, con su nombre, desde el catálogo de sedes y la `metadata` del formulario. */
-export function sedesDelProyectoConNombre(catalogo: Array<{ name?: string; data?: any }>, sedeIds: number[]): Array<{ id: number; nombre: string }> {
+export function sedesDelProyectoConNombre(catalogo: Array<{ name?: string; data?: any }>, sedeIds: number[]): SedeDelProyecto[] {
   return sedeIds
     .map((id) => {
       const s = catalogo.find((x) => Number(x.data?.id) === Number(id));
-      return { id: Number(id), nombre: String(s?.data?.nombre || s?.name || `Sede ${id}`) };
+      return { id: Number(id), nombre: String(s?.data?.nombre || s?.name || `Sede ${id}`), horario: normalizarHorario(s?.data?.horario), dias: normalizarDias(s?.data?.dias) };
     })
     .filter((s) => s.id > 0);
 }
+
+/** Los turnos tildados de una fila con su horario en esa sede, para medir la cobertura. */
+function turnosDeLaFila(fila: FilaArea, sede: number | null, shifts: TurnoDelCatalogo[], horarios: HorarioPorSede[] | null | undefined) {
+  const proyecto = { metadata: { horariosPorSede: horarios || [] } };
+  return fila.shiftIds
+    .map((id) => shifts.find((t) => t._id === id))
+    .filter((t): t is TurnoDelCatalogo => !!t)
+    .map((t) => ({ ...horarioDelTurno(proyecto, sede, t), days: t.days }));
+}
+
+/**
+ * Los huecos de cobertura de todo el proyecto, una entrada por área × sede con huecos, para avisar al
+ * guardar («Edición · Huidobro: lun–dom 16:00–22:00»). Las sedes sin horario cargado no se controlan.
+ */
+export function huecosDelProyecto(
+  areasConfig: FilaArea[],
+  areas: Array<{ _id: string; name: string }>,
+  shifts: TurnoDelCatalogo[],
+  sedes: SedeDelProyecto[],
+  horarios: HorarioPorSede[] | null | undefined,
+): Array<{ area: string; sede: string; huecos: HuecoDeCobertura[] }> {
+  const principal = sedes[0]?.id ?? null;
+  return areasConfig.flatMap((fila) => {
+    const sedeId = sedeDeLaFila(fila, principal);
+    const sede = sedes.find((x) => x.id === sedeId);
+    if (!sede) return [];
+    const huecos = huecosDeCobertura(sede.horario, sede.dias, turnosDeLaFila(fila, sedeId, shifts, horarios));
+    if (!huecos || huecos.length === 0) return [];
+    return [{ area: areas.find((a) => a._id === fila.areaId)?.name || "Área", sede: sede.nombre, huecos }];
+  });
+}
+
+/** El aviso de huecos para el confirm de guardar (`sweetAlert.confirmParrafos`, que escapa); [] si no hay. */
+export function parrafosDeHuecos(lista: ReturnType<typeof huecosDelProyecto>): string[] {
+  if (lista.length === 0) return [];
+  return ["Los turnos elegidos no cubren todo el horario de apertura de estas sedes:", ...lista.map((x) => `${x.area} · ${x.sede}: ${x.huecos.map((h) => h.texto).join("; ")}`), "Se puede guardar igual."];
+}
+
+/** Lo que se manda al guardar: sólo los horarios de sedes que siguen siendo del proyecto (el server rechaza las ajenas). */
+export const horariosParaGuardar = (horarios: HorarioPorSede[] | null | undefined, sedeIds: number[]): HorarioPorSede[] => (horarios || []).filter((h) => sedeIds.includes(Number(h.sedeId)));
 
 /** El nombre de una sede del catálogo, para mostrar «Edición · Libertador» en las vistas de lectura. Vacío si la fila no tiene sede. */
 export const nombreDeSede = (catalogo: Array<{ name?: string; data?: any }>, sedeId: unknown): string => {
@@ -69,7 +128,7 @@ export const nombreDeSede = (catalogo: Array<{ name?: string; data?: any }>, sed
   return String(s?.data?.nombre || s?.name || `Sede ${id}`);
 };
 
-export const ConfiguracionPorArea: React.FC<Props> = ({ areasConfig, onChange, areas, shifts, sedes }) => {
+export const ConfiguracionPorArea: React.FC<Props> = ({ areasConfig, onChange, areas, shifts, sedes, horariosPorSede, onHorariosChange }) => {
   const [agregando, setAgregando] = useState(false);
   /** El área cuyos turnos se están eligiendo, y en qué etiqueta (fila de `areasConfig`) de esa área. */
   const [configurando, setConfigurando] = useState<string | null>(null);
@@ -78,6 +137,8 @@ export const ConfiguracionPorArea: React.FC<Props> = ({ areasConfig, onChange, a
   /** La sede contra la que se miran los turnos de una fila: la suya o la principal; null = sin filtro. */
   const sedeParaTurnos = (fila: FilaArea) => sedeDeLaFila(fila, principal?.id);
   const turnoPorId = useMemo(() => new Map(shifts.map((t) => [t._id, t])), [shifts]);
+  /** El formulario como «proyecto» para `horarioDelTurno`: los overrides que se están editando. */
+  const proyectoForm = useMemo(() => ({ metadata: { horariosPorSede: horariosPorSede || [] } }), [horariosPorSede]);
   /** Turnos tildados en la fila que ya no valen en su sede (alguien le sacó la sede al turno). */
   const turnosQueNoValen = (fila: FilaArea) => fila.shiftIds.filter((id) => {
     const t = turnoPorId.get(id);
@@ -304,7 +365,7 @@ export const ConfiguracionPorArea: React.FC<Props> = ({ areasConfig, onChange, a
 
       {configurando && pestania && (
         <div className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm">
-          <div className="bg-white dark:bg-gray-900 w-full max-w-md rounded-3xl shadow-2xl border border-gray-100 dark:border-gray-800 overflow-hidden flex flex-col max-h-[80vh]">
+          <div className="bg-white dark:bg-gray-900 w-full max-w-lg rounded-3xl shadow-2xl border border-gray-100 dark:border-gray-800 overflow-hidden flex flex-col max-h-[80vh]">
             <div className="p-6 bg-gray-50/50 dark:bg-gray-800/50 border-b border-gray-100 dark:border-gray-800 flex items-center justify-between">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-2xl bg-blue-500 text-white flex items-center justify-center shadow-lg shadow-blue-500/20">
@@ -366,7 +427,41 @@ export const ConfiguracionPorArea: React.FC<Props> = ({ areasConfig, onChange, a
                             Ya no vale en esta sede
                           </div>
                         )}
-                        {(shift.startTime || shift.endTime) && <div className="text-[10px] text-gray-500 font-bold uppercase mt-1 tracking-wider">{shift.startTime} — {shift.endTime} hs</div>}
+                        {(() => {
+                          const h = horarioDelTurno(proyectoForm, sede, shift);
+                          if (!h.startTime && !h.endTime) return null;
+                          // Tildado y con sede: se edita el horario de este turno en esta sede (para todas las áreas del proyecto).
+                          if (elegido && sede != null && onHorariosChange) {
+                            const cambiar = (campo: "startTime" | "endTime", valor: string) => {
+                              if (!valor) return;
+                              onHorariosChange(fijarHorarioEnSede(horariosPorSede || [], sede, shift._id, { startTime: h.startTime, endTime: h.endTime, [campo]: valor }));
+                            };
+                            return (
+                              <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[10px]" onClick={(e) => e.stopPropagation()}>
+                                <input type="time" value={h.startTime} onChange={(e) => cambiar("startTime", e.target.value)} className="rounded-md border border-gray-200 bg-white px-1.5 py-0.5 font-bold text-gray-700 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-200" aria-label={`Inicio de ${shift.name} en esta sede`} />
+                                <span className="text-gray-400">a</span>
+                                <input type="time" value={h.endTime} onChange={(e) => cambiar("endTime", e.target.value)} className="rounded-md border border-gray-200 bg-white px-1.5 py-0.5 font-bold text-gray-700 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-200" aria-label={`Fin de ${shift.name} en esta sede`} />
+                                <span className="font-semibold text-gray-500">{textoDuracion(h.startTime, h.endTime)}</span>
+                                {h.origen === "proyecto" ? (
+                                  <>
+                                    <span className="text-blue-600 dark:text-blue-400">· de este proyecto</span>
+                                    <button type="button" onClick={() => onHorariosChange(fijarHorarioEnSede(horariosPorSede || [], sede, shift._id, null))} className="inline-flex items-center gap-1 rounded-md px-1 py-0.5 text-gray-500 hover:bg-gray-100 hover:text-gray-700 dark:hover:bg-gray-700" title={`Volver al horario del catálogo (${shift.startTime}–${shift.endTime})`}>
+                                      <FontAwesomeIcon icon={faRotateLeft} className="h-2.5 w-2.5" />
+                                      Volver al catálogo
+                                    </button>
+                                  </>
+                                ) : (
+                                  <span className="text-gray-400">· del catálogo</span>
+                                )}
+                              </div>
+                            );
+                          }
+                          return (
+                            <div className="text-[10px] text-gray-500 font-bold uppercase mt-1 tracking-wider">
+                              {h.startTime} — {h.endTime} hs{h.origen === "proyecto" && <span className="ml-1 normal-case font-semibold text-blue-600 dark:text-blue-400">· de este proyecto</span>}
+                            </div>
+                          );
+                        })()}
                         {shift.days && shift.days.length > 0 && (
                           <div className="flex gap-0.5 mt-1.5">
                             {DIAS.map((d, k) => (
@@ -383,6 +478,35 @@ export const ConfiguracionPorArea: React.FC<Props> = ({ areasConfig, onChange, a
                 });
               })()}
             </div>
+            {/* COBERTURA: ¿los turnos tildados cubren todo el horario de apertura de esta sede? En vivo. */}
+            {(() => {
+              const { fila } = pestania;
+              const sedeId = sedeParaTurnos(fila);
+              const sede = sedes.find((x) => x.id === sedeId);
+              if (!sede) return null;
+              const huecos = huecosDeCobertura(sede.horario, sede.dias, turnosDeLaFila(fila, sedeId, shifts, horariosPorSede));
+              if (huecos === null) return <p className="mx-4 mb-3 rounded-xl border border-gray-200 px-3 py-2 text-[11px] text-gray-500 dark:border-gray-700">{sede.nombre} no tiene horario de apertura cargado: no se controla si los turnos lo cubren (se carga en Admin General › Sedes).</p>;
+              if (huecos.length === 0)
+                return (
+                  <p className="mx-4 mb-3 flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-[11px] font-semibold text-emerald-800 dark:border-emerald-800 dark:bg-emerald-900/20 dark:text-emerald-300">
+                    <FontAwesomeIcon icon={faCircleCheck} className="h-3 w-3" />
+                    Cubre todo el horario de la sede ({sede.horario?.tipo === "rango" ? `${sede.horario.desde}–${sede.horario.hasta}` : textoHorario(sede.horario)})
+                  </p>
+                );
+              return (
+                <div className="mx-4 mb-3 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-[11px] text-amber-900 dark:border-amber-700 dark:bg-amber-900/20 dark:text-amber-200">
+                  <p className="flex items-center gap-1.5 font-bold">
+                    <FontAwesomeIcon icon={faTriangleExclamation} className="h-3 w-3" />
+                    No cubre todo el horario de {sede.nombre} ({textoHorario(sede.horario)}). Sin turno:
+                  </p>
+                  <ul className="mt-1 list-disc pl-5">
+                    {huecos.map((h) => (
+                      <li key={h.texto}>{h.texto}</li>
+                    ))}
+                  </ul>
+                </div>
+              );
+            })()}
             <div className="p-4 border-t border-gray-100 dark:border-gray-800 flex justify-end">
               <button type="button" onClick={() => setConfigurando(null)} className="px-6 py-2.5 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-2xl uppercase tracking-widest">
                 Listo
