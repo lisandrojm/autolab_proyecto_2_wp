@@ -46,6 +46,8 @@ export interface ProyectoDeSolicitud {
   clienteNombre?: string;
   /** El centro de costo del proyecto, ya como etiqueta (código de Tango). */
   centroCosto?: string;
+  /** Sedes y `horariosPorSede`, para mostrar el horario del turno que fija el proyecto (`compartido/horarioTurno.ts`). */
+  metadata?: { sedeIds?: number[]; sedeId?: number | null; horariosPorSede?: unknown } | null;
 }
 
 /**

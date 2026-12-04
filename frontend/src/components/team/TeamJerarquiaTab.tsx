@@ -10,6 +10,7 @@ import { Shift } from "../../api/shifts";
 import { sweetAlert } from "../../utils/sweetAlert";
 import { coordinaAreas } from "../../utils/permisosMobile";
 import { claveOrdenTurno, etiquetaDeTurno, textoDeDias } from "../../utils/jerarquiaTurnos";
+import { conHorarioDelProyecto, textoHorarioTurno } from "@compartido/horarioTurno";
 import { claveAreaTurno, claveFilaArea, clavesDelMiembro, partirClaveAreaTurno, sedeDe, sedeDeLaFila, sedeParaGuardar, sedePrincipalDe, turnoValeEnSede } from "@compartido/areaTurno";
 import { cachedFetch } from "../../utils/refCache";
 import { infoAPI } from "../../api/info";
@@ -296,7 +297,9 @@ export const TeamJerarquiaTab: React.FC<Props> = ({ project, teamMembers, allAre
 
       for (const s of ac.shiftIds || []) {
         const shiftId = idDe(s);
-        const turno = turnoPorId.get(shiftId);
+        // El horario es el de este proyecto en la sede de la fila (04/12/2026), no el del catálogo.
+        const turnoCatalogo = turnoPorId.get(shiftId);
+        const turno = turnoCatalogo ? conHorarioDelProyecto(turnoCatalogo, project as any, sedeDeLaFila(ac as any, sedePrincipalDe(project.metadata))) : undefined;
         const nombreCrudo = turno?.name || (typeof s === "object" ? (s as any)?.name : "") || "Turno";
         const clave = claveAreaTurno({ areaId, shiftId, sedeId });
         const coordAsig = (project.coordinatorAssignments || []).find((a: any) => claveAreaTurno(a) === clave);
@@ -307,7 +310,7 @@ export const TeamJerarquiaTab: React.FC<Props> = ({ project, teamMembers, allAre
           shiftId,
           sedeId,
           turnoNombre: etiquetaDeTurno(nombreCrudo),
-          horario: turno?.startTime && turno?.endTime ? turno.startTime + " a " + turno.endTime : "",
+          horario: textoHorarioTurno(turno, " a "),
           yaNoVale: !!turno && !turnoValeEnSede(turno, sedeDeLaFila(ac as any, sedePrincipalDe(project.metadata))),
           dias: textoDeDias(turno?.days),
           // Un turno sin horario cargado se va al final en vez de colarse primero como "".

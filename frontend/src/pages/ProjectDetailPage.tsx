@@ -20,7 +20,7 @@ import { InfoModal } from "../components/ui/InfoModal";
 import { ConveniosDelProyecto } from '../components/proyectos/ConveniosDelProyecto';
 import { SedesDelProyecto } from '../components/proyectos/SedesDelProyecto';
 import { ConfiguracionPorArea, sedesDelProyectoConNombre, nombreDeSede, huecosDelProyecto, parrafosDeHuecos, horariosParaGuardar } from '../components/proyectos/ConfiguracionPorArea';
-import type { HorarioPorSede } from '@compartido/horarioTurno';
+import { horarioDelTurno, textoHorarioTurno, type HorarioPorSede } from '@compartido/horarioTurno';
 import { CompanyMultiSelect } from "../components/CompanyMultiSelect";
 import { sedesDelForm, nombresDeSedes, sedesParaElForm } from "../utils/sedesProyecto";
 import { EmptyState } from "../components/ui/EmptyState";
@@ -988,7 +988,7 @@ export const ProjectDetailPage: React.FC = () => {
                                     return (
                                       <div key={j} className="px-3 py-2 rounded-xl bg-blue-50 dark:bg-blue-900/20 border border-blue-100 dark:border-blue-800 flex flex-col min-w-[120px]">
                                         <span className="text-xs font-bold text-blue-700 dark:text-blue-400 uppercase tracking-wider">{typeof shift === 'object' ? shift.name : '...'}</span>
-                                        <span className="text-[10px] text-blue-600 dark:text-blue-500 font-medium uppercase mt-0.5">{typeof shift === 'object' ? `${shift.startTime} — ${shift.endTime} hs` : ''}</span>
+                                        <span className="text-[10px] text-blue-600 dark:text-blue-500 font-medium uppercase mt-0.5">{typeof shift === 'object' ? textoHorarioTurno(horarioDelTurno(project, ac.sedeId ?? null, shift), ' — ') : ''}</span>
                                         {shiftDays.length > 0 && (
                                           <div className="flex gap-1 mt-1.5">
                                             {DAY_LABELS.map((label, dayIdx) => (
