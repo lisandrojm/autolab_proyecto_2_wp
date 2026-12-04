@@ -3,10 +3,9 @@ import { Project } from "../models/Project.js";
 import { Shift } from "../models/Shift.js";
 import { Area } from "../models/Area.js";
 import { User } from "../models/User.js";
-import { Holiday } from "../models/Holiday.js";
 import { Request } from "../models/Request.js";
 import { ActivityLogGeneralConfig } from "../models/ActivityLogGeneralConfig.js";
-import { expandExpectedDates, eachDateStr, holidayToDateStr, todayStr, computeOpenWindow, ScheduleType, type VentanaDeCarga } from "../utils/scheduleDates.js";
+import { expandExpectedDates, eachDateStr, todayStr, computeOpenWindow, ScheduleType, type VentanaDeCarga } from "../utils/scheduleDates.js";
 
 export interface ComplianceParams {
   from: string;
@@ -114,15 +113,13 @@ export async function computeCompliance(tenantId: Types.ObjectId, params: Compli
     .lean();
 
   // 2. Catálogos de referencia + config global de "Días Permitidos".
-  const [shifts, areas, holidayDocs, generalConfig] = await Promise.all([
+  const [shifts, areas, generalConfig] = await Promise.all([
     Shift.find({ tenantId }).select("name days").lean(),
     Area.find({ tenantId }).select("name").lean(),
-    Holiday.find({ tenantId, date: { $gte: new Date(from + "T00:00:00Z"), $lte: new Date(to + "T23:59:59Z") } }).select("date").lean(),
     ActivityLogGeneralConfig.getOrCreateDefault(tenantId),
   ]);
   const shiftById = new Map<string, any>(shifts.map((s: any) => [String(s._id), s]));
   const areaById = new Map<string, any>(areas.map((a: any) => [String(a._id), a]));
-  const holidaySet = new Set<string>(holidayDocs.map((h: any) => holidayToDateStr(h.date)));
 
   // 3. Agrupar asignaciones por (coordinador, proyecto). La novedad es 1 por día/proyecto,
   //    así que la unidad de cumplimiento es (coordinador, proyecto, día).
@@ -185,7 +182,8 @@ export async function computeCompliance(tenantId: Types.ObjectId, params: Compli
     }
   }
 
-  // Días esperados por grupo (schedule ∩ unión de días de sus turnos − feriados).
+  // Días esperados por grupo (schedule ∩ unión de días de sus turnos). Los feriados cuentan como cualquier
+  // día: en un feriado también se carga la novedad (ver EXCLUDE_HOLIDAYS en utils/scheduleDates).
   for (const g of groups.values()) {
     g.expected = expandExpectedDates({
       from,
@@ -193,7 +191,6 @@ export async function computeCompliance(tenantId: Types.ObjectId, params: Compli
       scheduleType: g.scheduleType,
       scheduleDays: g.scheduleDays,
       shiftDays: g.shiftDaysUnion.size ? [...g.shiftDaysUnion] : undefined,
-      holidays: holidaySet,
       excludeFuture: true,
       today,
     });
