@@ -31,6 +31,13 @@
  * `horarioDelTurno` devuelve los días que resultan (`dias`) y los grupos de días con el mismo horario
  * (`grupos`); `startTime`/`endTime` son los del día pedido, o los del grupo con más días.
  *
+ * LOS DÍAS LOS DICTA LA SEDE (04/12/2026, pedido del usuario): un turno es sólo horario. `Shift.days` y los `dias`
+ * de las filas del catálogo los deriva el server de las sedes (`diasDesdeSedes.ts`), pero un turno sin fila para
+ * una sede trae la UNIÓN de los días de todas sus sedes. Por eso `horarioDelCatalogo`, `horarioDelTurno` y
+ * `conHorarioDelProyecto` aceptan `diasSede` (los días en que abre la sede en cuestión): si viene, la semana
+ * resuelta se recorta a esos días, venga de donde venga el horario. Quien tiene el catálogo de sedes a mano lo
+ * pasa; quien no, obtiene lo de siempre.
+ *
  * Puro, sin imports de modelos: lo usan el server y el front (vía `@compartido`).
  */
 import { idDe, sedeDe, sedePrincipalDe } from "./areaTurno.js";
@@ -127,6 +134,12 @@ function semanaDeFilas(filas: { startTime: string; endTime: string; dias?: numbe
   });
 }
 
+/** La semana recortada a los días en que abre la sede (`diasSede`); sin `diasSede` válido, la misma semana. */
+function recortarASede(semana: Horario[], diasSede?: number[] | null): Horario[] {
+  const abre = diasDeFila(diasSede);
+  return abre ? semana.map((h, d) => (abre.includes(d) ? h : null)) : semana;
+}
+
 /** El resultado a partir de la semana: días, grupos y el horario del día pedido (o el del grupo más grande). */
 function resolverSemana(semana: Horario[], origen: OrigenHorario, dia?: number | null): HorarioResuelto {
   const grupos: GrupoHorario[] = [];
@@ -145,16 +158,19 @@ function resolverSemana(semana: Horario[], origen: OrigenHorario, dia?: number |
   return { startTime: h?.startTime || "", endTime: h?.endTime || "", origen, dias, grupos };
 }
 
-/** El horario del turno en `sedeId` SIN mirar ningún proyecto: el de esa sede en el catálogo, o el por defecto. */
-export function horarioDelCatalogo(shift: TurnoConHorario, sedeId: unknown, dia?: number | null): HorarioResuelto {
+/**
+ * El horario del turno en `sedeId` SIN mirar ningún proyecto: el de esa sede en el catálogo, o el por defecto.
+ * `diasSede`: los días en que abre esa sede; si viene, la semana se recorta a ellos.
+ */
+export function horarioDelCatalogo(shift: TurnoConHorario, sedeId: unknown, dia?: number | null, diasSede?: number[] | null): HorarioResuelto {
   const t = shift && typeof shift === "object" ? shift : null;
   const sede = sedeDe(sedeId);
   const diasTurno = diasDelTurno(shift);
   const deLaSede = sede != null ? horariosDeSedeDelTurno(t).filter((h) => h.sedeId === sede) : [];
-  if (deLaSede.length) return resolverSemana(semanaDeFilas(deLaSede, diasTurno), "sede", dia);
+  if (deLaSede.length) return resolverSemana(recortarASede(semanaDeFilas(deLaSede, diasTurno), diasSede), "sede", dia);
   const start = String(t?.startTime || ""), end = String(t?.endTime || "");
   if (!esHoraHHMM(start) || !esHoraHHMM(end)) return { startTime: start, endTime: end, origen: "catalogo", dias: [], grupos: [] };
-  return resolverSemana(semanaDeFilas([{ startTime: start, endTime: end }], diasTurno), "catalogo", dia);
+  return resolverSemana(recortarASede(semanaDeFilas([{ startTime: start, endTime: end }], diasTurno), diasSede), "catalogo", dia);
 }
 
 /**
@@ -162,15 +178,16 @@ export function horarioDelCatalogo(shift: TurnoConHorario, sedeId: unknown, dia?
  * Si el proyecto no lo fija, el del turno en esa sede (`origen: "sede"`) y si no, el por defecto
  * (`origen: "catalogo"`). Si el turno vino como id pelado y no hay override, horario vacío.
  * `dia` (0–6): el horario de ese día de la semana, si ese día se trabaja; si no, el del grupo más grande.
+ * `diasSede`: los días en que abre la sede; si viene, la semana se recorta a ellos (también la del proyecto).
  */
-export function horarioDelTurno(project: ProyectoConHorarios, sedeId: unknown, shift: TurnoConHorario, dia?: number | null): HorarioResuelto {
+export function horarioDelTurno(project: ProyectoConHorarios, sedeId: unknown, shift: TurnoConHorario, dia?: number | null, diasSede?: number[] | null): HorarioResuelto {
   const shiftId = typeof shift === "string" ? shift : idDe(shift);
   const sede = sedeDe(sedeId) ?? sedePrincipalDe(project?.metadata);
   if (shiftId && sede != null) {
     const propias = horariosPorSedeDe(project).filter((h) => h.sedeId === sede && h.shiftId === shiftId);
-    if (propias.length) return resolverSemana(semanaDeFilas(propias, diasDelTurno(shift)), "proyecto", dia);
+    if (propias.length) return resolverSemana(recortarASede(semanaDeFilas(propias, diasDelTurno(shift)), diasSede), "proyecto", dia);
   }
-  return horarioDelCatalogo(shift, sede, dia);
+  return horarioDelCatalogo(shift, sede, dia, diasSede);
 }
 
 /** Día de la semana (0 = domingo) de una fecha «AAAA-MM-DD» o Date, en UTC; null si no se entiende. */
@@ -190,9 +207,11 @@ export function conHorarioDelProyecto<T extends { _id?: unknown; startTime?: str
   project: ProyectoConHorarios,
   sedeId: unknown,
   dia?: number | null,
+  diasSede?: number[] | null,
 ): T & { startTime: string; endTime: string; horarioOrigen: OrigenHorario; horarioGrupos: GrupoHorario[]; days: number[] } {
-  const h = horarioDelTurno(project, sedeId, shift, dia);
-  const days = h.origen !== "catalogo" && h.grupos.length ? h.dias : (shift as any).days;
+  const h = horarioDelTurno(project, sedeId, shift, dia, diasSede);
+  // Con los días de la sede a mano, los días son los que resultan; si no, los del catálogo salvo que el proyecto los fije.
+  const days = h.grupos.length && (diasDeFila(diasSede) || h.origen !== "catalogo") ? h.dias : (shift as any).days;
   return { ...shift, startTime: h.startTime, endTime: h.endTime, horarioOrigen: h.origen, horarioGrupos: h.grupos, days };
 }
 
