@@ -206,6 +206,13 @@ export const SedesPage: React.FC = () => {
       setLoading(true);
       const data = await infoAPI.listSedes();
       setSedes(data);
+      // «?editar=<id>»: llega del divisor de turnos del proyecto (link «Sedes → Huidobro») y abre esa sede.
+      const editar = new URLSearchParams(window.location.search).get("editar");
+      const aEditar = editar ? data.find((s) => String(s.data?.id) === editar) : undefined;
+      if (aEditar) {
+        abrirEditar(aEditar);
+        window.history.replaceState(null, "", window.location.pathname);
+      }
     } catch (error) {
       console.error("Error fetching sedes:", error);
       sweetAlert.error("Error", "No se pudieron cargar las sedes.");

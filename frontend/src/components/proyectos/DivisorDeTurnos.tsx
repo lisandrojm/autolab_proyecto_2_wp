@@ -118,12 +118,15 @@ export const DivisorDeTurnos: React.FC<Props> = ({ sede, turnos, tildados, proye
 
   return (
     <div className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm">
-      <div role="dialog" aria-label="Dividir en turnos" className="bg-white dark:bg-gray-900 w-full max-w-2xl rounded-3xl shadow-2xl border border-gray-100 dark:border-gray-800 overflow-hidden">
+      <div role="dialog" aria-label={`Dividir en turnos · ${sede.nombre}`} className="bg-white dark:bg-gray-900 w-full max-w-2xl rounded-3xl shadow-2xl border border-gray-100 dark:border-gray-800 overflow-hidden">
         <div className="p-5 border-b border-gray-100 dark:border-gray-800 flex items-start justify-between">
           <div>
-            <h3 className="text-sm font-bold text-gray-900 dark:text-white uppercase tracking-tight">Dividir en turnos</h3>
+            <h3 className="text-sm font-bold text-gray-900 dark:text-white uppercase tracking-tight">
+              Dividir en turnos · <span className="text-blue-600 dark:text-blue-400">{sede.nombre}</span>
+            </h3>
             <p className="text-[11px] text-gray-500 mt-0.5">
-              {sede.nombre}: {textoHorario(sede.horario ?? null)}
+              Sede {sede.nombre}: {textoHorario(sede.horario ?? null)}
+              {sede.dias && sede.dias.length ? ` · abre ${textoDeDiasCortos(sede.dias)}` : ""}
             </p>
           </div>
           <button type="button" onClick={onCerrar} className="p-1 text-gray-400 hover:text-gray-600" aria-label="Cerrar">
@@ -278,6 +281,14 @@ export const DivisorDeTurnos: React.FC<Props> = ({ sede, turnos, tildados, proye
               )}
             </div>
           </div>
+          {/* Los días vienen de la sede: se eligen acá sólo entre los que abre, y se cambian en Sedes. */}
+          <p className="-mt-2 pl-[4.5rem] text-[11px] text-gray-500 dark:text-gray-400">
+            {sede.dias && sede.dias.length ? `Son los días en que abre la sede ${sede.nombre}.` : `La sede ${sede.nombre} no tiene días cargados: se toman todos.`} Para cambiarlos, editá la sede en{" "}
+            <a href={`/admin/sedes?editar=${sede.id}`} target="_blank" rel="noreferrer" className="text-blue-600 dark:text-blue-400 underline hover:no-underline">
+              Sedes → {sede.nombre}
+            </a>
+            .
+          </p>
 
           <div className="rounded-2xl border border-gray-100 dark:border-gray-800 divide-y divide-gray-100 dark:divide-gray-800">
             {grupos.map((x, i) => (
