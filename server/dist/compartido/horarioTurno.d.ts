@@ -53,15 +53,19 @@ export declare function horariosDeSedeDelTurno(shift: {
 } | null | undefined): HorarioDeSede[];
 /** Las filas válidas de `metadata.horariosPorSede` (las rotas se ignoran: nunca tiran abajo una pantalla). */
 export declare function horariosPorSedeDe(project: ProyectoConHorarios): HorarioPorSede[];
-/** El horario del turno en `sedeId` SIN mirar ningún proyecto: el de esa sede en el catálogo, o el por defecto. */
-export declare function horarioDelCatalogo(shift: TurnoConHorario, sedeId: unknown, dia?: number | null): HorarioResuelto;
+/**
+ * El horario del turno en `sedeId` SIN mirar ningún proyecto: el de esa sede en el catálogo, o el por defecto.
+ * `diasSede`: los días en que abre esa sede; si viene, la semana se recorta a ellos.
+ */
+export declare function horarioDelCatalogo(shift: TurnoConHorario, sedeId: unknown, dia?: number | null, diasSede?: number[] | null): HorarioResuelto;
 /**
  * El horario de `shift` en `sedeId` dentro de `project`. Sin sede (null), la principal del proyecto.
  * Si el proyecto no lo fija, el del turno en esa sede (`origen: "sede"`) y si no, el por defecto
  * (`origen: "catalogo"`). Si el turno vino como id pelado y no hay override, horario vacío.
  * `dia` (0–6): el horario de ese día de la semana, si ese día se trabaja; si no, el del grupo más grande.
+ * `diasSede`: los días en que abre la sede; si viene, la semana se recorta a ellos (también la del proyecto).
  */
-export declare function horarioDelTurno(project: ProyectoConHorarios, sedeId: unknown, shift: TurnoConHorario, dia?: number | null): HorarioResuelto;
+export declare function horarioDelTurno(project: ProyectoConHorarios, sedeId: unknown, shift: TurnoConHorario, dia?: number | null, diasSede?: number[] | null): HorarioResuelto;
 /** Día de la semana (0 = domingo) de una fecha «AAAA-MM-DD» o Date, en UTC; null si no se entiende. */
 export declare function diaDeLaSemana(fecha: unknown): number | null;
 /**
@@ -72,7 +76,7 @@ export declare function conHorarioDelProyecto<T extends {
     _id?: unknown;
     startTime?: string | null;
     endTime?: string | null;
-}>(shift: T, project: ProyectoConHorarios, sedeId: unknown, dia?: number | null): T & {
+}>(shift: T, project: ProyectoConHorarios, sedeId: unknown, dia?: number | null, diasSede?: number[] | null): T & {
     startTime: string;
     endTime: string;
     horarioOrigen: OrigenHorario;

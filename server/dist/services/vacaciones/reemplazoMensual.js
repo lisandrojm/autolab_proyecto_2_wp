@@ -1,4 +1,7 @@
 import { horarioDelTurno } from "../../compartido/horarioTurno.js";
+import { sedePrincipalDe } from "../../compartido/areaTurno.js";
+import { diasDeLaSede } from "../../compartido/diasDesdeSedes.js";
+import { catalogoDeSedesConDias } from "../diasDeTurnos.js";
 import { Types } from "mongoose";
 import { User } from "../../models/User.js";
 import { Project } from "../../models/Project.js";
@@ -70,13 +73,16 @@ export async function armarReemplazoMensual(tenantObjectId, plan, pedido) {
     if (data.esTiempoIndeterminado)
         avisos.push("El tipo de contrato elegido es de tiempo indeterminado: el reemplazo se pide igual por el mes, con fecha de baja.");
     // Horario: el del turno EN ESTE PROYECTO Y SEDE (04/12/2026, `horarioDelTurno`); si no lo tiene, el del contrato del primero que se va.
-    const horarioTurno = shift ? horarioDelTurno(project, sedeDelGrupo, shift) : null;
+    // Los días los dicta la sede (04/12/2026): la del grupo o, sin sede, la principal del proyecto.
+    const sedeDelHorario = sedeDelGrupo ?? sedePrincipalDe(project?.metadata);
+    const diasDeSede = diasDeLaSede(sedeDelHorario, await catalogoDeSedesConDias());
+    const horarioTurno = shift ? horarioDelTurno(project, sedeDelHorario, shift, null, diasDeSede) : null;
     const inTime = String(horarioTurno?.startTime || primero?.horaInicio || "");
     const outTime = String(horarioTurno?.endTime || primero?.horaFin || "");
     if (!inTime || !outTime)
         avisos.push("El turno no tiene horario cargado: la solicitud sale sin horario (completalo al aprobar).");
     // La semana: la del tipo de contrato («6x6» → 6 días) sobre los días del turno; sin dato, lunes a viernes.
-    const diasDelTurno = Array.isArray(shift?.days) && shift.days.length > 0 ? shift.days.map(Number) : [1, 2, 3, 4, 5];
+    const diasDelTurno = horarioTurno?.grupos.length ? horarioTurno.dias : Array.isArray(shift?.days) && shift.days.length > 0 ? shift.days.map(Number) : [1, 2, 3, 4, 5];
     const semana = semanaDelTipoDeContrato(data.diasPorSemana, diasDelTurno, false);
     const diasSemana = semana?.dias || diasDelTurno;
     const diasPorSemana = semana?.diasPorSemana || diasSemana.length;
