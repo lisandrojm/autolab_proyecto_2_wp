@@ -4,7 +4,10 @@ export interface Shift {
   _id: string;
   tenantId: string;
   name: string;
-
+  /**
+   * Días en que se trabaja (0 = domingo … 6). DERIVADO por el server de los días en que abren las sedes donde
+   * vale el turno (@compartido/diasDesdeSedes): no se edita acá, se lee.
+   */
   days: number[];
   startTime: string; // HH:mm
   endTime: string;   // HH:mm
@@ -24,14 +27,13 @@ export interface HorarioDeSedeDelTurno {
   sedeId: number;
   startTime: string;
   endTime: string;
-  /** Días en que vale esta fila (0 = domingo … 6). Sin días = los del turno. Varias filas por sede, sin pisarse. */
+  /** Días en que abre esa sede (0 = domingo … 6). Lo pone el server; el front no lo manda. */
   dias?: number[];
 }
 
+/** Lo que se manda al crear o editar: los días NO van, salen de las sedes. */
 export interface ShiftFormData {
   name: string;
-
-  days: number[];
   startTime: string;
   endTime: string;
   description?: string;

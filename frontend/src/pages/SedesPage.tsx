@@ -524,8 +524,10 @@ export const SedesPage: React.FC = () => {
                 })}
               </div>
               <p className="text-[11px] text-gray-500 dark:text-gray-400 ml-1">
-                {form.dias.length === 0 ? "Sin días cargados." : `${form.dias.length} ${form.dias.length === 1 ? "día" : "días"} por semana · ${textoDias(form.dias)}`}
+                {form.dias.length === 0 ? "Sin días cargados: los turnos valen acá todos los días." : `${form.dias.length} ${form.dias.length === 1 ? "día" : "días"} por semana · ${textoDias(form.dias)}`}
               </p>
+              {/* Los días de los turnos salen de acá (04/12/2026): ver @compartido/diasDesdeSedes. */}
+              <p className="text-[11px] text-gray-400 dark:text-gray-500 ml-1">Estos días limitan los turnos de la sede: un turno vale acá sólo los días en que abre.</p>
             </div>
             <label className="flex items-center gap-3 cursor-pointer w-fit">
               <button

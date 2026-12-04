@@ -4,6 +4,8 @@ import { SearchAndFilters } from '../components/ui/SearchAndFilters';
 import { Shift, ShiftFormData, HorarioDeSedeDelTurno } from '../api/shifts';
 import { errorDeFilasSuperpuestas } from '@compartido/horarioTurno';
 import { textoDeDiasCortos } from '@compartido/coberturaTurnos';
+import { normalizarDias, textoDias } from '@compartido/sedeDatos';
+import { diasDeLaSede, diasDelTurnoSegunSedes, type SedeConDias } from '@compartido/diasDesdeSedes';
 import { shiftsAPI } from '../api/shifts';
 import { useAuthStore } from '../stores/authStore';
 import { LoadingSpinner } from '../components/ui/LoadingSpinner';
@@ -26,7 +28,13 @@ import { infoAPI } from '../api/info';
   cada fila (`turnoValeEnSede`, @compartido/areaTurno). Sacarle una sede a un turno NO lo saca de los
   proyectos que ya lo tenían: ahí aparece marcado «ya no vale en esta sede» para que alguien lo quite.
 */
-type SedeCatalogo = { id: number; nombre: string };
+/*
+  LOS DÍAS SALEN DE LAS SEDES (04/12/2026, pedido del usuario): el turno ya no tiene «Días Laborales» ni días por
+  fila del horario por sede. Cada sede dice qué días abre (Admin › Sedes) y eso limita los turnos: `Shift.days`
+  es la unión de los días de las sedes donde vale el turno, y cada fila por sede lleva los días de su sede. Lo
+  deriva el server al guardar (@compartido/diasDesdeSedes); acá sólo se muestra, y se adelanta lo que va a quedar.
+*/
+type SedeCatalogo = SedeConDias & { nombre: string };
 
 /** Las sedes del turno como etiquetas chicas, o «Todas las sedes». */
 const SedesDelTurno: React.FC<{ sedeIds?: number[]; catalogo: SedeCatalogo[] }> = ({ sedeIds, catalogo }) => {
@@ -55,16 +63,19 @@ const HorariosPorSedeDelTurno: React.FC<{ horarios?: HorarioDeSedeDelTurno[]; ca
   const corta = (h: string) => (h.endsWith(':00') ? h.slice(0, 2) : h);
   return (
     <div className="text-[11px] text-gray-500 dark:text-gray-400" title="Horario por sede (le gana al por defecto en esa sede, salvo que el proyecto fije el suyo)">
-      {horarios.map((h) => `${catalogo.find((s) => s.id === h.sedeId)?.nombre || `Sede ${h.sedeId}`}${h.dias?.length ? ` ${textoDeDiasCortos(h.dias)}` : ''} ${corta(h.startTime)}–${corta(h.endTime)}`).join(' · ')}
+      {horarios.map((h) => {
+        const dias = diasDeLaSede(h.sedeId, catalogo);
+        return `${catalogo.find((s) => s.id === h.sedeId)?.nombre || `Sede ${h.sedeId}`}${dias ? ` ${textoDeDiasCortos(dias)}` : ''} ${corta(h.startTime)}–${corta(h.endTime)}`;
+      }).join(' · ')}
     </div>
   );
 };
 
 /** Las sedes cuyo horario por sede cambia (se agrega, se quita o se mueve) entre antes y después. */
 function sedesConHorarioCambiado(antes: HorarioDeSedeDelTurno[] = [], despues: HorarioDeSedeDelTurno[] = []): number[] {
-  // Una sede puede tener varias filas (con días distintos): se compara el conjunto de filas de cada sede.
+  // Una fila por sede; los días no se comparan porque no se cargan (los pone la sede).
   const firma = (l: HorarioDeSedeDelTurno[], id: number) =>
-    l.filter((h) => h.sedeId === id).map((h) => `${h.startTime}-${h.endTime}-${(h.dias || []).join('.')}`).sort().join('|');
+    l.filter((h) => h.sedeId === id).map((h) => `${h.startTime}-${h.endTime}`).sort().join('|');
   const ids = new Set([...antes, ...despues].map((h) => h.sedeId));
   return [...ids].filter((id) => firma(antes, id) !== firma(despues, id));
 }
@@ -90,7 +101,6 @@ export const ShiftsPage: React.FC = () => {
   const [editingShift, setEditingShift] = useState<Shift | null>(null);
   const [formData, setFormData] = useState<ShiftFormData>({
     name: '',
-    days: [1, 2, 3, 4, 5],
     startTime: '09:00',
     endTime: '18:00',
     description: '',
@@ -104,7 +114,7 @@ export const ShiftsPage: React.FC = () => {
       .then((l: any[]) =>
         setSedesCatalogo(
           l
-            .map((x) => ({ id: Number(x.data?.id), nombre: String(x.data?.nombre || x.name || '') }))
+            .map((x) => ({ id: Number(x.data?.id), nombre: String(x.data?.nombre || x.name || ''), dias: normalizarDias(x.data?.dias) }))
             .filter((x) => Number.isInteger(x.id) && x.id > 0)
             .sort((a, b) => a.nombre.localeCompare(b.nombre)),
         ),
@@ -157,7 +167,6 @@ export const ShiftsPage: React.FC = () => {
     setEditingShift(null);
     setFormData({
       name: '',
-      days: [1, 2, 3, 4, 5],
       startTime: '09:00',
       endTime: '18:00',
       description: '',
@@ -171,12 +180,11 @@ export const ShiftsPage: React.FC = () => {
     setEditingShift(shift);
     setFormData({
       name: shift.name,
-      days: shift.days,
       startTime: shift.startTime,
       endTime: shift.endTime,
       description: shift.description || '',
       sedeIds: shift.sedeIds || [],
-      horariosPorSede: (shift.horariosPorSede || []).map((h) => ({ sedeId: h.sedeId, startTime: h.startTime, endTime: h.endTime, ...(h.dias?.length ? { dias: [...h.dias] } : {}) })),
+      horariosPorSede: (shift.horariosPorSede || []).map((h) => ({ sedeId: h.sedeId, startTime: h.startTime, endTime: h.endTime })),
     });
     setShowModal(true);
   };
@@ -211,9 +219,7 @@ export const ShiftsPage: React.FC = () => {
         const r = await shiftsAPI.uso(antes._id, { motivo: "horarioSede", sedes: [sedeId] });
         if (r.total === 0) continue;
         const nuevos = nuevosPorSede.filter((h) => h.sedeId === sedeId);
-        const destino = nuevos.length
-          ? nuevos.map((h) => `${h.dias?.length ? `${textoDeDiasCortos(h.dias)} ` : ''}${h.startTime}–${h.endTime}`).join(', ')
-          : `${formData.startTime}–${formData.endTime} (el por defecto)`;
+        const destino = nuevos.length ? nuevos.map((h) => `${h.startTime}–${h.endTime}`).join(', ') : `${formData.startTime}–${formData.endTime} (el por defecto)`;
         parrafos.push(`${r.total} ${r.total === 1 ? "proyecto activo usa" : "proyectos activos usan"} este turno en ${nombreSede(sedeId)} sin horario propio y ${r.total === 1 ? "pasa" : "pasan"} a ${destino}: ${r.proyectos.map((u) => u.nombre).join("; ")}.`);
       }
       if (quitaSedes) {
@@ -231,19 +237,14 @@ export const ShiftsPage: React.FC = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (formData.days.length === 0) {
-      sweetAlert.error('Error', 'Debes seleccionar al menos un día');
-      return;
-    }
     const porSede = formData.horariosPorSede || [];
     if (porSede.some((h) => !h.sedeId || !h.startTime || !h.endTime)) {
       sweetAlert.error('Error', 'Cada horario por sede necesita sede, inicio y fin');
       return;
     }
-    // Varias filas de una misma sede valen si separan los días (Lu–Vi y Sá).
-    const superpuestas = errorDeFilasSuperpuestas(porSede.map((h) => ({ clave: String(h.sedeId), dias: h.dias })));
-    if (superpuestas) {
-      sweetAlert.error('Error', `${superpuestas} Marcá los días de cada fila para separarlas.`);
+    // Una fila por sede: los días los pone la sede, así que dos filas de la misma sede se pisan siempre.
+    if (errorDeFilasSuperpuestas(porSede.map((h) => ({ clave: String(h.sedeId) })))) {
+      sweetAlert.error('Error', 'Hay dos horarios para la misma sede. Dejá uno por sede: los días los define la sede.');
       return;
     }
     try {
@@ -308,18 +309,14 @@ export const ShiftsPage: React.FC = () => {
     }
   };
 
-  const toggleDay = (dayIndex: number) => {
-    setFormData((prev) => ({
-      ...prev,
-      days: prev.days.includes(dayIndex) ? prev.days.filter((d) => d !== dayIndex) : [...prev.days, dayIndex],
-    }));
-  };
+  /** Los días que van a quedar en el turno con las sedes elegidas (lo mismo que calcula el server al guardar). */
+  const diasPrevistos = diasDelTurnoSegunSedes(formData.sedeIds || [], sedesCatalogo);
 
   return (
     <PageLayout
       title="Turnos"
       itemCount={totalShifts}
-      subtitle="Gestiona los horarios y días laborales de tu organización"
+      subtitle="Gestiona los horarios de tu organización (los días los definen las sedes)"
       faIcon={{ icon: faClock }}
       infoModal={{
         isOpen: showInfoModal,
@@ -333,8 +330,8 @@ export const ShiftsPage: React.FC = () => {
             </p>
 
             <div className="space-y-2">
-              <h4 className="text-white font-medium">Días Laborales</h4>
-              <p className="text-sm">Selecciona los días específicos en los que este turno está activo. Por defecto, los nuevos turnos se crean de Lunes a Viernes.</p>
+              <h4 className="text-white font-medium">Días</h4>
+              <p className="text-sm">Los días de un turno salen de las sedes: cada sede dice qué días abre (Admin › Sedes) y el turno vale esos días en esa sede. Un turno sin sedes vale en todas, con los días de todas.</p>
             </div>
             <div className="space-y-2">
               <h4 className="text-white font-medium">Horarios</h4>
@@ -432,13 +429,13 @@ export const ShiftsPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => {
-                      // Primero una sede sin fila; si todas tienen, la primera (se separan por días).
+                      // Una fila por sede: se agrega la primera sede que todavía no tiene fila.
                       const usadas = new Set((formData.horariosPorSede || []).map((h) => h.sedeId));
-                      const libre = sedesCatalogo.find((x) => !usadas.has(x.id)) || sedesCatalogo[0];
+                      const libre = sedesCatalogo.find((x) => !usadas.has(x.id));
                       if (!libre) return;
                       setFormData((prev) => ({ ...prev, horariosPorSede: [...(prev.horariosPorSede || []), { sedeId: libre.id, startTime: prev.startTime, endTime: prev.endTime }] }));
                     }}
-                    disabled={sedesCatalogo.length === 0}
+                    disabled={sedesCatalogo.length === 0 || (formData.horariosPorSede || []).length >= sedesCatalogo.length}
                     className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-700 dark:text-blue-400 disabled:opacity-40"
                   >
                     <FontAwesomeIcon icon={faPlus} className="h-3 w-3" />
@@ -452,11 +449,7 @@ export const ShiftsPage: React.FC = () => {
                     {(formData.horariosPorSede || []).map((h, i) => {
                       const cambiar = (parcial: Partial<HorarioDeSedeDelTurno>) =>
                         setFormData((prev) => ({ ...prev, horariosPorSede: (prev.horariosPorSede || []).map((x, j) => (j === i ? { ...x, ...parcial } : x)) }));
-                      const alternarDia = (d: number) => {
-                        const actuales = h.dias || [];
-                        const dias = actuales.includes(d) ? actuales.filter((x) => x !== d) : [...actuales, d].sort((a, b) => a - b);
-                        cambiar({ dias: dias.length ? dias : undefined });
-                      };
+                      const diasDeEstaSede = diasDeLaSede(h.sedeId, sedesCatalogo);
                       return (
                         <div key={i} className="space-y-1">
                         <div className="flex items-center gap-2">
@@ -473,33 +466,12 @@ export const ShiftsPage: React.FC = () => {
                             <FontAwesomeIcon icon={faXmark} className="h-3.5 w-3.5" />
                           </button>
                         </div>
-                        <div className="flex flex-wrap items-center gap-1 pl-1" aria-label="Días de esta fila">
-                          {DAY_ORDER.map((d) => (
-                            <button key={d} type="button" onClick={() => alternarDia(d)} aria-pressed={!!h.dias?.includes(d)} className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${h.dias?.includes(d) ? 'bg-blue-600 text-white border-blue-600' : 'bg-white dark:bg-gray-800 text-gray-500 dark:text-gray-400 border-gray-200 dark:border-gray-700'}`}>
-                              {DAYS[d].slice(0, 2)}
-                            </button>
-                          ))}
-                          <span className="text-[10px] text-gray-400 ml-1">{h.dias?.length ? '' : 'sin marcar = los días del turno'}</span>
-                        </div>
+                        <p className="text-[10px] text-gray-400 dark:text-gray-500 pl-1">{diasDeEstaSede ? `Vale ${textoDias(diasDeEstaSede)}: los días en que abre la sede.` : 'La sede no tiene días cargados: vale todos los días.'}</p>
                         </div>
                       );
                     })}
                   </div>
                 )}
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-3">Días Laborales *</label>
-              <div className="flex flex-wrap gap-2">
-                {DAY_ORDER.map((index) => {
-                  const day = DAYS[index];
-                  return (
-                    <button key={day} type="button" onClick={() => toggleDay(index)} className={`px-3 py-1.5 rounded-full text-xs font-semibold transition-all border ${formData.days.includes(index) ? 'bg-blue-600 text-white border-blue-600 shadow-sm' : 'bg-white dark:bg-gray-800 text-gray-600 dark:text-gray-400 border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700'}`}>
-                      {day}
-                    </button>
-                  );
-                })}
               </div>
             </div>
 
@@ -515,6 +487,18 @@ export const ShiftsPage: React.FC = () => {
               textoVacio="Todas las sedes"
               zIndex={120}
             />
+
+            <div>
+              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Días</label>
+              <div className="flex flex-wrap gap-2" aria-label="Días del turno según sus sedes">
+                {DAY_ORDER.map((index) => (
+                  <span key={index} className={`px-3 py-1.5 rounded-full text-xs font-semibold border ${diasPrevistos.includes(index) ? 'bg-blue-600/80 text-white border-blue-600' : 'bg-white dark:bg-gray-800 text-gray-400 dark:text-gray-500 border-gray-200 dark:border-gray-700 line-through'}`}>
+                    {DAYS[index]}
+                  </span>
+                ))}
+              </div>
+              <p className="text-xs text-gray-400 dark:text-gray-500 mt-2">Salen de los días en que abren las sedes elegidas (se cargan en Admin › Sedes). No se editan acá.</p>
+            </div>
 
             <div>
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Descripción</label>
