@@ -2,7 +2,7 @@ import React, { useMemo, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faPlus, faLayerGroup, faEdit, faTrash, faTable, faLocationDot, faTriangleExclamation, faXmark, faRotateLeft, faCircleCheck, faWandMagicSparkles } from "@fortawesome/free-solid-svg-icons";
 import { sedeDe, sedeDeLaFila, turnoValeEnSede } from "@compartido/areaTurno";
-import { horarioDelTurno, fijarHorarioEnSede, textoDuracion, type HorarioPorSede } from "@compartido/horarioTurno";
+import { horarioDelTurno, horarioDelCatalogo, fijarHorarioEnSede, textoDuracion, type HorarioPorSede } from "@compartido/horarioTurno";
 import { huecosDeCobertura, sugerirReparto, type HuecoDeCobertura } from "@compartido/coberturaTurnos";
 import { normalizarHorario, normalizarDias, textoHorario, type HorarioSede } from "@compartido/sedeDatos";
 
@@ -58,7 +58,7 @@ export interface FilaArea {
   sedeId?: number | null;
 }
 
-type TurnoDelCatalogo = { _id: string; name: string; startTime?: string; endTime?: string; days?: number[]; sedeIds?: number[]; isSystem?: boolean };
+type TurnoDelCatalogo = { _id: string; name: string; startTime?: string; endTime?: string; days?: number[]; sedeIds?: number[]; isSystem?: boolean; horariosPorSede?: { sedeId: number; startTime: string; endTime: string }[] };
 /** Una sede del proyecto con su horario de apertura (sin horario cargado = no se controla la cobertura). */
 export type SedeDelProyecto = { id: number; nombre: string; horario?: HorarioSede | null; dias?: number[] | null };
 
@@ -467,23 +467,27 @@ export const ConfiguracionPorArea: React.FC<Props> = ({ areasConfig, onChange, a
                                 <span className="text-gray-400">a</span>
                                 <input type="time" value={h.endTime} onChange={(e) => cambiar("endTime", e.target.value)} className="rounded-md border border-gray-200 bg-white px-1.5 py-0.5 font-bold text-gray-700 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-200" aria-label={`Fin de ${shift.name} en esta sede`} />
                                 <span className="font-semibold text-gray-500">{textoDuracion(h.startTime, h.endTime)}</span>
-                                {h.origen === "proyecto" ? (
-                                  <>
-                                    <span className="text-blue-600 dark:text-blue-400">· de este proyecto</span>
-                                    <button type="button" onClick={() => onHorariosChange(fijarHorarioEnSede(horariosPorSede || [], sede, shift._id, null))} className="inline-flex items-center gap-1 rounded-md px-1 py-0.5 text-gray-500 hover:bg-gray-100 hover:text-gray-700 dark:hover:bg-gray-700" title={`Volver al horario del catálogo (${shift.startTime}–${shift.endTime})`}>
-                                      <FontAwesomeIcon icon={faRotateLeft} className="h-2.5 w-2.5" />
-                                      Volver al catálogo
-                                    </button>
-                                  </>
-                                ) : (
-                                  <span className="text-gray-400">· del catálogo</span>
+                                {h.origen === "proyecto" ? (() => {
+                                  // Sin el override vuelve al horario de la sede en el catálogo, si el turno tiene; si no, al por defecto.
+                                  const catalogo = horarioDelCatalogo(shift, sede);
+                                  return (
+                                    <>
+                                      <span className="text-blue-600 dark:text-blue-400">· de este proyecto</span>
+                                      <button type="button" onClick={() => onHorariosChange(fijarHorarioEnSede(horariosPorSede || [], sede, shift._id, null))} className="inline-flex items-center gap-1 rounded-md px-1 py-0.5 text-gray-500 hover:bg-gray-100 hover:text-gray-700 dark:hover:bg-gray-700" title={`Volver al horario ${catalogo.origen === "sede" ? "de la sede en el catálogo" : "del catálogo"} (${catalogo.startTime}–${catalogo.endTime})`}>
+                                        <FontAwesomeIcon icon={faRotateLeft} className="h-2.5 w-2.5" />
+                                        Volver al catálogo ({catalogo.startTime}–{catalogo.endTime})
+                                      </button>
+                                    </>
+                                  );
+                                })() : (
+                                  <span className="text-gray-400">{h.origen === "sede" ? "· de la sede" : "· del catálogo"}</span>
                                 )}
                               </div>
                             );
                           }
                           return (
                             <div className="text-[10px] text-gray-500 font-bold uppercase mt-1 tracking-wider">
-                              {h.startTime} — {h.endTime} hs{h.origen === "proyecto" && <span className="ml-1 normal-case font-semibold text-blue-600 dark:text-blue-400">· de este proyecto</span>}
+                              {h.startTime} — {h.endTime} hs{h.origen === "proyecto" && <span className="ml-1 normal-case font-semibold text-blue-600 dark:text-blue-400">· de este proyecto</span>}{h.origen === "sede" && <span className="ml-1 normal-case font-semibold text-gray-400">· de la sede</span>}
                             </div>
                           );
                         })()}
@@ -553,8 +557,10 @@ export const ConfiguracionPorArea: React.FC<Props> = ({ areasConfig, onChange, a
         const faltan = nombres.filter((_, i) => !genericos[i]);
         const propuesta = (reparto || []).map((tramo, i) => {
           const turno = genericos[i];
-          const delCatalogo = !!turno && turno.startTime === tramo.desde && turno.endTime === tramo.hasta;
-          return { nombre: nombres[i], turno, tramo, delCatalogo };
+          // Coincide con lo que ya da el catálogo para esta sede (horario de la sede o por defecto): no hace falta override.
+          const catalogo = turno ? horarioDelCatalogo(turno, sedeId) : null;
+          const delCatalogo = !!catalogo && catalogo.startTime === tramo.desde && catalogo.endTime === tramo.hasta;
+          return { nombre: nombres[i], turno, tramo, delCatalogo, deLaSede: catalogo?.origen === "sede" };
         });
         const tieneAlgo = fila.shiftIds.some((id) => !turnoPorId.get(id)?.isSystem) || (horariosPorSede || []).some((h) => h.sedeId === sedeId);
         const sePuede = !!reparto && reparto.length > 0 && faltan.length === 0;
@@ -611,7 +617,7 @@ export const ConfiguracionPorArea: React.FC<Props> = ({ areasConfig, onChange, a
                       <span className="font-bold text-gray-900 dark:text-white">{p.nombre}</span>
                       <span className="text-gray-600 dark:text-gray-300">
                         {p.tramo.desde}–{p.tramo.hasta} <span className="text-gray-400">· {textoDuracion(p.tramo.desde, p.tramo.hasta)}</span>
-                        {p.delCatalogo && <span className="text-gray-400"> · del catálogo</span>}
+                        {p.delCatalogo && <span className="text-gray-400">{p.deLaSede ? " · de la sede" : " · del catálogo"}</span>}
                       </span>
                     </div>
                   ))}

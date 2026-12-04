@@ -6,7 +6,13 @@ export interface HorarioPorSede {
     startTime: string;
     endTime: string;
 }
-export type OrigenHorario = "proyecto" | "catalogo";
+export type OrigenHorario = "proyecto" | "sede" | "catalogo";
+/** Un horario del turno en una sede, como lo guarda el catálogo (`Shift.horariosPorSede`). */
+export interface HorarioDeSede {
+    sedeId: number;
+    startTime: string;
+    endTime: string;
+}
 export interface HorarioResuelto {
     startTime: string;
     endTime: string;
@@ -23,13 +29,20 @@ type TurnoConHorario = {
     _id?: unknown;
     startTime?: string | null;
     endTime?: string | null;
+    horariosPorSede?: unknown;
 } | string | null | undefined;
+/** Las filas válidas de `Shift.horariosPorSede` (una por sede: si se repite, vale la primera). */
+export declare function horariosDeSedeDelTurno(shift: {
+    horariosPorSede?: unknown;
+} | null | undefined): HorarioDeSede[];
+/** El horario del turno en `sedeId` SIN mirar ningún proyecto: el de esa sede en el catálogo, o el por defecto. */
+export declare function horarioDelCatalogo(shift: TurnoConHorario, sedeId: unknown): HorarioResuelto;
 /** Las filas válidas de `metadata.horariosPorSede` (las rotas se ignoran: nunca tiran abajo una pantalla). */
 export declare function horariosPorSedeDe(project: ProyectoConHorarios): HorarioPorSede[];
 /**
  * El horario de `shift` en `sedeId` dentro de `project`. Sin sede (null), la principal del proyecto.
- * Si el proyecto no lo fija, el del catálogo (`origen: "catalogo"`); si el turno vino como id pelado y
- * no hay override, horario vacío.
+ * Si el proyecto no lo fija, el del turno en esa sede (`origen: "sede"`) y si no, el por defecto
+ * (`origen: "catalogo"`). Si el turno vino como id pelado y no hay override, horario vacío.
  */
 export declare function horarioDelTurno(project: ProyectoConHorarios, sedeId: unknown, shift: TurnoConHorario): HorarioResuelto;
 /** El turno con su horario resuelto en lugar del de catálogo (y `horarioOrigen`), para pasarlo a quien ya dibuja `startTime`/`endTime`. */
@@ -42,7 +55,7 @@ export declare function conHorarioDelProyecto<T extends {
     endTime: string;
     horarioOrigen: OrigenHorario;
 };
-/** «08:00–16:00», con « · de este proyecto» si lo fija el proyecto. Vacío si no hay horario. */
+/** «08:00–16:00», con « · de este proyecto» o « · de la sede» según de dónde sale. Vacío si no hay horario. */
 export declare function textoHorarioTurno(h: {
     startTime?: string | null;
     endTime?: string | null;
@@ -72,8 +85,10 @@ export interface UsoDelTurno {
 /**
  * ¿QUÉ PROYECTOS TOCA UN CAMBIO EN EL ABM DE TURNOS? (04/12/2026) Para avisar antes de guardar, sin frenar.
  *
- * - `motivo: "horario"`: cambiar el horario del catálogo mueve sólo a quien lo sigue. Cuenta las filas de
- *   `areasConfig` con el turno en una sede donde el proyecto NO fija su propio horario.
+ * - `motivo: "horario"`: cambiar el horario por defecto mueve sólo a quien lo sigue. Cuenta las filas de
+ *   `areasConfig` con el turno en una sede donde ni el proyecto ni el horario por sede del catálogo lo fijan.
+ * - `motivo: "horarioSede"`: cambiar (o poner, o quitar) el horario de `sedes` en el catálogo. Cuenta las
+ *   filas con el turno en esas sedes donde el proyecto NO fija su propio horario.
  * - `motivo: "sedes"`: quitarle sedes. `quitadas` son las sedes que deja de cubrir; `quedan` es la lista nueva
  *   (vacía = todas, no toca a nadie). Cuenta las filas con el turno en una sede que ya no queda.
  *
@@ -87,8 +102,14 @@ export declare function proyectosQueUsanElTurno(proyectos: {
         sedeId?: unknown;
     }[];
     metadata?: any;
-}[], shiftId: string, cambio: {
+}[], turno: string | {
+    _id: unknown;
+    horariosPorSede?: unknown;
+}, cambio: {
     motivo: "horario";
+} | {
+    motivo: "horarioSede";
+    sedes: number[];
 } | {
     motivo: "sedes";
     quedan: number[];

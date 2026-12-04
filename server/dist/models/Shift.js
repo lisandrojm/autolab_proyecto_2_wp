@@ -9,6 +9,10 @@ const shiftSchema = new Schema({
     description: { type: String, trim: true },
     isSystem: { type: Boolean, default: false },
     sedeIds: { type: [Number], default: [] },
+    horariosPorSede: {
+        type: [new Schema({ sedeId: { type: Number, required: true }, startTime: { type: String, required: true }, endTime: { type: String, required: true } }, { _id: false })],
+        default: [],
+    },
 }, { timestamps: true });
 shiftSchema.index({ tenantId: 1, name: 1 }, { unique: true });
 export const Shift = mongoose.model("Shift", shiftSchema);

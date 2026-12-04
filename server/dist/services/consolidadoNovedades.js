@@ -58,7 +58,7 @@ export async function entradaDelConsolidado(tenantId, o) {
         Request.find({ tenantId, projectId: { $in: idsProyecto }, date: { $gte: o.desde, $lte: o.hasta } }).select("reportNumber date projectId areaId shiftId sedeId userId comments attendance").lean(),
         UserProject.find({ projectId: { $in: idsProyecto } }).select("userId projectId contracts").lean(),
         Area.find({ tenantId }).select("name").lean(),
-        Shift.find({ tenantId }).select("name startTime endTime").lean(),
+        Shift.find({ tenantId }).select("name startTime endTime horariosPorSede").lean(),
         Company.find({}).select("razonSocial obraSocialDefaultId obraSocialId").lean(),
         CategoriaSat.find({}).select("name data.id data.numeroCategoria data.convenio").lean(),
         Info.find({ type: "contrato" }).select("name data.id").lean(),

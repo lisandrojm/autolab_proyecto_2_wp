@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { PageLayout } from '../components/ui/PageLayout';
 import { SearchAndFilters } from '../components/ui/SearchAndFilters';
-import { Shift, ShiftFormData } from '../api/shifts';
+import { Shift, ShiftFormData, HorarioDeSedeDelTurno } from '../api/shifts';
 import { shiftsAPI } from '../api/shifts';
 import { useAuthStore } from '../stores/authStore';
 import { LoadingSpinner } from '../components/ui/LoadingSpinner';
@@ -13,7 +13,7 @@ import { useNavigate } from 'react-router-dom';
 import { DndContext, closestCenter, KeyboardSensor, PointerSensor, useSensor, useSensors, DragEndEvent } from '@dnd-kit/core';
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, verticalListSortingStrategy, useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { faEdit, faTrash, faPlus, faClock, faTable, faGrip, faGripVertical, faCheck, faMultiply, faLock, faLocationDot } from '@fortawesome/free-solid-svg-icons';
+import { faEdit, faTrash, faPlus, faClock, faTable, faGrip, faGripVertical, faCheck, faMultiply, faLock, faLocationDot, faXmark } from '@fortawesome/free-solid-svg-icons';
 import { TablaConEncabezadoFijo } from '../components/ui/TablaConEncabezadoFijo';
 import { SelectorBadges } from '../components/ui/SelectorBadges';
 import { infoAPI } from '../api/info';
@@ -41,6 +41,32 @@ const SedesDelTurno: React.FC<{ sedeIds?: number[]; catalogo: SedeCatalogo[] }> 
     </div>
   );
 };
+
+/*
+  HORARIO POR SEDE EN EL CATÁLOGO (04/12/2026): Huidobro es la sede de más de 40 proyectos y cada uno tenía
+  que fijar Mañana 08–16 / Tarde 14–22 a mano. Un turno puede decir su horario en una sede; el override de
+  un proyecto le sigue ganando, y sin fila para la sede vale el por defecto (`horarioDelTurno`).
+*/
+/** «Huidobro 08–16 · Tronador 09–15», o nada si el turno no tiene horario por sede. */
+const HorariosPorSedeDelTurno: React.FC<{ horarios?: HorarioDeSedeDelTurno[]; catalogo: SedeCatalogo[] }> = ({ horarios, catalogo }) => {
+  if (!horarios || horarios.length === 0) return null;
+  const corta = (h: string) => (h.endsWith(':00') ? h.slice(0, 2) : h);
+  return (
+    <div className="text-[11px] text-gray-500 dark:text-gray-400" title="Horario por sede (le gana al por defecto en esa sede, salvo que el proyecto fije el suyo)">
+      {horarios.map((h) => `${catalogo.find((s) => s.id === h.sedeId)?.nombre || `Sede ${h.sedeId}`} ${corta(h.startTime)}–${corta(h.endTime)}`).join(' · ')}
+    </div>
+  );
+};
+
+/** Las sedes cuyo horario por sede cambia (se agrega, se quita o se mueve) entre antes y después. */
+function sedesConHorarioCambiado(antes: HorarioDeSedeDelTurno[] = [], despues: HorarioDeSedeDelTurno[] = []): number[] {
+  const ids = new Set([...antes, ...despues].map((h) => h.sedeId));
+  return [...ids].filter((id) => {
+    const a = antes.find((h) => h.sedeId === id);
+    const d = despues.find((h) => h.sedeId === id);
+    return !a || !d || a.startTime !== d.startTime || a.endTime !== d.endTime;
+  });
+}
 
 // Helper para días
 const DAYS = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
@@ -135,6 +161,7 @@ export const ShiftsPage: React.FC = () => {
       endTime: '18:00',
       description: '',
       sedeIds: [],
+      horariosPorSede: [],
     });
     setShowModal(true);
   };
@@ -148,6 +175,7 @@ export const ShiftsPage: React.FC = () => {
       endTime: shift.endTime,
       description: shift.description || '',
       sedeIds: shift.sedeIds || [],
+      horariosPorSede: (shift.horariosPorSede || []).map((h) => ({ sedeId: h.sedeId, startTime: h.startTime, endTime: h.endTime })),
     });
     setShowModal(true);
   };
@@ -163,14 +191,27 @@ export const ShiftsPage: React.FC = () => {
     const previas = antes.sedeIds || [];
     const quedan = formData.sedeIds || [];
     const quitaSedes = quedan.length > 0 && (previas.length === 0 || previas.some((s) => !quedan.includes(s)));
-    if (!cambiaHorario && !quitaSedes) return true;
+    const nuevosPorSede = formData.horariosPorSede || [];
+    const sedesCambiadas = sedesConHorarioCambiado(antes.horariosPorSede, nuevosPorSede);
+    if (!cambiaHorario && !quitaSedes && sedesCambiadas.length === 0) return true;
     try {
       const nombreSede = (id: number | null) => (id == null ? "sin sede" : sedesCatalogo.find((x) => x.id === id)?.nombre || `Sede ${id}`);
       const linea = (u: { nombre: string; sedes: (number | null)[] }) => `${u.nombre} (${u.sedes.map(nombreSede).join(", ")})`;
       const parrafos: string[] = [];
       if (cambiaHorario) {
         const r = await shiftsAPI.uso(antes._id, { motivo: "horario" });
-        if (r.total > 0) parrafos.push(`${r.total} ${r.total === 1 ? "proyecto activo usa" : "proyectos activos usan"} este turno con el horario del catálogo y ${r.total === 1 ? "pasa" : "pasan"} a ${formData.startTime}–${formData.endTime}: ${r.proyectos.map(linea).join("; ")}.`);
+        // Las sedes que después del cambio tienen horario propio en el catálogo no se mueven con el por defecto.
+        const conHorarioDeSede = new Set(nuevosPorSede.map((h) => h.sedeId));
+        const alcanzados = r.proyectos.map((u) => ({ ...u, sedes: u.sedes.filter((s) => s == null || !conHorarioDeSede.has(s)) })).filter((u) => u.sedes.length > 0);
+        if (alcanzados.length > 0) parrafos.push(`${alcanzados.length} ${alcanzados.length === 1 ? "proyecto activo usa" : "proyectos activos usan"} este turno con el horario por defecto y ${alcanzados.length === 1 ? "pasa" : "pasan"} a ${formData.startTime}–${formData.endTime}: ${alcanzados.map(linea).join("; ")}.`);
+      }
+      // Por sede: los proyectos de esa sede sin override propio toman el horario nuevo (o el por defecto, si se quitó la fila).
+      for (const sedeId of sedesCambiadas) {
+        const r = await shiftsAPI.uso(antes._id, { motivo: "horarioSede", sedes: [sedeId] });
+        if (r.total === 0) continue;
+        const nuevo = nuevosPorSede.find((h) => h.sedeId === sedeId);
+        const destino = nuevo ? `${nuevo.startTime}–${nuevo.endTime}` : `${formData.startTime}–${formData.endTime} (el por defecto)`;
+        parrafos.push(`${r.total} ${r.total === 1 ? "proyecto activo usa" : "proyectos activos usan"} este turno en ${nombreSede(sedeId)} sin horario propio y ${r.total === 1 ? "pasa" : "pasan"} a ${destino}: ${r.proyectos.map((u) => u.nombre).join("; ")}.`);
       }
       if (quitaSedes) {
         const r = await shiftsAPI.uso(antes._id, { motivo: "sedes", quedan });
@@ -191,6 +232,15 @@ export const ShiftsPage: React.FC = () => {
       sweetAlert.error('Error', 'Debes seleccionar al menos un día');
       return;
     }
+    const porSede = formData.horariosPorSede || [];
+    if (porSede.some((h) => !h.sedeId || !h.startTime || !h.endTime)) {
+      sweetAlert.error('Error', 'Cada horario por sede necesita sede, inicio y fin');
+      return;
+    }
+    if (new Set(porSede.map((h) => h.sedeId)).size !== porSede.length) {
+      sweetAlert.error('Error', 'Hay una sede repetida en el horario por sede');
+      return;
+    }
     try {
       if (editingShift && !(await confirmarProyectosAlcanzados(editingShift))) return;
       if (editingShift) {
@@ -202,8 +252,8 @@ export const ShiftsPage: React.FC = () => {
       }
       setShowModal(false);
       fetchShifts();
-    } catch (error) {
-      sweetAlert.error('Error', 'Hubo un error al guardar el turno');
+    } catch (error: any) {
+      sweetAlert.error('Error', error?.response?.data?.error || 'Hubo un error al guardar el turno');
     }
   };
 
@@ -370,6 +420,53 @@ export const ShiftsPage: React.FC = () => {
                   <input type="time" required value={formData.endTime} onChange={(e) => setFormData((prev) => ({ ...prev, endTime: e.target.value }))} className="input-field" />
                 </div>
               </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-2">
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">Horario por sede</label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const usadas = new Set((formData.horariosPorSede || []).map((h) => h.sedeId));
+                      const libre = sedesCatalogo.find((x) => !usadas.has(x.id));
+                      if (!libre) return;
+                      setFormData((prev) => ({ ...prev, horariosPorSede: [...(prev.horariosPorSede || []), { sedeId: libre.id, startTime: prev.startTime, endTime: prev.endTime }] }));
+                    }}
+                    disabled={sedesCatalogo.length === 0 || (formData.horariosPorSede || []).length >= sedesCatalogo.length}
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-700 dark:text-blue-400 disabled:opacity-40"
+                  >
+                    <FontAwesomeIcon icon={faPlus} className="h-3 w-3" />
+                    Agregar
+                  </button>
+                </div>
+                {(formData.horariosPorSede || []).length === 0 ? (
+                  <p className="text-xs text-gray-400 dark:text-gray-500">En todas las sedes vale el horario de arriba. Agregá una sede para que ahí el turno tenga otro horario (un proyecto puede igual fijar el suyo).</p>
+                ) : (
+                  <div className="space-y-2">
+                    {(formData.horariosPorSede || []).map((h, i) => {
+                      const cambiar = (parcial: Partial<HorarioDeSedeDelTurno>) =>
+                        setFormData((prev) => ({ ...prev, horariosPorSede: (prev.horariosPorSede || []).map((x, j) => (j === i ? { ...x, ...parcial } : x)) }));
+                      const otras = new Set((formData.horariosPorSede || []).filter((_, j) => j !== i).map((x) => x.sedeId));
+                      return (
+                        <div key={i} className="flex items-center gap-2">
+                          <select value={h.sedeId} onChange={(e) => cambiar({ sedeId: Number(e.target.value) })} className="input-field flex-1 min-w-0" aria-label="Sede">
+                            {sedesCatalogo.filter((x) => x.id === h.sedeId || !otras.has(x.id)).map((x) => (
+                              <option key={x.id} value={x.id}>{x.nombre}</option>
+                            ))}
+                            {!sedesCatalogo.some((x) => x.id === h.sedeId) && <option value={h.sedeId}>Sede {h.sedeId}</option>}
+                          </select>
+                          <input type="time" required value={h.startTime} onChange={(e) => cambiar({ startTime: e.target.value })} className="input-field w-40 shrink-0" aria-label="Inicio en la sede" />
+                          <span className="text-gray-400 text-sm">a</span>
+                          <input type="time" required value={h.endTime} onChange={(e) => cambiar({ endTime: e.target.value })} className="input-field w-40 shrink-0" aria-label="Fin en la sede" />
+                          <button type="button" onClick={() => setFormData((prev) => ({ ...prev, horariosPorSede: (prev.horariosPorSede || []).filter((_, j) => j !== i) }))} className="p-1.5 text-gray-400 hover:text-red-500" title="Quitar">
+                            <FontAwesomeIcon icon={faXmark} className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             </div>
 
             <div>
@@ -511,6 +608,7 @@ const SortableShiftRow: React.FC<SortableShiftRowProps> = ({ shift, sedesCatalog
         <span className="text-sm text-gray-600 dark:text-gray-400">
           {shift.startTime} - {shift.endTime}
         </span>
+        <HorariosPorSedeDelTurno horarios={shift.horariosPorSede} catalogo={sedesCatalogo} />
       </td>
       <td className="py-3 px-4">
         <div className="flex gap-1 flex-wrap">
@@ -615,6 +713,7 @@ const SortableShiftCard: React.FC<SortableShiftCardProps> = ({ shift, sedesCatal
               {shift.startTime} — {shift.endTime} hs
             </span>
           </div>
+          <HorariosPorSedeDelTurno horarios={shift.horariosPorSede} catalogo={sedesCatalogo} />
           <div className="flex flex-wrap gap-1">
             {[...shift.days]
               .sort((a, b) => DAY_ORDER.indexOf(a) - DAY_ORDER.indexOf(b))

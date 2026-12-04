@@ -4,6 +4,7 @@ import { Shift } from "../models/Shift.js";
 import { Project } from "../models/Project.js";
 import { proyectosQueUsanElTurno } from "../compartido/horarioTurno.js";
 import { User } from "../models/User.js";
+import { Info } from "../models/Info.js";
 import { authenticateToken, AuthenticatedRequest } from "../middleware/auth.js";
 import { requireTenant, TenantRequest } from "../middleware/tenant.js";
 import { requirePermission } from "../middleware/permissions.js";
@@ -11,6 +12,8 @@ import { toObjectIdOrNull } from "../utils/mongoIds.js";
 import { createFuzzySearchRegex } from "../utils/searchHelpers.js";
 
 const router = Router();
+
+const HORA = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
 const createShiftSchema = z.object({
   name: z.string().min(1).max(100),
@@ -24,7 +27,26 @@ const createShiftSchema = z.object({
     .array(z.number().int().positive("Cada sede tiene que ser un número mayor a 0"))
     .optional()
     .transform((v) => (v ? [...new Set(v)] : v)),
+  // El horario del turno en cada sede (04/12/2026): entre el override del proyecto y el por defecto.
+  horariosPorSede: z
+    .array(
+      z.object({
+        sedeId: z.number().int().positive("Cada sede tiene que ser un número mayor a 0"),
+        startTime: z.string().regex(HORA, "Formato de hora de inicio inválido (HH:mm)"),
+        endTime: z.string().regex(HORA, "Formato de hora de fin inválido (HH:mm)"),
+      }),
+    )
+    .optional()
+    .refine((v) => !v || new Set(v.map((h) => h.sedeId)).size === v.length, "Una sede aparece más de una vez en el horario por sede"),
 });
+
+/** Las sedes de `horariosPorSede` que no existen en el catálogo de sedes (global, Info «sede»). */
+async function sedesQueNoExisten(horarios: { sedeId?: number }[] | undefined): Promise<number[]> {
+  if (!horarios?.length) return [];
+  const ids = horarios.map((h) => Number(h.sedeId));
+  const existen = new Set((await Info.find({ type: "sede", "data.id": { $in: ids } }).select("data.id").lean()).map((x: any) => Number(x.data?.id)));
+  return ids.filter((id) => !existen.has(id));
+}
 
 const updateShiftSchema = createShiftSchema.partial();
 
@@ -100,6 +122,11 @@ router.get("/", requireTenant, authenticateToken, async (req: AuthenticatedReque
 router.post("/", requireTenant, authenticateToken, requirePermission("admin_users:view"), async (req: AuthenticatedRequest & TenantRequest, res) => {
   try {
     const data = createShiftSchema.parse(req.body);
+    const faltan = await sedesQueNoExisten(data.horariosPorSede);
+    if (faltan.length) {
+      res.status(400).json({ error: `No existe la sede ${faltan.join(", ")} (horario por sede)` });
+      return;
+    }
 
     const existingShift = await Shift.findOne({
       name: data.name,
@@ -142,7 +169,7 @@ router.post("/", requireTenant, authenticateToken, requirePermission("admin_user
 });
 
 /*
-  GET /shifts/:id/uso?motivo=horario | motivo=sedes&quedan=3,5 (04/12/2026)
+  GET /shifts/:id/uso?motivo=horario | motivo=horarioSede&sedes=3,4 | motivo=sedes&quedan=3,5 (04/12/2026)
   Qué proyectos ACTIVOS alcanza un cambio en el ABM, para avisar antes de guardar (no frena nada). Ver
   `proyectosQueUsanElTurno`: el horario mueve a quien sigue al catálogo en esa sede; quitar sedes, a quien
   usa el turno en una que ya no queda.
@@ -156,18 +183,26 @@ router.get("/:id/uso", requireTenant, authenticateToken, requirePermission("admi
       return;
     }
     const motivo = String(req.query.motivo || "");
-    if (motivo !== "horario" && motivo !== "sedes") {
-      res.status(400).json({ error: "motivo debe ser horario o sedes" });
+    if (motivo !== "horario" && motivo !== "horarioSede" && motivo !== "sedes") {
+      res.status(400).json({ error: "motivo debe ser horario, horarioSede o sedes" });
       return;
     }
-    const quedan = String(req.query.quedan || "")
-      .split(",")
-      .map(Number)
-      .filter((n) => Number.isInteger(n) && n > 0);
+    const lista = (v: unknown) =>
+      String(v || "")
+        .split(",")
+        .map(Number)
+        .filter((n) => Number.isInteger(n) && n > 0);
+    const quedan = lista(req.query.quedan);
+    // El horario por defecto sólo mueve a las sedes sin horario propio en el catálogo: hace falta el turno guardado.
+    const turno: any = await Shift.findOne({ _id: shiftId, tenantId }).select("horariosPorSede").lean();
+    if (!turno) {
+      res.status(404).json({ error: "Turno no encontrado" });
+      return;
+    }
     const proyectos = await Project.find({ tenantId, status: "active", "areasConfig.shiftIds": shiftId })
       .select("name areasConfig.shiftIds areasConfig.sedeId metadata.sedeIds metadata.sedeId metadata.horariosPorSede")
       .lean();
-    const usos = proyectosQueUsanElTurno(proyectos as any[], String(shiftId), motivo === "horario" ? { motivo } : { motivo, quedan });
+    const usos = proyectosQueUsanElTurno(proyectos as any[], turno, motivo === "horario" ? { motivo } : motivo === "horarioSede" ? { motivo, sedes: lista(req.query.sedes) } : { motivo, quedan });
     res.json({ total: usos.length, proyectos: usos });
   } catch (error) {
     console.error("Get shift usage error:", error);
@@ -238,6 +273,11 @@ router.patch("/reorder", requireTenant, authenticateToken, requirePermission("ad
 router.patch("/:id", requireTenant, authenticateToken, requirePermission("admin_users:view"), async (req: AuthenticatedRequest & TenantRequest, res) => {
   try {
     const data = updateShiftSchema.parse(req.body);
+    const faltan = await sedesQueNoExisten(data.horariosPorSede);
+    if (faltan.length) {
+      res.status(400).json({ error: `No existe la sede ${faltan.join(", ")} (horario por sede)` });
+      return;
+    }
 
     const shiftId = toObjectIdOrNull(req.params.id);
     if (!shiftId) {

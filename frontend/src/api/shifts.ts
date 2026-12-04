@@ -13,9 +13,17 @@ export interface Shift {
   isSystem?: boolean;
   /** En qué sedes vale (`data.id` del Info «sede»). Vacío = en todas. Regla: `turnoValeEnSede` (@compartido/areaTurno). */
   sedeIds?: number[];
+  /** Horario por sede en el catálogo: le gana al por defecto en esa sede; el override de un proyecto le gana a éste. */
+  horariosPorSede?: HorarioDeSedeDelTurno[];
   createdAt: string;
 
   updatedAt: string;
+}
+
+export interface HorarioDeSedeDelTurno {
+  sedeId: number;
+  startTime: string;
+  endTime: string;
 }
 
 export interface ShiftFormData {
@@ -26,6 +34,7 @@ export interface ShiftFormData {
   endTime: string;
   description?: string;
   sedeIds?: number[];
+  horariosPorSede?: HorarioDeSedeDelTurno[];
 }
 
 export interface ShiftListResponse {
@@ -63,10 +72,12 @@ export const shiftsAPI = {
 
   /**
    * Qué proyectos activos alcanza un cambio (para avisar antes de guardar; ver `GET /shifts/:id/uso`).
-   * `horario`: los que siguen al catálogo en alguna sede. `sedes`: los que lo usan en una sede que no está en `quedan`.
+   * `horario`: los que usan el horario por defecto en alguna sede (sin override ni horario de sede).
+   * `horarioSede`: los que lo usan en esas sedes sin override propio. `sedes`: los que lo usan en una sede que no está en `quedan`.
    */
-  uso: async (id: string, cambio: { motivo: "horario" } | { motivo: "sedes"; quedan: number[] }): Promise<{ total: number; proyectos: { projectId: string; nombre: string; sedes: (number | null)[] }[] }> => {
-    const params = cambio.motivo === "sedes" ? { motivo: "sedes", quedan: cambio.quedan.join(",") } : { motivo: "horario" };
+  uso: async (id: string, cambio: { motivo: "horario" } | { motivo: "horarioSede"; sedes: number[] } | { motivo: "sedes"; quedan: number[] }): Promise<{ total: number; proyectos: { projectId: string; nombre: string; sedes: (number | null)[] }[] }> => {
+    const params =
+      cambio.motivo === "sedes" ? { motivo: "sedes", quedan: cambio.quedan.join(",") } : cambio.motivo === "horarioSede" ? { motivo: "horarioSede", sedes: cambio.sedes.join(",") } : { motivo: "horario" };
     const response = await axios.get(`/shifts/${id}/uso`, { params });
     return response.data;
   },
