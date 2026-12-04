@@ -11,7 +11,7 @@ import { shiftsAPI, Shift } from "../../../../api/shifts";
 import { vacationsAPI } from "../../../../api/vacations";
 import { infoAPI } from "../../../../api/info";
 import { claveAreaTurno, claveFilaArea, idDe as idDeCompartido, partirClaveAreaTurno, partirClaveFilaArea, sedeDe, sedeEnArea, sedePrincipalDe } from "@compartido/areaTurno";
-import { conHorarioDelProyecto, horarioDelTurno } from "@compartido/horarioTurno";
+import { conHorarioDelProyecto, horarioDelTurno, diaDeLaSemana } from "@compartido/horarioTurno";
 import { sedesDelForm } from "../../../../utils/sedesProyecto";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faUsers, faPlus, faTimes, faTrash, faCalendar, faUserTie, faLayerGroup, faBriefcase, faInfoCircle, faClock, faCheck, faChevronRight, faChevronLeft, faFileText, faUserPlus, faUserSlash, faSearch, faFilter, faExclamationTriangle, faUmbrellaBeach, faPen, faLocationDot, faSpinner } from "@fortawesome/free-solid-svg-icons";
@@ -250,9 +250,10 @@ const horarioDelTurnoEnElEquipo = (project: Project, employeeId: string, dateStr
   for (const a of asignaciones) {
     const sede = sedeEnArea((project.areasConfig || []) as any[], idDeCompartido(a.areaId), a.sedeId, principal);
     for (const t of a.shiftIds || []) {
-      const h = horarioDelTurno(project, sede ?? null, t);
+      // El horario de ESE día de la semana (puede variar: Lu–Vi 08–12:40, Sá 09–15), y sus días en esta sede.
+      const h = horarioDelTurno(project, sede ?? null, t, dia);
       if (!h.startTime || !h.endTime) continue;
-      const dias = typeof t === "object" && Array.isArray(t?.days) ? (t.days as number[]) : [];
+      const dias = h.grupos.length ? h.dias : typeof t === "object" && Array.isArray(t?.days) ? (t.days as number[]) : [];
       if (dias.length && !dias.includes(dia)) fueraDeDia = true;
       horarios.add(`${h.startTime}|${h.endTime}`);
     }
@@ -1753,7 +1754,7 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
     const filas: EmployeeOption[] = filtered.flatMap((e) => {
       const propias = filasPorContrato(String(e.id), estadoEquipo?.get(String(e.id))?.porContrato, enAlcance, (shiftId, sedeId) => {
         const t = allShifts.find((x) => String(x._id || (x as any).id) === shiftId);
-        return t ? conHorarioDelProyecto(t, selectedProject, sedeId) : undefined;
+        return t ? conHorarioDelProyecto(t, selectedProject, sedeId, diaDeLaSemana(reportDate)) : undefined;
       });
       if (propias.length === 0) return [e];
       return propias.map(({ id, turnoDeFila, contrato: c }): EmployeeOption => ({
@@ -1848,7 +1849,7 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
     });
 
     return sorted;
-  }, [employees, selectedProjectId, selectedAreaId, selectedSedeId, selectedShiftId, myCoordinatedCombinations, profile, selectedProject, allShifts, estadoEquipo, isMyAssignment]);
+  }, [employees, selectedProjectId, selectedAreaId, selectedSedeId, selectedShiftId, myCoordinatedCombinations, profile, selectedProject, allShifts, estadoEquipo, isMyAssignment, reportDate]);
 
   /*
     AL EDITAR UN PARTE GUARDADO, las novedades llegan con el id de la persona. Si esa persona va más de una

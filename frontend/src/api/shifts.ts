@@ -24,6 +24,8 @@ export interface HorarioDeSedeDelTurno {
   sedeId: number;
   startTime: string;
   endTime: string;
+  /** Días en que vale esta fila (0 = domingo … 6). Sin días = los del turno. Varias filas por sede, sin pisarse. */
+  dias?: number[];
 }
 
 export interface ShiftFormData {

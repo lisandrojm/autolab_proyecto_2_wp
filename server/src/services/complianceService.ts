@@ -1,5 +1,6 @@
 import { Types } from "mongoose";
 import { Project } from "../models/Project.js";
+import { horarioDelTurno } from "../compartido/horarioTurno.js";
 import { Shift } from "../models/Shift.js";
 import { Area } from "../models/Area.js";
 import { User } from "../models/User.js";
@@ -109,12 +110,12 @@ export async function computeCompliance(tenantId: Types.ObjectId, params: Compli
   // OJO: traer activityLogConfig COMPLETO (no sólo .schedule): necesitamos useGlobalConfig
   // y allowedPastDays para resolver la ventana de "Días Permitidos" por proyecto.
   const projects = await Project.find(projectFilter)
-    .select("name coordinatorAssignments activityLogConfig")
+    .select("name coordinatorAssignments activityLogConfig metadata.sedeIds metadata.sedeId metadata.horariosPorSede")
     .lean();
 
   // 2. Catálogos de referencia + config global de "Días Permitidos".
   const [shifts, areas, generalConfig] = await Promise.all([
-    Shift.find({ tenantId }).select("name days").lean(),
+    Shift.find({ tenantId }).select("name days startTime endTime horariosPorSede").lean(),
     Area.find({ tenantId }).select("name").lean(),
     ActivityLogGeneralConfig.getOrCreateDefault(tenantId),
   ]);
@@ -132,6 +133,8 @@ export async function computeCompliance(tenantId: Types.ObjectId, params: Compli
     areaIds: Set<string>;
     shiftIds: Set<string>;
     shiftDaysUnion: Set<number>;
+    /** Días de cada turno en este proyecto (unión de sus sedes), para `turnosInfo`. */
+    diasPorTurno: Map<string, Set<number>>;
     expected: string[];
   }
   const groups = new Map<string, Group>();
@@ -171,14 +174,22 @@ export async function computeCompliance(tenantId: Types.ObjectId, params: Compli
           areaIds: new Set(),
           shiftIds: new Set(),
           shiftDaysUnion: new Set(),
+          diasPorTurno: new Map(),
           expected: [],
         };
         groups.set(key, g);
       }
       g.areaIds.add(areaId);
       g.shiftIds.add(shiftId);
+      // Los días del turno EN ESA SEDE Y PROYECTO (el divisor de turnos puede dejar la Tarde sólo Lu–Vi en una
+      // sede); si no hay horario resuelto, los del catálogo como antes.
       const shift = shiftById.get(shiftId);
-      if (Array.isArray(shift?.days)) shift.days.forEach((d: number) => g!.shiftDaysUnion.add(d));
+      const resuelto = shift ? horarioDelTurno(p, a.sedeId ?? null, shift) : null;
+      const dias = resuelto?.grupos.length ? resuelto.dias : Array.isArray(shift?.days) ? shift.days : [];
+      dias.forEach((d: number) => g!.shiftDaysUnion.add(d));
+      const delTurno = g.diasPorTurno.get(shiftId) || new Set<number>();
+      dias.forEach((d: number) => delTurno.add(d));
+      g.diasPorTurno.set(shiftId, delTurno);
     }
   }
 
@@ -267,7 +278,8 @@ export async function computeCompliance(tenantId: Types.ObjectId, params: Compli
       turnos: [...g.shiftIds].map((id) => shiftById.get(id)?.name || "(sin turno)"),
       turnosInfo: [...g.shiftIds].map((id) => ({
         name: shiftById.get(id)?.name || "(sin turno)",
-        days: Array.isArray(shiftById.get(id)?.days) ? shiftById.get(id).days : [],
+        // Los días del turno EN ESTE PROYECTO (por sede, divisor de turnos), no los del catálogo.
+        days: [...(g.diasPorTurno.get(id) || [])].sort((a, b) => a - b),
       })),
       expectedDates: g.expected,
       submittedDates,

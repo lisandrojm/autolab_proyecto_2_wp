@@ -116,6 +116,8 @@ const projectSchema = new Schema({
                     shiftId: { type: Schema.Types.ObjectId, ref: "Shift", required: true },
                     startTime: { type: String, required: true },
                     endTime: { type: String, required: true },
+                    // Días en que vale (0 = domingo … 6). Sin días = los del turno que ninguna otra fila nombra.
+                    dias: { type: [Number], default: undefined },
                 }, { _id: false }),
             ],
             default: undefined,

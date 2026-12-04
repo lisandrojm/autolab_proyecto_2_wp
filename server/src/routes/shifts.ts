@@ -4,6 +4,7 @@ import { Shift } from "../models/Shift.js";
 import { Project } from "../models/Project.js";
 import { proyectosQueUsanElTurno } from "../compartido/horarioTurno.js";
 import { User } from "../models/User.js";
+import { errorDeFilasSuperpuestas } from "../compartido/horarioTurno.js";
 import { Info } from "../models/Info.js";
 import { authenticateToken, AuthenticatedRequest } from "../middleware/auth.js";
 import { requireTenant, TenantRequest } from "../middleware/tenant.js";
@@ -34,10 +35,15 @@ const createShiftSchema = z.object({
         sedeId: z.number().int().positive("Cada sede tiene que ser un número mayor a 0"),
         startTime: z.string().regex(HORA, "Formato de hora de inicio inválido (HH:mm)"),
         endTime: z.string().regex(HORA, "Formato de hora de fin inválido (HH:mm)"),
+        // Días en que vale esa fila (0 = domingo … 6); sin días = los del turno. Varias filas por sede, sin pisarse.
+        dias: z.array(z.number().int().min(0).max(6)).optional(),
       }),
     )
     .optional()
-    .refine((v) => !v || new Set(v.map((h) => h.sedeId)).size === v.length, "Una sede aparece más de una vez en el horario por sede"),
+    .refine(
+      (v) => !v || !errorDeFilasSuperpuestas(v.map((h) => ({ clave: String(h.sedeId), dias: h.dias }))),
+      "Una sede tiene dos horarios para el mismo día en el horario por sede",
+    ),
 });
 
 /** Las sedes de `horariosPorSede` que no existen en el catálogo de sedes (global, Info «sede»). */
@@ -194,7 +200,7 @@ router.get("/:id/uso", requireTenant, authenticateToken, requirePermission("admi
         .filter((n) => Number.isInteger(n) && n > 0);
     const quedan = lista(req.query.quedan);
     // El horario por defecto sólo mueve a las sedes sin horario propio en el catálogo: hace falta el turno guardado.
-    const turno: any = await Shift.findOne({ _id: shiftId, tenantId }).select("horariosPorSede").lean();
+    const turno: any = await Shift.findOne({ _id: shiftId, tenantId }).select("days horariosPorSede").lean();
     if (!turno) {
       res.status(404).json({ error: "Turno no encontrado" });
       return;

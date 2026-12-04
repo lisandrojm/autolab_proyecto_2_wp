@@ -5,6 +5,8 @@ export interface HorarioPorSede {
     shiftId: string;
     startTime: string;
     endTime: string;
+    /** Días en que vale esta fila (0 = domingo … 6). Ausente = los días del turno que ninguna otra fila nombra. */
+    dias?: number[];
 }
 export type OrigenHorario = "proyecto" | "sede" | "catalogo";
 /** Un horario del turno en una sede, como lo guarda el catálogo (`Shift.horariosPorSede`). */
@@ -12,11 +14,22 @@ export interface HorarioDeSede {
     sedeId: number;
     startTime: string;
     endTime: string;
+    dias?: number[];
+}
+/** Días con el mismo horario. */
+export interface GrupoHorario {
+    dias: number[];
+    startTime: string;
+    endTime: string;
 }
 export interface HorarioResuelto {
     startTime: string;
     endTime: string;
     origen: OrigenHorario;
+    /** Los días (0–6, ordenados) en que el turno se trabaja en esa sede. */
+    dias: number[];
+    /** Los días agrupados por horario, de lunes a domingo. Uno solo si todos los días tienen el mismo. */
+    grupos: GrupoHorario[];
 }
 type ProyectoConHorarios = {
     metadata?: {
@@ -29,39 +42,57 @@ type TurnoConHorario = {
     _id?: unknown;
     startTime?: string | null;
     endTime?: string | null;
+    days?: unknown;
     horariosPorSede?: unknown;
 } | string | null | undefined;
-/** Las filas válidas de `Shift.horariosPorSede` (una por sede: si se repite, vale la primera). */
+/** Días válidos (0–6), sin repetir y ordenados. `undefined` si no hay ninguno (= «sin restricción»). */
+export declare function diasDeFila(v: unknown): number[] | undefined;
+/** Las filas válidas de `Shift.horariosPorSede` (las rotas se ignoran). */
 export declare function horariosDeSedeDelTurno(shift: {
     horariosPorSede?: unknown;
 } | null | undefined): HorarioDeSede[];
-/** El horario del turno en `sedeId` SIN mirar ningún proyecto: el de esa sede en el catálogo, o el por defecto. */
-export declare function horarioDelCatalogo(shift: TurnoConHorario, sedeId: unknown): HorarioResuelto;
 /** Las filas válidas de `metadata.horariosPorSede` (las rotas se ignoran: nunca tiran abajo una pantalla). */
 export declare function horariosPorSedeDe(project: ProyectoConHorarios): HorarioPorSede[];
+/** El horario del turno en `sedeId` SIN mirar ningún proyecto: el de esa sede en el catálogo, o el por defecto. */
+export declare function horarioDelCatalogo(shift: TurnoConHorario, sedeId: unknown, dia?: number | null): HorarioResuelto;
 /**
  * El horario de `shift` en `sedeId` dentro de `project`. Sin sede (null), la principal del proyecto.
  * Si el proyecto no lo fija, el del turno en esa sede (`origen: "sede"`) y si no, el por defecto
  * (`origen: "catalogo"`). Si el turno vino como id pelado y no hay override, horario vacío.
+ * `dia` (0–6): el horario de ese día de la semana, si ese día se trabaja; si no, el del grupo más grande.
  */
-export declare function horarioDelTurno(project: ProyectoConHorarios, sedeId: unknown, shift: TurnoConHorario): HorarioResuelto;
-/** El turno con su horario resuelto en lugar del de catálogo (y `horarioOrigen`), para pasarlo a quien ya dibuja `startTime`/`endTime`. */
+export declare function horarioDelTurno(project: ProyectoConHorarios, sedeId: unknown, shift: TurnoConHorario, dia?: number | null): HorarioResuelto;
+/** Día de la semana (0 = domingo) de una fecha «AAAA-MM-DD» o Date, en UTC; null si no se entiende. */
+export declare function diaDeLaSemana(fecha: unknown): number | null;
+/**
+ * El turno con su horario resuelto en lugar del de catálogo (y `horarioOrigen`, `horarioGrupos`), para pasarlo a
+ * quien ya dibuja `startTime`/`endTime`. `days` pasa a ser los días en que se trabaja en esa sede.
+ */
 export declare function conHorarioDelProyecto<T extends {
     _id?: unknown;
     startTime?: string | null;
     endTime?: string | null;
-}>(shift: T, project: ProyectoConHorarios, sedeId: unknown): T & {
+}>(shift: T, project: ProyectoConHorarios, sedeId: unknown, dia?: number | null): T & {
     startTime: string;
     endTime: string;
     horarioOrigen: OrigenHorario;
+    horarioGrupos: GrupoHorario[];
+    days: number[];
 };
-/** «08:00–16:00», con « · de este proyecto» o « · de la sede» según de dónde sale. Vacío si no hay horario. */
+/**
+ * «08:00–16:00», con « · de este proyecto» o « · de la sede» según de dónde sale. Con horarios distintos según
+ * el día: «lun–vie 08:00–12:40 · sáb 09:00–15:00 · de este proyecto». Vacío si no hay horario.
+ */
 export declare function textoHorarioTurno(h: {
     startTime?: string | null;
     endTime?: string | null;
     origen?: OrigenHorario;
     horarioOrigen?: OrigenHorario;
+    grupos?: GrupoHorario[];
+    horarioGrupos?: GrupoHorario[];
 } | null | undefined, separador?: string): string;
+/** ¿Dos semanas resueltas son iguales día por día? */
+export declare function mismaSemana(a: Pick<HorarioResuelto, "grupos">, b: Pick<HorarioResuelto, "grupos">): boolean;
 /** Minutos que dura (cruza medianoche si fin ≤ inicio; inicio = fin son 24 h). */
 export declare function duracionMinutos(startTime: string, endTime: string): number;
 /** «8 h», «7 h 30 min». */
@@ -71,11 +102,29 @@ export declare function textoDuracion(startTime: string, endTime: string): strin
  * Un override igual al catálogo SE GUARDA igual: quien lo escribió fijó ese horario para el proyecto, y
  * si mañana alguien cambia el turno en el ABM, este proyecto no se tiene que mover. Para volver a seguir
  * al catálogo está «volver al horario del catálogo» (`horario` null).
+ * Si (sede, turno) tenía UNA sola fila con días, se le cambia la hora y se le dejan los días.
  */
 export declare function fijarHorarioEnSede(lista: unknown, sedeId: number, shiftId: string, horario: {
     startTime: string;
     endTime: string;
 } | null): HorarioPorSede[];
+/**
+ * Reemplaza TODAS las filas de (sede, turno) por `grupos` (cada uno con sus días; sin días = los del turno),
+ * o las borra con `null` (vuelve a seguir al catálogo). Devuelve una lista nueva.
+ */
+export declare function fijarGruposEnSede(lista: unknown, sedeId: number, shiftId: string, grupos: {
+    startTime: string;
+    endTime: string;
+    dias?: number[];
+}[] | null): HorarioPorSede[];
+/**
+ * ¿Las filas de un mismo (sede, turno) se pisan? Dos filas que nombran el mismo día, o dos filas sin días.
+ * Devuelve el texto del error para un 400, o null.
+ */
+export declare function errorDeFilasSuperpuestas(filas: {
+    clave: string;
+    dias?: number[];
+}[]): string | null;
 export interface UsoDelTurno {
     projectId: string;
     nombre: string;

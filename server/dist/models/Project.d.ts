@@ -26,6 +26,7 @@ export interface IProjectMetadata {
         shiftId: Types.ObjectId;
         startTime: string;
         endTime: string;
+        dias?: number[];
     }[];
     activo: boolean;
     centroCostoId: number;

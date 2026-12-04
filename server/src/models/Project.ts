@@ -22,7 +22,7 @@ export interface IProjectMetadata {
    * fila para (sede, turno) vale el horario del catálogo. Se lee SIEMPRE con `horarioDelTurno`
    * (`compartido/horarioTurno.ts`). Vale para todas las áreas del proyecto en esa sede.
    */
-  horariosPorSede?: { sedeId: number; shiftId: Types.ObjectId; startTime: string; endTime: string }[];
+  horariosPorSede?: { sedeId: number; shiftId: Types.ObjectId; startTime: string; endTime: string; dias?: number[] }[];
   activo: boolean;
   centroCostoId: number;
   /**
@@ -337,6 +337,8 @@ const projectSchema = new Schema<IProject>(
               shiftId: { type: Schema.Types.ObjectId, ref: "Shift", required: true },
               startTime: { type: String, required: true },
               endTime: { type: String, required: true },
+              // Días en que vale (0 = domingo … 6). Sin días = los del turno que ninguna otra fila nombra.
+              dias: { type: [Number], default: undefined },
             },
             { _id: false },
           ),

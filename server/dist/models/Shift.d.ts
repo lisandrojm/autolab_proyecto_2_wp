@@ -23,6 +23,7 @@ export interface IShift extends Document {
         sedeId: number;
         startTime: string;
         endTime: string;
+        dias?: number[];
     }[];
     createdAt: Date;
     updatedAt: Date;

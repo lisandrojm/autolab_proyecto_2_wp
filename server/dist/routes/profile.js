@@ -54,7 +54,7 @@ router.get('/', async (req, res) => {
                     },
                     {
                         path: 'contracts.areaShiftAssignments.shiftIds',
-                        select: 'name startTime endTime horariosPorSede',
+                        select: 'name startTime endTime days horariosPorSede',
                     },
                     {
                         path: 'areaId',
@@ -407,7 +407,7 @@ router.get('/stats', async (req, res) => {
                 },
                 {
                     path: 'contracts.areaShiftAssignments.shiftIds',
-                    select: 'name startTime endTime horariosPorSede',
+                    select: 'name startTime endTime days horariosPorSede',
                 },
                 {
                     path: 'areaId',
