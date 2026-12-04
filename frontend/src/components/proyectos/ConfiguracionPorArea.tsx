@@ -2,7 +2,7 @@ import React, { useMemo, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faPlus, faLayerGroup, faEdit, faTrash, faTable, faLocationDot, faTriangleExclamation, faXmark, faRotateLeft, faCircleCheck, faWandMagicSparkles } from "@fortawesome/free-solid-svg-icons";
 import { sedeDe, sedeDeLaFila, turnoValeEnSede } from "@compartido/areaTurno";
-import { horarioDelTurno, horarioDelCatalogo, fijarHorarioEnSede, fijarGruposEnSede, textoDuracion, textoHorarioTurno, type HorarioPorSede } from "@compartido/horarioTurno";
+import { horarioDelTurno, horarioDelCatalogo, fijarHorarioEnSede, fijarGruposEnSede, textoDuracion, textoHorarioTurno, type HorarioPorSede, type HorarioResuelto } from "@compartido/horarioTurno";
 import { DivisorDeTurnos } from "./DivisorDeTurnos";
 import { huecosDeCobertura, type HuecoDeCobertura } from "@compartido/coberturaTurnos";
 import { normalizarHorario, normalizarDias, textoHorario, type HorarioSede } from "@compartido/sedeDatos";
@@ -135,6 +135,13 @@ export const nombreDeSede = (catalogo: Array<{ name?: string; data?: any }>, sed
   const s = catalogo.find((x) => Number(x.data?.id) === id);
   return String(s?.data?.nombre || s?.name || `Sede ${id}`);
 };
+
+/**
+ * El horario al que vuelve «Volver al catálogo», completo: con filas por día de la sede en el catálogo,
+ * todas («lun–vie 08:00–15:00 · sáb 09:00–13:00»), sin el rótulo de origen.
+ */
+const textoDelCatalogo = (c: HorarioResuelto) => textoHorarioTurno({ ...c, origen: "catalogo" });
+const tituloVolver = (c: HorarioResuelto) => `Volver al horario ${c.origen === "sede" ? "de la sede en el catálogo" : "del catálogo"} (${textoDelCatalogo(c)})`;
 
 /** Los turnos genéricos en el orden en que los propone el divisor de turnos. */
 const GENERICOS = ["Mañana", "Tarde", "Noche", "Trasnoche"];
@@ -461,12 +468,15 @@ export const ConfiguracionPorArea: React.FC<Props> = ({ areasConfig, onChange, a
                             return (
                               <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] font-bold text-gray-500" onClick={(e) => e.stopPropagation()}>
                                 <span>{textoHorarioTurno(h)}</span>
-                                {elegido && sede != null && onHorariosChange && h.origen === "proyecto" && (
-                                  <button type="button" onClick={() => onHorariosChange(fijarGruposEnSede(horariosPorSede || [], sede, shift._id, null))} className="inline-flex items-center gap-1 rounded-md px-1 py-0.5 font-semibold text-gray-500 hover:bg-gray-100 hover:text-gray-700 dark:hover:bg-gray-700">
-                                    <FontAwesomeIcon icon={faRotateLeft} className="h-2.5 w-2.5" />
-                                    Volver al catálogo
-                                  </button>
-                                )}
+                                {elegido && sede != null && onHorariosChange && h.origen === "proyecto" && (() => {
+                                  const catalogo = horarioDelCatalogo(shift, sede);
+                                  return (
+                                    <button type="button" onClick={() => onHorariosChange(fijarGruposEnSede(horariosPorSede || [], sede, shift._id, null))} className="inline-flex items-center gap-1 rounded-md px-1 py-0.5 font-semibold text-gray-500 hover:bg-gray-100 hover:text-gray-700 dark:hover:bg-gray-700" title={tituloVolver(catalogo)}>
+                                      <FontAwesomeIcon icon={faRotateLeft} className="h-2.5 w-2.5" />
+                                      Volver al catálogo ({textoDelCatalogo(catalogo)})
+                                    </button>
+                                  );
+                                })()}
                               </div>
                             );
                           }
@@ -488,9 +498,9 @@ export const ConfiguracionPorArea: React.FC<Props> = ({ areasConfig, onChange, a
                                   return (
                                     <>
                                       <span className="text-blue-600 dark:text-blue-400">· de este proyecto</span>
-                                      <button type="button" onClick={() => onHorariosChange(fijarHorarioEnSede(horariosPorSede || [], sede, shift._id, null))} className="inline-flex items-center gap-1 rounded-md px-1 py-0.5 text-gray-500 hover:bg-gray-100 hover:text-gray-700 dark:hover:bg-gray-700" title={`Volver al horario ${catalogo.origen === "sede" ? "de la sede en el catálogo" : "del catálogo"} (${catalogo.startTime}–${catalogo.endTime})`}>
+                                      <button type="button" onClick={() => onHorariosChange(fijarHorarioEnSede(horariosPorSede || [], sede, shift._id, null))} className="inline-flex items-center gap-1 rounded-md px-1 py-0.5 text-gray-500 hover:bg-gray-100 hover:text-gray-700 dark:hover:bg-gray-700" title={tituloVolver(catalogo)}>
                                         <FontAwesomeIcon icon={faRotateLeft} className="h-2.5 w-2.5" />
-                                        Volver al catálogo ({catalogo.startTime}–{catalogo.endTime})
+                                        Volver al catálogo ({textoDelCatalogo(catalogo)})
                                       </button>
                                     </>
                                   );
