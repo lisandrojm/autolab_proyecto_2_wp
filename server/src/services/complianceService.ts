@@ -1,6 +1,9 @@
 import { Types } from "mongoose";
 import { Project } from "../models/Project.js";
 import { horarioDelTurno } from "../compartido/horarioTurno.js";
+import { sedePrincipalDe } from "../compartido/areaTurno.js";
+import { diasDeLaSede } from "../compartido/diasDesdeSedes.js";
+import { catalogoDeSedesConDias } from "./diasDeTurnos.js";
 import { Shift } from "../models/Shift.js";
 import { Area } from "../models/Area.js";
 import { User } from "../models/User.js";
@@ -140,6 +143,8 @@ export async function computeCompliance(tenantId: Types.ObjectId, params: Compli
   const groups = new Map<string, Group>();
   // Ventana de carga abierta por proyecto (según "Días Permitidos": global u override del proyecto).
   const openWindowByProject = new Map<string, VentanaDeCarga>();
+  // Los días los dicta la sede (04/12/2026): el turno vale en una sede sólo los días en que abre.
+  const sedesConDias = await catalogoDeSedesConDias();
 
   for (const p of projects as any[]) {
     const schedule = p.activityLogConfig?.schedule || {};
@@ -184,7 +189,8 @@ export async function computeCompliance(tenantId: Types.ObjectId, params: Compli
       // Los días del turno EN ESA SEDE Y PROYECTO (el divisor de turnos puede dejar la Tarde sólo Lu–Vi en una
       // sede); si no hay horario resuelto, los del catálogo como antes.
       const shift = shiftById.get(shiftId);
-      const resuelto = shift ? horarioDelTurno(p, a.sedeId ?? null, shift) : null;
+      const sedeDeLaAsignacion = a.sedeId ?? sedePrincipalDe(p.metadata);
+      const resuelto = shift ? horarioDelTurno(p, sedeDeLaAsignacion, shift, null, diasDeLaSede(sedeDeLaAsignacion, sedesConDias)) : null;
       const dias = resuelto?.grupos.length ? resuelto.dias : Array.isArray(shift?.days) ? shift.days : [];
       dias.forEach((d: number) => g!.shiftDaysUnion.add(d));
       const delTurno = g.diasPorTurno.get(shiftId) || new Set<number>();

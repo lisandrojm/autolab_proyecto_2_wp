@@ -208,3 +208,36 @@ describe("días por sede y proyecto (divisor de turnos)", () => {
     assert.equal(mismaSemana(catalogo, horarioDelTurno(p, 3, manana)), false);
   });
 });
+
+describe("diasSede: los días los dicta la sede (04/12/2026)", () => {
+  // Noche vale en todas las sedes: `days` derivado = la unión (todos los días). Huidobro abre sólo Lu–Vi.
+  const NOCHE = { _id: "N", startTime: "18:00", endTime: "00:00", days: [0, 1, 2, 3, 4, 5, 6] };
+  it("sin diasSede, lo de siempre: la unión", () => {
+    assert.deepEqual(horarioDelCatalogo(NOCHE, 3).dias, [0, 1, 2, 3, 4, 5, 6]);
+  });
+  it("con diasSede, el catálogo se recorta a los días de la sede", () => {
+    const h = horarioDelCatalogo(NOCHE, 3, null, [1, 2, 3, 4, 5]);
+    assert.deepEqual(h.dias, [1, 2, 3, 4, 5]);
+    assert.equal(h.origen, "catalogo");
+    assert.deepEqual(h.grupos, [{ dias: [1, 2, 3, 4, 5], startTime: "18:00", endTime: "00:00" }]);
+  });
+  it("también recorta el horario de sede del catálogo y el override del proyecto", () => {
+    const conSede = { ...NOCHE, horariosPorSede: [{ sedeId: 3, startTime: "17:00", endTime: "23:00", dias: [1, 2, 3, 4, 5, 6] }] };
+    assert.deepEqual(horarioDelTurno(null, 3, conSede, null, [1, 2, 3]).dias, [1, 2, 3]);
+    const p = { metadata: { sedeIds: [3], horariosPorSede: [{ sedeId: 3, shiftId: "N", startTime: "20:00", endTime: "02:00" }] } };
+    const h = horarioDelTurno(p, 3, NOCHE, null, [5, 6]);
+    assert.deepEqual([h.origen, h.dias, h.startTime], ["proyecto", [5, 6], "20:00"]);
+  });
+  it("un día que la sede no abre no tiene horario: cae al grupo más grande", () => {
+    assert.equal(horarioDelTurno(null, 3, NOCHE, 0, [1, 2, 3, 4, 5]).startTime, "18:00");
+    assert.deepEqual(horarioDelTurno(null, 3, NOCHE, 0, [1, 2, 3, 4, 5]).dias, [1, 2, 3, 4, 5]);
+  });
+  it("diasSede vacío o nulo no recorta nada", () => {
+    assert.deepEqual(horarioDelCatalogo(NOCHE, 3, null, []).dias, [0, 1, 2, 3, 4, 5, 6]);
+    assert.deepEqual(horarioDelCatalogo(NOCHE, 3, null, null).dias, [0, 1, 2, 3, 4, 5, 6]);
+  });
+  it("conHorarioDelProyecto: con diasSede, `days` son los que resultan aunque el origen sea el catálogo", () => {
+    assert.deepEqual(conHorarioDelProyecto(NOCHE, null, 3, null, [1, 2, 3, 4, 5]).days, [1, 2, 3, 4, 5]);
+    assert.deepEqual(conHorarioDelProyecto(NOCHE, null, 3).days, [0, 1, 2, 3, 4, 5, 6]);
+  });
+});

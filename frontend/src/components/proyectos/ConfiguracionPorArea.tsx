@@ -88,13 +88,13 @@ export function sedesDelProyectoConNombre(catalogo: Array<{ name?: string; data?
 }
 
 /** Los turnos tildados de una fila con su horario en esa sede, para medir la cobertura. */
-function turnosDeLaFila(fila: FilaArea, sede: number | null, shifts: TurnoDelCatalogo[], horarios: HorarioPorSede[] | null | undefined) {
+function turnosDeLaFila(fila: FilaArea, sede: number | null, shifts: TurnoDelCatalogo[], horarios: HorarioPorSede[] | null | undefined, diasSede?: number[] | null) {
   const proyecto = { metadata: { horariosPorSede: horarios || [] } };
   return fila.shiftIds
     .map((id) => shifts.find((t) => t._id === id))
     .filter((t): t is TurnoDelCatalogo => !!t)
     // Un tramo por grupo de días (Lu–Vi 08–12:40, Sá 09–15), cada uno con sus días.
-    .flatMap((t) => horarioDelTurno(proyecto, sede, t).grupos.map((g) => ({ startTime: g.startTime, endTime: g.endTime, days: g.dias })));
+    .flatMap((t) => horarioDelTurno(proyecto, sede, t, null, diasSede).grupos.map((g) => ({ startTime: g.startTime, endTime: g.endTime, days: g.dias })));
 }
 
 /**
@@ -113,7 +113,7 @@ export function huecosDelProyecto(
     const sedeId = sedeDeLaFila(fila, principal);
     const sede = sedes.find((x) => x.id === sedeId);
     if (!sede) return [];
-    const huecos = huecosDeCobertura(sede.horario, sede.dias, turnosDeLaFila(fila, sedeId, shifts, horarios));
+    const huecos = huecosDeCobertura(sede.horario, sede.dias, turnosDeLaFila(fila, sedeId, shifts, horarios, sede.dias));
     if (!huecos || huecos.length === 0) return [];
     return [{ area: areas.find((a) => a._id === fila.areaId)?.name || "Área", sede: sede.nombre, huecos }];
   });
@@ -461,7 +461,7 @@ export const ConfiguracionPorArea: React.FC<Props> = ({ areasConfig, onChange, a
                           </div>
                         )}
                         {(() => {
-                          const h = horarioDelTurno(proyectoForm, sede, shift);
+                          const h = horarioDelTurno(proyectoForm, sede, shift, null, sedes.find((x) => x.id === sede)?.dias);
                           if (!h.startTime && !h.endTime) return null;
                           // Con horarios distintos según el día (del divisor): se muestran y se cambian con «Dividir en turnos».
                           if (h.grupos.length > 1) {
@@ -517,8 +517,8 @@ export const ConfiguracionPorArea: React.FC<Props> = ({ areasConfig, onChange, a
                           );
                         })()}
                         {(() => {
-                          // Los días EN ESTA SEDE Y PROYECTO (el divisor puede dejar un turno sólo Lu–Vi); si no, los del catálogo.
-                          const r = horarioDelTurno(proyectoForm, sede, shift);
+                          // Los días EN ESTA SEDE Y PROYECTO: los dicta la sede (sus «días que abre»), y el divisor puede dejar un turno sólo Lu–Vi.
+                          const r = horarioDelTurno(proyectoForm, sede, shift, null, sedes.find((x) => x.id === sede)?.dias);
                           const dias = r.grupos.length ? r.dias : shift.days || [];
                           return dias.length > 0 && (
                           <div className="flex gap-0.5 mt-1.5">
@@ -543,7 +543,7 @@ export const ConfiguracionPorArea: React.FC<Props> = ({ areasConfig, onChange, a
               const sedeId = sedeParaTurnos(fila);
               const sede = sedes.find((x) => x.id === sedeId);
               if (!sede) return null;
-              const huecos = huecosDeCobertura(sede.horario, sede.dias, turnosDeLaFila(fila, sedeId, shifts, horariosPorSede));
+              const huecos = huecosDeCobertura(sede.horario, sede.dias, turnosDeLaFila(fila, sedeId, shifts, horariosPorSede, sede.dias));
               if (huecos === null) return <p className="mx-4 mb-3 rounded-xl border border-gray-200 px-3 py-2 text-[11px] text-gray-500 dark:border-gray-700">{sede.nombre} no tiene horario de apertura cargado: no se controla si los turnos lo cubren (se carga en Admin General › Sedes).</p>;
               if (huecos.length === 0)
                 return (
