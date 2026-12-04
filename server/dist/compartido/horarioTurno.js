@@ -20,34 +20,46 @@
  * `horarioDelTurno`. Sin sede explícita, la de la fila de `areasConfig` (`sedeDeLaFila`), y sin fila,
  * la principal del proyecto. Fuera de un proyecto (el ABM) se usa el catálogo tal cual.
  *
+ * DÍAS POR SEDE Y PROYECTO (04/12/2026, divisor de turnos): una fila puede llevar `dias` (0 = domingo … 6),
+ * y para un mismo (sede, turno) puede haber varias filas con días distintos: Lu–Vi 08:00–12:40 y
+ * Sá 09:00–15:00. Si un nivel (proyecto, o sede del catálogo) tiene alguna fila para (sede, turno), ESE
+ * nivel define la semana entera del turno ahí:
+ *   - un día que figura en los `dias` de una fila → ese horario (si dos filas lo nombran, la primera);
+ *   - un día sin fila que lo nombre → la fila sin `dias`, si hay y si es un día del turno (`Shift.days`);
+ *   - si no, ese día el turno no se trabaja en esa sede.
+ * Así un proyecto puede decir «Tarde en Huidobro sólo Lu–Vi» aunque el turno genérico sea de todos los días.
+ * `horarioDelTurno` devuelve los días que resultan (`dias`) y los grupos de días con el mismo horario
+ * (`grupos`); `startTime`/`endTime` son los del día pedido, o los del grupo con más días.
+ *
  * Puro, sin imports de modelos: lo usan el server y el front (vía `@compartido`).
  */
 import { idDe, sedeDe, sedePrincipalDe } from "./areaTurno.js";
+import { textoDeDiasCortos } from "./coberturaTurnos.js";
 export const HORA_HHMM = /^([01]\d|2[0-3]):([0-5]\d)$/;
 export const esHoraHHMM = (v) => typeof v === "string" && HORA_HHMM.test(v);
-/** Las filas válidas de `Shift.horariosPorSede` (una por sede: si se repite, vale la primera). */
+const TODOS = [0, 1, 2, 3, 4, 5, 6];
+/** Lunes primero, domingo al final (orden de lectura de los grupos). */
+const ORDEN_LECTURA = [1, 2, 3, 4, 5, 6, 0];
+/** Días válidos (0–6), sin repetir y ordenados. `undefined` si no hay ninguno (= «sin restricción»). */
+export function diasDeFila(v) {
+    if (!Array.isArray(v))
+        return undefined;
+    const d = [...new Set(v.map(Number).filter((n) => Number.isInteger(n) && n >= 0 && n <= 6))].sort((a, b) => a - b);
+    return d.length ? d : undefined;
+}
+/** Los días del turno en el catálogo (`Shift.days`); sin días cargados = todos. */
+const diasDelTurno = (shift) => (shift && typeof shift === "object" ? diasDeFila(shift.days) : undefined) ?? TODOS;
+/** Las filas válidas de `Shift.horariosPorSede` (las rotas se ignoran). */
 export function horariosDeSedeDelTurno(shift) {
     const crudas = shift?.horariosPorSede;
     if (!Array.isArray(crudas))
         return [];
-    const vistas = new Set();
     return crudas
-        .map((h) => ({ sedeId: sedeDe(h?.sedeId), startTime: String(h?.startTime || ""), endTime: String(h?.endTime || "") }))
-        .filter((h) => {
-        if (h.sedeId == null || !esHoraHHMM(h.startTime) || !esHoraHHMM(h.endTime) || vistas.has(h.sedeId))
-            return false;
-        vistas.add(h.sedeId);
-        return true;
-    });
-}
-/** El horario del turno en `sedeId` SIN mirar ningún proyecto: el de esa sede en el catálogo, o el por defecto. */
-export function horarioDelCatalogo(shift, sedeId) {
-    const t = shift && typeof shift === "object" ? shift : null;
-    const sede = sedeDe(sedeId);
-    const deLaSede = sede != null ? horariosDeSedeDelTurno(t).find((h) => h.sedeId === sede) : undefined;
-    if (deLaSede)
-        return { startTime: deLaSede.startTime, endTime: deLaSede.endTime, origen: "sede" };
-    return { startTime: String(t?.startTime || ""), endTime: String(t?.endTime || ""), origen: "catalogo" };
+        .map((h) => {
+        const dias = diasDeFila(h?.dias);
+        return { sedeId: sedeDe(h?.sedeId), startTime: String(h?.startTime || ""), endTime: String(h?.endTime || ""), ...(dias ? { dias } : {}) };
+    })
+        .filter((h) => h.sedeId != null && esHoraHHMM(h.startTime) && esHoraHHMM(h.endTime));
 }
 /** Las filas válidas de `metadata.horariosPorSede` (las rotas se ignoran: nunca tiran abajo una pantalla). */
 export function horariosPorSedeDe(project) {
@@ -55,36 +67,107 @@ export function horariosPorSedeDe(project) {
     if (!Array.isArray(crudas))
         return [];
     return crudas
-        .map((h) => ({ sedeId: sedeDe(h?.sedeId), shiftId: idDe(h?.shiftId), startTime: String(h?.startTime || ""), endTime: String(h?.endTime || "") }))
+        .map((h) => {
+        const dias = diasDeFila(h?.dias);
+        return { sedeId: sedeDe(h?.sedeId), shiftId: idDe(h?.shiftId), startTime: String(h?.startTime || ""), endTime: String(h?.endTime || ""), ...(dias ? { dias } : {}) };
+    })
         .filter((h) => h.sedeId != null && !!h.shiftId && esHoraHHMM(h.startTime) && esHoraHHMM(h.endTime));
+}
+/** La semana (índice = día 0–6) que definen las filas de UN nivel para (sede, turno). */
+function semanaDeFilas(filas, diasTurno) {
+    const sinDias = filas.find((f) => !f.dias);
+    return TODOS.map((d) => {
+        const f = filas.find((x) => x.dias?.includes(d)) ?? (diasTurno.includes(d) ? sinDias : undefined);
+        return f ? { startTime: f.startTime, endTime: f.endTime } : null;
+    });
+}
+/** El resultado a partir de la semana: días, grupos y el horario del día pedido (o el del grupo más grande). */
+function resolverSemana(semana, origen, dia) {
+    const grupos = [];
+    for (const d of ORDEN_LECTURA) {
+        const h = semana[d];
+        if (!h)
+            continue;
+        const g = grupos.find((x) => x.startTime === h.startTime && x.endTime === h.endTime);
+        if (g)
+            g.dias.push(d);
+        else
+            grupos.push({ dias: [d], startTime: h.startTime, endTime: h.endTime });
+    }
+    grupos.forEach((g) => g.dias.sort((a, b) => a - b));
+    const dias = TODOS.filter((d) => semana[d]);
+    const delDia = dia != null && Number.isInteger(dia) ? semana[((dia % 7) + 7) % 7] : null;
+    const principal = grupos.reduce((m, g) => (!m || g.dias.length > m.dias.length ? g : m), null);
+    const h = delDia ?? principal;
+    return { startTime: h?.startTime || "", endTime: h?.endTime || "", origen, dias, grupos };
+}
+/** El horario del turno en `sedeId` SIN mirar ningún proyecto: el de esa sede en el catálogo, o el por defecto. */
+export function horarioDelCatalogo(shift, sedeId, dia) {
+    const t = shift && typeof shift === "object" ? shift : null;
+    const sede = sedeDe(sedeId);
+    const diasTurno = diasDelTurno(shift);
+    const deLaSede = sede != null ? horariosDeSedeDelTurno(t).filter((h) => h.sedeId === sede) : [];
+    if (deLaSede.length)
+        return resolverSemana(semanaDeFilas(deLaSede, diasTurno), "sede", dia);
+    const start = String(t?.startTime || ""), end = String(t?.endTime || "");
+    if (!esHoraHHMM(start) || !esHoraHHMM(end))
+        return { startTime: start, endTime: end, origen: "catalogo", dias: [], grupos: [] };
+    return resolverSemana(semanaDeFilas([{ startTime: start, endTime: end }], diasTurno), "catalogo", dia);
 }
 /**
  * El horario de `shift` en `sedeId` dentro de `project`. Sin sede (null), la principal del proyecto.
  * Si el proyecto no lo fija, el del turno en esa sede (`origen: "sede"`) y si no, el por defecto
  * (`origen: "catalogo"`). Si el turno vino como id pelado y no hay override, horario vacío.
+ * `dia` (0–6): el horario de ese día de la semana, si ese día se trabaja; si no, el del grupo más grande.
  */
-export function horarioDelTurno(project, sedeId, shift) {
+export function horarioDelTurno(project, sedeId, shift, dia) {
     const shiftId = typeof shift === "string" ? shift : idDe(shift);
     const sede = sedeDe(sedeId) ?? sedePrincipalDe(project?.metadata);
     if (shiftId && sede != null) {
-        const propio = horariosPorSedeDe(project).find((h) => h.sedeId === sede && h.shiftId === shiftId);
-        if (propio)
-            return { startTime: propio.startTime, endTime: propio.endTime, origen: "proyecto" };
+        const propias = horariosPorSedeDe(project).filter((h) => h.sedeId === sede && h.shiftId === shiftId);
+        if (propias.length)
+            return resolverSemana(semanaDeFilas(propias, diasDelTurno(shift)), "proyecto", dia);
     }
-    return horarioDelCatalogo(shift, sede);
+    return horarioDelCatalogo(shift, sede, dia);
 }
-/** El turno con su horario resuelto en lugar del de catálogo (y `horarioOrigen`), para pasarlo a quien ya dibuja `startTime`/`endTime`. */
-export function conHorarioDelProyecto(shift, project, sedeId) {
-    const h = horarioDelTurno(project, sedeId, shift);
-    return { ...shift, startTime: h.startTime, endTime: h.endTime, horarioOrigen: h.origen };
+/** Día de la semana (0 = domingo) de una fecha «AAAA-MM-DD» o Date, en UTC; null si no se entiende. */
+export function diaDeLaSemana(fecha) {
+    const s = fecha instanceof Date ? fecha.toISOString().slice(0, 10) : String(fecha || "").slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(s))
+        return null;
+    const d = new Date(`${s}T12:00:00Z`).getUTCDay();
+    return Number.isInteger(d) ? d : null;
 }
-/** «08:00–16:00», con « · de este proyecto» o « · de la sede» según de dónde sale. Vacío si no hay horario. */
+/**
+ * El turno con su horario resuelto en lugar del de catálogo (y `horarioOrigen`, `horarioGrupos`), para pasarlo a
+ * quien ya dibuja `startTime`/`endTime`. `days` pasa a ser los días en que se trabaja en esa sede.
+ */
+export function conHorarioDelProyecto(shift, project, sedeId, dia) {
+    const h = horarioDelTurno(project, sedeId, shift, dia);
+    const days = h.origen !== "catalogo" && h.grupos.length ? h.dias : shift.days;
+    return { ...shift, startTime: h.startTime, endTime: h.endTime, horarioOrigen: h.origen, horarioGrupos: h.grupos, days };
+}
+/**
+ * «08:00–16:00», con « · de este proyecto» o « · de la sede» según de dónde sale. Con horarios distintos según
+ * el día: «lun–vie 08:00–12:40 · sáb 09:00–15:00 · de este proyecto». Vacío si no hay horario.
+ */
 export function textoHorarioTurno(h, separador = "–") {
     if (!h?.startTime || !h?.endTime)
         return "";
-    const base = `${h.startTime}${separador}${h.endTime}`;
+    const grupos = h.grupos ?? h.horarioGrupos;
+    const base = grupos && grupos.length > 1
+        ? grupos.map((g) => `${textoDeDiasCortos(g.dias)} ${g.startTime}${separador}${g.endTime}`).join(" · ")
+        : `${h.startTime}${separador}${h.endTime}`;
     const origen = h.origen ?? h.horarioOrigen;
     return origen === "proyecto" ? `${base} · de este proyecto` : origen === "sede" ? `${base} · de la sede` : base;
+}
+/** ¿Dos semanas resueltas son iguales día por día? */
+export function mismaSemana(a, b) {
+    const firma = (h) => TODOS.map((d) => {
+        const g = h.grupos.find((x) => x.dias.includes(d));
+        return g ? `${g.startTime}-${g.endTime}` : "";
+    }).join("|");
+    return firma(a) === firma(b);
 }
 const aMinutos = (hhmm) => {
     const [h, m] = hhmm.split(":").map(Number);
@@ -110,12 +193,48 @@ export function textoDuracion(startTime, endTime) {
  * Un override igual al catálogo SE GUARDA igual: quien lo escribió fijó ese horario para el proyecto, y
  * si mañana alguien cambia el turno en el ABM, este proyecto no se tiene que mover. Para volver a seguir
  * al catálogo está «volver al horario del catálogo» (`horario` null).
+ * Si (sede, turno) tenía UNA sola fila con días, se le cambia la hora y se le dejan los días.
  */
 export function fijarHorarioEnSede(lista, sedeId, shiftId, horario) {
+    const todas = horariosPorSedeDe({ metadata: { horariosPorSede: lista } });
+    const propias = todas.filter((h) => h.sedeId === sedeId && h.shiftId === shiftId);
+    const dias = propias.length === 1 ? propias[0].dias : undefined;
+    return fijarGruposEnSede(todas, sedeId, shiftId, horario ? [{ ...horario, ...(dias ? { dias } : {}) }] : null);
+}
+/**
+ * Reemplaza TODAS las filas de (sede, turno) por `grupos` (cada uno con sus días; sin días = los del turno),
+ * o las borra con `null` (vuelve a seguir al catálogo). Devuelve una lista nueva.
+ */
+export function fijarGruposEnSede(lista, sedeId, shiftId, grupos) {
     const resto = horariosPorSedeDe({ metadata: { horariosPorSede: lista } }).filter((h) => !(h.sedeId === sedeId && h.shiftId === shiftId));
-    if (!horario || !esHoraHHMM(horario.startTime) || !esHoraHHMM(horario.endTime))
-        return resto;
-    return [...resto, { sedeId, shiftId, startTime: horario.startTime, endTime: horario.endTime }];
+    const nuevas = (grupos || [])
+        .filter((g) => esHoraHHMM(g.startTime) && esHoraHHMM(g.endTime))
+        .map((g) => {
+        const dias = diasDeFila(g.dias);
+        return { sedeId, shiftId, startTime: g.startTime, endTime: g.endTime, ...(dias ? { dias } : {}) };
+    });
+    return [...resto, ...nuevas];
+}
+/**
+ * ¿Las filas de un mismo (sede, turno) se pisan? Dos filas que nombran el mismo día, o dos filas sin días.
+ * Devuelve el texto del error para un 400, o null.
+ */
+export function errorDeFilasSuperpuestas(filas) {
+    const porClave = new Map();
+    for (const f of filas)
+        porClave.set(f.clave, [...(porClave.get(f.clave) || []), f]);
+    for (const grupo of porClave.values()) {
+        if (grupo.filter((f) => !diasDeFila(f.dias)).length > 1)
+            return "Hay dos horarios para el mismo turno y sede sin días que los separen.";
+        const vistos = new Set();
+        for (const f of grupo)
+            for (const d of diasDeFila(f.dias) || []) {
+                if (vistos.has(d))
+                    return "Hay dos horarios para el mismo turno y sede en el mismo día.";
+                vistos.add(d);
+            }
+    }
+    return null;
 }
 /**
  * ¿QUÉ PROYECTOS TOCA UN CAMBIO EN EL ABM DE TURNOS? (04/12/2026) Para avisar antes de guardar, sin frenar.

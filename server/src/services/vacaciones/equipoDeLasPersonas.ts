@@ -144,7 +144,7 @@ export async function equipoDeLasPersonas(tid: Types.ObjectId, userIds: string[]
   const idsSedes = [...new Set(filas.flatMap((f) => f.asignaciones.map((a) => sedeANombrar(f.p, a)).filter((x): x is number => typeof x === "number")))];
   const [areas, turnos, sedes] = await Promise.all([
     Area.find({ _id: { $in: valido(filas.flatMap((f) => f.asignaciones.map((a) => idDe(a.areaId)))) } }).select("name").lean(),
-    Shift.find({ _id: { $in: valido(filas.flatMap((f) => f.asignaciones.flatMap((a) => (a.shiftIds || []).map(idDe)))) } }).select("name startTime endTime horariosPorSede").lean(),
+    Shift.find({ _id: { $in: valido(filas.flatMap((f) => f.asignaciones.flatMap((a) => (a.shiftIds || []).map(idDe)))) } }).select("name startTime endTime days horariosPorSede").lean(),
     idsSedes.length ? Info.find({ type: "sede", "data.id": { $in: idsSedes } }).select("name data.id data.nombre").lean() : [],
   ]);
   const nombreArea = new Map((areas as any[]).map((a) => [String(a._id), String(a.name || "")]));

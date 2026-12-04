@@ -16,7 +16,7 @@ import { User } from "../models/User.js";
 import { Area } from "../models/Area.js";
 import { Shift } from "../models/Shift.js";
 import { sedeDeLaFila, sedePrincipalDe } from "../compartido/areaTurno.js";
-import { conHorarioDelProyecto } from "../compartido/horarioTurno.js";
+import { conHorarioDelProyecto, diaDeLaSemana } from "../compartido/horarioTurno.js";
 import { Holiday } from "../models/Holiday.js";
 import { armarConsolidado } from "../services/consolidadoNovedades.js";
 import { xlsxDesdeHojas, type HojaXlsx } from "../utils/xlsxDesdeHojas.js";
@@ -565,7 +565,7 @@ router.get("/asistencias-del-periodo", async (req: AuthenticatedRequest & Tenant
     const [proyectos, areas, turnos, coordinadores] = await Promise.all([
       Project.find({ _id: { $in: ids }, tenantId: req.tenantObjectId }).select("name coordinatorAssignments areasConfig metadata.sedeIds metadata.sedeId metadata.horariosPorSede").lean(),
       Area.find({ tenantId: req.tenantObjectId }).select("name").lean(),
-      Shift.find({ tenantId: req.tenantObjectId }).select("name startTime endTime horariosPorSede").lean(),
+      Shift.find({ tenantId: req.tenantObjectId }).select("name startTime endTime days horariosPorSede").lean(),
       User.find({ _id: { $in: idsCoordinadores }, tenantId: req.tenantObjectId }).select("firstName lastName email").lean(),
     ]);
     const nombreDeCoordinador = new Map((coordinadores as any[]).map((u: any) => [String(u._id), `${u.firstName || ""} ${u.lastName || ""}`.trim() || u.email || ""]));
@@ -626,7 +626,7 @@ router.get("/asistencias-del-periodo", async (req: AuthenticatedRequest & Tenant
       );
     };
     /** El turno del parte (o de la fila) con el horario de su proyecto y sede. */
-    const resuelto = (parte: any, t: any) => (t ? conHorarioDelProyecto(t, proyectoPorId.get(String(parte.projectId || "")), parte.sedeId) : t);
+    const resuelto = (parte: any, t: any) => (t ? conHorarioDelProyecto(t, proyectoPorId.get(String(parte.projectId || "")), parte.sedeId, diaDeLaSemana(parte.date)) : t);
 
     res.json(
       partes.map((p) => {

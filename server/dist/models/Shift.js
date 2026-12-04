@@ -10,7 +10,7 @@ const shiftSchema = new Schema({
     isSystem: { type: Boolean, default: false },
     sedeIds: { type: [Number], default: [] },
     horariosPorSede: {
-        type: [new Schema({ sedeId: { type: Number, required: true }, startTime: { type: String, required: true }, endTime: { type: String, required: true } }, { _id: false })],
+        type: [new Schema({ sedeId: { type: Number, required: true }, startTime: { type: String, required: true }, endTime: { type: String, required: true }, dias: { type: [Number], default: undefined } }, { _id: false })],
         default: [],
     },
 }, { timestamps: true });

@@ -76,7 +76,7 @@ export function cubreLaSede(p, sedeId, sede, turnos) {
         const deLaFila = (f.shiftIds || [])
             .map((id) => turnos.get(idDe(id)))
             .filter(Boolean)
-            .map((t) => ({ ...horarioDelTurno(p, sedeId, t), days: t.days }));
+            .flatMap((t) => horarioDelTurno(p, sedeId, t).grupos.map((g) => ({ startTime: g.startTime, endTime: g.endTime, days: g.dias })));
         const huecos = huecosDeCobertura(sede.horario, sede.dias, deLaFila);
         if (huecos === null)
             return null;

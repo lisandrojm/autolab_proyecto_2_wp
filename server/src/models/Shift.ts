@@ -20,7 +20,7 @@ export interface IShift extends Document {
    * que cada proyecto lo tenga que fijar. Entre el override del proyecto y el horario por defecto
    * (`startTime`/`endTime`); el orden está en `compartido/horarioTurno.ts` (`horarioDelTurno`).
    */
-  horariosPorSede: { sedeId: number; startTime: string; endTime: string }[];
+  horariosPorSede: { sedeId: number; startTime: string; endTime: string; dias?: number[] }[];
   createdAt: Date;
 
   updatedAt: Date;
@@ -38,7 +38,7 @@ const shiftSchema = new Schema<IShift>(
     isSystem: { type: Boolean, default: false },
     sedeIds: { type: [Number], default: [] },
     horariosPorSede: {
-      type: [new Schema({ sedeId: { type: Number, required: true }, startTime: { type: String, required: true }, endTime: { type: String, required: true } }, { _id: false })],
+      type: [new Schema({ sedeId: { type: Number, required: true }, startTime: { type: String, required: true }, endTime: { type: String, required: true }, dias: { type: [Number], default: undefined } }, { _id: false })],
       default: [],
     },
   },

@@ -42,7 +42,7 @@ import { buscarArchivos, getTenantDropboxConfig } from "../services/dropboxServi
 const cicloDe = (k) => (k ? { clave: k.clave, estado: k.estado, intentos: k.intentos, proximoIntentoEl: k.proximoIntentoEl, motivoRevision: k.motivoRevision, redescarga: k.redescarga } : null);
 import { claveAreaTurnoDelMiembro } from "../utils/areaTurno.js";
 import { partirClaveAreaTurno, sedeDe, sedePrincipalDe, pendientesDeSede, idDe as idDeArea } from "../compartido/areaTurno.js";
-import { HORA_HHMM } from "../compartido/horarioTurno.js";
+import { HORA_HHMM, diasDeFila, errorDeFilasSuperpuestas } from "../compartido/horarioTurno.js";
 import { ponerSedeEnArea } from "../services/sedeDeArea.js";
 import { llevarAreasAlContratoQueRige } from "../services/areasDelContratoQueRige.js";
 import { asignarAreasDeMiembro } from "../services/areasDeMiembro.js";
@@ -262,7 +262,7 @@ const sedesDelProyecto = (meta) => {
 /** Lo que pide el formulario: la lista (sin repetidos) y la principal. `undefined` = no tocar. */
 /**
  * `metadata.horariosPorSede` validado (04/12/2026): cada sede tiene que ser del proyecto y cada turno del
- * tenant. Un (sede, turno) repetido queda con la última fila. Devuelve el error para un 400, o la lista.
+ * tenant; las filas de un mismo (sede, turno) no pueden pisarse de día. Devuelve el error para un 400, o la lista.
  */
 async function horariosPorSedeValidados(tenantId, pedidos, sedes) {
     if (!pedidos || pedidos.length === 0)
@@ -275,10 +275,15 @@ async function horariosPorSedeValidados(tenantId, pedidos, sedes) {
     const faltante = ids.find((id) => !existentes.has(id));
     if (faltante)
         return { error: "El horario de un turno es de un turno que no existe en este tenant." };
-    const porClave = new Map();
-    for (const h of pedidos)
-        porClave.set(`${h.sedeId}::${h.shiftId}`, { sedeId: Number(h.sedeId), shiftId: new Types.ObjectId(String(h.shiftId)), startTime: h.startTime, endTime: h.endTime });
-    return { lista: [...porClave.values()] };
+    // Varias filas por (sede, turno) con días distintos (divisor de turnos); no pueden nombrar el mismo día.
+    const superpuestas = errorDeFilasSuperpuestas(pedidos.map((h) => ({ clave: `${h.sedeId}::${h.shiftId}`, dias: h.dias ?? undefined })));
+    if (superpuestas)
+        return { error: superpuestas };
+    const lista = pedidos.map((h) => {
+        const dias = diasDeFila(h.dias);
+        return { sedeId: Number(h.sedeId), shiftId: new Types.ObjectId(String(h.shiftId)), startTime: h.startTime, endTime: h.endTime, ...(dias ? { dias } : {}) };
+    });
+    return { lista };
 }
 const sedesPedidas = (meta) => {
     if (Array.isArray(meta?.sedeIds)) {
@@ -376,6 +381,7 @@ const createProjectSchema = z.object({
             shiftId: z.string().refine((v) => Types.ObjectId.isValid(v), "Turno inválido."),
             startTime: z.string().regex(HORA_HHMM, "Hora de inicio inválida (HH:mm)."),
             endTime: z.string().regex(HORA_HHMM, "Hora de fin inválida (HH:mm)."),
+            dias: z.array(z.number().int().min(0).max(6)).optional().nullable(),
         }))
             .optional()
             .nullable(),

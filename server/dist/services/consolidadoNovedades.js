@@ -29,7 +29,7 @@ import { CONVENIO_EXCLUIDO } from "../compartido/arca/afipCompleteness.js";
 import { fechaISO } from "../utils/contratoVigencia.js";
 import { consolidarNovedades } from "../utils/consolidadoNovedades.js";
 import { sedeDeLaFila, sedePrincipalDe } from "../compartido/areaTurno.js";
-import { conHorarioDelProyecto } from "../compartido/horarioTurno.js";
+import { conHorarioDelProyecto, diaDeLaSemana } from "../compartido/horarioTurno.js";
 const oid = (v) => (v && Types.ObjectId.isValid(String(v)) ? new Types.ObjectId(String(v)) : null);
 const str = (v) => (v === null || v === undefined ? "" : String(v)).trim();
 const num = (v) => { const n = Number(v); return v === null || v === undefined || v === "" || !Number.isFinite(n) ? null : n; };
@@ -58,7 +58,7 @@ export async function entradaDelConsolidado(tenantId, o) {
         Request.find({ tenantId, projectId: { $in: idsProyecto }, date: { $gte: o.desde, $lte: o.hasta } }).select("reportNumber date projectId areaId shiftId sedeId userId comments attendance").lean(),
         UserProject.find({ projectId: { $in: idsProyecto } }).select("userId projectId contracts").lean(),
         Area.find({ tenantId }).select("name").lean(),
-        Shift.find({ tenantId }).select("name startTime endTime horariosPorSede").lean(),
+        Shift.find({ tenantId }).select("name startTime endTime days horariosPorSede").lean(),
         Company.find({}).select("razonSocial obraSocialDefaultId obraSocialId").lean(),
         CategoriaSat.find({}).select("name data.id data.numeroCategoria data.convenio").lean(),
         Info.find({ type: "contrato" }).select("name data.id").lean(),
@@ -97,7 +97,7 @@ export async function entradaDelConsolidado(tenantId, o) {
       si ahí no hay uno solo que coincida, en el catálogo como antes.
     */
     const proyectoRawPorId = new Map(proyectosRaw.map((p) => [String(p._id), p]));
-    const resuelto = (parte, t) => (t ? conHorarioDelProyecto(t, proyectoRawPorId.get(String(parte.projectId || "")), parte.sedeId) : t);
+    const resuelto = (parte, t) => (t ? conHorarioDelProyecto(t, proyectoRawPorId.get(String(parte.projectId || "")), parte.sedeId, diaDeLaSemana(parte.date)) : t);
     const turnosDelProyecto = new Map();
     for (const pr of proyectosRaw) {
         const lista = [];
