@@ -133,6 +133,8 @@ export async function computeCompliance(tenantId: Types.ObjectId, params: Compli
     areaIds: Set<string>;
     shiftIds: Set<string>;
     shiftDaysUnion: Set<number>;
+    /** Días de cada turno en este proyecto (unión de sus sedes), para `turnosInfo`. */
+    diasPorTurno: Map<string, Set<number>>;
     expected: string[];
   }
   const groups = new Map<string, Group>();
@@ -172,6 +174,7 @@ export async function computeCompliance(tenantId: Types.ObjectId, params: Compli
           areaIds: new Set(),
           shiftIds: new Set(),
           shiftDaysUnion: new Set(),
+          diasPorTurno: new Map(),
           expected: [],
         };
         groups.set(key, g);
@@ -184,6 +187,9 @@ export async function computeCompliance(tenantId: Types.ObjectId, params: Compli
       const resuelto = shift ? horarioDelTurno(p, a.sedeId ?? null, shift) : null;
       const dias = resuelto?.grupos.length ? resuelto.dias : Array.isArray(shift?.days) ? shift.days : [];
       dias.forEach((d: number) => g!.shiftDaysUnion.add(d));
+      const delTurno = g.diasPorTurno.get(shiftId) || new Set<number>();
+      dias.forEach((d: number) => delTurno.add(d));
+      g.diasPorTurno.set(shiftId, delTurno);
     }
   }
 
@@ -272,7 +278,8 @@ export async function computeCompliance(tenantId: Types.ObjectId, params: Compli
       turnos: [...g.shiftIds].map((id) => shiftById.get(id)?.name || "(sin turno)"),
       turnosInfo: [...g.shiftIds].map((id) => ({
         name: shiftById.get(id)?.name || "(sin turno)",
-        days: Array.isArray(shiftById.get(id)?.days) ? shiftById.get(id).days : [],
+        // Los días del turno EN ESTE PROYECTO (por sede, divisor de turnos), no los del catálogo.
+        days: [...(g.diasPorTurno.get(id) || [])].sort((a, b) => a - b),
       })),
       expectedDates: g.expected,
       submittedDates,
