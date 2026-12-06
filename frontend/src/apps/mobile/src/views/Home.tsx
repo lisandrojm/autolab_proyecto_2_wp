@@ -5,7 +5,7 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
   hace que la tarjeta y la pantalla se lean como la misma cosa; con íconos elegidos aparte, entrar a
   «Contratación» llevaba a una pantalla que arriba mostraba otro dibujo.
 */
-import { faArrowRight, faBell, faCalendar, faCircleCheck, faHourglassHalf, faLink, faShoppingCart, faSignOutAlt, faUmbrellaBeach, faUsers } from "@fortawesome/free-solid-svg-icons";
+import { faArrowRight, faBell, faCalendar, faCircleCheck, faHourglassHalf, faLink, faShoppingCart, faSignOutAlt, faSitemap, faUmbrellaBeach, faUsers } from "@fortawesome/free-solid-svg-icons";
 import { ViewType } from "../types";
 import { useAuthStore } from "../../../../stores/authStore";
 import { salirDeLaApp } from "../utils/salirDeLaApp";
@@ -18,7 +18,7 @@ import { NOVEDADES_CONTRATACION, NOVEDAD_REGISTRO, ProfileData } from "../../../
 import { contratosPorVencerAPI } from "../../../../api/contratosPorVencer";
 import { pruebasPorVencerAPI } from "../../../../api/pruebasPorVencer";
 // Una tarjeta = un permiso. El porqué y la contraparte del server están en ese módulo.
-import { MOBILE_ACTIVITY_COMPLIANCE, MOBILE_ACTIVITY_LOGS, MOBILE_APPROVALS, MOBILE_ORDERS, MOBILE_REGISTRO, MOBILE_USERS, MOBILE_VACATIONS, MOBILE_VENCIMIENTOS } from "../../../../utils/permisosMobile";
+import { MOBILE_ACTIVITY_COMPLIANCE, MOBILE_ACTIVITY_LOGS, MOBILE_APPROVALS, MOBILE_ORDERS, MOBILE_REGISTRO, MOBILE_TEAMS, MOBILE_USERS, MOBILE_VACATIONS, MOBILE_VENCIMIENTOS } from "../../../../utils/permisosMobile";
 import { vacationsAPI } from "../../../../api/vacations";
 import { campaniasVacacionesAPI, type MiInvitacion } from "../../../../api/campaniasVacaciones";
 import { OTORGADOS } from "@compartido/vacaciones/campania";
@@ -36,10 +36,10 @@ const MOSTRAR_NOTIFICACION_DESTACADA = false;
  * tarjeta no reordena las demás.
  */
 // Registro va pegado a Contratación: son las dos formas de sumar gente.
-// «Mis equipos» no está: vive en la barra de abajo (ver `components/BottomNav`), no en una tarjeta.
+// «Equipos» va después de Registro (06/12/2026): con Contratos y Registro, lo de su gente. También sigue en la barra de abajo.
 // «Aprobaciones» va después de Vacaciones: lo propio y, al lado, lo de su gente (15/11/2026).
 // «Elegí tus vacaciones» (campaña de goce, 15/11/2026) va justo antes de Vacaciones: es lo mismo, con fecha límite.
-const ORDEN_DE_TARJETAS: ViewType[] = ["contratos", "registro", "activity_logs", "orders", "campania", "vacations", "approvals"];
+const ORDEN_DE_TARJETAS: ViewType[] = ["contratos", "registro", "my_teams", "activity_logs", "orders", "campania", "vacations", "approvals"];
 
 interface HomeProps {
   onNavigate: (view: ViewType) => void;
@@ -236,11 +236,9 @@ export default function Home({ onNavigate }: HomeProps) {
   };
 
   /*
-    «EQUIPOS» YA NO ES UNA TARJETA: está en la barra de abajo, al lado de Proyectos.
-
-    Es a lo que se entra y se vuelve varias veces por día —quién está en qué turno— y desde una
-    tarjeta del inicio eso eran dos toques cada vez. La barra la dibuja quien tenga el permiso
-    `MOBILE_TEAMS`, que es de las plantillas Supervisor y Coordinador.
+    «EQUIPOS» TAMBIÉN COMO TARJETA (06/12/2026, pedido del usuario: «aparte de tenerlo en el footer, tener un botón»).
+    Sigue en la barra de abajo —es a lo que se vuelve varias veces por día—; la tarjeta es para encontrarlo desde el
+    inicio. La ven los mismos que la barra: el permiso `MOBILE_TEAMS` (plantillas Supervisor y Coordinador).
   */
 
   const quickActions: any[] = [];
@@ -295,6 +293,10 @@ export default function Home({ onNavigate }: HomeProps) {
   // «Contratos» es de todos los que usan la app (29/11/2026): adentro, «Solicitud de contratación» pide el permiso.
   quickActions.push(userCreateAction);
 
+  if (puede(MOBILE_TEAMS)) {
+    quickActions.push({ icon: faSitemap, title: "Equipos", view: "my_teams" as ViewType, disabled: false });
+  }
+
   // Registro: el link para que la gente de su área y turno se registre sola, y quiénes lo hicieron.
   if (puede(MOBILE_REGISTRO)) {
     quickActions.push({ icon: faLink, title: "Registro", view: "registro" as ViewType, disabled: false, nuevos: nuevosRegistros });
@@ -342,6 +344,7 @@ export default function Home({ onNavigate }: HomeProps) {
     registro: MOBILE_REGISTRO,
     approvals: MOBILE_APPROVALS,
     campania: MOBILE_VACATIONS,
+    my_teams: MOBILE_TEAMS,
   };
   const posicion = (vista: ViewType) => {
     const i = ORDEN_DE_TARJETAS.indexOf(vista);
