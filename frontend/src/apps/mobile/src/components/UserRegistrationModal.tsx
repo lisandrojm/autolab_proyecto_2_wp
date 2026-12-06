@@ -2062,6 +2062,25 @@ export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ is
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sugerenciaDelAlta]);
   const sugerenciaParaMostrar = sugerenciaDelAlta && sugerenciaDelAlta.resultado !== "sin_datos" ? sugerenciaDelAlta : sugerenciaAplicada && sugerenciaAplicada.tipoId === formData.contratoId ? sugerenciaAplicada : sugerenciaDelAlta;
+  /*
+    LAS FECHAS SUGERIDAS, PUESTAS POR DEFECTO (06/12/2026, pedido del usuario: «sugiere, pero debería poner las fechas
+    sugeridas por defecto y decirle al usuario que en todo caso las cambie»). En un alta con las fechas vacías, si la
+    escalera sugiere un plazo fijo (calculado desde hoy), el «desde» va a hoy y el «hasta» lo completa la precarga de
+    siempre con el fin sugerido. Una sola vez por persona: si después se borran o se cambian, no se vuelven a poner.
+  */
+  const fechasPuestas = useRef<string | null>(null);
+  useEffect(() => {
+    if (!isOpen) fechasPuestas.current = null;
+  }, [isOpen]);
+  useEffect(() => {
+    const s = sugerenciaDelAlta;
+    if (!s || s.resultado !== "plazo_fijo" || !s.fin || editingUser || sugerenciaDeLaRenovacion || porDiasSueltos) return;
+    if (formData.startDate || formData.dueDate || fechasPuestas.current === personaDelAlta) return;
+    fechasPuestas.current = personaDelAlta;
+    setFormData((prev) => (prev.startDate ? prev : { ...prev, startDate: hoyISO() }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sugerenciaDelAlta]);
+  const fechasDeLaEscalera = !!fechasPuestas.current && fechasPuestas.current === personaDelAlta && formData.startDate === hoyISO() && precargaDelAlta.estado === "precargada";
 
   const hayFechasParaContrato = !!(diasMarcados?.length || formData.startDate);
   const altaEnFechas = useAltaEnFechas({
@@ -2870,6 +2889,7 @@ export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ is
               )}
               <SugerenciaEscalera s={sugerenciaParaMostrar} precarga={/^\d{4}-\d{2}-\d{2}$/.test(formData.startDate || "") ? precargaDelAlta : undefined} />
               {!/^\d{4}-\d{2}-\d{2}$/.test(formData.startDate || "") && <p className="text-[10px] text-slate-400">Calculada desde hoy: con la fecha de inicio se vuelve a calcular.</p>}
+              {fechasDeLaEscalera && <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">Fechas puestas según la sugerencia (desde hoy). Si hace falta, cambialas abajo: la sugerencia se recalcula con el nuevo inicio.</p>}
             </div>
           )}
         </div>
