@@ -16,6 +16,9 @@ import { isoDe } from "../services/arca/relacionesArcaStore.js";
 import { aplicarBajasArca, planDeBajasArca } from "../services/arca/bajasArcaContratos.js";
 import { auditoriaArca, guardarTotalesAuditoria, recalcularAuditoriaArca, totalesGuardados } from "../services/arca/auditoriaArca.js";
 import { tipoDeModalidadArca } from "../compartido/arca/modalidadArca.js";
+import { User } from "../models/User.js";
+import { contratosQueRigenDeLasPersonas } from "../utils/contratosQueRigen.js";
+import { esContratoVigente } from "../utils/contratoVigencia.js";
 /**
  * RELACIONES LABORALES DE ARCA Y ANTIGÜEDAD: lo que se lee en la pestaña «Antigüedad ARCA» de
  * Documentos y lo que la hace sincronizar. Nada de acá escribe en ARCA; la sincronización sólo lee.
@@ -84,6 +87,35 @@ router.get("/antiguedad", requireTenant, authenticateToken, permiso, async (req,
             for (const d of docs)
                 ultimas.set(String(d._id), { modalidad: String(d.modalidad || ""), liquidacion: String(d.liquidacion || ""), abierta: d.abierta === 1, empleadoraCuit: String(d.empleadoraCuit || ""), inicio: d.inicio ? isoDe(d.inicio) : null });
         }
+        /*
+          EL ÚLTIMO CONTRATO EN WEPRODU (06/12/2026, pedido del usuario): si tiene contrato vigente y su desde/hasta, como la
+          columna «Último contrato» de Contratos. Es el contrato que rige de la persona en CUALQUIER proyecto, elegido en
+          Mongo con la regla de `getContratoActivo` (`contratosQueRigenDeLasPersonas`): una fila chica por persona. La
+          persona se encuentra por su CUIL (`metadata.cuit`, con o sin guiones); con dos usuarios para el mismo CUIL gana
+          el que tiene uno vigente, y si no, el de alta más nueva.
+        */
+        const hoy = hoyArgentina();
+        const ultimoContrato = new Map();
+        if (filas.length) {
+            const cuilsDeLaPagina = new Set(filas.map((f) => f.cuil));
+            const usuarios = await User.find({ tenantId: req.tenantObjectId, "metadata.cuit": { $exists: true, $ne: "" } }).select("metadata.cuit").lean();
+            const usuariosPorCuil = new Map();
+            for (const u of usuarios) {
+                const c = soloDigitos(u.metadata?.cuit);
+                if (cuilsDeLaPagina.has(c))
+                    usuariosPorCuil.set(c, [...(usuariosPorCuil.get(c) || []), String(u._id)]);
+            }
+            const rigen = await contratosQueRigenDeLasPersonas([...usuariosPorCuil.values()].flat(), hoy, ["nombre_contrato"]);
+            for (const [cuil, ids] of usuariosPorCuil) {
+                const candidatos = ids
+                    .map((id) => rigen.get(id))
+                    .filter(Boolean)
+                    .map((c) => ({ vigente: esContratoVigente(c, hoy), alta: String(c.fecha_alta_contrato || ""), baja: String(c.fecha_baja_contrato || ""), tipo: String(c.nombre_contrato || "") }));
+                candidatos.sort((a, b) => Number(b.vigente) - Number(a.vigente) || b.alta.localeCompare(a.alta));
+                if (candidatos[0])
+                    ultimoContrato.set(cuil, candidatos[0]);
+            }
+        }
         res.json({
             total,
             empresas,
@@ -104,6 +136,7 @@ router.get("/antiguedad", requireTenant, authenticateToken, permiso, async (req,
                     const u = ultimas.get(f.cuil);
                     return u ? { ...u, tipo: tipoDeModalidadArca(u.modalidad) } : null;
                 })(),
+                ultimoContrato: ultimoContrato.get(f.cuil) ?? null,
             })),
         });
     }
