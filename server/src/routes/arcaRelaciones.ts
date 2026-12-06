@@ -21,6 +21,8 @@ import { tipoDeModalidadArca } from "../compartido/arca/modalidadArca.js";
 import { contratosQueRigenDeLasPersonas } from "../utils/contratosQueRigen.js";
 import UserProject from "../models/UserProject.js";
 import { DecisionContinuidad } from "../models/DecisionContinuidad.js";
+import { Project } from "../models/Project.js";
+import { etiquetaCentroCostoDe, resolverCentroCostoDeProyectos } from "../services/centroCostoDeProyectos.js";
 import { sugerenciasEscalera, type PedidoDeSugerencia } from "../services/escaleraContratacion.js";
 import { esContratoVigente } from "../utils/contratoVigencia.js";
 
@@ -236,6 +238,11 @@ router.get("/antiguedad", requireTenant, authenticateToken, permiso, async (req:
       pedidos.push({ clave: f.cuil, userId: c.userId, empresaId: c.empresaId, contrato: { contrato_id: c.contrato_id, nombre_contrato: c.tipo, tipo_contrato_id: c.tipo_contrato_id }, inicio: siguiente > hoy ? siguiente : hoy, projectId: c.projectId, anterior: { alta: c.alta, baja: c.baja, estadoContrato: c.estadoContrato } });
     }
     const sugerencias = pedidos.length ? await sugerenciasEscalera(req.tenantObjectId!, pedidos, hoy) : new Map();
+    // EL PROYECTO DEL ÚLTIMO CONTRATO (06/12/2026, pedido del usuario), con su centro de costo como en Contratos.
+    const idsProyecto = [...new Set([...deLaPagina.contrato.values()].map((c) => c.projectId).filter((id): id is string => !!id && Types.ObjectId.isValid(id)))];
+    const proyectosPagina: any[] = idsProyecto.length ? await Project.find({ _id: { $in: idsProyecto }, tenantId: req.tenantObjectId }).select("name metadata.centroCostoId metadata.centroCostoEmpresaTangoId").lean() : [];
+    await resolverCentroCostoDeProyectos(proyectosPagina);
+    const proyectoPorId = new Map(proyectosPagina.map((p) => [String(p._id), { nombre: String(p.name || ""), centroCosto: etiquetaCentroCostoDe(p) }]));
     const sugerenciaDe = (cuil: string) => {
       const s = sugerencias.get(cuil);
       if (!s || s.resultado === "sin_datos") return null;
@@ -275,7 +282,7 @@ router.get("/antiguedad", requireTenant, authenticateToken, permiso, async (req:
         })(),
         ultimoContrato: (() => {
           const c = deLaPagina.contrato.get(f.cuil);
-          return c ? { vigente: c.vigente, alta: c.alta, baja: c.baja, tipo: c.tipo } : null;
+          return c ? { vigente: c.vigente, alta: c.alta, baja: c.baja, tipo: c.tipo, proyecto: (c.projectId && proyectoPorId.get(c.projectId)) || null } : null;
         })(),
         proximoSugerido: sugerenciaDe(f.cuil),
         continuidad: (() => {
