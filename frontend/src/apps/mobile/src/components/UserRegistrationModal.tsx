@@ -148,8 +148,10 @@ interface UserRegistrationModalProps {
   /**
    * UN ALTA CON LA PERSONA Y EL PROYECTO YA ELEGIDOS (06/12/2026): «Nuevo contrato» desde Equipos › Agregar personal.
    * Se eligen como si se hubieran tocado en la ventana (`elegirPersona`), así arrastran rol y categoría; todo se puede cambiar.
+   * Desde el «+» de un turno (06/12/2026) viene también el área y turno (y la sede de la fila, null = la principal):
+   * queda elegido. Si el rol de la persona no va en esa área, la Solicitud lo limpia sola, como al cambiar de rol.
    */
-  inicial?: { personaId: string; projectId: string } | null;
+  inicial?: { personaId: string; projectId: string; areaId?: string; shiftId?: string; sedeId?: number | null } | null;
 }
 
 const pesosAR = (n: number) => n.toLocaleString("es-AR", { style: "currency", currency: "ARS", minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -1573,10 +1575,15 @@ export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ is
   }, [isOpen]);
   useEffect(() => {
     if (!isOpen || !inicial || editingUser || renovacion || !catalogosCargados) return;
-    const clave = `${inicial.personaId}::${inicial.projectId}`;
+    const clave = `${inicial.personaId}::${inicial.projectId}::${inicial.areaId || ""}::${inicial.shiftId || ""}`;
     if (inicialAplicado.current === clave) return;
     inicialAplicado.current = clave;
-    setFormData((prev) => ({ ...prev, projectIds: [inicial.projectId] }));
+    const { areaId, shiftId, sedeId } = inicial;
+    setFormData((prev) => ({
+      ...prev,
+      projectIds: [inicial.projectId],
+      ...(areaId && shiftId ? { areaShiftAssignments: [{ areaId, shiftIds: [shiftId], ...(sedeId ? { sedeId } : {}) }], ...(sedeId ? { sedeId: String(sedeId) } : {}) } : {}),
+    }));
     void traerPersonaPorId(inicial.personaId)
       .then((persona) => persona && elegirPersona(persona))
       .catch((e) => console.error("Error trayendo la persona del alta:", e));

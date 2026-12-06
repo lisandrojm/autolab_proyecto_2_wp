@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { LoadingSpinner } from "../../../../components/ui/LoadingSpinner";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faSitemap, faLayerGroup, faChevronDown, faChevronRight, faUserTie, faUserShield, faSearch, faXmark, faFileContract, faCircleInfo, faLocationDot, faClock, faArrowRightArrowLeft, faUserPlus } from "@fortawesome/free-solid-svg-icons";
+import { faSitemap, faLayerGroup, faChevronDown, faChevronRight, faUserTie, faUserShield, faSearch, faXmark, faFileContract, faCircleInfo, faLocationDot, faClock, faArrowRightArrowLeft, faUserPlus, faPlus } from "@fortawesome/free-solid-svg-icons";
 import { ViewType } from "../types";
 import SectionHeader from "../components/SectionHeader";
 import MenuDeTarjetas, { type OpcionDeMenu } from "../components/MenuDeTarjetas";
@@ -123,8 +123,9 @@ export default function MyTeams({ onNavigate }: MyTeamsProps) {
   /** La persona a la que se le está cambiando el turno, con dónde está hoy (sólo el coordinador del proyecto). */
   const [cambioDe, setCambioDe] = useState<{ persona: AreaShiftMember; area: AreaACargo; turno: TurnoACargo } | null>(null);
   /** «Agregar personal» (06/12/2026): la ventana de búsqueda, y la persona a la que se le pide un contrato nuevo. */
-  const [agregando, setAgregando] = useState(false);
-  const [nuevoContratoDe, setNuevoContratoDe] = useState<{ personaId: string; projectId: string } | null>(null);
+  /** Abierta: `turno` es el del «+» de un turno (queda elegido), o null desde «Agregar personal». */
+  const [agregando, setAgregando] = useState<{ turno: { filaKey: string; shiftId: string } | null } | null>(null);
+  const [nuevoContratoDe, setNuevoContratoDe] = useState<{ personaId: string; projectId: string; areaId?: string; shiftId?: string; sedeId?: number | null } | null>(null);
   /** Sube para volver a pedir la lista de personas sin cambiar de proyecto (después de un cambio de turno). */
   const [recarga, setRecarga] = useState(0);
   /** La ficha del proyecto (cliente, sede, centro de costo, empresas): la misma que el escritorio. */
@@ -542,7 +543,7 @@ export default function MyTeams({ onNavigate }: MyTeamsProps) {
         titulo={enMenu || !opcionActiva ? "Equipos" : opcionActiva.label}
         onBack={() => (enMenu || !conMenu ? onNavigate("home") : setElegida("menu"))}
         info={
-          "Las áreas y turnos que tenés a cargo, con la gente de cada uno: lo mismo que la Jerarquía del proyecto en el escritorio.\n\nSi coordinás el proyecto hay dos botones: los equipos que supervisás directamente y los de tus supervisores, cada área con sus turnos y quién supervisa cada uno. En «Equipos de supervisores a mi cargo», «Agregar personal» suma a alguien: con su contrato (eligiendo área y turno) o pidiéndole un contrato nuevo.\n\nArranca todo cerrado. Cada área muestra sus turnos con cuántas personas suman sobre el total asignado (suman las activas con contrato vigente). Tocá un área para ver sus turnos, y un turno para ver quiénes lo integran.\n\nSi coordinás el proyecto, con las flechas de cada persona la cambiás de turno dentro de su área: pasa a estar a cargo del supervisor del turno nuevo.\n\nSi estás en más de un proyecto, elegí cuál ver."
+          "Las áreas y turnos que tenés a cargo, con la gente de cada uno: lo mismo que la Jerarquía del proyecto en el escritorio.\n\nSi coordinás el proyecto hay dos botones: los equipos que supervisás directamente y los de tus supervisores, cada área con sus turnos y quién supervisa cada uno. En «Equipos de supervisores a mi cargo», «Agregar personal» suma a alguien: con su contrato (eligiendo área y turno) o pidiéndole un contrato nuevo. El «+» de cada turno hace lo mismo con ese turno ya elegido.\n\nArranca todo cerrado. Cada área muestra sus turnos con cuántas personas suman sobre el total asignado (suman las activas con contrato vigente). Tocá un área para ver sus turnos, y un turno para ver quiénes lo integran.\n\nSi coordinás el proyecto, con las flechas de cada persona la cambiás de turno dentro de su área: pasa a estar a cargo del supervisor del turno nuevo.\n\nSi estás en más de un proyecto, elegí cuál ver."
         }
       />
 
@@ -632,7 +633,7 @@ export default function MyTeams({ onNavigate }: MyTeamsProps) {
                     contrato o pidiéndole uno nuevo (ver `AgregarPersonalModal`).
                   */}
                   {equipo.supervisa && elegida === "supervisores" && (
-                    <button type="button" onClick={() => setAgregando(true)} className="flex w-full items-center justify-center gap-2 rounded-xl border border-blue-300 bg-blue-50 px-3 py-2.5 text-sm font-bold text-blue-700 active:bg-blue-100 dark:border-blue-800 dark:bg-blue-900/20 dark:text-blue-300 dark:active:bg-blue-900/40">
+                    <button type="button" onClick={() => setAgregando({ turno: null })} className="flex w-full items-center justify-center gap-2 rounded-xl border border-blue-300 bg-blue-50 px-3 py-2.5 text-sm font-bold text-blue-700 active:bg-blue-100 dark:border-blue-800 dark:bg-blue-900/20 dark:text-blue-300 dark:active:bg-blue-900/40">
                       <FontAwesomeIcon icon={faUserPlus} className="h-4 w-4" />
                       Agregar personal
                     </button>
@@ -723,7 +724,8 @@ export default function MyTeams({ onNavigate }: MyTeamsProps) {
                                   const abierto = buscando || abiertos.has(t.clave);
                                   return (
                                     <div key={t.clave} className="rounded-lg border border-slate-200 dark:border-slate-700">
-                                      <button type="button" onClick={() => alternar(t.clave)} aria-expanded={abierto} className="flex w-full items-start gap-2 px-3 py-2 text-left">
+                                      <div className="flex items-start">
+                                      <button type="button" onClick={() => alternar(t.clave)} aria-expanded={abierto} className="flex min-w-0 flex-1 items-start gap-2 px-3 py-2 text-left">
                                         <FontAwesomeIcon icon={abierto ? faChevronDown : faChevronRight} className="mt-1 h-3 w-3 shrink-0 text-slate-400" />
                                         <div className="min-w-0 flex-1">
                                           <div className="flex flex-wrap items-baseline gap-x-2">
@@ -748,6 +750,22 @@ export default function MyTeams({ onNavigate }: MyTeamsProps) {
                                           </div>
                                         </div>
                                       </button>
+                                      {/*
+                                        «+» DEL TURNO (06/12/2026, pedido del usuario): sumar a alguien directo a este turno, con su
+                                        contrato o uno nuevo; la ventana abre con el área y el turno ya elegidos. Sólo el coordinador.
+                                      */}
+                                      {equipo.supervisa && (
+                                        <button
+                                          type="button"
+                                          onClick={() => setAgregando({ turno: { filaKey: a.filaKey, shiftId: t.shiftId } })}
+                                          aria-label={`Agregar personal a ${t.nombre}`}
+                                          title={`Agregar personal a ${t.nombre}`}
+                                          className="m-2 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-blue-300 bg-blue-50 text-blue-700 active:bg-blue-100 dark:border-blue-800 dark:bg-blue-900/20 dark:text-blue-300 dark:active:bg-blue-900/40"
+                                        >
+                                          <FontAwesomeIcon icon={faPlus} className="h-4 w-4" />
+                                        </button>
+                                      )}
+                                      </div>
 
                                       {abierto && personas !== null && (
                                         <div className="space-y-1.5 border-t border-slate-200 p-3 dark:border-slate-700">
@@ -826,22 +844,23 @@ export default function MyTeams({ onNavigate }: MyTeamsProps) {
 
       {equipo && (
         <AgregarPersonalModal
-          isOpen={agregando}
-          onClose={() => setAgregando(false)}
+          isOpen={!!agregando}
+          onClose={() => setAgregando(null)}
+          turnoFijo={agregando?.turno ?? null}
           proyecto={equipo.proyecto}
           areas={areasParaAgregar}
           enElEquipo={enElEquipo}
           onAgregado={(clave) => {
-            setAgregando(false);
+            setAgregando(null);
             // Se abre el turno donde quedó (y su área), para verla ahí; sin área, «Sin área asignada».
             const area = clave ? areasParaAgregar.find((a) => a.turnos.some((t) => t.clave === clave)) : null;
             const extra = clave ? [clave, ...(area ? [claveDeArea("supervisores", area)] : [])] : ["sin-asignar"];
             setAbiertos(new Set([...abiertos, ...extra]));
             setRecarga((n) => n + 1);
           }}
-          onNuevoContrato={(persona) => {
-            setAgregando(false);
-            setNuevoContratoDe({ personaId: persona._id, projectId: equipo.proyecto._id });
+          onNuevoContrato={(persona, turno) => {
+            setAgregando(null);
+            setNuevoContratoDe({ personaId: persona._id, projectId: equipo.proyecto._id, ...(turno || {}) });
           }}
         />
       )}
