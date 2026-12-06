@@ -40,7 +40,38 @@ async function empresasConCuit() {
     return docs.map((e) => ({ _id: String(e._id), cuit: soloDigitos(e.cuit), razonSocial: String(e.razonSocial || "") })).filter((e) => e.cuit.length === 11);
 }
 /**
- * GET /arca/relaciones/antiguedad?empresaId=&empresaCuit=&cuil=&q=&pagina=&porPagina=&orden=&direccion=
+ * EL CONTRATO QUE RIGE EN WEPRODU, POR CUIL (06/12/2026). Es el de la persona en CUALQUIER proyecto, elegido en Mongo
+ * con la regla de `getContratoActivo` (`contratosQueRigenDeLasPersonas`): una fila chica por persona. La persona se
+ * encuentra por su CUIL (`metadata.cuit`, con o sin guiones), como en el resto de las pantallas de ARCA; con dos
+ * usuarios para el mismo CUIL gana el que tiene uno vigente, y si no, el de alta más nueva.
+ * `cuils` null = todas las personas del tenant (para filtrar por vigencia). `conUsuario`: los CUIL que tienen usuario,
+ * para decir «sin usuario en WeProdu» o «sin contratos» en vez de un guion.
+ */
+async function contratosWeproduPorCuil(tenantObjectId, cuils, hoy) {
+    const usuarios = await User.find({ tenantId: tenantObjectId, "metadata.cuit": { $exists: true, $ne: "" } }).select("metadata.cuit").lean();
+    const usuariosPorCuil = new Map();
+    for (const u of usuarios) {
+        const c = soloDigitos(u.metadata?.cuit);
+        if (c.length === 11 && (!cuils || cuils.has(c)))
+            usuariosPorCuil.set(c, [...(usuariosPorCuil.get(c) || []), String(u._id)]);
+    }
+    const rigen = await contratosQueRigenDeLasPersonas([...usuariosPorCuil.values()].flat(), hoy, ["nombre_contrato"]);
+    const contrato = new Map();
+    for (const [cuil, ids] of usuariosPorCuil) {
+        const candidatos = ids
+            .map((id) => rigen.get(id))
+            .filter(Boolean)
+            .map((c) => ({ vigente: esContratoVigente(c, hoy), alta: String(c.fecha_alta_contrato || ""), baja: String(c.fecha_baja_contrato || ""), tipo: String(c.nombre_contrato || "") }));
+        candidatos.sort((a, b) => Number(b.vigente) - Number(a.vigente) || b.alta.localeCompare(a.alta));
+        if (candidatos[0])
+            contrato.set(cuil, candidatos[0]);
+    }
+    return { contrato, conUsuario: new Set(usuariosPorCuil.keys()) };
+}
+/** `?tipos=a,b` → ["a", "b"]. */
+const lista = (v) => String(v ?? "").split(",").map((x) => x.trim()).filter(Boolean);
+/**
+ * GET /arca/relaciones/antiguedad?empresaId=&empresaCuit=&cuil=&q=&pagina=&porPagina=&orden=&direccion=&relacion=&contrato=&tipos=&liquidaciones=
  * Sin empresa: las filas GLOBALES (todas las empleadoras juntas). Con empresa: las de esa empleadora.
  * `cuil` trae a una persona (todas sus filas: la global y una por empleadora). `q` busca por nombre o CUIL.
  */
@@ -65,6 +96,59 @@ router.get("/antiguedad", requireTenant, authenticateToken, permiso, async (req,
             }
         }
         /*
+          LOS FILTROS DEL BOTÓN «FILTRAR» (06/12/2026, pedido del usuario), en el server porque la lista está paginada:
+            · `relacion` activa | cerrada: si tiene una relación abierta en ARCA (campo guardado).
+            · `tipos` y `liquidaciones`: la modalidad (tipo corto) y la liquidación de su relación MÁS RECIENTE (la misma
+              que muestran las columnas). Se resuelve en Atlas: viajan sólo los CUIL que cumplen.
+            · `contrato` vigente | no_vigente | sin_contrato: su contrato que rige en WeProdu.
+          Cada uno restringe el conjunto de CUIL; la consulta paginada va con ese conjunto.
+        */
+        const hoy = hoyArgentina();
+        const porEmpleadora = filtro.empleadoraCuit ? { empleadoraCuit: filtro.empleadoraCuit } : {};
+        const restr = { permitidos: null, excluidos: null };
+        const restringir = (set) => { restr.permitidos = restr.permitidos ? new Set([...restr.permitidos].filter((c) => set.has(c))) : set; };
+        let todosLosContratos = null;
+        if (!cuil) {
+            const relacion = String(req.query.relacion || "");
+            if (relacion === "activa")
+                filtro.tieneRelacionAbierta = true;
+            else if (relacion === "cerrada")
+                filtro.tieneRelacionAbierta = { $ne: true };
+            const tipos = lista(req.query.tipos);
+            const liquidaciones = lista(req.query.liquidaciones);
+            if (tipos.length || liquidaciones.length) {
+                const cumple = {};
+                if (tipos.length) {
+                    const textos = await RelacionLaboralArca.distinct("modalidadContrato", { tenantId: req.tenantObjectId });
+                    cumple.modalidad = { $in: textos.filter((t) => tipos.includes(tipoDeModalidadArca(t))) };
+                }
+                if (liquidaciones.length)
+                    cumple.liquidacion = { $in: liquidaciones };
+                const docs = await RelacionLaboralArca.aggregate([
+                    { $match: { tenantId: req.tenantObjectId, ...porEmpleadora } },
+                    { $project: { cuil: 1, fechaInicio: 1, modalidadContrato: 1, modLiquidacion: 1, abierta: { $cond: [{ $eq: ["$fechaFin", null] }, 1, 0] } } },
+                    { $sort: { cuil: 1, abierta: -1, fechaInicio: -1 } },
+                    { $group: { _id: "$cuil", modalidad: { $first: "$modalidadContrato" }, liquidacion: { $first: "$modLiquidacion" } } },
+                    { $match: cumple },
+                    { $project: { _id: 1 } },
+                ]);
+                restringir(new Set(docs.map((d) => String(d._id))));
+            }
+            const contrato = String(req.query.contrato || "");
+            if (contrato === "vigente" || contrato === "no_vigente" || contrato === "sin_contrato") {
+                todosLosContratos = await contratosWeproduPorCuil(req.tenantObjectId, null, hoy);
+                const pares = [...todosLosContratos.contrato];
+                if (contrato === "vigente")
+                    restringir(new Set(pares.filter(([, c]) => c.vigente).map(([k]) => k)));
+                else if (contrato === "no_vigente")
+                    restringir(new Set(pares.filter(([, c]) => !c.vigente).map(([k]) => k)));
+                else
+                    restr.excluidos = new Set(todosLosContratos.contrato.keys());
+            }
+            if (restr.permitidos || restr.excluidos)
+                filtro.cuil = { ...(restr.permitidos ? { $in: [...restr.permitidos] } : {}), ...(restr.excluidos ? { $nin: [...restr.excluidos] } : {}) };
+        }
+        /*
           PAGINADA EN EL SERVER (06/12/2026, pedido del usuario). Antes venían hasta 1000 filas de una (con 1645 personas,
           las últimas 645 no aparecían) y se ordenaban en el navegador. El orden va acá, por los campos guardados; las
           columnas que se arman por fila (modalidad, liquidación, último contrato) se calculan sólo para la página.
@@ -86,7 +170,6 @@ router.get("/antiguedad", requireTenant, authenticateToken, permiso, async (req,
         */
         const ultimas = new Map();
         if (filas.length) {
-            const porEmpleadora = filtro.empleadoraCuit ? { empleadoraCuit: filtro.empleadoraCuit } : {};
             const docs = await RelacionLaboralArca.aggregate([
                 { $match: { tenantId: req.tenantObjectId, cuil: { $in: [...new Set(filas.map((f) => f.cuil))] }, ...porEmpleadora } },
                 { $project: { cuil: 1, empleadoraCuit: 1, fechaInicio: 1, modalidadContrato: 1, modLiquidacion: 1, abierta: { $cond: [{ $eq: ["$fechaFin", null] }, 1, 0] } } },
@@ -98,38 +181,25 @@ router.get("/antiguedad", requireTenant, authenticateToken, permiso, async (req,
         }
         /*
           EL ÚLTIMO CONTRATO EN WEPRODU (06/12/2026, pedido del usuario): si tiene contrato vigente y su desde/hasta, como la
-          columna «Último contrato» de Contratos. Es el contrato que rige de la persona en CUALQUIER proyecto, elegido en
-          Mongo con la regla de `getContratoActivo` (`contratosQueRigenDeLasPersonas`): una fila chica por persona. La
-          persona se encuentra por su CUIL (`metadata.cuit`, con o sin guiones); con dos usuarios para el mismo CUIL gana
-          el que tiene uno vigente, y si no, el de alta más nueva.
+          columna «Último contrato» de Contratos (ver `contratosWeproduPorCuil`). Si ya se calculó para todos (el filtro por
+          vigencia), se reusa; si no, sólo para la página.
         */
-        const hoy = hoyArgentina();
-        const ultimoContrato = new Map();
-        if (filas.length) {
-            const cuilsDeLaPagina = new Set(filas.map((f) => f.cuil));
-            const usuarios = await User.find({ tenantId: req.tenantObjectId, "metadata.cuit": { $exists: true, $ne: "" } }).select("metadata.cuit").lean();
-            const usuariosPorCuil = new Map();
-            for (const u of usuarios) {
-                const c = soloDigitos(u.metadata?.cuit);
-                if (cuilsDeLaPagina.has(c))
-                    usuariosPorCuil.set(c, [...(usuariosPorCuil.get(c) || []), String(u._id)]);
-            }
-            const rigen = await contratosQueRigenDeLasPersonas([...usuariosPorCuil.values()].flat(), hoy, ["nombre_contrato"]);
-            for (const [cuil, ids] of usuariosPorCuil) {
-                const candidatos = ids
-                    .map((id) => rigen.get(id))
-                    .filter(Boolean)
-                    .map((c) => ({ vigente: esContratoVigente(c, hoy), alta: String(c.fecha_alta_contrato || ""), baja: String(c.fecha_baja_contrato || ""), tipo: String(c.nombre_contrato || "") }));
-                candidatos.sort((a, b) => Number(b.vigente) - Number(a.vigente) || b.alta.localeCompare(a.alta));
-                if (candidatos[0])
-                    ultimoContrato.set(cuil, candidatos[0]);
-            }
-        }
+        const deLaPagina = todosLosContratos ?? (filas.length ? await contratosWeproduPorCuil(req.tenantObjectId, new Set(filas.map((f) => f.cuil)), hoy) : { contrato: new Map(), conUsuario: new Set() });
+        // Las opciones de los filtros de modalidad y liquidación: los valores distintos que hay (pocos).
+        const [textosModalidad, textosLiquidacion] = await Promise.all([
+            RelacionLaboralArca.distinct("modalidadContrato", { tenantId: req.tenantObjectId }),
+            RelacionLaboralArca.distinct("modLiquidacion", { tenantId: req.tenantObjectId }),
+        ]);
+        const opciones = {
+            tipos: [...new Set(textosModalidad.map(tipoDeModalidadArca))].sort((a, b) => a.localeCompare(b, "es")),
+            liquidaciones: textosLiquidacion.map((t) => String(t || "").trim()).filter(Boolean).sort((a, b) => a.localeCompare(b, "es")),
+        };
         res.json({
             total,
             pagina,
             porPagina,
             empresas,
+            opciones,
             filas: filas.map((f) => ({
                 cuil: f.cuil,
                 empleadoraCuit: f.empleadoraCuit,
@@ -147,7 +217,9 @@ router.get("/antiguedad", requireTenant, authenticateToken, permiso, async (req,
                     const u = ultimas.get(f.cuil);
                     return u ? { ...u, tipo: tipoDeModalidadArca(u.modalidad) } : null;
                 })(),
-                ultimoContrato: ultimoContrato.get(f.cuil) ?? null,
+                ultimoContrato: deLaPagina.contrato.get(f.cuil) ?? null,
+                // Por qué no hay último contrato: no hay usuario con ese CUIL, o lo hay pero sin contratos cargados.
+                enWeprodu: deLaPagina.contrato.has(f.cuil) ? "con_contrato" : deLaPagina.conUsuario.has(f.cuil) ? "sin_contratos" : "sin_usuario",
             })),
         });
     }
