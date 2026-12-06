@@ -520,6 +520,7 @@ interface IContract {
      * El contrato se creó para una relación VIVA de ARCA que no tenía contrato en WeProdu (script
      * `contratosDesdeArca`, 23/11/2026): copia del último contrato con esa empleadora (`base`) y las fechas de ARCA.
      */
+    /** `historico` (06/12/2026): lo creó el pase de contratos de ARCA (`arca:contratos-historicos`); terminado, no va a Renovaciones. */
     creadoDesdeArca?: {
         el?: Date;
         empleadoraCuit?: string;
@@ -529,6 +530,7 @@ interface IContract {
             userProjectId?: string;
             posicion?: number;
         };
+        historico?: boolean;
     } | null;
     sinCuitValidacion?: {
         /** Documentación de respaldo cargada. Hace falta al menos una para poder marcar `validado`. */

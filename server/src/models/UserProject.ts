@@ -495,7 +495,8 @@ interface IContract {
    * El contrato se creó para una relación VIVA de ARCA que no tenía contrato en WeProdu (script
    * `contratosDesdeArca`, 23/11/2026): copia del último contrato con esa empleadora (`base`) y las fechas de ARCA.
    */
-  creadoDesdeArca?: { el?: Date; empleadoraCuit?: string; inicio?: string; fin?: string | null; base?: { userProjectId?: string; posicion?: number } } | null;
+  /** `historico` (06/12/2026): lo creó el pase de contratos de ARCA (`arca:contratos-historicos`); terminado, no va a Renovaciones. */
+  creadoDesdeArca?: { el?: Date; empleadoraCuit?: string; inicio?: string; fin?: string | null; base?: { userProjectId?: string; posicion?: number }; historico?: boolean } | null;
   sinCuitValidacion?: {
     /** Documentación de respaldo cargada. Hace falta al menos una para poder marcar `validado`. */
     documentos: {
@@ -714,7 +715,7 @@ const contractSchema = new Schema<IContract>(
       default: undefined,
     },
     creadoDesdeArca: {
-      type: new Schema({ el: Date, empleadoraCuit: String, inicio: String, fin: String, base: { type: new Schema({ userProjectId: String, posicion: Number }, { _id: false }) } }, { _id: false }),
+      type: new Schema({ el: Date, empleadoraCuit: String, inicio: String, fin: String, base: { type: new Schema({ userProjectId: String, posicion: Number }, { _id: false }) }, historico: Boolean }, { _id: false }),
       default: undefined,
     },
     areaShiftAssignments: [

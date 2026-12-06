@@ -1349,6 +1349,8 @@ router.get("/contracts-overview", requireTenant, authenticateToken, requirePermi
     camposContrato.e = necesitaEstado ? "$$x.nombre_estado_empleado" : { $cond: [delSistemaExpr, "$$x.nombre_estado_empleado", null] };
     if (necesitaReemplazo) camposContrato.m = "$$x.reemplazo";
     if (necesitaEmpresa) camposContrato.q = "$$x.empresaContratoId";
+    // Renovaciones no lista los contratos que trajo el pase de ARCA (06/12/2026, decisión del usuario): son historia.
+    if (soloRenovables) camposContrato.h = "$$x.creadoDesdeArca.historico";
 
     /*
       LAS BANDEJAS FILTRAN EN MONGO, NO EN NODE.
@@ -1398,7 +1400,7 @@ router.get("/contracts-overview", requireTenant, authenticateToken, requirePermi
       projectId: d.p,
       userId: d.u,
       nombre_rol_frame: d.r,
-      contracts: (d.c || []).map((c: any) => ({ estadoContrato: c.x, fecha_alta_contrato: c.a, fecha_baja_contrato: c.b, fecha_carga: c.g, nombre_contrato: c.n, nombre_estado_empleado: c.e, reemplazo: c.m, empresaContratoId: c.q, delSistema: !!c.o })),
+      contracts: (d.c || []).map((c: any) => ({ estadoContrato: c.x, fecha_alta_contrato: c.a, fecha_baja_contrato: c.b, fecha_carga: c.g, nombre_contrato: c.n, nombre_estado_empleado: c.e, reemplazo: c.m, empresaContratoId: c.q, delSistema: !!c.o, historicoArca: !!c.h })),
     }));
     const msFase1 = Date.now() - tFase1;
 
@@ -1555,6 +1557,7 @@ router.get("/contracts-overview", requireTenant, authenticateToken, requirePermi
       if (empresaContratoId && String(contrato.empresaContratoId ?? "") !== empresaContratoId) continue;
       if (soloDelSistema && !contrato.delSistema) continue;
       if (soloRenovables && renovacionDe(contrato) !== "renovar") continue;
+      if (soloRenovables && contrato.historicoArca) continue;
 
       if (searchRegex) {
         const nombreCompleto = `${user.firstName || ""} ${user.lastName || ""}`.trim();

@@ -195,7 +195,7 @@ const contractSchema = new Schema({
         default: undefined,
     },
     creadoDesdeArca: {
-        type: new Schema({ el: Date, empleadoraCuit: String, inicio: String, fin: String, base: { type: new Schema({ userProjectId: String, posicion: Number }, { _id: false }) } }, { _id: false }),
+        type: new Schema({ el: Date, empleadoraCuit: String, inicio: String, fin: String, base: { type: new Schema({ userProjectId: String, posicion: Number }, { _id: false }) }, historico: Boolean }, { _id: false }),
         default: undefined,
     },
     areaShiftAssignments: [
