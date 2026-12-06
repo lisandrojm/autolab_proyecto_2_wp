@@ -13,7 +13,7 @@ export function AuditoriaArcaPage() {
   const alContar = useCallback((n: number | undefined) => setTotal(n), []);
   return (
     <PageLayout
-      title="Auditoría ARCA"
+      title="Contratos | Auditoría ARCA"
       subtitle="Lo que no encaja entre WeProdu y ARCA: bajas que faltan en ARCA, casos para revisar, altas con fecha distinta y discrepancias con FRAME."
       faIcon={{ icon: faTriangleExclamation }}
       itemCount={total}

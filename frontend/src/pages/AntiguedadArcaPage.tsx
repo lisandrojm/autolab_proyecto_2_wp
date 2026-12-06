@@ -13,7 +13,7 @@ export function AntiguedadArcaPage() {
   const alContar = useCallback((n: number | undefined) => setTotal(n), []);
   return (
     <PageLayout
-      title="Antigüedad ARCA"
+      title="Contratos | Antigüedad"
       subtitle="La antigüedad de cada persona según las relaciones laborales que ARCA tiene registradas, sincronizadas todos los días."
       faIcon={{ icon: faHourglassHalf }}
       itemCount={total}

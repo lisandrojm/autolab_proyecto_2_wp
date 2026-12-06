@@ -245,7 +245,7 @@ export const BajasArcaPage: React.FC = () => {
 
   return (
     <PageLayout
-      title="Bajas ARCA"
+      title="Contratos | Bajas"
       subtitle="Todas las relaciones laborales vivas en ARCA y qué hay que hacer con cada una. Es el único lugar desde donde se da de baja."
       faIcon={{ icon: faLandmark }}
       pestanas={<PestanasContratos />}

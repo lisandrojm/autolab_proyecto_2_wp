@@ -352,7 +352,7 @@ export const RecibosSueldoPage: React.FC = () => {
 
   return (
     <PageLayout
-      title="Recibos de sueldo"
+      title="Contratos | Recibos de sueldo"
       itemCount={recibos.length}
       faIcon={{ icon: faReceipt }}
       pestanas={<PestanasContratos />}

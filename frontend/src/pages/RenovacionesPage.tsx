@@ -178,7 +178,7 @@ export const RenovacionesPage: React.FC = () => {
   return (
     <EditarContratoEnModalContext.Provider value={editarEnModal}>
     <PageLayout
-      title="Renovaciones"
+      title="Contratos | Renovaciones"
       subtitle="Contratos vencidos, sin otro vigente en el proyecto: renovarlos desde acá."
       faIcon={{ icon: faRotateRight }}
       pestanas={<PestanasContratos />}
