@@ -6245,6 +6245,11 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
           turnos={allShifts as any}
           sedes={allSedes.map((x: any) => ({ id: Number(x.data?.id), nombre: String(x.data?.nombre || x.name || '') })).filter((x) => x.id)}
           onClose={() => setAreaTurnoDe(null)}
+          onCrearContrato={() => {
+            const id = areaTurnoDe._id;
+            setAreaTurnoDe(null);
+            void handleOpenWizard(id);
+          }}
           onGuardado={async () => {
             setAreaTurnoDe(null);
             const updatedProject = await projectsAPI.getProject(projectId!, { team: 'ids' });
