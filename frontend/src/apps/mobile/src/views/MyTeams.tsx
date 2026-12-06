@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { LoadingSpinner } from "../../../../components/ui/LoadingSpinner";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faSitemap, faLayerGroup, faChevronDown, faChevronRight, faUserTie, faUserShield, faSearch, faXmark, faFileContract, faCircleInfo, faLocationDot, faClock, faArrowRightArrowLeft } from "@fortawesome/free-solid-svg-icons";
+import { faSitemap, faLayerGroup, faChevronDown, faChevronRight, faUserTie, faUserShield, faSearch, faXmark, faFileContract, faCircleInfo, faLocationDot, faClock, faArrowRightArrowLeft, faUserPlus } from "@fortawesome/free-solid-svg-icons";
 import { ViewType } from "../types";
 import SectionHeader from "../components/SectionHeader";
 import MenuDeTarjetas, { type OpcionDeMenu } from "../components/MenuDeTarjetas";
 import ContratoMiembroModal from "../components/ContratoMiembroModal";
 import CambiarTurnoModal from "../components/CambiarTurnoModal";
+import AgregarPersonalModal from "../components/AgregarPersonalModal";
+import { UserRegistrationModal } from "../components/UserRegistrationModal";
 import { sweetAlert } from "../utils/sweetAlert";
 import ProyectoInfoModal from "../components/ProyectoInfoModal";
 import { BadgeCentroCosto, SelectorDeProyecto, etiquetaDeProyecto } from "../components/SelectorDeProyecto";
@@ -39,7 +41,7 @@ interface MyTeamsProps {
  *   · Coordinador — ve las combinaciones área/turno que tiene asignadas (`coordinatorAssignments`).
  *
  * DOS TARJETAS PARA QUIEN COORDINA EL PROYECTO (26/11/2026): «Equipos que superviso», los que supervisa
- * directamente (sus filas de `coordinatorAssignments`), y «Supervisores a mi cargo»: el resto de las áreas
+ * directamente (sus filas de `coordinatorAssignments`), y «Equipos de supervisores a mi cargo»: el resto de las áreas
  * y turnos del proyecto, con quién supervisa cada turno. Antes veía el proyecto entero en una sola lista y
  * sus propios turnos quedaban mezclados con los de los demás.
  *
@@ -120,6 +122,9 @@ export default function MyTeams({ onNavigate }: MyTeamsProps) {
   const [contratoDe, setContratoDe] = useState<{ userId: string; nombre: string } | null>(null);
   /** La persona a la que se le está cambiando el turno, con dónde está hoy (sólo el coordinador del proyecto). */
   const [cambioDe, setCambioDe] = useState<{ persona: AreaShiftMember; area: AreaACargo; turno: TurnoACargo } | null>(null);
+  /** «Agregar personal» (06/12/2026): la ventana de búsqueda, y la persona a la que se le pide un contrato nuevo. */
+  const [agregando, setAgregando] = useState(false);
+  const [nuevoContratoDe, setNuevoContratoDe] = useState<{ personaId: string; projectId: string } | null>(null);
   /** Sube para volver a pedir la lista de personas sin cambiar de proyecto (después de un cambio de turno). */
   const [recarga, setRecarga] = useState(0);
   /** La ficha del proyecto (cliente, sede, centro de costo, empresas): la misma que el escritorio. */
@@ -492,8 +497,9 @@ export default function MyTeams({ onNavigate }: MyTeamsProps) {
   const secciones = equipo
     ? equipo.supervisa
       ? [
-          { clave: "propias" as const, titulo: "Equipos que superviso", icono: faLayerGroup, vacio: "Sin turnos a cargo directo en este proyecto: los equipos están en «Supervisores a mi cargo».", areas: equipo.areas, conSupervisor: false },
-          { clave: "supervisores" as const, titulo: "Supervisores a mi cargo", icono: faUserTie, vacio: "Todos los turnos del proyecto están a cargo directo: no hay otros supervisores.", areas: equipo.areasDeSupervisores, conSupervisor: true },
+          { clave: "propias" as const, titulo: "Equipos que superviso", icono: faLayerGroup, vacio: "Sin turnos a cargo directo en este proyecto: los equipos están en «Equipos de supervisores a mi cargo».", areas: equipo.areas, conSupervisor: false },
+          // «Equipos de supervisores a mi cargo» (06/12/2026, pedido del usuario): son equipos, no la lista de supervisores.
+          { clave: "supervisores" as const, titulo: "Equipos de supervisores a mi cargo", icono: faUserTie, vacio: "Todos los turnos del proyecto están a cargo directo: no hay otros supervisores.", areas: equipo.areasDeSupervisores, conSupervisor: true },
         ]
       : [{ clave: "propias" as const, titulo: "", icono: faLayerGroup, vacio: "", areas: equipo.areas, conSupervisor: false }]
     : [];
@@ -513,6 +519,18 @@ export default function MyTeams({ onNavigate }: MyTeamsProps) {
   const opciones: OpcionDeMenu<Seccion>[] = secciones.map((sec) => ({ id: sec.clave, label: sec.titulo, icon: sec.icono, contador: sec.areas.length, disabled: sec.areas.length === 0 }));
   const opcionActiva = opciones.find((o) => o.id === elegida);
   const seccionesVisibles = conMenu ? secciones.filter((sec) => sec.clave === elegida) : secciones;
+  /** Para «Agregar personal»: TODAS las áreas del proyecto (las propias y las de los supervisores), una vez cada fila. */
+  const areasParaAgregar = useMemo(() => {
+    if (!equipo) return [] as AreaACargo[];
+    const porFila = new Map<string, AreaACargo>();
+    for (const a of [...equipo.areas, ...equipo.areasDeSupervisores]) {
+      const previa = porFila.get(a.filaKey);
+      if (!previa) porFila.set(a.filaKey, { ...a, turnos: [...a.turnos] });
+      else for (const t of a.turnos) if (!previa.turnos.some((x) => x.shiftId === t.shiftId)) previa.turnos.push(t);
+    }
+    return [...porFila.values()].map((a) => ({ ...a, turnos: a.turnos.sort((x, y) => x.orden.localeCompare(y.orden)) })).sort((a, b) => a.nombre.localeCompare(b.nombre) || a.sedeEtiqueta.localeCompare(b.sedeEtiqueta));
+  }, [equipo]);
+  const enElEquipo = useMemo(() => new Set((personas || []).map((p) => String(p._id))), [personas]);
   /** La misma fila puede estar en las dos secciones (mis turnos y los de los demás): lo abierto se recuerda por sección. */
   const claveDeArea = (seccion: string, a: AreaACargo) => `area::${seccion}::${a.filaKey}`;
 
@@ -524,7 +542,7 @@ export default function MyTeams({ onNavigate }: MyTeamsProps) {
         titulo={enMenu || !opcionActiva ? "Equipos" : opcionActiva.label}
         onBack={() => (enMenu || !conMenu ? onNavigate("home") : setElegida("menu"))}
         info={
-          "Las áreas y turnos que tenés a cargo, con la gente de cada uno: lo mismo que la Jerarquía del proyecto en el escritorio.\n\nSi coordinás el proyecto hay dos botones: los equipos que supervisás directamente y los de tus supervisores, cada área con sus turnos y quién supervisa cada uno.\n\nArranca todo cerrado. Cada área muestra sus turnos con cuántas personas suman sobre el total asignado (suman las activas con contrato vigente). Tocá un área para ver sus turnos, y un turno para ver quiénes lo integran.\n\nSi coordinás el proyecto, con las flechas de cada persona la cambiás de turno dentro de su área: pasa a estar a cargo del supervisor del turno nuevo.\n\nSi estás en más de un proyecto, elegí cuál ver."
+          "Las áreas y turnos que tenés a cargo, con la gente de cada uno: lo mismo que la Jerarquía del proyecto en el escritorio.\n\nSi coordinás el proyecto hay dos botones: los equipos que supervisás directamente y los de tus supervisores, cada área con sus turnos y quién supervisa cada uno. En «Equipos de supervisores a mi cargo», «Agregar personal» suma a alguien: con su contrato (eligiendo área y turno) o pidiéndole un contrato nuevo.\n\nArranca todo cerrado. Cada área muestra sus turnos con cuántas personas suman sobre el total asignado (suman las activas con contrato vigente). Tocá un área para ver sus turnos, y un turno para ver quiénes lo integran.\n\nSi coordinás el proyecto, con las flechas de cada persona la cambiás de turno dentro de su área: pasa a estar a cargo del supervisor del turno nuevo.\n\nSi estás en más de un proyecto, elegí cuál ver."
         }
       />
 
@@ -609,6 +627,17 @@ export default function MyTeams({ onNavigate }: MyTeamsProps) {
                   })()}
                   </div>
 
+                  {/*
+                    AGREGAR PERSONAL (06/12/2026, pedido del usuario): el coordinador del proyecto suma gente desde acá, con su
+                    contrato o pidiéndole uno nuevo (ver `AgregarPersonalModal`).
+                  */}
+                  {equipo.supervisa && elegida === "supervisores" && (
+                    <button type="button" onClick={() => setAgregando(true)} className="flex w-full items-center justify-center gap-2 rounded-xl border border-blue-300 bg-blue-50 px-3 py-2.5 text-sm font-bold text-blue-700 active:bg-blue-100 dark:border-blue-800 dark:bg-blue-900/20 dark:text-blue-300 dark:active:bg-blue-900/40">
+                      <FontAwesomeIcon icon={faUserPlus} className="h-4 w-4" />
+                      Agregar personal
+                    </button>
+                  )}
+
                   {/* Abrir o cerrar todo de una vez. */}
                   <div className="flex items-center justify-end gap-2 text-xs font-semibold">
                     <button
@@ -666,7 +695,7 @@ export default function MyTeams({ onNavigate }: MyTeamsProps) {
                                     return (
                                       <span key={t.clave} className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">
                                         {t.nombre}
-                                        {/* En «Supervisores a tu cargo», quién lleva cada turno, a la vista sin abrir nada. */}
+                                        {/* En «Equipos de supervisores a mi cargo», quién lleva cada turno, a la vista sin abrir nada. */}
                                         {sec.conSupervisor && <span className="text-amber-700 dark:text-amber-300"> · {t.coordinadorNombre || "Sin supervisor"}</span>}
                                         {personas !== null && (
                                           <>
@@ -794,6 +823,39 @@ export default function MyTeams({ onNavigate }: MyTeamsProps) {
       {cambioDe && equipo && (
         <CambiarTurnoModal key={`${cambioDe.persona._id}::${cambioDe.turno.clave}`} isOpen onClose={() => setCambioDe(null)} persona={nombreDe(cambioDe.persona)} area={cambioDe.area} turnoActual={cambioDe.turno} cuentaDe={cuentaDe} onConfirmar={cambiarTurno} />
       )}
+
+      {equipo && (
+        <AgregarPersonalModal
+          isOpen={agregando}
+          onClose={() => setAgregando(false)}
+          proyecto={equipo.proyecto}
+          areas={areasParaAgregar}
+          enElEquipo={enElEquipo}
+          onAgregado={(clave) => {
+            setAgregando(false);
+            // Se abre el turno donde quedó (y su área), para verla ahí; sin área, «Sin área asignada».
+            const area = clave ? areasParaAgregar.find((a) => a.turnos.some((t) => t.clave === clave)) : null;
+            const extra = clave ? [clave, ...(area ? [claveDeArea("supervisores", area)] : [])] : ["sin-asignar"];
+            setAbiertos(new Set([...abiertos, ...extra]));
+            setRecarga((n) => n + 1);
+          }}
+          onNuevoContrato={(persona) => {
+            setAgregando(false);
+            setNuevoContratoDe({ personaId: persona._id, projectId: equipo.proyecto._id });
+          }}
+        />
+      )}
+
+      {/* «Nuevo contrato» desde Agregar personal: la Solicitud de Contratación con la persona y el proyecto ya elegidos. */}
+      <UserRegistrationModal
+        isOpen={!!nuevoContratoDe}
+        onClose={() => setNuevoContratoDe(null)}
+        inicial={nuevoContratoDe}
+        onSuccess={() => {
+          setNuevoContratoDe(null);
+          setRecarga((n) => n + 1);
+        }}
+      />
 
       <ProyectoInfoModal isOpen={verInfoProyecto && !!equipo} onClose={() => setVerInfoProyecto(false)} proyecto={equipo?.proyecto || null} supervisorNombre={equipo?.supervisorNombre || ""} areas={areasDelProyecto} />
     </div>

@@ -1,0 +1,302 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import { faArrowLeft, faCircle, faCircleCheck, faFileContract, faFilePen, faLayerGroup, faLocationDot, faSearch, faSpinner, faUserTie, faXmark } from "@fortawesome/free-solid-svg-icons";
+import { Modal } from "./Modal";
+import { sweetAlert } from "../utils/sweetAlert";
+import { usersAPI, type User } from "../../../../api/users";
+import { projectsAPI, type Project } from "../../../../api/projects";
+import { esContratoVigente } from "../../../../utils/contratoVigencia";
+import { copiaParaOtroProyecto } from "../../../../utils/copiaContratoVigente";
+import { partirClaveFilaArea } from "@compartido/areaTurno";
+import type { AreaACargo, TurnoACargo } from "../views/MyTeams";
+
+/**
+ * AGREGAR PERSONAL AL PROYECTO DESDE EQUIPOS (06/12/2026, pedido del usuario: «aquí tengo que poder cargar personal;
+ * cuando busco a la persona, agregar con su contrato o crear un nuevo contrato; misma lógica de Agregar Miembros al
+ * Equipo»). Sólo para el coordinador del proyecto (lo monta «Equipos de supervisores a mi cargo»).
+ *
+ * Es la misma lógica que el escritorio (`ProjectTeamPage` › Agregar Miembros):
+ *  · «Agregar con su contrato»: copia a este proyecto el contrato que rige de la persona (`copiaParaOtroProyecto`) y
+ *    lo manda al mismo `assign-member`, con sus mismas validaciones. A diferencia del escritorio, el área y el turno
+ *    se eligen acá mismo: en el celular no hay tabla de equipo donde asignarlos después. Se puede dejar sin área.
+ *    Un coordinador de otro proyecto no se copia el contrato (lo decide el server, `sinContratoPropio`): queda en el
+ *    equipo con el suyo, y el área y turno se le guardan aparte, como en «Área y turno» del escritorio.
+ *  · «Nuevo contrato»: abre la Solicitud de Contratación con la persona y el proyecto ya elegidos (`onNuevoContrato`).
+ *
+ * Quien ya está en el equipo aparece, pero sin acciones: se acomoda desde la lista de turnos.
+ */
+interface AgregarPersonalModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  proyecto: Project;
+  /** Todas las áreas del proyecto con sus turnos (las propias y las de los supervisores). */
+  areas: AreaACargo[];
+  /** Los ids de quienes ya están en el equipo. */
+  enElEquipo: Set<string>;
+  /** Se agregó a alguien: `clave` es el turno donde quedó (para abrirlo), o null si quedó sin área. */
+  onAgregado: (clave: string | null) => void;
+  onNuevoContrato: (persona: { _id: string; nombre: string }) => void;
+}
+
+const fecha = (d?: string): string => {
+  const [y, m, dia] = String(d || "").substring(0, 10).split("-");
+  return y && m && dia ? `${Number(dia)}/${Number(m)}/${y}` : "—";
+};
+const nombreDe = (u: User): string => `${u.firstName || ""} ${u.lastName || ""}`.trim() || String((u.metadata as any)?.fullName || "") || u.email;
+
+export default function AgregarPersonalModal({ isOpen, onClose, proyecto, areas, enElEquipo, onAgregado, onNuevoContrato }: AgregarPersonalModalProps) {
+  const [busca, setBusca] = useState("");
+  const [resultados, setResultados] = useState<User[] | null>(null);
+  const [buscando, setBuscando] = useState(false);
+  /** La persona que se está agregando con su contrato: el segundo paso, donde se elige el turno. */
+  const [conContrato, setConContrato] = useState<User | null>(null);
+  const [elegido, setElegido] = useState<{ area: AreaACargo; turno: TurnoACargo } | null>(null);
+  const [abiertas, setAbiertas] = useState<Set<string>>(new Set());
+  const [guardando, setGuardando] = useState(false);
+  const pedido = useRef(0);
+
+  useEffect(() => {
+    if (isOpen) return;
+    setBusca("");
+    setResultados(null);
+    setConContrato(null);
+    setElegido(null);
+    setAbiertas(new Set());
+  }, [isOpen]);
+
+  // La búsqueda: desde dos letras, con un respiro entre teclas. Trae el contrato que rige entero, para copiarlo.
+  const texto = busca.trim();
+  useEffect(() => {
+    if (!isOpen || texto.length < 2) {
+      setResultados(null);
+      return;
+    }
+    const id = ++pedido.current;
+    const t = setTimeout(() => {
+      setBuscando(true);
+      usersAPI
+        .list({ picker: true, conContrato: true, metadataActivo: "true", email: texto, limit: 20 })
+        .then((r) => id === pedido.current && setResultados(r.users || []))
+        .catch(() => id === pedido.current && setResultados([]))
+        .finally(() => id === pedido.current && setBuscando(false));
+    }, 300);
+    return () => clearTimeout(t);
+  }, [isOpen, texto]);
+
+  const areasOrdenadas = useMemo(() => areas.filter((a) => a.turnos.some((t) => !t.yaNoVale)), [areas]);
+
+  const agregar = async () => {
+    const persona = conContrato;
+    const contrato: any = persona?.contratoQueRige;
+    if (!persona || !contrato || guardando) return;
+    const asignacion = elegido ? [{ areaId: elegido.area.areaId, shiftIds: [elegido.turno.shiftId], sedeId: partirClaveFilaArea(elegido.area.filaKey).sedeId ?? null }] : [];
+    setGuardando(true);
+    try {
+      const resultado = await projectsAPI.assignMember(proyecto._id, {
+        userId: persona._id,
+        contract: {
+          ...copiaParaOtroProyecto(contrato),
+          ...(asignacion.length ? { areaShiftAssignments: asignacion } : {}),
+          externalEmployeeId: (persona.metadata as any)?.id,
+          externalProjectId: (proyecto.metadata as any)?.id || (proyecto as any).externalId,
+        },
+        ...(asignacion.length ? { actualizarEquipo: { areas: true, rol: false } } : {}),
+      });
+      // Coordinador de otro proyecto: entra sin copia del contrato; el área y turno van aparte (no toca contratos).
+      if (resultado?.sinContratoPropio && asignacion.length) await projectsAPI.asignarAreasDeMiembro(proyecto._id, persona._id, asignacion);
+      const dondeQuedo = elegido ? `${elegido.area.nombre} · ${elegido.turno.nombre}` : "sin área (la elegís después desde el escritorio)";
+      sweetAlert.success(
+        `${nombreDe(persona)} se sumó al equipo`,
+        resultado?.sinContratoPropio ? `Es coordinador: queda con su contrato de ${contrato.nombre_proyecto || "su proyecto"}, sin copiarlo. Quedó en ${dondeQuedo}.` : `Con su contrato ${contrato.nombre_contrato || ""}. Quedó en ${dondeQuedo}.`,
+      );
+      onAgregado(elegido ? elegido.turno.clave : null);
+    } catch (e: any) {
+      sweetAlert.error("No se pudo agregar con ese contrato", `${e?.response?.data?.error || e?.message || "Probá de nuevo en un momento."}\nPodés pedirle un contrato nuevo con «Nuevo contrato».`);
+    } finally {
+      setGuardando(false);
+    }
+  };
+
+  const resumenContrato = (u: User) => {
+    const c: any = u.contratoQueRige;
+    if (!c) return <p className="text-[11px] italic text-slate-500 dark:text-slate-400">Sin contrato</p>;
+    const vigente = esContratoVigente(c);
+    return (
+      <div className="mt-1 space-y-0.5">
+        <p className="flex flex-wrap items-center gap-1.5 text-[11px]">
+          <span className="font-bold text-slate-700 dark:text-slate-200">{c.nombre_contrato || "Contrato"}</span>
+          <span className={`rounded px-1 py-0.5 text-[9px] font-bold uppercase ${vigente ? "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400" : "bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400"}`}>{vigente ? "Vigente" : "No vigente"}</span>
+        </p>
+        <p className="text-[10px] text-slate-500 dark:text-slate-400">
+          Alta: {fecha(c.fecha_alta_contrato)} · Baja: {c.fecha_baja_contrato ? fecha(c.fecha_baja_contrato) : "—"}
+          {c.nombre_proyecto ? ` · ${c.nombre_proyecto}` : ""}
+        </p>
+      </div>
+    );
+  };
+
+  // PASO 2: con su contrato, dónde trabaja (área y turno). Un turno, como en el escritorio; se puede dejar sin área.
+  if (conContrato) {
+    const c: any = conContrato.contratoQueRige;
+    const vigente = esContratoVigente(c);
+    return (
+      <Modal
+        isOpen={isOpen}
+        onClose={guardando ? () => undefined : onClose}
+        size="md"
+        title="Agregar con su contrato"
+        subtitle={
+          <div className="text-sm text-gray-600 dark:text-gray-400">
+            <p className="font-semibold text-gray-900 dark:text-white">{nombreDe(conContrato)}</p>
+            <p className="text-xs">
+              {c?.nombre_contrato || "Contrato"} · {fecha(c?.fecha_alta_contrato)} al {c?.fecha_baja_contrato ? fecha(c.fecha_baja_contrato) : "—"}
+              {c?.nombre_proyecto ? ` · el mismo que tiene en ${c.nombre_proyecto}` : ""}
+            </p>
+          </div>
+        }
+        footer={
+          <>
+            <button type="button" onClick={() => setConContrato(null)} disabled={guardando} className="inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-sm font-semibold text-slate-600 active:bg-slate-100 disabled:opacity-50 dark:text-slate-300 dark:active:bg-slate-800">
+              <FontAwesomeIcon icon={faArrowLeft} className="h-3 w-3" />
+              Volver
+            </button>
+            <button type="button" onClick={agregar} disabled={guardando} className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-bold text-white active:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50">
+              {guardando && <FontAwesomeIcon icon={faSpinner} className="animate-spin" />}
+              {elegido ? `Agregar en ${elegido.turno.nombre}` : "Agregar sin área"}
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-2">
+          {!vigente && <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-800 dark:bg-amber-900/20 dark:text-amber-300">Ese contrato NO está vigente: entra al equipo con esas fechas. Si va a volver a trabajar, mejor «Nuevo contrato».</p>}
+          <p className="text-xs text-slate-500 dark:text-slate-400">Elegí el área y el turno donde va a trabajar. Pasa a estar a cargo de quien supervisa ese turno.</p>
+          {areasOrdenadas.map((a) => {
+            const abierta = abiertas.has(a.filaKey) || elegido?.area.filaKey === a.filaKey;
+            return (
+              <div key={a.filaKey} className="rounded-xl border border-slate-200 dark:border-slate-700">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const n = new Set(abiertas);
+                    if (n.has(a.filaKey)) n.delete(a.filaKey);
+                    else n.add(a.filaKey);
+                    setAbiertas(n);
+                  }}
+                  className="flex w-full items-center gap-2 px-3 py-2.5 text-left"
+                >
+                  <FontAwesomeIcon icon={faLayerGroup} className="h-3.5 w-3.5 text-blue-500" />
+                  <span className="flex min-w-0 flex-1 flex-col items-start">
+                    <span className="text-sm font-black uppercase tracking-wide text-slate-900 dark:text-slate-100">{a.nombre}</span>
+                    {a.sedeEtiqueta && (
+                      <span className="mt-0.5 inline-flex items-center gap-1 rounded-full border border-orange-200 bg-orange-50 px-2 py-0.5 text-[10px] font-semibold text-orange-700 dark:border-orange-800 dark:bg-orange-900/20 dark:text-orange-300">
+                        <FontAwesomeIcon icon={faLocationDot} className="h-2.5 w-2.5" />
+                        {a.sedeEtiqueta}
+                      </span>
+                    )}
+                  </span>
+                  <span className={`text-[11px] font-semibold ${elegido?.area.filaKey === a.filaKey ? "text-blue-600 dark:text-blue-400" : "text-slate-400"}`}>{elegido?.area.filaKey === a.filaKey ? elegido.turno.nombre : "Sin turno"}</span>
+                </button>
+                {abierta && (
+                  <div className="space-y-1.5 border-t border-slate-200 p-2 dark:border-slate-700">
+                    {a.turnos
+                      .filter((t) => !t.yaNoVale)
+                      .map((t) => {
+                        const activo = elegido?.area.filaKey === a.filaKey && elegido.turno.shiftId === t.shiftId;
+                        return (
+                          <button
+                            key={t.clave}
+                            type="button"
+                            // Tocar el elegido lo deja sin área.
+                            onClick={() => setElegido(activo ? null : { area: a, turno: t })}
+                            aria-pressed={activo}
+                            className={`flex w-full items-start gap-3 rounded-lg border px-3 py-2 text-left ${activo ? "border-blue-500 bg-blue-50 dark:border-blue-400 dark:bg-blue-900/20" : "border-slate-200 bg-white active:bg-slate-50 dark:border-slate-700 dark:bg-slate-900/60"}`}
+                          >
+                            <FontAwesomeIcon icon={activo ? faCircleCheck : faCircle} className={`mt-0.5 h-4 w-4 shrink-0 ${activo ? "text-blue-600 dark:text-blue-400" : "text-slate-300 dark:text-slate-600"}`} />
+                            <span className="min-w-0 flex-1">
+                              <span className="block text-sm font-bold text-slate-900 dark:text-slate-100">{t.nombre}</span>
+                              <span className="block text-[11px] text-slate-500 dark:text-slate-400">{[t.horario, t.dias].filter(Boolean).join(" · ")}</span>
+                              <span className="mt-1 inline-flex items-center gap-1 rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 dark:border-amber-800 dark:bg-amber-900/20 dark:text-amber-300">
+                                <FontAwesomeIcon icon={faUserTie} className="h-2.5 w-2.5" />
+                                {t.coordinadorNombre || "Sin supervisor"}
+                              </span>
+                            </span>
+                          </button>
+                        );
+                      })}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </Modal>
+    );
+  }
+
+  // PASO 1: buscar a la persona.
+  return (
+    <Modal isOpen={isOpen} onClose={onClose} size="md" title="Agregar personal" subtitle="Buscá a la persona: agregala con su contrato o pedile uno nuevo.">
+      <div className="space-y-3">
+        <div className="relative">
+          <FontAwesomeIcon icon={faSearch} className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+          <input
+            type="text"
+            enterKeyHint="search"
+            autoComplete="off"
+            autoFocus
+            value={busca}
+            onChange={(e) => setBusca(e.target.value)}
+            placeholder="Nombre, email o documento"
+            aria-label="Buscar persona"
+            className="w-full rounded-lg border border-slate-300 bg-white py-2 pl-9 pr-9 text-sm text-slate-900 placeholder:text-slate-400 dark:border-slate-600 dark:bg-slate-800 dark:text-white"
+          />
+          {busca && (
+            <button type="button" onClick={() => setBusca("")} aria-label="Limpiar búsqueda" className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded text-slate-400">
+              <FontAwesomeIcon icon={faXmark} className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
+
+        {texto.length < 2 ? (
+          <p className="py-6 text-center text-xs text-slate-500 dark:text-slate-400">Escribí al menos dos letras del nombre.</p>
+        ) : buscando && resultados === null ? (
+          <p className="py-6 text-center text-xs text-slate-500 dark:text-slate-400">
+            <FontAwesomeIcon icon={faSpinner} className="mr-1.5 animate-spin" />
+            Buscando…
+          </p>
+        ) : resultados && resultados.length === 0 ? (
+          <p className="py-6 text-center text-xs text-slate-500 dark:text-slate-400">Nadie coincide con «{texto}».</p>
+        ) : (
+          <div className="space-y-2">
+            {(resultados || []).map((u) => {
+              const yaEsta = enElEquipo.has(String(u._id));
+              return (
+                <div key={u._id} className="rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-700 dark:bg-slate-900/60">
+                  <p className="truncate text-sm font-bold text-slate-900 dark:text-slate-100">{nombreDe(u)}</p>
+                  <p className="truncate text-[11px] text-slate-500 dark:text-slate-400">{u.email}</p>
+                  {resumenContrato(u)}
+                  {yaEsta ? (
+                    <p className="mt-2 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">Ya está en el equipo de este proyecto.</p>
+                  ) : (
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {u.contratoQueRige && (
+                        <button type="button" onClick={() => setConContrato(u)} className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-bold text-white active:bg-blue-700">
+                          <FontAwesomeIcon icon={faFileContract} className="h-3 w-3" />
+                          Agregar con su contrato
+                        </button>
+                      )}
+                      <button type="button" onClick={() => onNuevoContrato({ _id: String(u._id), nombre: nombreDe(u) })} className="inline-flex items-center gap-1.5 rounded-lg border border-blue-300 px-3 py-1.5 text-xs font-bold text-blue-700 active:bg-blue-50 dark:border-blue-800 dark:text-blue-300 dark:active:bg-slate-800">
+                        <FontAwesomeIcon icon={faFilePen} className="h-3 w-3" />
+                        Nuevo contrato
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </Modal>
+  );
+}

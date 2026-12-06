@@ -145,11 +145,16 @@ interface UserRegistrationModalProps {
    * «Renovación» y el contrato que renueva, que es lo que lo saca de la lista (ver `routes/users.ts`).
    */
   renovacion?: { plantilla: any; userProjectId: string; fechaBajaContrato: string; indiceContrato?: number } | null;
+  /**
+   * UN ALTA CON LA PERSONA Y EL PROYECTO YA ELEGIDOS (06/12/2026): «Nuevo contrato» desde Equipos › Agregar personal.
+   * Se eligen como si se hubieran tocado en la ventana (`elegirPersona`), así arrastran rol y categoría; todo se puede cambiar.
+   */
+  inicial?: { personaId: string; projectId: string } | null;
 }
 
 const pesosAR = (n: number) => n.toLocaleString("es-AR", { style: "currency", currency: "ARS", minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ isOpen, onClose, onSuccess, editingUser, renovacion }) => {
+export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ isOpen, onClose, onSuccess, editingUser, renovacion, inicial }) => {
   const { profile } = useProfile();
   const [submitting, setSubmitting] = useState(false);
   const [loadingData, setLoadingData] = useState(false);
@@ -1560,6 +1565,23 @@ export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ is
     });
     setPersonaModalOpen(false);
   };
+
+  // La persona y el proyecto de `inicial`, una vez por apertura y con los catálogos ya cargados (de ellos salen rol y categoría).
+  const inicialAplicado = useRef<string | null>(null);
+  useEffect(() => {
+    if (!isOpen) inicialAplicado.current = null;
+  }, [isOpen]);
+  useEffect(() => {
+    if (!isOpen || !inicial || editingUser || renovacion || !catalogosCargados) return;
+    const clave = `${inicial.personaId}::${inicial.projectId}`;
+    if (inicialAplicado.current === clave) return;
+    inicialAplicado.current = clave;
+    setFormData((prev) => ({ ...prev, projectIds: [inicial.projectId] }));
+    void traerPersonaPorId(inicial.personaId)
+      .then((persona) => persona && elegirPersona(persona))
+      .catch((e) => console.error("Error trayendo la persona del alta:", e));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, inicial, editingUser, renovacion, catalogosCargados]);
 
   /** Los roles elegidos, resueltos a su ficha para poder mostrar el nombre. */
   const rolesElegidos = formData.roleFrameIds.map((id) => roleFrames.find((rf) => rf._id === id)).filter(Boolean) as RoleFrameItem[];
