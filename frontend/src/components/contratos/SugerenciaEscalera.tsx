@@ -19,7 +19,7 @@ import type { PrecargaEscalera } from '../../hooks/usePrecargaEscalera';
 const fecha = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
 const meses = (n: number) => (n === 1 ? '1 mes' : `${n} meses`);
 /** En rojo sólo lo que pide tiempo indeterminado; lo demás (también ARCA y WeProdu distintos) va en ámbar. */
-export const ALERTAS_ROJAS = new Set(['umbral', 'sin_hito_siguiente', 'sin_tipo_indeterminado']);
+export const ALERTAS_ROJAS = new Set(['umbral', 'sin_hito_siguiente', 'sin_tipo_indeterminado', 'decision_no_sigue']);
 
 export const tituloDeLaSugerencia = (s: SugerenciaConContexto): string =>
   s.resultado === 'indeterminado'

@@ -48,6 +48,8 @@ const LineaAntiguedad: React.FC<{ empresa: string; anios: number; dias: number; 
 );
 
 const th = "px-4 py-3 text-xs font-bold text-gray-500 uppercase tracking-wider whitespace-nowrap bg-gray-50 dark:bg-gray-900 text-left";
+/** La columna Colaborador, fija a la izquierda con su borde (el fondo opaco lo pone cada celda). */
+const FIJA_IZQ = "sticky left-0 z-[2] border-r border-gray-200 dark:border-gray-700";
 const td = "px-4 py-3 text-sm text-gray-700 dark:text-gray-300";
 
 export const AntiguedadArcaTab: React.FC<{ onCountChange?: (n: number | undefined) => void }> = ({ onCountChange }) => {
@@ -171,12 +173,47 @@ export const AntiguedadArcaTab: React.FC<{ onCountChange?: (n: number | undefine
   const abierto = abierta ? filas.find((x) => x.cuil === abierta) || null : null;
 
   /*
+    «SIGUE / NO SIGUE» EN LA RAZÓN SOCIAL (06/12/2026, pedido del usuario): para que, cuando haya que hacerle el próximo
+    contrato, se sepa si sigue. «No sigue» pide el motivo. Tocar la decisión que ya está la deshace. No cambia contratos
+    ni ARCA: la escalera la muestra como alerta al armar el próximo contrato con esa empleadora.
+  */
+  const decidir = async (f: AntiguedadFila, decision: "sigue" | "no_sigue") => {
+    const c = f.continuidad;
+    if (!c?.empresaCuit) return;
+    const empresa = razonSocialDe(c.empresaCuit);
+    let motivo = "";
+    let nueva: "sigue" | "no_sigue" | null = decision;
+    if (c.decision === decision) {
+      const ok = await sweetAlert.confirm("Deshacer la decisión", `${f.apellidoNombre} queda sin decisión en ${empresa}.`, "Sí, deshacer");
+      if (!ok.isConfirmed) return;
+      nueva = null;
+    } else if (decision === "no_sigue") {
+      const res = await sweetAlert.prompt(`No sigue en ${empresa}`, {
+        text: `${f.apellidoNombre}: cuando haya que hacerle el próximo contrato en ${empresa}, la plataforma va a avisar que no se recomienda renovarlo. ¿Por qué?`,
+        placeholder: "Ej.: llega a los 24 meses y no se lo pasa a tiempo indeterminado",
+        confirmText: "No sigue",
+        multilinea: true,
+        mensajeVacio: "Escribí el motivo: queda registrado junto con quién lo decidió.",
+      });
+      if (!res.isConfirmed) return;
+      motivo = String(res.value || "").trim();
+    }
+    try {
+      await arcaRelacionesAPI.continuidad({ cuil: f.cuil, empresaCuit: c.empresaCuit, decision: nueva, motivo });
+      await cargarFilas();
+    } catch (err: any) {
+      sweetAlert.error("No se pudo guardar", err?.response?.data?.error || err?.message || "");
+    }
+  };
+
+  /*
     LAS CELDAS DE LA FILA DE UNA PERSONA: las usan la fila de la tabla y su copia fija de arriba (06/12/2026, pedido del
     usuario: «usar como sticky la misma fila, no cambiarla»), así las dos son idénticas.
   */
   const celdasDeFila = (f: AntiguedadFila) => (
     <>
-      <td className={td}>
+      {/* COLABORADOR FIJA A LA IZQUIERDA (06/12/2026, pedido del usuario): con el scroll lateral no se pierde de quién es la fila. */}
+      <td className={`${td} ${FIJA_IZQ} bg-white dark:bg-gray-900 group-hover:bg-gray-50 dark:group-hover:bg-gray-800`}>
         <div className="flex items-center gap-2">
           <div>
             <p className="font-medium text-gray-900 dark:text-gray-100">{f.apellidoNombre || "—"}</p>
@@ -219,6 +256,32 @@ export const AntiguedadArcaTab: React.FC<{ onCountChange?: (n: number | undefine
           </span>
         )}
       </td>
+      {/*
+        EL PRÓXIMO CONTRATO SUGERIDO (06/12/2026, pedido del usuario): la escalera aplicada al último contrato, como si se lo
+        renovara. Con «No sigue» decidido, eso va primero y en rojo.
+      */}
+      <td className={`${td} text-xs max-w-[240px]`}>
+        {f.continuidad?.decision === "no_sigue" ? (
+          <span className="font-semibold text-red-600 dark:text-red-400" title={f.continuidad.motivo}>No sigue en {corta(razonSocialDe(f.continuidad.empresaCuit))}</span>
+        ) : f.proximoSugerido ? (
+          <div title={[f.proximoSugerido.motivo, ...f.proximoSugerido.alertas.map((a) => a.texto)].filter(Boolean).join("\n")}>
+            {f.proximoSugerido.resultado === "indeterminado" ? (
+              <span className="font-semibold text-amber-600 dark:text-amber-400">Tiempo indeterminado</span>
+            ) : (
+              <>
+                <span className="font-semibold text-gray-900 dark:text-gray-100">{f.proximoSugerido.tipoNombre || "Plazo fijo"}</span>
+                <span className="block text-gray-500 dark:text-gray-400 whitespace-nowrap">
+                  {f.proximoSugerido.plazoMeses ? `${f.proximoSugerido.plazoMeses} ${f.proximoSugerido.plazoMeses === 1 ? "mes" : "meses"}` : ""}
+                  {f.proximoSugerido.inicio && f.proximoSugerido.fin ? ` · ${fechaCorta(f.proximoSugerido.inicio)} → ${fechaCorta(f.proximoSugerido.fin)}` : ""}
+                </span>
+              </>
+            )}
+            {f.continuidad?.decision === "sigue" && <span className="block text-[11px] font-semibold text-green-600 dark:text-green-400">Sigue (decidido)</span>}
+          </div>
+        ) : (
+          <span className="text-gray-400">—</span>
+        )}
+      </td>
       <td className={`${td} whitespace-nowrap`}>{fechaCorta(f.primeraAlta)}</td>
       {/*
         LA ANTIGÜEDAD POR EMPRESA (06/12/2026, pedido del usuario: «por empresa, no por años»): los días trabajados en
@@ -245,9 +308,21 @@ export const AntiguedadArcaTab: React.FC<{ onCountChange?: (n: number | undefine
       <td className={`${td} text-center`}>{f.cantidadContratos}</td>
       <td className={`${td} whitespace-nowrap`}>{fechaCorta(f.ultimaFecha)}</td>
       <td className="px-4 py-3">
+        <div className="flex items-center gap-1.5">
+        {f.continuidad?.empresaCuit && (
+          <>
+            <button type="button" onClick={(e) => { e.stopPropagation(); void decidir(f, "sigue"); }} title={`Sigue en ${razonSocialDe(f.continuidad.empresaCuit)} en el próximo contrato${f.continuidad.decision === "sigue" ? " (decidido; click para deshacer)" : ""}`} className={`px-2.5 py-1.5 rounded-lg border text-xs font-semibold whitespace-nowrap ${f.continuidad.decision === "sigue" ? "border-green-600 bg-green-600 text-white" : "border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200 hover:bg-green-50 dark:hover:bg-green-900/20"}`}>
+              Sigue
+            </button>
+            <button type="button" onClick={(e) => { e.stopPropagation(); void decidir(f, "no_sigue"); }} title={`No sigue en ${razonSocialDe(f.continuidad.empresaCuit)} en el próximo contrato${f.continuidad.decision === "no_sigue" ? ` (decidido: «${f.continuidad.motivo}»; click para deshacer)` : ""}`} className={`px-2.5 py-1.5 rounded-lg border text-xs font-semibold whitespace-nowrap ${f.continuidad.decision === "no_sigue" ? "border-red-600 bg-red-600 text-white" : "border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200 hover:bg-red-50 dark:hover:bg-red-900/20"}`}>
+              No sigue
+            </button>
+          </>
+        )}
         <button type="button" onClick={(e) => { e.stopPropagation(); void toggleFila(f.cuil); }} className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-gray-300 dark:border-gray-600 text-xs font-semibold text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 whitespace-nowrap">
           <FontAwesomeIcon icon={faEye} className="h-3 w-3" /> Ver detalle
         </button>
+        </div>
       </td>
     </>
   );
@@ -327,11 +402,12 @@ export const AntiguedadArcaTab: React.FC<{ onCountChange?: (n: number | undefine
         <TablaConEncabezadoFijo className="rounded-xl border border-gray-200 dark:border-gray-700" tabla="min-w-full">
           <thead>
             <tr>
-              <th className={th}><BotonOrden columna="colaborador" orden={orden} onAlternar={alternar}>Colaborador</BotonOrden></th>
+              <th className={`${th} ${FIJA_IZQ}`}><BotonOrden columna="colaborador" orden={orden} onAlternar={alternar}>Colaborador</BotonOrden></th>
               {!empresaCuit && <th className={th}>Empresas</th>}
               <th className={th}>Modalidad de contrato</th>
               <th className={th}>Mod. liquidación</th>
               <th className={th}>Último contrato</th>
+              <th className={th} title="Según la escalera de contratación (Configuración › Contratos › Escalera), como si se renovara el último contrato">Próximo contrato sugerido</th>
               <th className={th}><BotonOrden columna="primeraAlta" orden={orden} onAlternar={alternar}>Primera alta</BotonOrden></th>
               <th className={th}><BotonOrden columna="antiguedad" orden={orden} onAlternar={alternar}>Antigüedad</BotonOrden></th>
               <th className={th}><BotonOrden columna="trabajados" orden={orden} onAlternar={alternar}>Trabajados</BotonOrden></th>
@@ -344,7 +420,7 @@ export const AntiguedadArcaTab: React.FC<{ onCountChange?: (n: number | undefine
             {filas.map((f) => {
               const clave = `${f.cuil}|${f.empleadoraCuit || ""}`;
               return (
-                <tr key={clave} className="border-t border-gray-100 dark:border-gray-800 hover:bg-gray-50 dark:hover:bg-gray-800/50 cursor-pointer" onClick={() => void toggleFila(f.cuil)}>
+                <tr key={clave} className="group border-t border-gray-100 dark:border-gray-800 hover:bg-gray-50 dark:hover:bg-gray-800/50 cursor-pointer" onClick={() => void toggleFila(f.cuil)}>
                   {celdasDeFila(f)}
                 </tr>
               );
