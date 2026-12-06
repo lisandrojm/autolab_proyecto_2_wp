@@ -31,7 +31,7 @@ export interface AntiguedadFila {
    */
   ultimaRelacion?: { modalidad: string; liquidacion: string; tipo: string; abierta: boolean; empleadoraCuit: string; inicio: string | null } | null;
   /** El contrato que rige en WeProdu (en cualquier proyecto), con alta y baja ISO. `null` sin usuario o sin contratos. */
-  ultimoContrato?: { vigente: boolean; alta: string; baja: string; tipo: string } | null;
+  ultimoContrato?: { vigente: boolean; alta: string; baja: string; tipo: string; proyecto?: { nombre: string; centroCosto: string } | null } | null;
   /** Por qué no hay `ultimoContrato`: sin usuario con ese CUIL, o con usuario pero sin contratos. */
   enWeprodu?: "con_contrato" | "sin_contratos" | "sin_usuario";
   /** La antigüedad por empleadora (días trabajados en cada una), la más reciente primero. */

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faSpinner, faCircleInfo, faEye } from "@fortawesome/free-solid-svg-icons";
 import { Modal } from "../ui/Modal";
+import { BadgeCentroCosto } from "../ui/BadgeCentroCosto";
 import { arcaRelacionesAPI, type AntiguedadFila, type EmpresaConCuit, type EstadoSyncRelaciones, type RelacionLaboral } from "../../api/arcaRelaciones";
 import { BotonOrden, useOrden } from "../ui/OrdenTabla";
 import { Paginador } from "../contratos/ContractBulkTabs";
@@ -298,6 +299,17 @@ export const AntiguedadArcaTab: React.FC<{ onCountChange?: (n: number | undefine
           </span>
         )}
       </td>
+      {/* EL PROYECTO DEL ÚLTIMO CONTRATO (06/12/2026), con el centro de costo adelante, como en Contratos. */}
+      <td className={`${td} whitespace-nowrap`}>
+        {f.ultimoContrato?.proyecto ? (
+          <span className="inline-flex items-center gap-1.5">
+            <BadgeCentroCosto codigo={f.ultimoContrato.proyecto.centroCosto} />
+            {f.ultimoContrato.proyecto.nombre || "—"}
+          </span>
+        ) : (
+          <span className="text-gray-400">—</span>
+        )}
+      </td>
       <td className={`${td} whitespace-nowrap`}>{fechaCorta(f.primeraAlta)}</td>
       {/*
         LA ANTIGÜEDAD POR EMPRESA (06/12/2026, pedido del usuario: «por empresa, no por años»): los días trabajados en
@@ -429,6 +441,7 @@ export const AntiguedadArcaTab: React.FC<{ onCountChange?: (n: number | undefine
               {!empresaCuit && <th className={th}>Empresas</th>}
               <th className={th}>Mod. liquidación</th>
               <th className={th}>Último contrato</th>
+              <th className={th} title="El proyecto del último contrato en WeProdu">Proyecto</th>
               <th className={th}><BotonOrden columna="primeraAlta" orden={orden} onAlternar={alternar}>Primera alta</BotonOrden></th>
               <th className={th}><BotonOrden columna="antiguedad" orden={orden} onAlternar={alternar}>Antigüedad</BotonOrden></th>
               <th className={th}><BotonOrden columna="trabajados" orden={orden} onAlternar={alternar}>Trabajados</BotonOrden></th>
