@@ -435,9 +435,10 @@ export const AntiguedadArcaTab: React.FC<{ onCountChange?: (n: number | undefine
                   </tr>
                   {desplegada && (
                     <tr ref={detalleRef} className="bg-gray-50 dark:bg-gray-900/40">
-                      <td colSpan={empresaCuit ? 9 : 10} className="px-6 py-3">
+                      {/* De borde a borde, sin margen (06/12/2026, pedido del usuario): así los títulos de las relaciones van de punta a punta, en la tabla y fijos arriba. */}
+                      <td colSpan={empresaCuit ? 9 : 10} className="p-0">
                         {rel === "cargando" || !rel ? (
-                          <span className="text-xs text-gray-500"><FontAwesomeIcon icon={faSpinner} spin /> Cargando relaciones…</span>
+                          <span className="block px-6 py-3 text-xs text-gray-500"><FontAwesomeIcon icon={faSpinner} spin /> Cargando relaciones…</span>
                         ) : (
                           <TablaRelacionesArca relaciones={rel} razonSocialDe={razonSocialDe} onExcluir={excluirRelacion} />
                         )}
