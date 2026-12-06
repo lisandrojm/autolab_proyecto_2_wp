@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faSpinner, faChevronDown, faChevronRight, faCircleInfo } from "@fortawesome/free-solid-svg-icons";
 import { arcaRelacionesAPI, type AntiguedadFila, type EmpresaConCuit, type EstadoSyncRelaciones, type RelacionLaboral } from "../../api/arcaRelaciones";
@@ -161,14 +161,21 @@ export const AntiguedadArcaTab: React.FC<{ onCountChange?: (n: number | undefine
   const anclaRef = useRef<HTMLDivElement | null>(null);
   const [pegada, setPegada] = useState(false);
   const [altoFila, setAltoFila] = useState(0);
+  const [altoEncabezado, setAltoEncabezado] = useState(0);
+  // La copia de la fila: el ancho de cada celda, el de la fila y cuánto está corrida (scroll lateral de la tabla).
+  const [copiaFila, setCopiaFila] = useState<{ anchos: number[]; ancho: number; x: number }>({ anchos: [], ancho: 0, x: 0 });
   /*
     LOS TÍTULOS DE LAS RELACIONES, FIJOS DEBAJO DE LA PERSONA (06/12/2026, pedido del usuario: «Cuenta, Empleadora, Inicio,
     Fin… deben quedar sticky debajo del nombre del colaborador»). Por lo mismo que la persona, el encabezado de la tabla
     de relaciones no se puede pegar donde está (queda dentro de la caja con scroll lateral). Se dibuja una copia en la
-    barra fija, debajo de la persona, con la posición y el ancho de cada columna medidos de la tabla real en cada scroll
-    (también el lateral), y sólo cuando el encabezado real ya pasó por debajo de la barra.
+    barra fija, debajo de la persona, y sólo cuando el encabezado real ya pasó por debajo de la barra.
+    ES UN CLON DEL ENCABEZADO REAL (06/12/2026, pedido del usuario: «que sea la misma de punta a punta y no cambie»): el
+    mismo DOM, en el mismo lugar y con el mismo corrimiento lateral; mientras se ve el clon, el original se oculta (si
+    no, se lo veía pasar por encima del encabezado de la tabla).
   */
-  const [rotulos, setRotulos] = useState<{ left: number; width: number; padding: number; texto: string; derecha: boolean }[]>([]);
+  const rotulosRef = useRef<HTMLDivElement | null>(null);
+  const copiaRotulosRef = useRef<HTMLElement | null>(null);
+  const [rotulosCaja, setRotulosCaja] = useState<{ x: number; ancho: number }>({ x: 0, ancho: 0 });
   const [altoRotulos, setAltoRotulos] = useState(0);
   const [rotulosPegados, setRotulosPegados] = useState(false);
   useEffect(() => {
@@ -179,30 +186,127 @@ export const AntiguedadArcaTab: React.FC<{ onCountChange?: (n: number | undefine
       const tope = parseFloat(getComputedStyle(ancla).top) || 64;
       // Aparece justo cuando la fila llega al tope, con su mismo alto: la tapa exacta y no se ve un salto.
       // Debajo del encabezado de columnas (que también queda pegado): ahí es donde la fila desaparece.
-      const encabezado = fila.closest("table")?.tHead?.offsetHeight || 0;
       setAltoFila(fila.offsetHeight);
+      // El encabezado de columnas de la tabla queda a la vista (06/12/2026, pedido del usuario: sin él «no se entiende»):
+      // la copia de la fila va DEBAJO de él, y los títulos de las relaciones debajo de la copia.
+      const encabezado = fila.closest("table")?.tHead?.offsetHeight || 0;
+      setAltoEncabezado(encabezado);
+      const rFila = fila.getBoundingClientRect();
+      setCopiaFila({ anchos: Array.from(fila.children).map((c) => (c as HTMLElement).getBoundingClientRect().width), ancho: rFila.width, x: rFila.left - ancla.getBoundingClientRect().left });
       // El encabezado visible de la tabla de relaciones es la copia que dibuja TablaConEncabezadoFijo (su caja `sticky`).
       const copia = detalle.querySelector<HTMLElement>("div.sticky");
-      // La barra va arriba de todo y TAPA el encabezado de columnas de la tabla (06/12/2026, pedido del usuario: con una
-      // persona abierta, ese encabezado pegado molesta). Debajo de la barra, los títulos de las relaciones.
-      const limite = tope + fila.offsetHeight;
-      const base = ancla.getBoundingClientRect().left;
-      const ths = copia ? Array.from(copia.querySelectorAll<HTMLElement>("thead th")) : [];
-      setRotulos(ths.map((th) => {
-        const r = th.getBoundingClientRect();
-        const cs = getComputedStyle(th);
-        return { left: r.left - base, width: r.width, padding: parseFloat(cs.paddingLeft) || 0, texto: (th.textContent || "").trim(), derecha: cs.textAlign === "right" };
-      }));
+      const limite = tope + encabezado + fila.offsetHeight;
+      copiaRotulosRef.current = copia;
       const alto = copia?.offsetHeight || 0;
       setAltoRotulos(alto);
-      setRotulosPegados(!!copia && copia.getBoundingClientRect().top < limite);
-      setPegada(fila.getBoundingClientRect().top <= tope + encabezado && detalle.getBoundingClientRect().bottom > limite + alto);
+      const rCopia = copia?.getBoundingClientRect();
+      if (rCopia) setRotulosCaja({ x: rCopia.left - ancla.getBoundingClientRect().left, ancho: rCopia.width });
+      const pegados = !!copia && !!rCopia && rCopia.top < limite;
+      setRotulosPegados(pegados);
+      // El original se oculta mientras se ve el clon: si no, pasaba por encima del encabezado de la tabla.
+      if (copia) copia.style.visibility = pegados ? "hidden" : "";
+      // Aparece cuando la fila pasa por debajo del encabezado (no antes: si no, se veían la copia y la fila a la vez).
+      setPegada(rFila.top <= tope + encabezado && detalle.getBoundingClientRect().bottom > limite + alto);
     };
     medir();
     window.addEventListener("scroll", medir, { passive: true, capture: true });
     window.addEventListener("resize", medir);
-    return () => { window.removeEventListener("scroll", medir, { capture: true } as any); window.removeEventListener("resize", medir); };
+    return () => {
+      window.removeEventListener("scroll", medir, { capture: true } as any);
+      window.removeEventListener("resize", medir);
+      if (copiaRotulosRef.current) copiaRotulosRef.current.style.visibility = "";
+    };
   }, [abierta, relaciones]);
+
+  // El clon del encabezado de las relaciones: se rearma en cada render mientras está pegado (es chico).
+  useLayoutEffect(() => {
+    const destino = rotulosRef.current, original = copiaRotulosRef.current;
+    if (!destino || !original) return;
+    const clon = original.cloneNode(true) as HTMLElement;
+    clon.classList.remove("sticky");
+    clon.style.top = "";
+    clon.style.visibility = "";
+    destino.replaceChildren(clon);
+    clon.scrollLeft = original.scrollLeft;
+  });
+
+  /*
+    LAS CELDAS DE LA FILA DE UNA PERSONA: las usan la fila de la tabla y su copia fija de arriba (06/12/2026, pedido del
+    usuario: «usar como sticky la misma fila, no cambiarla»), así las dos son idénticas.
+  */
+  const celdasDeFila = (f: AntiguedadFila, desplegada: boolean) => (
+    <>
+      <td className={td}>
+        <div className="flex items-center gap-2">
+          <FontAwesomeIcon icon={desplegada ? faChevronDown : faChevronRight} className="h-3 w-3 text-gray-400" />
+          <div>
+            <p className="font-medium text-gray-900 dark:text-gray-100">{f.apellidoNombre || "—"}</p>
+            <p className="text-xs text-gray-500 font-mono">{fmtCuil(f.cuil)}{f.tieneRelacionAbierta && <span className="ml-2 px-1.5 rounded bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300 text-[10px] font-bold uppercase">activa</span>}</p>
+          </div>
+        </div>
+      </td>
+      {!empresaCuit && <td className={`${td} text-xs`}>{f.empresas.map(razonSocialDe).join(" · ")}</td>}
+      {/*
+        TIPO DE CONTRATO (06/12/2026, pedido del usuario): el de su relación más reciente en ARCA (la abierta si
+        hay). Modalidad de contrato (el tipo corto y, abajo, el texto de ARCA) y modalidad de liquidación en
+        columnas separadas (06/12/2026, pedido del usuario).
+      */}
+      <td className={`${td} max-w-[260px]`}>
+        {f.ultimaRelacion ? (
+          <div title={`${f.ultimaRelacion.abierta ? "Relación abierta" : "Última relación (cerrada)"}${!empresaCuit && f.ultimaRelacion.empleadoraCuit ? ` · ${razonSocialDe(f.ultimaRelacion.empleadoraCuit)}` : ""}${f.ultimaRelacion.inicio ? ` · desde ${fechaCorta(f.ultimaRelacion.inicio)}` : ""}`}>
+            <p className={`font-medium ${f.ultimaRelacion.abierta ? "text-gray-900 dark:text-gray-100" : "text-gray-500 dark:text-gray-400"}`}>{f.ultimaRelacion.tipo}</p>
+            {f.ultimaRelacion.modalidad && <p className="text-[11px] leading-snug text-gray-400 truncate">{f.ultimaRelacion.modalidad}</p>}
+          </div>
+        ) : (
+          <span className="text-gray-400">—</span>
+        )}
+      </td>
+      <td className={`${td} whitespace-nowrap ${f.ultimaRelacion && !f.ultimaRelacion.abierta ? "text-gray-500 dark:text-gray-400" : ""}`}>{f.ultimaRelacion?.liquidacion || <span className="text-gray-400">—</span>}</td>
+      {/*
+        ÚLTIMO CONTRATO EN WEPRODU (06/12/2026, pedido del usuario), como en Contratos: vigente o no, y desde/hasta.
+        Es el que rige en cualquier proyecto; sin usuario con ese CUIL o sin contratos, «—».
+      */}
+      <td className={`${td} whitespace-nowrap text-xs`}>
+        {f.ultimoContrato ? (
+          <div className="flex flex-col gap-1" title={f.ultimoContrato.tipo || undefined}>
+            <span className={`inline-flex w-fit items-center rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${f.ultimoContrato.vigente ? "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400" : "bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400"}`}>{f.ultimoContrato.vigente ? "Vigente" : "No vigente"}</span>
+            <span className="text-gray-500 dark:text-gray-400"><span className="text-gray-400">Alta:</span> {fechaCorta(f.ultimoContrato.alta)}</span>
+            <span className="text-gray-500 dark:text-gray-400"><span className="text-gray-400">Baja:</span> {f.ultimoContrato.baja ? fechaCorta(f.ultimoContrato.baja) : "Sin fecha de fin"}</span>
+          </div>
+        ) : (
+          // Sin último contrato, se dice por qué (06/12/2026): no hay usuario con ese CUIL, o no tiene contratos.
+          <span className="text-gray-400" title={f.enWeprodu === "sin_contratos" ? "La persona está en WeProdu pero no tiene contratos cargados" : "No hay ningún usuario de WeProdu con este CUIL: está sólo en ARCA"}>
+            {f.enWeprodu === "sin_contratos" ? "Sin contratos en WeProdu" : "Sin usuario en WeProdu"}
+          </span>
+        )}
+      </td>
+      <td className={`${td} whitespace-nowrap`}>{fechaCorta(f.primeraAlta)}</td>
+      {/*
+        LA ANTIGÜEDAD POR EMPRESA (06/12/2026, pedido del usuario: «por empresa, no por años»): los días trabajados en
+        cada empleadora, la más reciente primero; en gris la que ya está cerrada. La de vacaciones es de una sola
+        empleadora, así que el total sumado entre empresas no dice nada. El orden de la columna sigue siendo por la
+        antigüedad total.
+      */}
+      <td className={`${td} whitespace-nowrap`}>
+        {(f.porEmpresa || []).length ? (
+          <div className="space-y-1">
+            {(f.porEmpresa || []).map((e) => (
+              <div key={e.cuit} title={`Desde ${fechaCorta(e.primeraAlta)}${e.abierta ? " · sigue abierta" : ` · hasta ${fechaCorta(e.ultimaFecha)}`}`}>
+                <span className={`text-xs font-semibold ${e.abierta ? "text-gray-900 dark:text-gray-100" : "text-gray-500 dark:text-gray-400"}`}>{corta(razonSocialDe(e.cuit))}</span>{" "}
+                <span className={e.abierta ? "" : "text-gray-500 dark:text-gray-400"}>{anios(e.anios)}</span>
+                <span className="block text-[11px] text-gray-400">{dias(e.dias)}</span>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <>{anios(f.antiguedadDesdePrimeraAlta.anios)}<span className="block text-[11px] text-gray-400">{dias(f.antiguedadDesdePrimeraAlta.dias)}</span></>
+        )}
+      </td>
+      <td className={`${td} whitespace-nowrap`}>{anios(f.aniosTrabajados)}<span className="block text-[11px] text-gray-400">{dias(f.diasTrabajados)}</span></td>
+      <td className={`${td} text-center`}>{f.cantidadContratos}</td>
+      <td className={`${td} whitespace-nowrap`}>{fechaCorta(f.ultimaFecha)}</td>
+    </>
+  );
 
   const botonSub = (id: SubPestana, texto: string) => (
     <button type="button" onClick={() => setSub(id)} className={`px-3 py-1.5 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${sub === id ? "border-blue-600 text-blue-600 dark:text-blue-400 dark:border-blue-400" : "border-transparent text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-300"}`}>
@@ -281,32 +385,23 @@ export const AntiguedadArcaTab: React.FC<{ onCountChange?: (n: number | undefine
             const f = filas.find((x) => x.cuil === abierta);
             if (!f) return null;
             return (
-              <div className="relative">
-              <div style={{ height: altoFila || undefined }} className="relative flex items-center gap-4 border-x border-b border-gray-200 dark:border-gray-700 bg-gray-100 dark:bg-gray-900 px-4">
-                <button type="button" onClick={() => { void toggleFila(f.cuil); filaAbiertaRef.current?.scrollIntoView({ block: "center" }); }} className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200" title="Cerrar">
-                  <FontAwesomeIcon icon={faChevronDown} className="h-3 w-3" />
-                </button>
-                <div className="min-w-0">
-                  <p className="font-medium text-gray-900 dark:text-gray-100 truncate">{f.apellidoNombre || "—"}</p>
-                  <p className="text-xs text-gray-500 font-mono">{fmtCuil(f.cuil)}</p>
-                </div>
-                <div className="ml-auto flex items-center gap-6 text-xs text-gray-600 dark:text-gray-300 whitespace-nowrap">
-                  <span>Primera alta <strong className="text-gray-900 dark:text-gray-100">{fechaCorta(f.primeraAlta)}</strong></span>
-                  {(f.porEmpresa || []).map((e) => (
-                    <span key={e.cuit} title={`Desde ${fechaCorta(e.primeraAlta)}${e.abierta ? " · sigue abierta" : ` · hasta ${fechaCorta(e.ultimaFecha)}`}`}>
-                      {corta(razonSocialDe(e.cuit))} <strong className={e.abierta ? "text-gray-900 dark:text-gray-100" : "text-gray-500 dark:text-gray-400"}>{anios(e.anios)}</strong>
-                    </span>
-                  ))}
-                  <span><strong className="text-gray-900 dark:text-gray-100">{f.cantidadContratos}</strong> contratos</span>
-                </div>
+              <div style={{ top: altoEncabezado }} className="relative">
+              {/* La MISMA fila (`celdasDeFila`), con los anchos de columna de la real y su mismo corrimiento lateral. */}
+              <div className="overflow-hidden border-b border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-sm">
+                <table className="table-fixed" style={{ width: copiaFila.ancho || undefined, marginLeft: copiaFila.x }}>
+                  <colgroup>
+                    {copiaFila.anchos.map((w, i) => <col key={i} style={{ width: w }} />)}
+                  </colgroup>
+                  <tbody>
+                    <tr style={{ height: altoFila || undefined }} className="cursor-pointer" title="Cerrar" onClick={() => { void toggleFila(f.cuil); filaAbiertaRef.current?.scrollIntoView({ block: "center" }); }}>
+                      {celdasDeFila(f, true)}
+                    </tr>
+                  </tbody>
+                </table>
               </div>
-              {rotulosPegados && rotulos.length > 0 && (
-                <div style={{ height: altoRotulos || undefined }} className="relative overflow-hidden border-x border-b border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900">
-                  {rotulos.map((c, i) => (
-                    <div key={i} style={{ left: c.left, width: c.width, paddingLeft: c.padding, paddingRight: c.padding }} className={`absolute inset-y-0 flex items-center text-xs font-bold uppercase tracking-wider text-gray-500 whitespace-nowrap ${c.derecha ? "justify-end" : ""}`}>
-                      {c.texto}
-                    </div>
-                  ))}
+              {rotulosPegados && (
+                <div style={{ height: altoRotulos || undefined }} className="relative overflow-hidden bg-white dark:bg-gray-900">
+                  <div ref={rotulosRef} style={{ left: rotulosCaja.x, width: rotulosCaja.ancho || undefined }} className="absolute inset-y-0" />
                 </div>
               )}
               </div>
@@ -336,75 +431,7 @@ export const AntiguedadArcaTab: React.FC<{ onCountChange?: (n: number | undefine
               return (
                 <React.Fragment key={clave}>
                   <tr ref={desplegada ? filaAbiertaRef : undefined} className="border-t border-gray-100 dark:border-gray-800 hover:bg-gray-50 dark:hover:bg-gray-800/50 cursor-pointer" onClick={() => void toggleFila(f.cuil)}>
-                    <td className={td}>
-                      <div className="flex items-center gap-2">
-                        <FontAwesomeIcon icon={desplegada ? faChevronDown : faChevronRight} className="h-3 w-3 text-gray-400" />
-                        <div>
-                          <p className="font-medium text-gray-900 dark:text-gray-100">{f.apellidoNombre || "—"}</p>
-                          <p className="text-xs text-gray-500 font-mono">{fmtCuil(f.cuil)}{f.tieneRelacionAbierta && <span className="ml-2 px-1.5 rounded bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300 text-[10px] font-bold uppercase">activa</span>}</p>
-                        </div>
-                      </div>
-                    </td>
-                    {!empresaCuit && <td className={`${td} text-xs`}>{f.empresas.map(razonSocialDe).join(" · ")}</td>}
-                    {/*
-                      TIPO DE CONTRATO (06/12/2026, pedido del usuario): el de su relación más reciente en ARCA (la abierta si
-                      hay). Modalidad de contrato (el tipo corto y, abajo, el texto de ARCA) y modalidad de liquidación en
-                      columnas separadas (06/12/2026, pedido del usuario).
-                    */}
-                    <td className={`${td} max-w-[260px]`}>
-                      {f.ultimaRelacion ? (
-                        <div title={`${f.ultimaRelacion.abierta ? "Relación abierta" : "Última relación (cerrada)"}${!empresaCuit && f.ultimaRelacion.empleadoraCuit ? ` · ${razonSocialDe(f.ultimaRelacion.empleadoraCuit)}` : ""}${f.ultimaRelacion.inicio ? ` · desde ${fechaCorta(f.ultimaRelacion.inicio)}` : ""}`}>
-                          <p className={`font-medium ${f.ultimaRelacion.abierta ? "text-gray-900 dark:text-gray-100" : "text-gray-500 dark:text-gray-400"}`}>{f.ultimaRelacion.tipo}</p>
-                          {f.ultimaRelacion.modalidad && <p className="text-[11px] leading-snug text-gray-400 truncate">{f.ultimaRelacion.modalidad}</p>}
-                        </div>
-                      ) : (
-                        <span className="text-gray-400">—</span>
-                      )}
-                    </td>
-                    <td className={`${td} whitespace-nowrap ${f.ultimaRelacion && !f.ultimaRelacion.abierta ? "text-gray-500 dark:text-gray-400" : ""}`}>{f.ultimaRelacion?.liquidacion || <span className="text-gray-400">—</span>}</td>
-                    {/*
-                      ÚLTIMO CONTRATO EN WEPRODU (06/12/2026, pedido del usuario), como en Contratos: vigente o no, y desde/hasta.
-                      Es el que rige en cualquier proyecto; sin usuario con ese CUIL o sin contratos, «—».
-                    */}
-                    <td className={`${td} whitespace-nowrap text-xs`}>
-                      {f.ultimoContrato ? (
-                        <div className="flex flex-col gap-1" title={f.ultimoContrato.tipo || undefined}>
-                          <span className={`inline-flex w-fit items-center rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${f.ultimoContrato.vigente ? "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400" : "bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400"}`}>{f.ultimoContrato.vigente ? "Vigente" : "No vigente"}</span>
-                          <span className="text-gray-500 dark:text-gray-400"><span className="text-gray-400">Alta:</span> {fechaCorta(f.ultimoContrato.alta)}</span>
-                          <span className="text-gray-500 dark:text-gray-400"><span className="text-gray-400">Baja:</span> {f.ultimoContrato.baja ? fechaCorta(f.ultimoContrato.baja) : "Sin fecha de fin"}</span>
-                        </div>
-                      ) : (
-                        // Sin último contrato, se dice por qué (06/12/2026): no hay usuario con ese CUIL, o no tiene contratos.
-                        <span className="text-gray-400" title={f.enWeprodu === "sin_contratos" ? "La persona está en WeProdu pero no tiene contratos cargados" : "No hay ningún usuario de WeProdu con este CUIL: está sólo en ARCA"}>
-                          {f.enWeprodu === "sin_contratos" ? "Sin contratos en WeProdu" : "Sin usuario en WeProdu"}
-                        </span>
-                      )}
-                    </td>
-                    <td className={`${td} whitespace-nowrap`}>{fechaCorta(f.primeraAlta)}</td>
-                    {/*
-                      LA ANTIGÜEDAD POR EMPRESA (06/12/2026, pedido del usuario: «por empresa, no por años»): los días trabajados en
-                      cada empleadora, la más reciente primero; en gris la que ya está cerrada. La de vacaciones es de una sola
-                      empleadora, así que el total sumado entre empresas no dice nada. El orden de la columna sigue siendo por la
-                      antigüedad total.
-                    */}
-                    <td className={`${td} whitespace-nowrap`}>
-                      {(f.porEmpresa || []).length ? (
-                        <div className="space-y-1">
-                          {(f.porEmpresa || []).map((e) => (
-                            <div key={e.cuit} title={`Desde ${fechaCorta(e.primeraAlta)}${e.abierta ? " · sigue abierta" : ` · hasta ${fechaCorta(e.ultimaFecha)}`}`}>
-                              <span className={`text-xs font-semibold ${e.abierta ? "text-gray-900 dark:text-gray-100" : "text-gray-500 dark:text-gray-400"}`}>{corta(razonSocialDe(e.cuit))}</span>{" "}
-                              <span className={e.abierta ? "" : "text-gray-500 dark:text-gray-400"}>{anios(e.anios)}</span>
-                              <span className="block text-[11px] text-gray-400">{dias(e.dias)}</span>
-                            </div>
-                          ))}
-                        </div>
-                      ) : (
-                        <>{anios(f.antiguedadDesdePrimeraAlta.anios)}<span className="block text-[11px] text-gray-400">{dias(f.antiguedadDesdePrimeraAlta.dias)}</span></>
-                      )}
-                    </td>
-                    <td className={`${td} whitespace-nowrap`}>{anios(f.aniosTrabajados)}<span className="block text-[11px] text-gray-400">{dias(f.diasTrabajados)}</span></td>
-                    <td className={`${td} text-center`}>{f.cantidadContratos}</td>
-                    <td className={`${td} whitespace-nowrap`}>{fechaCorta(f.ultimaFecha)}</td>
+                    {celdasDeFila(f, desplegada)}
                   </tr>
                   {desplegada && (
                     <tr ref={detalleRef} className="bg-gray-50 dark:bg-gray-900/40">
