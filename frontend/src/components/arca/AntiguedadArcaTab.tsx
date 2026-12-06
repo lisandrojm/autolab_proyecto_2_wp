@@ -4,6 +4,7 @@ import { faSpinner, faChevronDown, faChevronRight, faCircleInfo } from "@fortawe
 import { arcaRelacionesAPI, type AntiguedadFila, type EmpresaConCuit, type EstadoSyncRelaciones, type RelacionLaboral } from "../../api/arcaRelaciones";
 import { BotonOrden, useOrden } from "../ui/OrdenTabla";
 import { Paginador } from "../contratos/ContractBulkTabs";
+import { SearchAndFilters } from "../ui/SearchAndFilters";
 import { LoadingSpinner } from "../ui/LoadingSpinner";
 import { sweetAlert } from "../../utils/sweetAlert";
 import { TablaRelacionesArca } from "./TablaRelacionesArca";
@@ -42,6 +43,15 @@ export const AntiguedadArcaTab: React.FC<{ onCountChange?: (n: number | undefine
   const [empresaCuit, setEmpresaCuit] = useState("");
   const [q, setQ] = useState("");
   const [qAplicada, setQAplicada] = useState("");
+  /*
+    EL BOTÓN «FILTRAR» (06/12/2026, pedido del usuario: como el resto de la plataforma, en vez del select de empresas).
+    Todo se filtra en el server (la lista está paginada).
+  */
+  const [relacion, setRelacion] = useState("");
+  const [contrato, setContrato] = useState("");
+  const [tipos, setTipos] = useState<string[]>([]);
+  const [liquidaciones, setLiquidaciones] = useState<string[]>([]);
+  const [opciones, setOpciones] = useState<{ tipos: string[]; liquidaciones: string[] }>({ tipos: [], liquidaciones: [] });
   const [abierta, setAbierta] = useState<string | null>(null);
   const [relaciones, setRelaciones] = useState<Record<string, RelacionLaboral[] | "cargando">>({});
   const [sub, setSub] = useState<SubPestana>("contratos");
@@ -53,7 +63,19 @@ export const AntiguedadArcaTab: React.FC<{ onCountChange?: (n: number | undefine
 
   const cargarFilas = useCallback(async () => {
     try {
-      const r = await arcaRelacionesAPI.antiguedad({ empresaCuit: empresaCuit || undefined, q: qAplicada || undefined, pagina, porPagina: POR_PAGINA, orden: orden?.columna, direccion: orden?.direccion });
+      const r = await arcaRelacionesAPI.antiguedad({
+        empresaCuit: empresaCuit || undefined,
+        q: qAplicada || undefined,
+        pagina,
+        porPagina: POR_PAGINA,
+        orden: orden?.columna,
+        direccion: orden?.direccion,
+        relacion: relacion || undefined,
+        contrato: contrato || undefined,
+        tipos: tipos.length ? tipos.join(",") : undefined,
+        liquidaciones: liquidaciones.length ? liquidaciones.join(",") : undefined,
+      });
+      if (r.opciones) setOpciones(r.opciones);
       setEmpresas(r.empresas);
       setFilas(r.filas);
       setTotal(r.total);
@@ -63,13 +85,13 @@ export const AntiguedadArcaTab: React.FC<{ onCountChange?: (n: number | undefine
     } finally {
       setCargando(false);
     }
-  }, [empresaCuit, qAplicada, pagina, orden, onCountChange]);
+  }, [empresaCuit, qAplicada, pagina, orden, relacion, contrato, tipos, liquidaciones, onCountChange]);
 
   useEffect(() => { void cargarFilas(); }, [cargarFilas]);
   // La búsqueda va al server, con una pausa corta para no pedir por cada tecla.
   useEffect(() => { const t = setTimeout(() => setQAplicada(q.trim()), 350); return () => clearTimeout(t); }, [q]);
   // Otro filtro u otro orden: de vuelta a la primera página.
-  useEffect(() => { setPagina(1); }, [empresaCuit, qAplicada, orden]);
+  useEffect(() => { setPagina(1); }, [empresaCuit, qAplicada, orden, relacion, contrato, tipos, liquidaciones]);
   const totalPaginas = Math.max(1, Math.ceil(total / POR_PAGINA));
 
   const toggleFila = async (cuil: string) => {
@@ -110,18 +132,40 @@ export const AntiguedadArcaTab: React.FC<{ onCountChange?: (n: number | undefine
       <>
 
       {/* Filtros */}
+      <SearchAndFilters
+        searchTerm={q}
+        onSearchChange={setQ}
+        searchPlaceholder="Buscar por apellido o CUIL…"
+        selectFilters={[{ label: "Empresa", value: empresaCuit, onChange: setEmpresaCuit, placeholder: "Todas las empresas (global)", options: empresas.map((e) => ({ value: e.cuit, label: e.razonSocial })) }]}
+        radioFilters={[
+          {
+            label: "Último contrato en WeProdu",
+            value: contrato,
+            onChange: setContrato,
+            options: [
+              { label: "Vigente", value: "vigente" },
+              { label: "No vigente", value: "no_vigente" },
+              { label: "Sin contrato en WeProdu", value: "sin_contrato" },
+              { label: "Todos", value: "" },
+            ],
+          },
+          {
+            label: "Relación en ARCA",
+            value: relacion,
+            onChange: setRelacion,
+            options: [
+              { label: "Activa", value: "activa" },
+              { label: "Cerrada", value: "cerrada" },
+              { label: "Todas", value: "" },
+            ],
+          },
+        ]}
+        multiSelectFilters={[
+          { label: "Modalidad de contrato", values: tipos, onChange: setTipos, placeholder: "Todas las modalidades", options: opciones.tipos.map((t) => ({ value: t, label: t })) },
+          { label: "Mod. liquidación", values: liquidaciones, onChange: setLiquidaciones, placeholder: "Todas", options: opciones.liquidaciones.map((t) => ({ value: t, label: t })) },
+        ]}
+      />
       <div className="flex flex-wrap items-center gap-3">
-        <input
-          type="search"
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          placeholder="Buscar por apellido o CUIL…"
-          className="px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm w-72"
-        />
-        <select value={empresaCuit} onChange={(e) => setEmpresaCuit(e.target.value)} className="px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm">
-          <option value="">Todas las empresas (global)</option>
-          {empresas.map((e) => <option key={e.cuit} value={e.cuit}>{e.razonSocial}</option>)}
-        </select>
         <span className="text-xs text-gray-500">{total.toLocaleString("es-AR")} persona(s)</span>
         <span className="text-[11px] text-gray-400 inline-flex items-center gap-1" title="Antigüedad: días corridos desde la primera alta hasta hoy, con huecos. Trabajados: días de cada relación sumados, sin contar dos veces los que se solapan; una relación abierta cuenta hasta hoy.">
           <FontAwesomeIcon icon={faCircleInfo} /> Antigüedad vs. trabajados
@@ -197,7 +241,10 @@ export const AntiguedadArcaTab: React.FC<{ onCountChange?: (n: number | undefine
                           <span className="text-gray-500 dark:text-gray-400"><span className="text-gray-400">Baja:</span> {f.ultimoContrato.baja ? fechaCorta(f.ultimoContrato.baja) : "Sin fecha de fin"}</span>
                         </div>
                       ) : (
-                        <span className="text-gray-400" title="No hay un usuario de WeProdu con este CUIL, o no tiene contratos">—</span>
+                        // Sin último contrato, se dice por qué (06/12/2026): no hay usuario con ese CUIL, o no tiene contratos.
+                        <span className="text-gray-400" title={f.enWeprodu === "sin_contratos" ? "La persona está en WeProdu pero no tiene contratos cargados" : "No hay ningún usuario de WeProdu con este CUIL: está sólo en ARCA"}>
+                          {f.enWeprodu === "sin_contratos" ? "Sin contratos en WeProdu" : "Sin usuario en WeProdu"}
+                        </span>
                       )}
                     </td>
                     <td className={`${td} whitespace-nowrap`}>{fechaCorta(f.primeraAlta)}</td>

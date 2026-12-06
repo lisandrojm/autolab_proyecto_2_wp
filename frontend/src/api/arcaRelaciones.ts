@@ -32,6 +32,8 @@ export interface AntiguedadFila {
   ultimaRelacion?: { modalidad: string; liquidacion: string; tipo: string; abierta: boolean; empleadoraCuit: string; inicio: string | null } | null;
   /** El contrato que rige en WeProdu (en cualquier proyecto), con alta y baja ISO. `null` sin usuario o sin contratos. */
   ultimoContrato?: { vigente: boolean; alta: string; baja: string; tipo: string } | null;
+  /** Por qué no hay `ultimoContrato`: sin usuario con ese CUIL, o con usuario pero sin contratos. */
+  enWeprodu?: "con_contrato" | "sin_contratos" | "sin_usuario";
 }
 
 export interface RelacionLaboral {
@@ -233,7 +235,9 @@ export const arcaRelacionesAPI = {
     return data;
   },
   /** Paginada en el server: `orden` es la columna (colaborador, primeraAlta, antiguedad, trabajados, contratos, ultima). */
-  async antiguedad(params: { empresaCuit?: string; cuil?: string; q?: string; pagina?: number; porPagina?: number; orden?: string; direccion?: "asc" | "desc" } = {}): Promise<{ total: number; pagina: number; porPagina: number; empresas: EmpresaConCuit[]; filas: AntiguedadFila[] }> {
+  async antiguedad(
+    params: { empresaCuit?: string; cuil?: string; q?: string; pagina?: number; porPagina?: number; orden?: string; direccion?: "asc" | "desc"; relacion?: string; contrato?: string; tipos?: string; liquidaciones?: string } = {},
+  ): Promise<{ total: number; pagina: number; porPagina: number; empresas: EmpresaConCuit[]; opciones?: { tipos: string[]; liquidaciones: string[] }; filas: AntiguedadFila[] }> {
     const { data } = await axios.get("/arca/relaciones/antiguedad", { params });
     return data;
   },
