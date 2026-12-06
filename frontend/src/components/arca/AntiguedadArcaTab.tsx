@@ -261,11 +261,15 @@ export const AntiguedadArcaTab: React.FC<{ onCountChange?: (n: number | undefine
               <span className="font-semibold text-amber-600 dark:text-amber-400">Tiempo indeterminado</span>
             ) : (
               <>
-                <span className="font-semibold text-gray-900 dark:text-gray-100">{f.proximoSugerido.tipoNombre || "Plazo fijo"}</span>
-                <span className="block text-gray-500 dark:text-gray-400 whitespace-nowrap">
-                  {f.proximoSugerido.plazoMeses ? `${f.proximoSugerido.plazoMeses} ${f.proximoSugerido.plazoMeses === 1 ? "mes" : "meses"}` : ""}
-                  {f.proximoSugerido.inicio && f.proximoSugerido.fin ? ` · ${fechaCorta(f.proximoSugerido.inicio)} → ${fechaCorta(f.proximoSugerido.fin)}` : ""}
-                </span>
+                {/* En renglones cortos (06/12/2026): en una sola línea las fechas se salían de la columna, que es angosta y fija. */}
+                <span className="block font-semibold leading-snug text-gray-900 dark:text-gray-100">{f.proximoSugerido.tipoNombre || "Plazo fijo"}</span>
+                {f.proximoSugerido.plazoMeses ? <span className="block text-gray-600 dark:text-gray-300">{f.proximoSugerido.plazoMeses} {f.proximoSugerido.plazoMeses === 1 ? "mes" : "meses"}</span> : null}
+                {f.proximoSugerido.inicio && f.proximoSugerido.fin && (
+                  <span className="block text-[11px] text-gray-500 dark:text-gray-400">
+                    {fechaCorta(f.proximoSugerido.inicio)}
+                    <br />→ {fechaCorta(f.proximoSugerido.fin)}
+                  </span>
+                )}
               </>
             )}
             {f.continuidad?.decision === "sigue" && <span className="block text-[11px] font-semibold text-green-600 dark:text-green-400">Sigue (decidido)</span>}
