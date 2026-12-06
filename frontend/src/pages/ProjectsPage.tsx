@@ -822,8 +822,25 @@ export const ProjectsPage: React.FC = () => {
       )}
 
       {/* Create Project Modal */}
-      <Modal isOpen={showCreateModal} onClose={() => setShowCreateModal(false)} title={modalMode === 'edit' ? 'Editar Proyecto' : 'Nuevo Proyecto'} subtitle={modalMode === 'edit' ? 'Actualiza los datos del proyecto' : 'Seleccioná el cliente y completá los datos'} size="lg">
-        <form onSubmit={handleCreateProject}>
+      <Modal isOpen={showCreateModal} onClose={() => setShowCreateModal(false)} title={modalMode === 'edit' ? 'Editar Proyecto' : 'Nuevo Proyecto'} subtitle={modalMode === 'edit' ? 'Actualiza los datos del proyecto' : 'Seleccioná el cliente y completá los datos'}
+        size="lg"
+        /*
+          GUARDAR Y CANCELAR EN EL PIE FIJO DEL MODAL (06/12/2026, pedido del usuario: «así no tengo que bajar para guardar
+          cuando edito»). Quedan fuera del área que se desplaza; el botón envía el formulario por su id (`form`), así
+          Enter y las validaciones del navegador siguen igual.
+        */
+        footer={
+          <>
+            <button type="submit" form="form-proyecto" disabled={creating} className="px-6 py-2.5 bg-primary-600 hover:bg-primary-700 disabled:opacity-50 text-white rounded-lg font-medium transition-colors">
+              {creating ? (modalMode === 'edit' ? 'Guardando...' : 'Creando...') : modalMode === 'edit' ? 'Guardar' : 'Crear'}
+            </button>
+            <button type="button" onClick={() => setShowCreateModal(false)} className="px-6 py-2.5 border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 rounded-lg font-medium hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors">
+              Cancelar
+            </button>
+          </>
+        }
+      >
+        <form id="form-proyecto" onSubmit={handleCreateProject}>
           <div className="space-y-6">
             {/* Client selector - first field */}
             <div>
@@ -956,15 +973,6 @@ export const ProjectsPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Footer */}
-          <div className="flex justify-end gap-3 pt-6 mt-6 border-t border-gray-200 dark:border-gray-700">
-            <button type="submit" disabled={creating} className="px-6 py-2.5 bg-primary-600 hover:bg-primary-700 disabled:opacity-50 text-white rounded-lg font-medium transition-colors">
-              {creating ? (modalMode === 'edit' ? 'Guardando...' : 'Creando...') : modalMode === 'edit' ? 'Guardar' : 'Crear'}
-            </button>
-            <button type="button" onClick={() => setShowCreateModal(false)} className="px-6 py-2.5 border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 rounded-lg font-medium hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors">
-              Cancelar
-            </button>
-          </div>
         </form>
       </Modal>
       {/* Modal Informativo Responsable */}
