@@ -30,6 +30,8 @@ export interface AntiguedadFila {
    * ARCA, y el tipo corto (`tipoDeModalidadArca`: Indeterminado, Plazo fijo, Directores (LRT)…). `null` si no hay.
    */
   ultimaRelacion?: { modalidad: string; liquidacion: string; tipo: string; abierta: boolean; empleadoraCuit: string; inicio: string | null } | null;
+  /** El contrato que rige en WeProdu (en cualquier proyecto), con alta y baja ISO. `null` sin usuario o sin contratos. */
+  ultimoContrato?: { vigente: boolean; alta: string; baja: string; tipo: string } | null;
 }
 
 export interface RelacionLaboral {

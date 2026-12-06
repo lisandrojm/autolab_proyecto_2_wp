@@ -84,6 +84,8 @@ export const AntiguedadArcaTab: React.FC<{ onCountChange?: (n: number | undefine
       ultima: (f: AntiguedadFila) => f.ultimaFecha,
       tipo: (f: AntiguedadFila) => f.ultimaRelacion?.tipo || "",
       liquidacion: (f: AntiguedadFila) => f.ultimaRelacion?.liquidacion || "",
+      // Primero los vigentes, después los no vigentes y al final los sin contrato; adentro, por alta.
+      ultimoContrato: (f: AntiguedadFila) => (f.ultimoContrato ? `${f.ultimoContrato.vigente ? 2 : 1}|${f.ultimoContrato.alta}` : "0"),
     }), []),
     { columna: "colaborador", direccion: "asc", porDefecto: true },
   );
@@ -127,6 +129,7 @@ export const AntiguedadArcaTab: React.FC<{ onCountChange?: (n: number | undefine
               {!empresaCuit && <th className={th}>Empresas</th>}
               <th className={th}><BotonOrden columna="tipo" orden={orden} onAlternar={alternar}>Modalidad de contrato</BotonOrden></th>
               <th className={th}><BotonOrden columna="liquidacion" orden={orden} onAlternar={alternar}>Mod. liquidación</BotonOrden></th>
+              <th className={th}><BotonOrden columna="ultimoContrato" orden={orden} onAlternar={alternar}>Último contrato</BotonOrden></th>
               <th className={th}><BotonOrden columna="primeraAlta" orden={orden} onAlternar={alternar}>Primera alta</BotonOrden></th>
               <th className={th}><BotonOrden columna="antiguedad" orden={orden} onAlternar={alternar}>Antigüedad</BotonOrden></th>
               <th className={th}><BotonOrden columna="trabajados" orden={orden} onAlternar={alternar}>Trabajados</BotonOrden></th>
@@ -168,6 +171,21 @@ export const AntiguedadArcaTab: React.FC<{ onCountChange?: (n: number | undefine
                       )}
                     </td>
                     <td className={`${td} whitespace-nowrap ${f.ultimaRelacion && !f.ultimaRelacion.abierta ? "text-gray-500 dark:text-gray-400" : ""}`}>{f.ultimaRelacion?.liquidacion || <span className="text-gray-400">—</span>}</td>
+                    {/*
+                      ÚLTIMO CONTRATO EN WEPRODU (06/12/2026, pedido del usuario), como en Contratos: vigente o no, y desde/hasta.
+                      Es el que rige en cualquier proyecto; sin usuario con ese CUIL o sin contratos, «—».
+                    */}
+                    <td className={`${td} whitespace-nowrap text-xs`}>
+                      {f.ultimoContrato ? (
+                        <div className="flex flex-col gap-1" title={f.ultimoContrato.tipo || undefined}>
+                          <span className={`inline-flex w-fit items-center rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${f.ultimoContrato.vigente ? "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400" : "bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400"}`}>{f.ultimoContrato.vigente ? "Vigente" : "No vigente"}</span>
+                          <span className="text-gray-500 dark:text-gray-400"><span className="text-gray-400">Alta:</span> {fechaCorta(f.ultimoContrato.alta)}</span>
+                          <span className="text-gray-500 dark:text-gray-400"><span className="text-gray-400">Baja:</span> {f.ultimoContrato.baja ? fechaCorta(f.ultimoContrato.baja) : "Sin fecha de fin"}</span>
+                        </div>
+                      ) : (
+                        <span className="text-gray-400" title="No hay un usuario de WeProdu con este CUIL, o no tiene contratos">—</span>
+                      )}
+                    </td>
                     <td className={`${td} whitespace-nowrap`}>{fechaCorta(f.primeraAlta)}</td>
                     <td className={`${td} whitespace-nowrap`} title={dias(f.antiguedadDesdePrimeraAlta.dias)}>{anios(f.antiguedadDesdePrimeraAlta.anios)}<span className="block text-[11px] text-gray-400">{dias(f.antiguedadDesdePrimeraAlta.dias)}</span></td>
                     <td className={`${td} whitespace-nowrap`}>{anios(f.aniosTrabajados)}<span className="block text-[11px] text-gray-400">{dias(f.diasTrabajados)}</span></td>
@@ -176,7 +194,7 @@ export const AntiguedadArcaTab: React.FC<{ onCountChange?: (n: number | undefine
                   </tr>
                   {desplegada && (
                     <tr className="bg-gray-50 dark:bg-gray-900/40">
-                      <td colSpan={empresaCuit ? 8 : 9} className="px-6 py-3">
+                      <td colSpan={empresaCuit ? 9 : 10} className="px-6 py-3">
                         {rel === "cargando" || !rel ? (
                           <span className="text-xs text-gray-500"><FontAwesomeIcon icon={faSpinner} spin /> Cargando relaciones…</span>
                         ) : (
