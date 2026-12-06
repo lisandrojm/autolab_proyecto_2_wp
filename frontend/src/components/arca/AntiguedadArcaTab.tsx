@@ -30,6 +30,8 @@ const fechaCorta = (iso: string | null | undefined) => (iso && /^\d{4}-\d{2}-\d{
 /** "5,53 años"; los días van debajo, en gris. */
 const anios = (a: number) => `${a.toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} años`;
 const dias = (d: number) => `${d.toLocaleString("es-AR")} días`;
+/** Nombre corto de la empleadora («2030», «FZERO», «GRINI»): la razón social sin el tipo de sociedad. */
+const corta = (razonSocial: string) => razonSocial.replace(/s+S.?s*R.?s*L.?.*$/i, "").replace(/s+S.?s*A.?$/i, "").trim() || razonSocial;
 
 const th = "px-4 py-3 text-xs font-bold text-gray-500 uppercase tracking-wider whitespace-nowrap bg-gray-50 dark:bg-gray-900 text-left";
 const td = "px-4 py-3 text-sm text-gray-700 dark:text-gray-300";
@@ -160,6 +162,16 @@ export const AntiguedadArcaTab: React.FC<{ onCountChange?: (n: number | undefine
   const [pegada, setPegada] = useState(false);
   const [altoFila, setAltoFila] = useState(0);
   const [altoEncabezado, setAltoEncabezado] = useState(0);
+  /*
+    LOS TÍTULOS DE LAS RELACIONES, FIJOS DEBAJO DE LA PERSONA (06/12/2026, pedido del usuario: «Cuenta, Empleadora, Inicio,
+    Fin… deben quedar sticky debajo del nombre del colaborador»). Por lo mismo que la persona, el encabezado de la tabla
+    de relaciones no se puede pegar donde está (queda dentro de la caja con scroll lateral). Se dibuja una copia en la
+    barra fija, debajo de la persona, con la posición y el ancho de cada columna medidos de la tabla real en cada scroll
+    (también el lateral), y sólo cuando el encabezado real ya pasó por debajo de la barra.
+  */
+  const [rotulos, setRotulos] = useState<{ left: number; width: number; padding: number; texto: string; derecha: boolean }[]>([]);
+  const [altoRotulos, setAltoRotulos] = useState(0);
+  const [rotulosPegados, setRotulosPegados] = useState(false);
   useEffect(() => {
     if (!abierta) { setPegada(false); return; }
     const medir = () => {
@@ -171,7 +183,20 @@ export const AntiguedadArcaTab: React.FC<{ onCountChange?: (n: number | undefine
       const encabezado = fila.closest("table")?.tHead?.offsetHeight || 0;
       setAltoFila(fila.offsetHeight);
       setAltoEncabezado(encabezado);
-      setPegada(fila.getBoundingClientRect().top <= tope + encabezado && detalle.getBoundingClientRect().bottom > tope + encabezado + fila.offsetHeight);
+      // El encabezado visible de la tabla de relaciones es la copia que dibuja TablaConEncabezadoFijo (su caja `sticky`).
+      const copia = detalle.querySelector<HTMLElement>("div.sticky");
+      const limite = tope + encabezado + fila.offsetHeight;
+      const base = ancla.getBoundingClientRect().left;
+      const ths = copia ? Array.from(copia.querySelectorAll<HTMLElement>("thead th")) : [];
+      setRotulos(ths.map((th) => {
+        const r = th.getBoundingClientRect();
+        const cs = getComputedStyle(th);
+        return { left: r.left - base, width: r.width, padding: parseFloat(cs.paddingLeft) || 0, texto: (th.textContent || "").trim(), derecha: cs.textAlign === "right" };
+      }));
+      const alto = copia?.offsetHeight || 0;
+      setAltoRotulos(alto);
+      setRotulosPegados(!!copia && copia.getBoundingClientRect().top < limite);
+      setPegada(fila.getBoundingClientRect().top <= tope + encabezado && detalle.getBoundingClientRect().bottom > limite + alto);
     };
     medir();
     window.addEventListener("scroll", medir, { passive: true, capture: true });
@@ -256,7 +281,8 @@ export const AntiguedadArcaTab: React.FC<{ onCountChange?: (n: number | undefine
             const f = filas.find((x) => x.cuil === abierta);
             if (!f) return null;
             return (
-              <div style={{ height: altoFila || undefined, top: altoEncabezado }} className="relative flex items-center gap-4 border-x border-b border-gray-200 dark:border-gray-700 bg-gray-100 dark:bg-gray-900 px-4">
+              <div style={{ top: altoEncabezado }} className="relative">
+              <div style={{ height: altoFila || undefined }} className="relative flex items-center gap-4 border-x border-b border-gray-200 dark:border-gray-700 bg-gray-100 dark:bg-gray-900 px-4">
                 <button type="button" onClick={() => { void toggleFila(f.cuil); filaAbiertaRef.current?.scrollIntoView({ block: "center" }); }} className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200" title="Cerrar">
                   <FontAwesomeIcon icon={faChevronDown} className="h-3 w-3" />
                 </button>
@@ -266,10 +292,23 @@ export const AntiguedadArcaTab: React.FC<{ onCountChange?: (n: number | undefine
                 </div>
                 <div className="ml-auto flex items-center gap-6 text-xs text-gray-600 dark:text-gray-300 whitespace-nowrap">
                   <span>Primera alta <strong className="text-gray-900 dark:text-gray-100">{fechaCorta(f.primeraAlta)}</strong></span>
-                  <span>Antigüedad <strong className="text-gray-900 dark:text-gray-100">{anios(f.antiguedadDesdePrimeraAlta.anios)}</strong></span>
-                  <span>Trabajados <strong className="text-gray-900 dark:text-gray-100">{dias(f.diasTrabajados)}</strong></span>
+                  {(f.porEmpresa || []).map((e) => (
+                    <span key={e.cuit} title={`Desde ${fechaCorta(e.primeraAlta)}${e.abierta ? " · sigue abierta" : ` · hasta ${fechaCorta(e.ultimaFecha)}`}`}>
+                      {corta(razonSocialDe(e.cuit))} <strong className={e.abierta ? "text-gray-900 dark:text-gray-100" : "text-gray-500 dark:text-gray-400"}>{anios(e.anios)}</strong>
+                    </span>
+                  ))}
                   <span><strong className="text-gray-900 dark:text-gray-100">{f.cantidadContratos}</strong> contratos</span>
                 </div>
+              </div>
+              {rotulosPegados && rotulos.length > 0 && (
+                <div style={{ height: altoRotulos || undefined }} className="relative overflow-hidden border-x border-b border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900">
+                  {rotulos.map((c, i) => (
+                    <div key={i} style={{ left: c.left, width: c.width, paddingLeft: c.padding, paddingRight: c.padding }} className={`absolute inset-y-0 flex items-center text-xs font-bold uppercase tracking-wider text-gray-500 whitespace-nowrap ${c.derecha ? "justify-end" : ""}`}>
+                      {c.texto}
+                    </div>
+                  ))}
+                </div>
+              )}
               </div>
             );
           })()}
@@ -342,7 +381,27 @@ export const AntiguedadArcaTab: React.FC<{ onCountChange?: (n: number | undefine
                       )}
                     </td>
                     <td className={`${td} whitespace-nowrap`}>{fechaCorta(f.primeraAlta)}</td>
-                    <td className={`${td} whitespace-nowrap`} title={dias(f.antiguedadDesdePrimeraAlta.dias)}>{anios(f.antiguedadDesdePrimeraAlta.anios)}<span className="block text-[11px] text-gray-400">{dias(f.antiguedadDesdePrimeraAlta.dias)}</span></td>
+                    {/*
+                      LA ANTIGÜEDAD POR EMPRESA (06/12/2026, pedido del usuario: «por empresa, no por años»): los días trabajados en
+                      cada empleadora, la más reciente primero; en gris la que ya está cerrada. La de vacaciones es de una sola
+                      empleadora, así que el total sumado entre empresas no dice nada. El orden de la columna sigue siendo por la
+                      antigüedad total.
+                    */}
+                    <td className={`${td} whitespace-nowrap`}>
+                      {(f.porEmpresa || []).length ? (
+                        <div className="space-y-1">
+                          {(f.porEmpresa || []).map((e) => (
+                            <div key={e.cuit} title={`Desde ${fechaCorta(e.primeraAlta)}${e.abierta ? " · sigue abierta" : ` · hasta ${fechaCorta(e.ultimaFecha)}`}`}>
+                              <span className={`text-xs font-semibold ${e.abierta ? "text-gray-900 dark:text-gray-100" : "text-gray-500 dark:text-gray-400"}`}>{corta(razonSocialDe(e.cuit))}</span>{" "}
+                              <span className={e.abierta ? "" : "text-gray-500 dark:text-gray-400"}>{anios(e.anios)}</span>
+                              <span className="block text-[11px] text-gray-400">{dias(e.dias)}</span>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <>{anios(f.antiguedadDesdePrimeraAlta.anios)}<span className="block text-[11px] text-gray-400">{dias(f.antiguedadDesdePrimeraAlta.dias)}</span></>
+                      )}
+                    </td>
                     <td className={`${td} whitespace-nowrap`}>{anios(f.aniosTrabajados)}<span className="block text-[11px] text-gray-400">{dias(f.diasTrabajados)}</span></td>
                     <td className={`${td} text-center`}>{f.cantidadContratos}</td>
                     <td className={`${td} whitespace-nowrap`}>{fechaCorta(f.ultimaFecha)}</td>

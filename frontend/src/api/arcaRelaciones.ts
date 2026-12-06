@@ -34,6 +34,8 @@ export interface AntiguedadFila {
   ultimoContrato?: { vigente: boolean; alta: string; baja: string; tipo: string } | null;
   /** Por qué no hay `ultimoContrato`: sin usuario con ese CUIL, o con usuario pero sin contratos. */
   enWeprodu?: "con_contrato" | "sin_contratos" | "sin_usuario";
+  /** La antigüedad por empleadora (días trabajados en cada una), la más reciente primero. */
+  porEmpresa?: Array<{ cuit: string; dias: number; anios: number; primeraAlta: string | null; ultimaFecha: string | null; abierta: boolean }>;
 }
 
 export interface RelacionLaboral {
@@ -57,6 +59,11 @@ export interface RelacionLaboral {
   sincronizadoEl: string;
   /** Marcada para NO contar en la antigüedad (relación mal cargada en ARCA); `null` o ausente = cuenta. */
   excluidaDeAntiguedad?: { el: string; por: string | null; porNombre: string; motivo: string } | null;
+  /**
+   * Cuándo se registró el alta, si pasó por WeProdu (el TXT de ARCA no lo trae). `via` carga_masiva/altas_masivas: la
+   * presentó WeProdu ese día; externa/verificacion: se hizo en ARCA y WeProdu la encontró ese día.
+   */
+  registro?: { fecha: string; via: string } | null;
 }
 
 export interface ConfigSyncRelaciones {

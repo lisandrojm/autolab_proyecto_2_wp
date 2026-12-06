@@ -93,7 +93,16 @@ export const TablaRelacionesArca: React.FC<{ relaciones: RelacionLaboral[]; razo
             {razonSocialDe(r.empleadoraCuit)}
             {ex && <span className="block text-[11px] text-amber-600 dark:text-amber-400 whitespace-normal max-w-[220px]">No cuenta: {ex.motivo}</span>}
           </td>
-          <td className="px-4 py-2 whitespace-nowrap">{fechaCortaArca(r.fechaInicio)}</td>
+          {/* Debajo del inicio, cuándo se registró el alta si pasó por WeProdu (06/12/2026, pedido del usuario). */}
+          <td className="px-4 py-2 whitespace-nowrap">
+            {fechaCortaArca(r.fechaInicio)}
+            {r.registro && (
+              <span className="block text-[11px] text-gray-400" title={r.registro.via === "externa" || r.registro.via === "verificacion" ? "Hecha en ARCA fuera de WeProdu: es el día en que WeProdu la encontró, no el del registro" : "Presentada en ARCA desde WeProdu"}>
+                {r.registro.via === "externa" || r.registro.via === "verificacion" ? "vista el " : "registrada el "}
+                {fechaCortaArca(r.registro.fecha.slice(0, 10))}
+              </span>
+            )}
+          </td>
           <td className="px-4 py-2 whitespace-nowrap">{r.fechaFin ? fechaCortaArca(r.fechaFin) : <span className="text-green-600 font-semibold">abierta</span>}</td>
           <td className="px-4 py-2 whitespace-nowrap text-right">
             {(() => {
