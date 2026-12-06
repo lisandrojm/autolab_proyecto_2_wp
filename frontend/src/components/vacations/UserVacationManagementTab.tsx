@@ -21,6 +21,7 @@ import { CLASE_BARRA_FIJA, useBarraFija } from '../ui/BarraFija';
 import { formatCuit } from '../../utils/cuit';
 import { explicacionDeEmpresaComputo, porQueDeLaEmpresa, RUTA_CONFIG_ANTIGUEDAD, type EmpresaComputo } from "../../utils/explicacionAntiguedad";
 import { LinkSiPuede } from "../LinkSiPuede";
+import { textoAntiguedad } from "@compartido/antiguedadTexto";
 
 type CuentaDeEmpresa = NonNullable<UserVacationBalance['porEmpresa']>[number];
 /** La cuenta de la persona con UNA empleadora (por CUIT); nada si no trabajó para ella. */
@@ -920,6 +921,33 @@ export const UserVacationManagementTab: React.FC = () => {
                         </button>
                       )}
                     </div>
+                    {/*
+                      LA ANTIGÜEDAD DISCRIMINADA POR EMPRESA, Y EL TOTAL (06/12/2026, pedido del usuario). La de arriba es la que
+                      cuenta para las vacaciones (la de la empresa de cómputo); acá, la de cada empleadora —en violeta la de
+                      cómputo, en gris las cerradas— y el total entre todas (ARCA, sin contar dos veces los días que se pisan).
+                      Con una sola empresa no se repite.
+                    */}
+                    {(() => {
+                      const empresas = (balance.porEmpresa || []).filter((e) => e.nombre !== "Sin empresa");
+                      if (empresas.length < 2) return null;
+                      const computo = balance.antiguedad?.empresaComputo?.cuit || "";
+                      const total = balance.antiguedad?.arca?.diasTrabajados ?? null;
+                      return (
+                        <div className="mt-1 space-y-0.5">
+                          {empresas.map((e) => (
+                            <div key={e.cuit || e.nombre} title={e.cuit === computo ? "Es la empresa de cómputo: la que cuenta para las vacaciones" : e.tieneRelacionAbierta ? "Sigue trabajando ahí" : "Ya no trabaja ahí"}>
+                              <span className={e.cuit === computo ? "font-semibold text-violet-600 dark:text-violet-300" : e.tieneRelacionAbierta ? "text-gray-600 dark:text-gray-300" : "text-gray-400 dark:text-gray-500"}>{e.nombre}</span>
+                              <span className={e.tieneRelacionAbierta || e.cuit === computo ? "text-gray-700 dark:text-gray-300" : "text-gray-400 dark:text-gray-500"}>: {e.texto}</span>
+                            </div>
+                          ))}
+                          {total !== null && (
+                            <div className="pt-0.5 border-t border-gray-100 dark:border-gray-700" title="Todas las empleadoras juntas, según ARCA, sin contar dos veces los días que se pisan. No es la que cuenta para las vacaciones.">
+                              Total: <span className="text-gray-700 dark:text-gray-300">{textoAntiguedad(total)}</span>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
                   </td>
                   {/* Por empleadora: los días por ley con la antigüedad en ESA empresa (la antigüedad, al pasar el mouse). */}
                   {empresasTabs.map((emp) => {
