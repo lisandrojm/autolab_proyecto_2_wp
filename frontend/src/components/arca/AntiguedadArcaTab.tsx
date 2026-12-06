@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faSpinner, faCircleInfo, faEye } from "@fortawesome/free-solid-svg-icons";
+import { faSpinner, faCircleInfo, faEye, faCheck, faTimes } from "@fortawesome/free-solid-svg-icons";
 import { Modal } from "../ui/Modal";
 import { arcaRelacionesAPI, type AntiguedadFila, type EmpresaConCuit, type EstadoSyncRelaciones, type RelacionLaboral } from "../../api/arcaRelaciones";
 import { BotonOrden, useOrden } from "../ui/OrdenTabla";
@@ -306,20 +306,24 @@ export const AntiguedadArcaTab: React.FC<{ onCountChange?: (n: number | undefine
       <td className={`${td} text-center`}>{f.cantidadContratos}</td>
       <td className={`${td} whitespace-nowrap`}>{fechaCorta(f.ultimaFecha)}</td>
       <td className="px-4 py-3">
+        {/*
+          ACCIONES COMO EN SOLICITUDES (06/12/2026, pedido del usuario): primero el ojo (ver detalle), después el check verde
+          (sigue) y la cruz roja (no sigue). La decisión tomada se ve rellena; tocarla de nuevo la deshace.
+        */}
         <div className="flex items-center gap-1.5">
+        <button type="button" onClick={(e) => { e.stopPropagation(); void toggleFila(f.cuil); }} title="Ver detalle" aria-label="Ver detalle" className="h-8 w-8 rounded flex items-center justify-center text-gray-600 dark:text-gray-300 hover:bg-blue-100 dark:hover:bg-blue-900/40 transition-colors">
+          <FontAwesomeIcon icon={faEye} className="h-4 w-4" />
+        </button>
         {f.continuidad?.empresaCuit && (
           <>
-            <button type="button" onClick={(e) => { e.stopPropagation(); void decidir(f, "sigue"); }} title={`Sigue en ${razonSocialDe(f.continuidad.empresaCuit)} en el próximo contrato${f.continuidad.decision === "sigue" ? " (decidido; click para deshacer)" : ""}`} className={`px-2.5 py-1.5 rounded-lg border text-xs font-semibold whitespace-nowrap ${f.continuidad.decision === "sigue" ? "border-green-600 bg-green-600 text-white" : "border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200 hover:bg-green-50 dark:hover:bg-green-900/20"}`}>
-              Sigue
+            <button type="button" onClick={(e) => { e.stopPropagation(); void decidir(f, "sigue"); }} aria-label="Sigue" title={`Sigue en ${razonSocialDe(f.continuidad.empresaCuit)} en el próximo contrato${f.continuidad.decision === "sigue" ? " (decidido; click para deshacer)" : ""}`} className={`h-8 w-8 rounded transition-colors flex items-center justify-center ${f.continuidad.decision === "sigue" ? "bg-green-600 text-white hover:bg-green-700" : "bg-green-100 text-green-700 hover:bg-green-200 dark:bg-green-900/30 dark:text-green-400 dark:hover:bg-green-900/50"}`}>
+              <FontAwesomeIcon icon={faCheck} className="h-3.5 w-3.5" />
             </button>
-            <button type="button" onClick={(e) => { e.stopPropagation(); void decidir(f, "no_sigue"); }} title={`No sigue en ${razonSocialDe(f.continuidad.empresaCuit)} en el próximo contrato${f.continuidad.decision === "no_sigue" ? ` (decidido: «${f.continuidad.motivo}»; click para deshacer)` : ""}`} className={`px-2.5 py-1.5 rounded-lg border text-xs font-semibold whitespace-nowrap ${f.continuidad.decision === "no_sigue" ? "border-red-600 bg-red-600 text-white" : "border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200 hover:bg-red-50 dark:hover:bg-red-900/20"}`}>
-              No sigue
+            <button type="button" onClick={(e) => { e.stopPropagation(); void decidir(f, "no_sigue"); }} aria-label="No sigue" title={`No sigue en ${razonSocialDe(f.continuidad.empresaCuit)} en el próximo contrato${f.continuidad.decision === "no_sigue" ? ` (decidido: «${f.continuidad.motivo}»; click para deshacer)` : ""}`} className={`h-8 w-8 rounded transition-colors flex items-center justify-center ${f.continuidad.decision === "no_sigue" ? "bg-red-600 text-white hover:bg-red-700" : "bg-red-100 text-red-700 hover:bg-red-200 dark:bg-red-900/30 dark:text-red-400 dark:hover:bg-red-900/50"}`}>
+              <FontAwesomeIcon icon={faTimes} className="h-3.5 w-3.5" />
             </button>
           </>
         )}
-        <button type="button" onClick={(e) => { e.stopPropagation(); void toggleFila(f.cuil); }} className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-gray-300 dark:border-gray-600 text-xs font-semibold text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 whitespace-nowrap">
-          <FontAwesomeIcon icon={faEye} className="h-3 w-3" /> Ver detalle
-        </button>
         </div>
       </td>
     </>
