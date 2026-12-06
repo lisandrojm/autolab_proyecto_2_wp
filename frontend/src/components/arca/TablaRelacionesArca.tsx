@@ -21,6 +21,33 @@ const hoyIso = () => new Date(Date.now() - 3 * 3_600_000).toISOString().slice(0,
   fusiona las que se pisan, igual que antiguedadArca.ts del server). Una relación EXCLUIDA (ver abajo) no suma nada
   y no cubre días: es como si no estuviera, igual que en el server.
 */
+/**
+ * LA ANTIGÜEDAD POR EMPRESA, SACADA DE LAS RELACIONES (06/12/2026). Los días trabajados en cada empleadora —sin contar
+ * dos veces los que se pisan, ni las excluidas; una abierta o con fin futuro cuenta hasta hoy—, la misma cuenta que
+ * hace el server en `AntiguedadArca` por empleadora. La usa el detalle de una persona cuando el server no la mandó.
+ */
+export function antiguedadPorEmpresa(relaciones: RelacionLaboral[]): Array<{ cuit: string; dias: number; anios: number; primeraAlta: string | null; ultimaFecha: string | null; abierta: boolean }> {
+  const diasDe = diasPorRelacion(relaciones);
+  const hoy = hoyIso();
+  const porCuit = new Map<string, { cuit: string; dias: number; anios: number; primeraAlta: string | null; ultimaFecha: string | null; abierta: boolean }>();
+  for (const r of relaciones) {
+    if (r.excluidaDeAntiguedad || !r.fechaInicio) continue;
+    const e = porCuit.get(r.empleadoraCuit) || { cuit: r.empleadoraCuit, dias: 0, anios: 0, primeraAlta: null, ultimaFecha: null, abierta: false };
+    e.dias += diasDe.get(r._id)?.suma || 0;
+    const inicio = r.fechaInicio.slice(0, 10);
+    const fin = r.fechaFin ? r.fechaFin.slice(0, 10) : hoy;
+    if (!e.primeraAlta || inicio < e.primeraAlta) e.primeraAlta = inicio;
+    if (!e.ultimaFecha || fin > e.ultimaFecha) e.ultimaFecha = fin;
+    if (!r.fechaFin) e.abierta = true;
+    porCuit.set(r.empleadoraCuit, e);
+  }
+  return [...porCuit.values()].map((e) => ({ ...e, anios: Math.round((e.dias / 365.25) * 100) / 100 })).sort((a, b) => ((b.ultimaFecha || "") > (a.ultimaFecha || "") ? 1 : -1));
+}
+
+const MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+/** "2026-02" → "feb 2026". */
+const mesCorto = (ym: string) => (/^d{4}-d{2}$/.test(ym) ? `${MESES[Number(ym.slice(5, 7)) - 1]} ${ym.slice(0, 4)}` : ym);
+
 function diasPorRelacion(relaciones: RelacionLaboral[]): Map<string, { dias: number; suma: number }> {
   const hoy = hoyIso();
   const out = new Map<string, { dias: number; suma: number }>();
@@ -96,12 +123,20 @@ export const TablaRelacionesArca: React.FC<{ relaciones: RelacionLaboral[]; razo
           {/* Debajo del inicio, cuándo se registró el alta si pasó por WeProdu (06/12/2026, pedido del usuario). */}
           <td className="px-4 py-2 whitespace-nowrap">
             {fechaCortaArca(r.fechaInicio)}
-            {r.registro && (
-              <span className="block text-[11px] text-gray-400" title={r.registro.via === "externa" || r.registro.via === "verificacion" ? "Hecha en ARCA fuera de WeProdu: es el día en que WeProdu la encontró, no el del registro" : "Presentada en ARCA desde WeProdu"}>
-                {r.registro.via === "externa" || r.registro.via === "verificacion" ? "vista el " : "registrada el "}
-                {fechaCortaArca(r.registro.fecha.slice(0, 10))}
+            {r.registro && r.registro.via !== "externa" && r.registro.via !== "verificacion" ? (
+              <span className="block text-[11px] text-gray-400" title="Presentada en ARCA desde WeProdu ese día">
+                registrada el {fechaCortaArca(r.registro.fecha.slice(0, 10))}
               </span>
-            )}
+            ) : r.mesesIngreso && r.mesesIngreso.length ? (
+              // El mes en que ARCA la informó (la sincronización consulta por fecha de ingreso de movimientos): el TXT no trae el día.
+              <span className="block text-[11px] text-gray-400" title={`Meses en que ARCA informó un movimiento de esta relación (alta o baja): ${[...r.mesesIngreso].sort().map(mesCorto).join(", ")}. ARCA no informa el día.`}>
+                registrada en {mesCorto([...r.mesesIngreso].sort()[0])}
+              </span>
+            ) : r.registro ? (
+              <span className="block text-[11px] text-gray-400" title="Hecha en ARCA fuera de WeProdu: es el día en que WeProdu la encontró, no el del registro">
+                vista el {fechaCortaArca(r.registro.fecha.slice(0, 10))}
+              </span>
+            ) : null}
           </td>
           <td className="px-4 py-2 whitespace-nowrap">{r.fechaFin ? fechaCortaArca(r.fechaFin) : <span className="text-green-600 font-semibold">abierta</span>}</td>
           <td className="px-4 py-2 whitespace-nowrap text-right">

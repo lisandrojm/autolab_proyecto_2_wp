@@ -64,6 +64,8 @@ export interface RelacionLaboral {
    * presentó WeProdu ese día; externa/verificacion: se hizo en ARCA y WeProdu la encontró ese día.
    */
   registro?: { fecha: string; via: string } | null;
+  /** Meses ("YYYY-MM") en que ARCA informó un movimiento de la relación (la consulta por fecha de ingreso de la sincronización). */
+  mesesIngreso?: string[];
 }
 
 export interface ConfigSyncRelaciones {

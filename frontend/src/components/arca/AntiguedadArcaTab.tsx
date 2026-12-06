@@ -1,13 +1,14 @@
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faSpinner, faChevronDown, faChevronRight, faCircleInfo } from "@fortawesome/free-solid-svg-icons";
+import { faSpinner, faCircleInfo, faEye } from "@fortawesome/free-solid-svg-icons";
+import { Modal } from "../ui/Modal";
 import { arcaRelacionesAPI, type AntiguedadFila, type EmpresaConCuit, type EstadoSyncRelaciones, type RelacionLaboral } from "../../api/arcaRelaciones";
 import { BotonOrden, useOrden } from "../ui/OrdenTabla";
 import { Paginador } from "../contratos/ContractBulkTabs";
 import { SearchAndFilters } from "../ui/SearchAndFilters";
 import { LoadingSpinner } from "../ui/LoadingSpinner";
 import { sweetAlert } from "../../utils/sweetAlert";
-import { fechaCortaArca, TablaRelacionesArca } from "./TablaRelacionesArca";
+import { antiguedadPorEmpresa, fechaCortaArca, TablaRelacionesArca } from "./TablaRelacionesArca";
 import { TablaConEncabezadoFijo } from "../ui/TablaConEncabezadoFijo";
 import { EncabezadoSincronizacionArca } from "./EncabezadoSincronizacionArca";
 
@@ -31,7 +32,20 @@ const fechaCorta = (iso: string | null | undefined) => (iso && /^\d{4}-\d{2}-\d{
 const anios = (a: number) => `${a.toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} años`;
 const dias = (d: number) => `${d.toLocaleString("es-AR")} días`;
 /** Nombre corto de la empleadora («2030», «FZERO», «GRINI»): la razón social sin el tipo de sociedad. */
-const corta = (razonSocial: string) => razonSocial.replace(/s+S.?s*R.?s*L.?.*$/i, "").replace(/s+S.?s*A.?$/i, "").trim() || razonSocial;
+const corta = (razonSocial: string) => razonSocial.replace(/\s+S\.?\s*R\.?\s*L\.?.*$/i, "").replace(/\s+S\.?\s*A\.?$/i, "").trim() || razonSocial;
+
+/**
+ * LA ANTIGÜEDAD DE UNA EMPRESA, PROLIJA (06/12/2026, pedido del usuario): el nombre corto de la empleadora a la izquierda
+ * (siempre del mismo ancho, así las filas quedan alineadas), los años y, debajo, los días. En gris si ya está cerrada.
+ */
+const LineaAntiguedad: React.FC<{ empresa: string; anios: number; dias: number; abierta: boolean; title?: string }> = ({ empresa, anios: a, dias: d, abierta, title }) => (
+  <div className="grid grid-cols-[3.5rem_auto] items-baseline gap-x-2" title={title}>
+    <span className={`truncate text-[10px] font-bold uppercase tracking-wide ${abierta ? "text-gray-600 dark:text-gray-300" : "text-gray-400 dark:text-gray-500"}`}>{empresa}</span>
+    <span className={`whitespace-nowrap ${abierta ? "text-gray-900 dark:text-gray-100" : "text-gray-500 dark:text-gray-400"}`}>{anios(a)}</span>
+    <span />
+    <span className="whitespace-nowrap text-[11px] text-gray-400">{dias(d)}</span>
+  </div>
+);
 
 const th = "px-4 py-3 text-xs font-bold text-gray-500 uppercase tracking-wider whitespace-nowrap bg-gray-50 dark:bg-gray-900 text-left";
 const td = "px-4 py-3 text-sm text-gray-700 dark:text-gray-300";
@@ -105,7 +119,6 @@ export const AntiguedadArcaTab: React.FC<{ onCountChange?: (n: number | undefine
   const totalPaginas = Math.max(1, Math.ceil(total / POR_PAGINA));
 
   const toggleFila = async (cuil: string) => {
-    if (abierta === cuil) { setAbierta(null); return; }
     setAbierta(cuil);
     if (!relaciones[cuil]) {
       setRelaciones((r) => ({ ...r, [cuil]: "cargando" }));
@@ -150,95 +163,21 @@ export const AntiguedadArcaTab: React.FC<{ onCountChange?: (n: number | undefine
   };
 
   /*
-    LA PERSONA DESPLEGADA, FIJA DEBAJO DE LAS PESTAÑAS (03/12/2026, pedido del usuario). Con 86 relaciones, al bajar
-    se perdía de quién eran. La fila no se puede pegar con `sticky`: la tabla está dentro de una caja con scroll
-    lateral, que es su contenedor de scroll (ver TablaConEncabezadoFijo). Va una barra aparte, en una caja `sticky`
-    de alto 0 encima de la tabla, que aparece cuando la fila de la persona ya pasó por debajo del encabezado y
-    mientras su detalle siga a la vista. Va debajo del encabezado de columnas, con el alto de la fila: la reemplaza justo donde desaparece.
+    EL DETALLE DE UNA PERSONA, EN UN MODAL (06/12/2026, pedido del usuario: «en vez de un accordion, un botón de ver detalle
+    que abra un modal con la tabla de cuenta, empleadora, etc. y los datos fijos del colaborador como header»). Reemplaza
+    al desplegable con su fila fija y la copia de los títulos, que se rompían al hacer scroll. En el modal el encabezado
+    no se mueve (los datos del colaborador) y la tabla de relaciones scrollea en el cuerpo, con su encabezado pegado arriba.
   */
-  const filaAbiertaRef = useRef<HTMLTableRowElement | null>(null);
-  const detalleRef = useRef<HTMLTableRowElement | null>(null);
-  const anclaRef = useRef<HTMLDivElement | null>(null);
-  const [pegada, setPegada] = useState(false);
-  const [altoFila, setAltoFila] = useState(0);
-  const [altoEncabezado, setAltoEncabezado] = useState(0);
-  // La copia de la fila: el ancho de cada celda, el de la fila y cuánto está corrida (scroll lateral de la tabla).
-  const [copiaFila, setCopiaFila] = useState<{ anchos: number[]; ancho: number; x: number }>({ anchos: [], ancho: 0, x: 0 });
-  /*
-    LOS TÍTULOS DE LAS RELACIONES, FIJOS DEBAJO DE LA PERSONA (06/12/2026, pedido del usuario: «Cuenta, Empleadora, Inicio,
-    Fin… deben quedar sticky debajo del nombre del colaborador»). Por lo mismo que la persona, el encabezado de la tabla
-    de relaciones no se puede pegar donde está (queda dentro de la caja con scroll lateral). Se dibuja una copia en la
-    barra fija, debajo de la persona, y sólo cuando el encabezado real ya pasó por debajo de la barra.
-    ES UN CLON DEL ENCABEZADO REAL (06/12/2026, pedido del usuario: «que sea la misma de punta a punta y no cambie»): el
-    mismo DOM, en el mismo lugar y con el mismo corrimiento lateral; mientras se ve el clon, el original se oculta (si
-    no, se lo veía pasar por encima del encabezado de la tabla).
-  */
-  const rotulosRef = useRef<HTMLDivElement | null>(null);
-  const copiaRotulosRef = useRef<HTMLElement | null>(null);
-  const [rotulosCaja, setRotulosCaja] = useState<{ x: number; ancho: number }>({ x: 0, ancho: 0 });
-  const [altoRotulos, setAltoRotulos] = useState(0);
-  const [rotulosPegados, setRotulosPegados] = useState(false);
-  useEffect(() => {
-    if (!abierta) { setPegada(false); return; }
-    const medir = () => {
-      const fila = filaAbiertaRef.current, detalle = detalleRef.current, ancla = anclaRef.current;
-      if (!fila || !detalle || !ancla) { setPegada(false); return; }
-      const tope = parseFloat(getComputedStyle(ancla).top) || 64;
-      // Aparece justo cuando la fila llega al tope, con su mismo alto: la tapa exacta y no se ve un salto.
-      // Debajo del encabezado de columnas (que también queda pegado): ahí es donde la fila desaparece.
-      setAltoFila(fila.offsetHeight);
-      // El encabezado de columnas de la tabla queda a la vista (06/12/2026, pedido del usuario: sin él «no se entiende»):
-      // la copia de la fila va DEBAJO de él, y los títulos de las relaciones debajo de la copia.
-      const encabezado = fila.closest("table")?.tHead?.offsetHeight || 0;
-      setAltoEncabezado(encabezado);
-      const rFila = fila.getBoundingClientRect();
-      setCopiaFila({ anchos: Array.from(fila.children).map((c) => (c as HTMLElement).getBoundingClientRect().width), ancho: rFila.width, x: rFila.left - ancla.getBoundingClientRect().left });
-      // El encabezado visible de la tabla de relaciones es la copia que dibuja TablaConEncabezadoFijo (su caja `sticky`).
-      const copia = detalle.querySelector<HTMLElement>("div.sticky");
-      const limite = tope + encabezado + fila.offsetHeight;
-      copiaRotulosRef.current = copia;
-      const alto = copia?.offsetHeight || 0;
-      setAltoRotulos(alto);
-      const rCopia = copia?.getBoundingClientRect();
-      if (rCopia) setRotulosCaja({ x: rCopia.left - ancla.getBoundingClientRect().left, ancho: rCopia.width });
-      const pegados = !!copia && !!rCopia && rCopia.top < limite;
-      setRotulosPegados(pegados);
-      // El original se oculta mientras se ve el clon: si no, pasaba por encima del encabezado de la tabla.
-      if (copia) copia.style.visibility = pegados ? "hidden" : "";
-      // Aparece cuando la fila pasa por debajo del encabezado (no antes: si no, se veían la copia y la fila a la vez).
-      setPegada(rFila.top <= tope + encabezado && detalle.getBoundingClientRect().bottom > limite + alto);
-    };
-    medir();
-    window.addEventListener("scroll", medir, { passive: true, capture: true });
-    window.addEventListener("resize", medir);
-    return () => {
-      window.removeEventListener("scroll", medir, { capture: true } as any);
-      window.removeEventListener("resize", medir);
-      if (copiaRotulosRef.current) copiaRotulosRef.current.style.visibility = "";
-    };
-  }, [abierta, relaciones]);
-
-  // El clon del encabezado de las relaciones: se rearma en cada render mientras está pegado (es chico).
-  useLayoutEffect(() => {
-    const destino = rotulosRef.current, original = copiaRotulosRef.current;
-    if (!destino || !original) return;
-    const clon = original.cloneNode(true) as HTMLElement;
-    clon.classList.remove("sticky");
-    clon.style.top = "";
-    clon.style.visibility = "";
-    destino.replaceChildren(clon);
-    clon.scrollLeft = original.scrollLeft;
-  });
+  const abierto = abierta ? filas.find((x) => x.cuil === abierta) || null : null;
 
   /*
     LAS CELDAS DE LA FILA DE UNA PERSONA: las usan la fila de la tabla y su copia fija de arriba (06/12/2026, pedido del
     usuario: «usar como sticky la misma fila, no cambiarla»), así las dos son idénticas.
   */
-  const celdasDeFila = (f: AntiguedadFila, desplegada: boolean) => (
+  const celdasDeFila = (f: AntiguedadFila) => (
     <>
       <td className={td}>
         <div className="flex items-center gap-2">
-          <FontAwesomeIcon icon={desplegada ? faChevronDown : faChevronRight} className="h-3 w-3 text-gray-400" />
           <div>
             <p className="font-medium text-gray-900 dark:text-gray-100">{f.apellidoNombre || "—"}</p>
             <p className="text-xs text-gray-500 font-mono">{fmtCuil(f.cuil)}{f.tieneRelacionAbierta && <span className="ml-2 px-1.5 rounded bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300 text-[10px] font-bold uppercase">activa</span>}</p>
@@ -289,22 +228,27 @@ export const AntiguedadArcaTab: React.FC<{ onCountChange?: (n: number | undefine
       */}
       <td className={`${td} whitespace-nowrap`}>
         {(f.porEmpresa || []).length ? (
-          <div className="space-y-1">
+          <div className="space-y-1.5">
             {(f.porEmpresa || []).map((e) => (
-              <div key={e.cuit} title={`Desde ${fechaCorta(e.primeraAlta)}${e.abierta ? " · sigue abierta" : ` · hasta ${fechaCorta(e.ultimaFecha)}`}`}>
-                <span className={`text-xs font-semibold ${e.abierta ? "text-gray-900 dark:text-gray-100" : "text-gray-500 dark:text-gray-400"}`}>{corta(razonSocialDe(e.cuit))}</span>{" "}
-                <span className={e.abierta ? "" : "text-gray-500 dark:text-gray-400"}>{anios(e.anios)}</span>
-                <span className="block text-[11px] text-gray-400">{dias(e.dias)}</span>
-              </div>
+              <LineaAntiguedad key={e.cuit} empresa={corta(razonSocialDe(e.cuit))} anios={e.anios} dias={e.dias} abierta={e.abierta} title={`${razonSocialDe(e.cuit)} · desde ${fechaCorta(e.primeraAlta)}${e.abierta ? " · sigue abierta" : ` · hasta ${fechaCorta(e.ultimaFecha)}`}`} />
             ))}
           </div>
+        ) : f.empresas.length === 1 ? (
+          // Sin el detalle del server, con una sola empleadora el total ES el de esa empresa: se dice de cuál.
+          <LineaAntiguedad empresa={corta(razonSocialDe(f.empresas[0]))} anios={f.aniosTrabajados} dias={f.diasTrabajados} abierta={f.tieneRelacionAbierta} title={`${razonSocialDe(f.empresas[0])} · desde ${fechaCorta(f.primeraAlta)}${f.tieneRelacionAbierta ? " · sigue abierta" : ` · hasta ${fechaCorta(f.ultimaFecha)}`}`} />
         ) : (
-          <>{anios(f.antiguedadDesdePrimeraAlta.anios)}<span className="block text-[11px] text-gray-400">{dias(f.antiguedadDesdePrimeraAlta.dias)}</span></>
+          // Varias empleadoras y el server todavía no manda el detalle: el total, dicho como tal (el detalle está en «Ver detalle»).
+          <LineaAntiguedad empresa="Todas" anios={f.aniosTrabajados} dias={f.diasTrabajados} abierta={f.tieneRelacionAbierta} title={`Todas las empleadoras juntas (${f.empresas.map(razonSocialDe).join(", ")}). El detalle por empresa está en «Ver detalle».`} />
         )}
       </td>
       <td className={`${td} whitespace-nowrap`}>{anios(f.aniosTrabajados)}<span className="block text-[11px] text-gray-400">{dias(f.diasTrabajados)}</span></td>
       <td className={`${td} text-center`}>{f.cantidadContratos}</td>
       <td className={`${td} whitespace-nowrap`}>{fechaCorta(f.ultimaFecha)}</td>
+      <td className="px-4 py-3">
+        <button type="button" onClick={(e) => { e.stopPropagation(); void toggleFila(f.cuil); }} className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-gray-300 dark:border-gray-600 text-xs font-semibold text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 whitespace-nowrap">
+          <FontAwesomeIcon icon={faEye} className="h-3 w-3" /> Ver detalle
+        </button>
+      </td>
     </>
   );
 
@@ -380,34 +324,6 @@ export const AntiguedadArcaTab: React.FC<{ onCountChange?: (n: number | undefine
         </p>
       ) : (
         <>
-        <div ref={anclaRef} className="sticky top-[var(--wp-sticky-top,64px)] z-30 h-0">
-          {pegada && (() => {
-            const f = filas.find((x) => x.cuil === abierta);
-            if (!f) return null;
-            return (
-              <div style={{ top: altoEncabezado }} className="relative">
-              {/* La MISMA fila (`celdasDeFila`), con los anchos de columna de la real y su mismo corrimiento lateral. */}
-              <div className="overflow-hidden border-b border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-sm">
-                <table className="table-fixed" style={{ width: copiaFila.ancho || undefined, marginLeft: copiaFila.x }}>
-                  <colgroup>
-                    {copiaFila.anchos.map((w, i) => <col key={i} style={{ width: w }} />)}
-                  </colgroup>
-                  <tbody>
-                    <tr style={{ height: altoFila || undefined }} className="cursor-pointer" title="Cerrar" onClick={() => { void toggleFila(f.cuil); filaAbiertaRef.current?.scrollIntoView({ block: "center" }); }}>
-                      {celdasDeFila(f, true)}
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-              {rotulosPegados && (
-                <div style={{ height: altoRotulos || undefined }} className="relative overflow-hidden bg-white dark:bg-gray-900">
-                  <div ref={rotulosRef} style={{ left: rotulosCaja.x, width: rotulosCaja.ancho || undefined }} className="absolute inset-y-0" />
-                </div>
-              )}
-              </div>
-            );
-          })()}
-        </div>
         <TablaConEncabezadoFijo className="rounded-xl border border-gray-200 dark:border-gray-700" tabla="min-w-full">
           <thead>
             <tr>
@@ -421,31 +337,16 @@ export const AntiguedadArcaTab: React.FC<{ onCountChange?: (n: number | undefine
               <th className={th}><BotonOrden columna="trabajados" orden={orden} onAlternar={alternar}>Trabajados</BotonOrden></th>
               <th className={th}><BotonOrden columna="contratos" orden={orden} onAlternar={alternar}># Contratos</BotonOrden></th>
               <th className={th}><BotonOrden columna="ultima" orden={orden} onAlternar={alternar}>Última fecha</BotonOrden></th>
+              <th className={`${th} col-acciones`}>Acciones</th>
             </tr>
           </thead>
           <tbody>
             {filas.map((f) => {
               const clave = `${f.cuil}|${f.empleadoraCuit || ""}`;
-              const desplegada = abierta === f.cuil;
-              const rel = relaciones[f.cuil];
               return (
-                <React.Fragment key={clave}>
-                  <tr ref={desplegada ? filaAbiertaRef : undefined} className="border-t border-gray-100 dark:border-gray-800 hover:bg-gray-50 dark:hover:bg-gray-800/50 cursor-pointer" onClick={() => void toggleFila(f.cuil)}>
-                    {celdasDeFila(f, desplegada)}
-                  </tr>
-                  {desplegada && (
-                    <tr ref={detalleRef} className="bg-gray-50 dark:bg-gray-900/40">
-                      {/* De borde a borde, sin margen (06/12/2026, pedido del usuario): así los títulos de las relaciones van de punta a punta, en la tabla y fijos arriba. */}
-                      <td colSpan={empresaCuit ? 9 : 10} className="p-0">
-                        {rel === "cargando" || !rel ? (
-                          <span className="block px-6 py-3 text-xs text-gray-500"><FontAwesomeIcon icon={faSpinner} spin /> Cargando relaciones…</span>
-                        ) : (
-                          <TablaRelacionesArca relaciones={rel} razonSocialDe={razonSocialDe} onExcluir={excluirRelacion} />
-                        )}
-                      </td>
-                    </tr>
-                  )}
-                </React.Fragment>
+                <tr key={clave} className="border-t border-gray-100 dark:border-gray-800 hover:bg-gray-50 dark:hover:bg-gray-800/50 cursor-pointer" onClick={() => void toggleFila(f.cuil)}>
+                  {celdasDeFila(f)}
+                </tr>
               );
             })}
           </tbody>
@@ -453,6 +354,64 @@ export const AntiguedadArcaTab: React.FC<{ onCountChange?: (n: number | undefine
         </>
       )}
       {!cargando && <Paginador pagina={pagina} totalPaginas={totalPaginas} total={total} desde={(pagina - 1) * POR_PAGINA} mostrados={filas.length} onPagina={setPagina} />}
+      {abierto && (() => {
+        const rel = relaciones[abierto.cuil];
+        // La antigüedad por empresa: la del server o, si no la mandó, la cuenta sobre las relaciones ya cargadas.
+        const porEmpresaDetalle = (abierto.porEmpresa || []).length ? abierto.porEmpresa || [] : Array.isArray(rel) ? antiguedadPorEmpresa(rel) : [];
+        const dato = (rotulo: string, valor: React.ReactNode) => (
+          <div className="min-w-0">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">{rotulo}</p>
+            <div className="text-sm text-gray-900 dark:text-gray-100">{valor}</div>
+          </div>
+        );
+        return (
+          <Modal
+            isOpen
+            onClose={() => setAbierta(null)}
+            size="95"
+            title={abierto.apellidoNombre || fmtCuil(abierto.cuil)}
+            subtitle={
+              <div className="space-y-3">
+                <p className="text-sm text-gray-500 font-mono">
+                  {fmtCuil(abierto.cuil)}
+                  {abierto.tieneRelacionAbierta && <span className="ml-2 px-1.5 rounded bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300 text-[10px] font-bold uppercase font-sans">activa</span>}
+                </p>
+                <div className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-4 xl:grid-cols-7">
+                  {dato("Empresas", abierto.empresas.map(razonSocialDe).join(" · ") || "—")}
+                  {dato("Modalidad de contrato", abierto.ultimaRelacion ? (
+                    <span title={abierto.ultimaRelacion.modalidad}>
+                      {abierto.ultimaRelacion.tipo}
+                      {abierto.ultimaRelacion.modalidad && abierto.ultimaRelacion.modalidad !== abierto.ultimaRelacion.tipo && <span className="block text-[11px] leading-snug text-gray-500">{abierto.ultimaRelacion.modalidad}</span>}
+                    </span>
+                  ) : "—")}
+                  {dato("Mod. liquidación", abierto.ultimaRelacion?.liquidacion || "—")}
+                  {dato("Último contrato", abierto.ultimoContrato ? (
+                    <span>
+                      <span className={`mr-1 inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${abierto.ultimoContrato.vigente ? "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400" : "bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400"}`}>{abierto.ultimoContrato.vigente ? "Vigente" : "No vigente"}</span>
+                      {fechaCorta(abierto.ultimoContrato.alta)} → {abierto.ultimoContrato.baja ? fechaCorta(abierto.ultimoContrato.baja) : "sin fin"}
+                    </span>
+                  ) : abierto.enWeprodu === "sin_contratos" ? "Sin contratos en WeProdu" : "Sin usuario en WeProdu")}
+                  {dato("Primera alta", fechaCorta(abierto.primeraAlta))}
+                  {dato("Antigüedad por empresa", porEmpresaDetalle.length ? (
+                    <div className="space-y-1.5">
+                      {porEmpresaDetalle.map((e) => (
+                        <LineaAntiguedad key={e.cuit} empresa={corta(razonSocialDe(e.cuit))} anios={e.anios} dias={e.dias} abierta={e.abierta} title={`${razonSocialDe(e.cuit)} · desde ${fechaCorta(e.primeraAlta)}${e.abierta ? " · sigue abierta" : ` · hasta ${fechaCorta(e.ultimaFecha)}`}`} />
+                      ))}
+                    </div>
+                  ) : <span className="text-gray-500">Cargando…</span>)}
+                  {dato("Trabajados · contratos", `${dias(abierto.diasTrabajados)} · ${abierto.cantidadContratos}`)}
+                </div>
+              </div>
+            }
+          >
+            {rel === "cargando" || !rel ? (
+              <span className="block py-6 text-center text-xs text-gray-500"><FontAwesomeIcon icon={faSpinner} spin /> Cargando relaciones…</span>
+            ) : (
+              <TablaRelacionesArca relaciones={rel} razonSocialDe={razonSocialDe} onExcluir={excluirRelacion} />
+            )}
+          </Modal>
+        );
+      })()}
       </>
       )}
     </div>
