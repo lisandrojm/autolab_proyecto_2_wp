@@ -61,6 +61,9 @@ export interface ContratoParaFirma {
   /** Las empresas que el proyecto ofrece para generar (la fila las trae; el server las arma del proyecto). */
   contratoEmpresas?: { id: string }[] | null;
   releaseEmpresas?: { id: string }[] | null;
+  /** La empresa por defecto del proyecto (la primera de SU lista; no la de todo el tenant). Ver `empresaParaGenerar`. */
+  empresaContratoPorDefecto?: string | null;
+  empresaReleasePorDefecto?: string | null;
 }
 
 export type TramiteImpositivo = "alta_temprana_afip" | "constancia_cuit";
@@ -151,10 +154,12 @@ export const releasesGenerados = (c: ContratoParaFirma, releasesAplicables: Rele
 };
 
 /** Con qué empresa generar: la guardada o, si el proyecto ofrece una sola, ésa. Con varias y ninguna elegida, falta una decisión. */
-export const empresaParaGenerar = (guardada: unknown, opciones: { id: string }[] | null | undefined): { id?: string; falta: boolean } => {
+export const empresaParaGenerar = (guardada: unknown, opciones: { id: string }[] | null | undefined, porDefecto?: string | null): { id?: string; falta: boolean } => {
   const g = id(guardada);
   if (g) return { id: g, falta: false };
   const lista = opciones || [];
+  // Con varias, la por defecto del proyecto (06/12/2026, pedido del usuario: «si no, me frena el sistema»).
+  if (porDefecto && lista.some((e) => e.id === porDefecto)) return { id: porDefecto, falta: false };
   if (lista.length <= 1) return { id: lista[0]?.id, falta: false };
   return { falta: true };
 };
@@ -202,8 +207,8 @@ export function pendienteDeFirma<P extends PlantillaParaFirma, R extends Release
   const algoAplica = contratoAplica || releasesAplicables.length > 0 || alta;
   const faltaContrato = contratoAplica && !contratoGenerado(contrato);
   const faltaRelease = releasesAplicables.length > 0 && !releasesGenerados(contrato, releasesAplicables);
-  const empC = empresaParaGenerar(contrato.empresaContratoId, contrato.contratoEmpresas);
-  const empR = empresaParaGenerar(contrato.empresaReleaseId, contrato.releaseEmpresas);
+  const empC = empresaParaGenerar(contrato.empresaContratoId, contrato.contratoEmpresas, contrato.empresaContratoPorDefecto);
+  const empR = empresaParaGenerar(contrato.empresaReleaseId, contrato.releaseEmpresas, contrato.empresaReleasePorDefecto);
   let motivoContrato = "";
   if (faltaContrato) {
     if (!template) motivoContrato = "No tiene plantilla de contrato";

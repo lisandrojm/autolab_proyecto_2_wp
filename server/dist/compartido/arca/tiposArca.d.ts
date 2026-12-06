@@ -227,6 +227,9 @@ export interface ContractOverviewRow {
         id: string;
         label: string;
     }[];
+    /** La empresa por defecto del proyecto (la primera de SU lista, 06/12/2026): la usa la generación si el contrato no tiene una. */
+    empresaContratoPorDefecto?: string | null;
+    empresaReleasePorDefecto?: string | null;
     cuit?: string;
     /** La persona declaró NO tener CUIT/CUIL argentino: va por el circuito "Sin CUIT", no por ARCA. */
     sinCuit?: boolean;

@@ -1245,10 +1245,13 @@ router.get("/contracts-overview", requireTenant, authenticateToken, requirePermi
           proyecto no tiene ninguna, y una sola por ese camino no es una elección del proyecto.
         */
         const releaseUnicaPorProyecto = new Map();
+        const contratoPorDefectoDe = new Map(projectsList.filter((p) => (p.contratoEmpresas || []).length >= 1).map((p) => [String(p._id), String(p.contratoEmpresas[0])]));
         projectsList.forEach((p) => {
             const propias = toEmpresas(p.releaseEmpresas);
-            if ((p.releaseEmpresas || []).length === 1 && propias.length === 1)
-                releaseUnicaPorProyecto.set(String(p._id), propias[0]);
+            // Con varias, la por defecto: la primera de la lista del proyecto (06/12/2026, pedido del usuario).
+            const primera = (p.releaseEmpresas || []).length >= 1 ? propias.find((e) => e.id === String(p.releaseEmpresas[0])) : undefined;
+            if (primera)
+                releaseUnicaPorProyecto.set(String(p._id), primera);
         });
         const tFase1 = Date.now();
         // FASE 1 — barrido liviano. Hay que recorrer TODOS los contratos de todas las personas para
@@ -1883,6 +1886,9 @@ router.get("/contracts-overview", requireTenant, authenticateToken, requirePermi
                 nombre_empresa_release: c.nombre_empresa_release || (!c.empresaReleaseId && releaseUnicaPorProyecto.get(String(r.projectId))?.label) || "",
                 // La empresa del release salió del proyecto (tiene una sola), no la eligió nadie: no hay nada que quitar.
                 empresaReleaseDelProyecto: !c.empresaReleaseId && releaseUnicaPorProyecto.has(String(r.projectId)),
+                // La empresa del contrato por defecto del proyecto (la primera de su lista): la usa la generación si el contrato no tiene una.
+                empresaContratoPorDefecto: contratoPorDefectoDe.get(String(r.projectId)) || null,
+                empresaReleasePorDefecto: releaseUnicaPorProyecto.get(String(r.projectId))?.id || null,
                 // El puesto desempeñado elegido en ESTE contrato (registro de 85). Vacío = hereda el default.
                 puestoDesempenado: c.puestoDesempenado || "",
                 categoria_sat_id: c.categoria_sat_id ?? null,

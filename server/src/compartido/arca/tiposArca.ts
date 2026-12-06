@@ -185,6 +185,9 @@ export interface ContractOverviewRow {
   /** Empresas del proyecto (con fallback a las del ABM) para el menú "Descargar con:". */
   contratoEmpresas?: { id: string; label: string }[];
   releaseEmpresas?: { id: string; label: string }[];
+  /** La empresa por defecto del proyecto (la primera de SU lista, 06/12/2026): la usa la generación si el contrato no tiene una. */
+  empresaContratoPorDefecto?: string | null;
+  empresaReleasePorDefecto?: string | null;
   // FKs para el chequeo de completitud ARCA (se resuelven contra los catálogos en el front).
   cuit?: string;
   /** La persona declaró NO tener CUIT/CUIL argentino: va por el circuito "Sin CUIT", no por ARCA. */

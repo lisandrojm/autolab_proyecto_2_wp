@@ -77,7 +77,9 @@ export async function correrGeneracionDocumentos(tenantObjectId, log = () => { }
     ]);
     const releasesQueFirman = releases.filter(releaseRequiereFirma);
     const personaDe = new Map(users.map((u) => [String(u._id), nombreDe(u)]));
-    const filaDe = (c, projectId) => ({ ...c, tipoContratoId: c.contrato_id, contratoEmpresas: empresasDe.get(projectId)?.contratoEmpresas, releaseEmpresas: empresasDe.get(projectId)?.releaseEmpresas });
+    // La empresa por defecto de cada proyecto: la primera de SU lista (06/12/2026).
+    const porDefectoDe = new Map(projects.map((p) => [String(p._id), { contrato: p.contratoEmpresas?.[0] ? String(p.contratoEmpresas[0]) : null, release: p.releaseEmpresas?.[0] ? String(p.releaseEmpresas[0]) : null }]));
+    const filaDe = (c, projectId) => ({ ...c, tipoContratoId: c.contrato_id, contratoEmpresas: empresasDe.get(projectId)?.contratoEmpresas, releaseEmpresas: empresasDe.get(projectId)?.releaseEmpresas, empresaContratoPorDefecto: porDefectoDe.get(projectId)?.contrato ?? null, empresaReleasePorDefecto: porDefectoDe.get(projectId)?.release ?? null });
     const desde = desdeBandeja();
     for (const up of ups) {
         const projectId = String(up.projectId);

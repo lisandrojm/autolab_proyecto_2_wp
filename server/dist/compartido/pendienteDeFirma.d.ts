@@ -51,6 +51,9 @@ export interface ContratoParaFirma {
     releaseEmpresas?: {
         id: string;
     }[] | null;
+    /** La empresa por defecto del proyecto (la primera de SU lista; no la de todo el tenant). Ver `empresaParaGenerar`. */
+    empresaContratoPorDefecto?: string | null;
+    empresaReleasePorDefecto?: string | null;
 }
 export type TramiteImpositivo = "alta_temprana_afip" | "constancia_cuit";
 /** ¿Este release está asignado EXPLÍCITAMENTE a este tipo de contrato (`Release.contratoIds`)? */
@@ -113,7 +116,7 @@ export declare const releasesGenerados: (c: ContratoParaFirma, releasesAplicable
 /** Con qué empresa generar: la guardada o, si el proyecto ofrece una sola, ésa. Con varias y ninguna elegida, falta una decisión. */
 export declare const empresaParaGenerar: (guardada: unknown, opciones: {
     id: string;
-}[] | null | undefined) => {
+}[] | null | undefined, porDefecto?: string | null) => {
     id?: string;
     falta: boolean;
 };
