@@ -242,7 +242,9 @@ export type CodigoAlertaEscalera =
   | "anterior_no_cumplido" // el contrato anterior terminó antes: no se avanza
   | "sin_tipo_indeterminado" // corresponde indeterminado pero no hay tipo configurado
   | "sin_datos" // no se puede saber la antigüedad
-  | "fuentes_difieren"; // ARCA y WeProdu difieren en más de 30 días (la pone el server, que es quien las cruza)
+  | "fuentes_difieren" // ARCA y WeProdu difieren en más de 30 días (la pone el server, que es quien las cruza)
+  | "decision_no_sigue" // la empresa decidió que no sigue en esa razón social (Antigüedad ARCA, la pone el server)
+  | "decision_sigue"; // la empresa decidió que sigue en esa razón social (la pone el server)
 
 export interface AlertaEscalera {
   codigo: CodigoAlertaEscalera;

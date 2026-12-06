@@ -20,6 +20,8 @@ import { auditoriaArca, guardarTotalesAuditoria, recalcularAuditoriaArca, totale
 import { tipoDeModalidadArca } from "../compartido/arca/modalidadArca.js";
 import { contratosQueRigenDeLasPersonas } from "../utils/contratosQueRigen.js";
 import UserProject from "../models/UserProject.js";
+import { DecisionContinuidad } from "../models/DecisionContinuidad.js";
+import { sugerenciasEscalera } from "../services/escaleraContratacion.js";
 import { esContratoVigente } from "../utils/contratoVigencia.js";
 /**
  * RELACIONES LABORALES DE ARCA Y ANTIGÜEDAD: lo que se lee en la pestaña «Antigüedad ARCA» de
@@ -57,13 +59,24 @@ async function contratosWeproduPorCuil(tenantObjectId, cuils, hoy) {
         if (c.length === 11 && (!cuils || cuils.has(c)))
             usuariosPorCuil.set(c, [...(usuariosPorCuil.get(c) || []), String(u._id)]);
     }
-    const rigen = await contratosQueRigenDeLasPersonas([...usuariosPorCuil.values()].flat(), hoy, ["nombre_contrato"]);
+    const rigen = await contratosQueRigenDeLasPersonas([...usuariosPorCuil.values()].flat(), hoy, ["nombre_contrato", "contrato_id", "tipo_contrato_id", "empresaContratoId"]);
     const contrato = new Map();
     for (const [cuil, ids] of usuariosPorCuil) {
         const candidatos = ids
-            .map((id) => rigen.get(id))
-            .filter(Boolean)
-            .map((c) => ({ vigente: esContratoVigente(c, hoy), alta: String(c.fecha_alta_contrato || ""), baja: String(c.fecha_baja_contrato || ""), tipo: String(c.nombre_contrato || "") }));
+            .map((id) => [id, rigen.get(id)])
+            .filter(([, c]) => !!c)
+            .map(([id, c]) => ({
+            vigente: esContratoVigente(c, hoy),
+            alta: String(c.fecha_alta_contrato || ""),
+            baja: String(c.fecha_baja_contrato || ""),
+            tipo: String(c.nombre_contrato || ""),
+            userId: id,
+            projectId: c.projectId ? String(c.projectId) : null,
+            empresaId: c.empresaContratoId ? String(c.empresaContratoId) : "",
+            estadoContrato: c.estadoContrato ?? null,
+            contrato_id: c.contrato_id,
+            tipo_contrato_id: c.tipo_contrato_id,
+        }));
         candidatos.sort((a, b) => Number(b.vigente) - Number(a.vigente) || b.alta.localeCompare(a.alta));
         if (candidatos[0])
             contrato.set(cuil, candidatos[0]);
@@ -202,6 +215,36 @@ router.get("/antiguedad", requireTenant, authenticateToken, permiso, async (req,
                 porEmpresa.set(e.cuil, [...(porEmpresa.get(e.cuil) || []), { cuit: String(e.empleadoraCuit), dias: e.diasTrabajados, anios: e.aniosTrabajados, primeraAlta: isoDe(e.primeraAlta), ultimaFecha: isoDe(e.ultimaFecha), abierta: !!e.tieneRelacionAbierta }]);
         }
         const deLaPagina = todosLosContratos ?? (filas.length ? await contratosWeproduPorCuil(req.tenantObjectId, new Set(filas.map((f) => f.cuil)), hoy) : { contrato: new Map(), conUsuario: new Set() });
+        /*
+          LA DECISIÓN «SIGUE / NO SIGUE» (06/12/2026) es por razón social: la de la fila si se eligió una empresa; si no, la del
+          contrato que rige en WeProdu; si no hay, la de la última relación en ARCA.
+        */
+        const cuitDeEmpresa = new Map(empresas.map((e) => [e._id, e.cuit]));
+        const empresaDeDecision = (f) => filtro.empleadoraCuit || cuitDeEmpresa.get(deLaPagina.contrato.get(f.cuil)?.empresaId || "") || ultimas.get(f.cuil)?.empleadoraCuit || "";
+        const decisiones = filas.length ? await DecisionContinuidad.find({ tenantId: req.tenantObjectId, cuil: { $in: [...new Set(filas.map((f) => f.cuil))] } }).lean() : [];
+        const decisionDe = (cuil, cuit) => decisiones.find((d) => d.cuil === cuil && d.empresaCuit === cuit) || null;
+        /*
+          EL PRÓXIMO CONTRATO SUGERIDO (06/12/2026, pedido del usuario): la escalera de contratación (Configuración › Contratos ›
+          Escalera) aplicada al contrato que rige en WeProdu, como si se lo renovara: desde el día siguiente a su baja (u hoy,
+          si ya pasó), con ese contrato como el anterior. Un tiempo indeterminado vigente no tiene próximo. Con la escalera
+          apagada, o un tipo que no entra, no hay sugerencia.
+        */
+        const sumarDia = (iso) => new Date(Date.parse(`${iso}T12:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+        const pedidos = [];
+        for (const f of filas) {
+            const c = deLaPagina.contrato.get(f.cuil);
+            if (!c || !c.empresaId || !/^\d{4}-\d{2}-\d{2}$/.test(c.baja))
+                continue;
+            const siguiente = sumarDia(c.baja);
+            pedidos.push({ clave: f.cuil, userId: c.userId, empresaId: c.empresaId, contrato: { contrato_id: c.contrato_id, nombre_contrato: c.tipo, tipo_contrato_id: c.tipo_contrato_id }, inicio: siguiente > hoy ? siguiente : hoy, projectId: c.projectId, anterior: { alta: c.alta, baja: c.baja, estadoContrato: c.estadoContrato } });
+        }
+        const sugerencias = pedidos.length ? await sugerenciasEscalera(req.tenantObjectId, pedidos, hoy) : new Map();
+        const sugerenciaDe = (cuil) => {
+            const s = sugerencias.get(cuil);
+            if (!s || s.resultado === "sin_datos")
+                return null;
+            return { resultado: s.resultado, tipoNombre: s.tipoNombre, plazoMeses: s.plazoMeses, fin: s.fin, inicio: pedidos.find((p) => p.clave === cuil)?.inicio || null, motivo: s.motivo, alertas: s.alertas };
+        };
         // Las opciones de los filtros de modalidad y liquidación: los valores distintos que hay (pocos).
         const [textosModalidad, textosLiquidacion] = await Promise.all([
             RelacionLaboralArca.distinct("modalidadContrato", { tenantId: req.tenantObjectId }),
@@ -234,7 +277,16 @@ router.get("/antiguedad", requireTenant, authenticateToken, permiso, async (req,
                     const u = ultimas.get(f.cuil);
                     return u ? { ...u, tipo: tipoDeModalidadArca(u.modalidad) } : null;
                 })(),
-                ultimoContrato: deLaPagina.contrato.get(f.cuil) ?? null,
+                ultimoContrato: (() => {
+                    const c = deLaPagina.contrato.get(f.cuil);
+                    return c ? { vigente: c.vigente, alta: c.alta, baja: c.baja, tipo: c.tipo } : null;
+                })(),
+                proximoSugerido: sugerenciaDe(f.cuil),
+                continuidad: (() => {
+                    const cuit = empresaDeDecision(f);
+                    const d = cuit ? decisionDe(f.cuil, cuit) : null;
+                    return { empresaCuit: cuit, decision: d?.decision ?? null, motivo: d?.motivo || "", decididoPorNombre: d?.decididoPorNombre || "", decididoEl: d?.decididoEl || null };
+                })(),
                 porEmpresa: porEmpresa.get(f.cuil) || [],
                 // Por qué no hay último contrato: no hay usuario con ese CUIL, o lo hay pero sin contratos cargados.
                 enWeprodu: deLaPagina.contrato.has(f.cuil) ? "con_contrato" : deLaPagina.conUsuario.has(f.cuil) ? "sin_contratos" : "sin_usuario",
@@ -297,6 +349,50 @@ router.get("/persona/:cuil", requireTenant, authenticateToken, permiso, async (r
  * para relaciones mal cargadas en ARCA (una fecha de inicio tipeada con otro año); lo que ARCA dice no se
  * toca, sólo deja de sumar. Queda quién, cuándo y por qué. Con `excluir: false` vuelve a contar.
  */
+/**
+ * PUT /arca/relaciones/continuidad { cuil, empresaCuit, decision: "sigue" | "no_sigue" | null, motivo? } — si la persona sigue o
+ * no en esa razón social en su próximo contrato (06/12/2026). «No sigue» pide motivo. `null` borra la decisión. No toca
+ * contratos ni ARCA: la escalera la muestra como alerta al armar el próximo contrato con esa empleadora.
+ */
+router.put("/continuidad", requireTenant, authenticateToken, permiso, async (req, res) => {
+    try {
+        const cuil = soloDigitos(req.body?.cuil);
+        const empresaCuit = soloDigitos(req.body?.empresaCuit);
+        const decision = req.body?.decision ?? null;
+        const motivo = String(req.body?.motivo || "").trim();
+        if (cuil.length !== 11 || empresaCuit.length !== 11) {
+            res.status(400).json({ error: "Falta el CUIL de la persona o el CUIT de la empresa." });
+            return;
+        }
+        if (decision !== null && decision !== "sigue" && decision !== "no_sigue") {
+            res.status(400).json({ error: "Decisión inválida." });
+            return;
+        }
+        if (decision === "no_sigue" && !motivo) {
+            res.status(400).json({ error: "Escribí el motivo de «No sigue»." });
+            return;
+        }
+        // La persona tiene que ser de este tenant (en ARCA o en WeProdu).
+        const existe = await AntiguedadArca.exists({ tenantId: req.tenantObjectId, cuil });
+        if (!existe) {
+            res.status(404).json({ error: "No hay relaciones de ARCA para ese CUIL." });
+            return;
+        }
+        if (decision === null) {
+            await DecisionContinuidad.deleteOne({ tenantId: req.tenantObjectId, cuil, empresaCuit });
+            res.json({ ok: true, decision: null });
+            return;
+        }
+        const por = req.user?.userId && Types.ObjectId.isValid(req.user.userId) ? new Types.ObjectId(req.user.userId) : null;
+        const u = por ? await User.findById(por).select("firstName lastName email metadata.fullName").lean().catch(() => null) : null;
+        const porNombre = u ? u.metadata?.fullName || `${u.firstName || ""} ${u.lastName || ""}`.trim() || u.email || "" : req.user?.email || "";
+        const d = await DecisionContinuidad.findOneAndUpdate({ tenantId: req.tenantObjectId, cuil, empresaCuit }, { $set: { decision, motivo, decididoPor: por, decididoPorNombre: porNombre, decididoEl: new Date() } }, { upsert: true, new: true }).lean();
+        res.json({ ok: true, decision: d?.decision ?? decision });
+    }
+    catch (e) {
+        errorDe(res, e);
+    }
+});
 router.put("/relacion/:id/exclusion", requireTenant, authenticateToken, permiso, async (req, res) => {
     try {
         if (!Types.ObjectId.isValid(String(req.params.id))) {

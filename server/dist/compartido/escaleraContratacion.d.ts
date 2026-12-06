@@ -123,7 +123,7 @@ export declare const finDePrueba: (alta: string, meses: number) => string;
 export declare function finDePlazo(inicio: string, meses: number): string;
 /** Cuántos meses dura un contrato (alta y baja incluidas), redondeado y 1 como mínimo: uno de 28 a 31 días es de 1 mes. */
 export declare const plazoEnMeses: (alta: string, baja: string) => number;
-export type CodigoAlertaEscalera = "umbral" | "sin_hito_siguiente" | "llega_al_umbral" | "recorte_umbral" | "tope_duro" | "recorte_fin_proyecto" | "fin_proyecto_vencido" | "anterior_no_cumplido" | "sin_tipo_indeterminado" | "sin_datos" | "fuentes_difieren";
+export type CodigoAlertaEscalera = "umbral" | "sin_hito_siguiente" | "llega_al_umbral" | "recorte_umbral" | "tope_duro" | "recorte_fin_proyecto" | "fin_proyecto_vencido" | "anterior_no_cumplido" | "sin_tipo_indeterminado" | "sin_datos" | "fuentes_difieren" | "decision_no_sigue" | "decision_sigue";
 export interface AlertaEscalera {
     codigo: CodigoAlertaEscalera;
     texto: string;

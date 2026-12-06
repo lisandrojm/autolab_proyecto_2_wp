@@ -14,6 +14,7 @@ import { fechaISO, hoyArgentina } from "../utils/contratoVigencia.js";
 import { fechaISOExpr } from "../utils/contratosQueRigen.js";
 import { relacionesArcaDe } from "./arca/altasVigentes.js";
 import { lectorDeTramites } from "./superposicion.js";
+import { DecisionContinuidad } from "../models/DecisionContinuidad.js";
 /*
   LA ESCALERA DE CONTRATACIÓN EN EL SERVER (29/11/2026): leer y guardar la configuración del tenant, y armar la
   sugerencia de cada contrato con los datos de la base. El cálculo en sí es puro (`compartido/escaleraContratacion.ts`
@@ -196,6 +197,9 @@ export async function sugerenciasEscalera(tenantId, pedidos, hoy = hoyArgentina(
         contratosDe.set(String(v.userId), [...(contratosDe.get(String(v.userId)) || []), ...(v.contratos || [])]);
     const cuilDe = (p) => (p.userId && cuilDeUsuario.get(p.userId)) || dig(p.cuil);
     const relaciones = await relacionesArcaDe(tid, enAlcance.map(cuilDe).filter((c) => c.length === 11));
+    // «Sigue / No sigue» en esa razón social (06/12/2026, Antigüedad ARCA): va como alerta del próximo contrato.
+    const decisiones = await DecisionContinuidad.find({ tenantId: tid, cuil: { $in: enAlcance.map(cuilDe).filter((c) => c.length === 11) } }).lean();
+    const fechaDia = (d) => new Date(d).toISOString().slice(0, 10).split("-").reverse().join("/");
     for (const p of enAlcance) {
         // Una persona que no es del tenant no tiene sugerencia (la ruta ya responde 404; esto es por si llega de otro lado).
         if (p.userId && !cuilDeUsuario.has(p.userId))
@@ -253,6 +257,11 @@ export async function sugerenciasEscalera(tenantId, pedidos, hoy = hoyArgentina(
         const textoAntiguedad = antiguedad.fuente
             ? `Antigüedad con ${empresa.nombre} (la empresa que contrata): ${enAniosMesesDias(antiguedad.dias)} (${coma(meses)} meses) según ${nombreFuente(antiguedad.fuente)}${otra !== null ? `; según ${antiguedad.fuente === "arca" ? "WeProdu" : "ARCA"}: ${enAniosMesesDias(otra)}` : ""}.`
             : `Sin antigüedad con ${empresa.nombre} (ni en ARCA ni en WeProdu).`;
+        const decision = decisiones.find((d) => d.cuil === cuil && d.empresaCuit === empresa.cuit);
+        if (decision?.decision === "no_sigue")
+            s.alertas.unshift({ codigo: "decision_no_sigue", texto: `No se recomienda renovarlo en ${empresa.nombre}: decisión de la empresa del ${fechaDia(decision.decididoEl)}${decision.decididoPorNombre ? ` (${decision.decididoPorNombre})` : ""}${decision.motivo ? `: «${decision.motivo}»` : ""}. Si sigue, tiene que ser por tiempo indeterminado.` });
+        else if (decision?.decision === "sigue")
+            s.alertas.unshift({ codigo: "decision_sigue", texto: `Decisión de la empresa del ${fechaDia(decision.decididoEl)}: sigue en ${empresa.nombre}.` });
         if (antiguedad.difieren)
             s.alertas.push({ codigo: "fuentes_difieren", texto: `ARCA y WeProdu difieren en más de 30 días (ARCA ${antiguedad.arca} días, WeProdu ${antiguedad.weprodu}): se usó la mayor.` });
         const nombre = (id) => (id ? String(tipoPorId.get(id)?.name || "") : "");
