@@ -40,7 +40,7 @@ async function empresasConCuit() {
     return docs.map((e) => ({ _id: String(e._id), cuit: soloDigitos(e.cuit), razonSocial: String(e.razonSocial || "") })).filter((e) => e.cuit.length === 11);
 }
 /**
- * GET /arca/relaciones/antiguedad?empresaId=&empresaCuit=&cuil=&q=&limit=
+ * GET /arca/relaciones/antiguedad?empresaId=&empresaCuit=&cuil=&q=&pagina=&porPagina=&orden=&direccion=
  * Sin empresa: las filas GLOBALES (todas las empleadoras juntas). Con empresa: las de esa empleadora.
  * `cuil` trae a una persona (todas sus filas: la global y una por empleadora). `q` busca por nombre o CUIL.
  */
@@ -64,9 +64,18 @@ router.get("/antiguedad", requireTenant, authenticateToken, permiso, async (req,
                     filtro.$or.push({ cuil: { $regex: `^${d}` } });
             }
         }
-        const limit = Math.min(2000, Math.max(1, Number(req.query.limit) || 1000));
+        /*
+          PAGINADA EN EL SERVER (06/12/2026, pedido del usuario). Antes venían hasta 1000 filas de una (con 1645 personas,
+          las últimas 645 no aparecían) y se ordenaban en el navegador. El orden va acá, por los campos guardados; las
+          columnas que se arman por fila (modalidad, liquidación, último contrato) se calculan sólo para la página.
+        */
+        const CAMPO_ORDEN = { colaborador: "apellidoNombre", primeraAlta: "primeraAlta", antiguedad: "antiguedadDesdePrimeraAlta.dias", trabajados: "diasTrabajados", contratos: "cantidadContratos", ultima: "ultimaFecha" };
+        const campoOrden = CAMPO_ORDEN[String(req.query.orden || "")] || "apellidoNombre";
+        const sentido = req.query.direccion === "desc" ? -1 : 1;
+        const porPagina = Math.min(500, Math.max(1, Number(req.query.porPagina) || Number(req.query.limit) || 50));
+        const pagina = Math.max(1, Number(req.query.pagina) || 1);
         const [filas, total] = await Promise.all([
-            AntiguedadArca.find(filtro).sort({ apellidoNombre: 1, empleadoraCuit: 1 }).limit(limit).lean(),
+            AntiguedadArca.find(filtro).sort({ [campoOrden]: sentido, cuil: 1, empleadoraCuit: 1 }).skip((pagina - 1) * porPagina).limit(porPagina).lean(),
             AntiguedadArca.countDocuments(filtro),
         ]);
         /*
@@ -118,6 +127,8 @@ router.get("/antiguedad", requireTenant, authenticateToken, permiso, async (req,
         }
         res.json({
             total,
+            pagina,
+            porPagina,
             empresas,
             filas: filas.map((f) => ({
                 cuil: f.cuil,
