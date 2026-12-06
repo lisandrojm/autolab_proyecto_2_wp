@@ -32,7 +32,8 @@ interface CambiarTurnoModalProps {
 export default function CambiarTurnoModal({ isOpen, onClose, persona, area, turnoActual, cuentaDe, onConfirmar }: CambiarTurnoModalProps) {
   const [elegido, setElegido] = useState<string>("");
   const [guardando, setGuardando] = useState(false);
-  const opciones = area.turnos.filter((t) => t.shiftId !== turnoActual.shiftId);
+  // Los turnos que ya no valen en la sede de la fila no son destino (turnos por sede, 03/12/2026).
+  const opciones = area.turnos.filter((t) => t.shiftId !== turnoActual.shiftId && !t.yaNoVale);
   const destino = opciones.find((t) => t.shiftId === elegido) || null;
 
   const confirmar = async () => {

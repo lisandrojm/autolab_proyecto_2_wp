@@ -42,6 +42,10 @@ describe("validar un pedido de cambio de turno", () => {
         // Con Mañana y Tarde a la vez, pedir Tarde es «ya estás».
         assert.deepEqual(codigos(base({ turnosActuales: [MANANA, TARDE] })), ["mismo_turno"]);
     });
+    it("el destino tiene que valer en la sede de la fila (turnos por sede, 03/12/2026)", () => {
+        assert.deepEqual(codigos(base({ destinoNoValeEnLaSede: true })), ["turno_no_vale_en_la_sede"]);
+        assert.equal(validarCambioDeTurno(base({ destinoNoValeEnLaSede: false })).ok, true);
+    });
     it("fechaDesde ≥ hoy + anticipación; el mensaje dice la primera fecha posible", () => {
         const r = validarCambioDeTurno(base({}, { fechaDesde: "2026-11-28" }));
         assert.deepEqual(r.errores.map((e) => e.codigo), ["anticipacion_insuficiente"]);

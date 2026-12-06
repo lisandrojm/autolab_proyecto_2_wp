@@ -65,7 +65,7 @@ router.get(
     const inicio = String(q.inicio || "").slice(0, 10);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(inicio)) throw new ErrorEscalera("Falta la fecha de inicio.");
     if (q.userId && (!Types.ObjectId.isValid(q.userId) || !(await User.exists({ _id: new Types.ObjectId(q.userId), tenantId: tid(req) })))) throw new ErrorEscalera("La persona no existe.", 404);
-    const mapa = await sugerenciasEscalera(tid(req), [{ clave: "x", userId: q.userId || null, empresaId: q.empresaId || null, tipoId: q.contratoId || null, inicio, projectId: q.projectId || null }]);
+    const mapa = await sugerenciasEscalera(tid(req), [{ clave: "x", userId: q.userId || null, empresaId: q.empresaId || null, tipoId: q.contratoId || null, inicio, projectId: q.projectId || null, tipoPorDefecto: !q.contratoId }]);
     return { sugerencia: mapa.get("x") ?? null };
   }),
 );

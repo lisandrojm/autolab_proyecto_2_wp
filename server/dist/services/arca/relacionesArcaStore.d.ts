@@ -1,5 +1,5 @@
 import { Types } from "mongoose";
-import { type OrigenRelacionArca } from "../../models/RelacionLaboralArca.js";
+import { type ExclusionDeAntiguedad, type OrigenRelacionArca } from "../../models/RelacionLaboralArca.js";
 import type { RelacionLaboralTxt } from "../../compartido/arca/relacionesLaboralesTxt.js";
 import { type ModoCarga } from "../../utils/versionRelacionArca.js";
 import { type AntiguedadArcaResumen } from "../../compartido/antiguedadTexto.js";
@@ -41,9 +41,29 @@ export declare function guardarRelaciones(o: {
 }): Promise<ResultadoGuardado>;
 /**
  * Recalcula `AntiguedadArca` para esos CUIL (una fila por empleadora + la global), con el «hoy» que
- * se le pasa. Devuelve cuántas filas escribió. Si un CUIL ya no tiene relaciones, borra sus filas.
+ * se le pasa. Devuelve cuántas filas escribió. Si un CUIL ya no tiene relaciones (que cuenten), borra
+ * sus filas. Las relaciones marcadas `excluidaDeAntiguedad` no entran al cálculo (ver el modelo).
  */
 export declare function recalcularAntiguedad(tenantId: Types.ObjectId, cuils: Iterable<string>, hoy: string, dryRun?: boolean): Promise<number>;
+export declare class RelacionArcaNoEncontrada extends Error {
+}
+/**
+ * Marca o desmarca una relación como EXCLUIDA de la antigüedad y recalcula a la persona en el acto (ver el
+ * modelo). `excluir: true` necesita motivo; `false` vuelve a contarla. Devuelve la relación como quedó.
+ * Escribe sólo ese campo: el contenido de ARCA no se toca.
+ */
+export declare function excluirRelacionDeAntiguedad(o: {
+    tenantId: Types.ObjectId;
+    relacionId: Types.ObjectId;
+    excluir: boolean;
+    motivo?: string;
+    por?: Types.ObjectId | null;
+    porNombre?: string;
+    hoy: string;
+}): Promise<{
+    cuil: string;
+    excluidaDeAntiguedad: ExclusionDeAntiguedad | null;
+}>;
 /**
  * La antigüedad según ARCA de un conjunto de personas, por CUIL (fila global: todas las empleadoras),
  * lista para viajar a una pantalla. Quien no está en ARCA no aparece en el mapa. Una sola consulta.

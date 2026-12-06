@@ -78,7 +78,7 @@ export function ProveedorPlantillas({ children }: { children: React.ReactNode })
           .getProject(projectId, { team: "ids" })
           .then((p) =>
             setAreas((a) => {
-              const nuevas = { ...a, [projectId]: ((p.areasConfig || []) as any[]).flatMap((ac) => (ac.shiftIds || []).map((s: any) => opcionAreaTurno(ac.areaId, s))).sort((x, y) => `${x.areaNombre}${x.orden}`.localeCompare(`${y.areaNombre}${y.orden}`)) };
+              const nuevas = { ...a, [projectId]: ((p.areasConfig || []) as any[]).flatMap((ac) => (ac.shiftIds || []).map((s: any) => opcionAreaTurno(ac.areaId, s, ac.sedeId, p))).sort((x, y) => `${x.areaNombre}${x.orden}`.localeCompare(`${y.areaNombre}${y.orden}`)) };
               try {
                 sessionStorage.setItem("plantillas:areas", JSON.stringify(nuevas));
               } catch {

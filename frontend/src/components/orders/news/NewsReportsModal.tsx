@@ -72,6 +72,9 @@ interface EmployeeStats {
   contractType?: string;
   contractAlta?: string;
   contractBaja?: string;
+  contractEstado?: string;
+  /** Todos los contratos de la fila, para decir en el Detalle Diario cuál regía CADA día (03/12/2026). */
+  contratosDeLaFila?: any[];
   /**
    * LAS ÁREAS Y LOS TURNOS EN QUE ESTA FILA TRABAJÓ EL PERÍODO.
    *
@@ -206,6 +209,37 @@ const isActiveContract = (contract: any, periodStart?: Date, periodEnd?: Date) =
     return today >= altaDate && today <= bajaDate;
   }
   return today >= altaDate;
+};
+
+/*
+  EL CONTRATO DE CADA DÍA PARA EL DETALLE DIARIO (03/12/2026, pedido del usuario: tipo de contrato, fecha in y fecha
+  out antes del Estado). De los que cubren ese día (sin anulados), gana el indeterminado y después el de alta más
+  reciente: la misma preferencia que `getContratoActivo`, pero mirando ESE día y no hoy.
+*/
+const isoDeFecha = (f: string | undefined | null): string => {
+  const t = String(f || "").trim();
+  if (/^\d{4}-\d{2}-\d{2}/.test(t)) return t.slice(0, 10);
+  const m = t.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  return m ? `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}` : "";
+};
+const fechaParaExcel = (f: string | undefined | null): string => {
+  const iso = isoDeFecha(f);
+  return iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : "";
+};
+const contratoDelDia = (contratos: any[] | undefined, dia: string): any | null => {
+  const delDia = (contratos || []).filter((c) => {
+    if (String(c?.estadoContrato || "").toUpperCase() === "ANULADO") return false;
+    const alta = isoDeFecha(c?.fecha_alta_contrato);
+    const baja = isoDeFecha(c?.fecha_baja_contrato);
+    return !!alta && alta <= dia && (!baja || baja >= dia);
+  });
+  if (delDia.length === 0) return null;
+  return [...delDia].sort((a, b) => {
+    const ta = isoDeFecha(a.fecha_baja_contrato) ? 1 : 0;
+    const tb = isoDeFecha(b.fecha_baja_contrato) ? 1 : 0;
+    if (ta !== tb) return ta - tb;
+    return isoDeFecha(b.fecha_alta_contrato).localeCompare(isoDeFecha(a.fecha_alta_contrato));
+  })[0];
 };
 
 const getActiveContractForDate = (contracts: any[], dateStr: string) => {
@@ -1194,6 +1228,7 @@ export const NewsReportsModal: React.FC<NewsReportsModalProps> = ({ isOpen, onCl
         let contractType = "";
         let contractAlta = "";
         let contractBaja = "";
+        let contractEstado = "";
 
         if (targetList.length > 0) {
           // El que RIGE, no el último cargado: entre los vigentes gana el tiempo indeterminado, y
@@ -1214,6 +1249,7 @@ export const NewsReportsModal: React.FC<NewsReportsModalProps> = ({ isOpen, onCl
           contractType = last.nombre_contrato || nombreTipoPorId.get(String(last.tipo_contrato_id ?? "")) || "";
           contractAlta = last.fecha_alta_contrato || "";
           contractBaja = last.fecha_baja_contrato || "";
+          contractEstado = last.estadoContrato || "";
 
           // REVISED: Calculate overlap days instead of taking static value
           cantidadJornadasLaborales = countContractOverlaps(targetList);
@@ -1246,6 +1282,8 @@ export const NewsReportsModal: React.FC<NewsReportsModalProps> = ({ isOpen, onCl
           contractType,
           contractAlta,
           contractBaja,
+          contractEstado,
+          contratosDeLaFila: allContracts,
           /* De los MISMOS contratos que el resto de la fila (ver `areaTurnoDeContratos`), igual que
              la columna Horario Base: son varios cuando la persona trabaja en dos áreas o turnos. */
           ...areaTurnoDeFila(userIdStr, projectId, targetList),
@@ -1345,6 +1383,7 @@ export const NewsReportsModal: React.FC<NewsReportsModalProps> = ({ isOpen, onCl
           let contractType = "";
           let contractAlta = "";
           let contractBaja = "";
+          let contractEstado = "";
 
           if (targets.length > 0) {
             // Ídem: el que rige, no el último del array (ver arriba).
@@ -1358,6 +1397,7 @@ export const NewsReportsModal: React.FC<NewsReportsModalProps> = ({ isOpen, onCl
           contractType = last.nombre_contrato || nombreTipoPorId.get(String(last.tipo_contrato_id ?? "")) || "";
             contractAlta = last.fecha_alta_contrato || "";
             contractBaja = last.fecha_baja_contrato || "";
+            contractEstado = last.estadoContrato || "";
 
             // REVISED: Calculate overlap days
             cantidadJornadasLaborales = countContractOverlaps(targets);
@@ -1391,6 +1431,8 @@ export const NewsReportsModal: React.FC<NewsReportsModalProps> = ({ isOpen, onCl
             contractType,
             contractAlta,
             contractBaja,
+            contractEstado,
+            contratosDeLaFila: matchContracts,
             // Ídem arriba: esta rama también crea filas, así que también tiene que traerlos.
             ...areaTurnoDeFila(empIdStr, report.projectIdRaw, targets),
             dailyAttendance: {},
@@ -2153,7 +2195,8 @@ export const NewsReportsModal: React.FC<NewsReportsModalProps> = ({ isOpen, onCl
     // un día mixto (05:30-12:30 sobre un turno de 06:00 a 12:00: media hora al 100% antes de las 06:00 y
     // media al 50% después de las 12:00) salía como «1 h al 50%».
     // Orden pedido: primero cuándo entró y salió, después el total y cómo se reparte.
-    const headers = ["Empleado", "Proyecto", "Área", "Turno", "Fecha", "Día", "Estado", "Motivo", "H. Entrada OT", "H. Salida OT", "Hs Extras Total", "Hs 50%", "Hs 100%", "Observación", "Comentario del parte"];
+    // Tipo de contrato, Fecha In y Fecha Out antes del Estado (03/12/2026): los del contrato que regía ESE día.
+    const headers = ["Empleado", "Proyecto", "Área", "Turno", "Fecha", "Día", "Tipo de contrato", "Fecha In", "Fecha Out", "Estado", "Motivo", "H. Entrada OT", "H. Salida OT", "Hs Extras Total", "Hs 50%", "Hs 100%", "Observación", "Comentario del parte"];
     const rows: any[] = [];
 
     statsByEmployee.forEach((s) => {
@@ -2162,7 +2205,9 @@ export const NewsReportsModal: React.FC<NewsReportsModalProps> = ({ isOpen, onCl
         const attendance = s.dailyAttendance[dateKey];
         const shortDay = daysMap[format(date, "EEEE")] || format(date, "eee");
 
-        rows.push([s.employeeName, s.rowProjectName || "S/P", attendance?.area || "-", attendance?.turno || "-", format(date, "dd/MM/yyyy"), shortDay, attendance ? (attendance.status === "present" ? "Presente" : attendance.status === "absent" ? "Ausente" : "Tardanza") : "Sin Registro", attendance?.reason || "-", attendance?.entryTime || "-", attendance?.exitTime || "-", attendance?.overtimeHours || 0, attendance?.h50 || 0, attendance?.h100 || 0, attendance?.nota || "-", attendance?.comentarioParte || "-"]);
+        const contrato = contratoDelDia(s.contratosDeLaFila, dateKey);
+        const tipoContrato = contrato ? contrato.nombre_contrato || nombreTipoPorId.get(String(contrato.tipo_contrato_id ?? "")) || "-" : "Sin contrato";
+        rows.push([s.employeeName, s.rowProjectName || "S/P", attendance?.area || "-", attendance?.turno || "-", format(date, "dd/MM/yyyy"), shortDay, tipoContrato, contrato ? fechaParaExcel(contrato.fecha_alta_contrato) || "-" : "-", contrato ? fechaParaExcel(contrato.fecha_baja_contrato) || "Sin baja" : "-", attendance ? (attendance.status === "present" ? "Presente" : attendance.status === "absent" ? "Ausente" : "Tardanza") : "Sin Registro", attendance?.reason || "-", attendance?.entryTime || "-", attendance?.exitTime || "-", attendance?.overtimeHours || 0, attendance?.h50 || 0, attendance?.h100 || 0, attendance?.nota || "-", attendance?.comentarioParte || "-"]);
       });
       // Add divider row between employees
       rows.push(Array(headers.length).fill(""));
@@ -2175,7 +2220,7 @@ export const NewsReportsModal: React.FC<NewsReportsModalProps> = ({ isOpen, onCl
 
     // Styling
     // Los dos de texto libre, anchos: si no, Excel los muestra cortados y hay que abrir cada celda.
-    const colWidths = [25, 20, 18, 26, 12, 8, 12, 25, 12, 12, 14, 9, 9, 40, 40];
+    const colWidths = [25, 20, 18, 26, 12, 8, 24, 11, 11, 12, 25, 12, 12, 14, 9, 9, 40, 40];
     ws["!cols"] = colWidths.map((w) => ({ wch: w }));
 
     const wb = XLSX.utils.book_new();
@@ -3001,7 +3046,7 @@ export const NewsReportsModal: React.FC<NewsReportsModalProps> = ({ isOpen, onCl
                             <div className="flex items-center gap-2">
                               <div className="flex flex-col gap-0.5">
                                 {(() => {
-                                  const vigente = isContractVigente(s.contractAlta, s.contractBaja);
+                                  const vigente = isContractVigente(s.contractAlta, s.contractBaja, s.contractEstado);
                                   return <span className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] uppercase font-bold w-fit ${vigente ? "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400" : "bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400"}`}>{vigente ? "VIGENTE" : "NO VIGENTE"}</span>;
                                 })()}
                                 <span className="text-[10px] leading-tight text-gray-500 dark:text-gray-400">

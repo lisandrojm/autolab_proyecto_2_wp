@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faSpinner, faChevronDown, faChevronRight, faCircleInfo } from "@fortawesome/free-solid-svg-icons";
 import { arcaRelacionesAPI, type AntiguedadFila, type EmpresaConCuit, type EstadoSyncRelaciones, type RelacionLaboral } from "../../api/arcaRelaciones";
@@ -7,7 +7,7 @@ import { Paginador } from "../contratos/ContractBulkTabs";
 import { SearchAndFilters } from "../ui/SearchAndFilters";
 import { LoadingSpinner } from "../ui/LoadingSpinner";
 import { sweetAlert } from "../../utils/sweetAlert";
-import { TablaRelacionesArca } from "./TablaRelacionesArca";
+import { fechaCortaArca, TablaRelacionesArca } from "./TablaRelacionesArca";
 import { TablaConEncabezadoFijo } from "../ui/TablaConEncabezadoFijo";
 import { EncabezadoSincronizacionArca } from "./EncabezadoSincronizacionArca";
 
@@ -61,7 +61,13 @@ export const AntiguedadArcaTab: React.FC<{ onCountChange?: (n: number | undefine
 
   const razonSocialDe = useCallback((cuit: string) => empresas.find((e) => e.cuit === cuit)?.razonSocial || cuit, [empresas]);
 
+  /*
+    SÓLO VALE LA ÚLTIMA RESPUESTA (03/12/2026). La lista entera (1.645 personas) tarda más que la búsqueda: si
+    llegaba después, pisaba el resultado filtrado y «SORIA REBORA» mostraba a todos con el texto en el buscador.
+  */
+  const pedidoVigente = useRef(0);
   const cargarFilas = useCallback(async () => {
+    const n = ++pedidoVigente.current;
     try {
       const r = await arcaRelacionesAPI.antiguedad({
         empresaCuit: empresaCuit || undefined,
@@ -76,14 +82,16 @@ export const AntiguedadArcaTab: React.FC<{ onCountChange?: (n: number | undefine
         liquidaciones: liquidaciones.length ? liquidaciones.join(",") : undefined,
       });
       if (r.opciones) setOpciones(r.opciones);
+      if (n !== pedidoVigente.current) return;
       setEmpresas(r.empresas);
       setFilas(r.filas);
       setTotal(r.total);
       onCountChange?.(r.total);
     } catch (err: any) {
+      if (n !== pedidoVigente.current) return;
       sweetAlert.error("No se pudo cargar la antigüedad", err?.response?.data?.error || err?.message || "");
     } finally {
-      setCargando(false);
+      if (n === pedidoVigente.current) setCargando(false);
     }
   }, [empresaCuit, qAplicada, pagina, orden, relacion, contrato, tipos, liquidaciones, onCountChange]);
 
@@ -108,6 +116,68 @@ export const AntiguedadArcaTab: React.FC<{ onCountChange?: (n: number | undefine
       }
     }
   };
+
+  /*
+    EXCLUIR UNA RELACIÓN DE LA ANTIGÜEDAD (03/12/2026): pide el motivo, el server la marca y recalcula a la persona;
+    acá se vuelven a pedir sus relaciones y la tabla de arriba, así la primera alta y los días cambian a la vista.
+  */
+  const excluirRelacion = async (r: RelacionLaboral, excluir: boolean) => {
+    let motivo = "";
+    if (excluir) {
+      const res = await sweetAlert.prompt("Excluir de la antigüedad", {
+        text: `${fechaCortaArca(r.fechaInicio)} → ${r.fechaFin ? fechaCortaArca(r.fechaFin) : "abierta"} · ${r.puestoDesempenado || r.modalidadContrato}. La relación sigue en ARCA; acá deja de sumar días y de contar como primera alta. ¿Por qué?`,
+        placeholder: "Ej.: fecha de inicio mal cargada en ARCA (2022 en lugar de 2025)",
+        confirmText: "Excluir",
+        multilinea: true,
+        mensajeVacio: "Escribí el motivo: queda registrado junto con quién la excluyó.",
+      });
+      if (!res.isConfirmed) return;
+      motivo = String(res.value || "").trim();
+    } else {
+      const ok = await sweetAlert.confirm("Volver a contarla", "La relación vuelve a sumar en la antigüedad de la persona.", "Sí, incluir");
+      if (!ok.isConfirmed) return;
+    }
+    try {
+      await arcaRelacionesAPI.excluirDeAntiguedad(r._id, excluir, motivo);
+      const [lista] = await Promise.all([arcaRelacionesAPI.relacionesDe(r.cuil), cargarFilas()]);
+      setRelaciones((x) => ({ ...x, [r.cuil]: lista }));
+      sweetAlert.success(excluir ? "Excluida" : "Incluida", excluir ? "Ya no cuenta para la antigüedad." : "Vuelve a contar para la antigüedad.");
+    } catch (err: any) {
+      sweetAlert.error("No se pudo cambiar", err?.response?.data?.error || err?.message || "");
+    }
+  };
+
+  /*
+    LA PERSONA DESPLEGADA, FIJA DEBAJO DE LAS PESTAÑAS (03/12/2026, pedido del usuario). Con 86 relaciones, al bajar
+    se perdía de quién eran. La fila no se puede pegar con `sticky`: la tabla está dentro de una caja con scroll
+    lateral, que es su contenedor de scroll (ver TablaConEncabezadoFijo). Va una barra aparte, en una caja `sticky`
+    de alto 0 encima de la tabla, que aparece cuando la fila de la persona ya pasó por debajo del encabezado y
+    mientras su detalle siga a la vista. Va debajo del encabezado de columnas, con el alto de la fila: la reemplaza justo donde desaparece.
+  */
+  const filaAbiertaRef = useRef<HTMLTableRowElement | null>(null);
+  const detalleRef = useRef<HTMLTableRowElement | null>(null);
+  const anclaRef = useRef<HTMLDivElement | null>(null);
+  const [pegada, setPegada] = useState(false);
+  const [altoFila, setAltoFila] = useState(0);
+  const [altoEncabezado, setAltoEncabezado] = useState(0);
+  useEffect(() => {
+    if (!abierta) { setPegada(false); return; }
+    const medir = () => {
+      const fila = filaAbiertaRef.current, detalle = detalleRef.current, ancla = anclaRef.current;
+      if (!fila || !detalle || !ancla) { setPegada(false); return; }
+      const tope = parseFloat(getComputedStyle(ancla).top) || 64;
+      // Aparece justo cuando la fila llega al tope, con su mismo alto: la tapa exacta y no se ve un salto.
+      // Debajo del encabezado de columnas (que también queda pegado): ahí es donde la fila desaparece.
+      const encabezado = fila.closest("table")?.tHead?.offsetHeight || 0;
+      setAltoFila(fila.offsetHeight);
+      setAltoEncabezado(encabezado);
+      setPegada(fila.getBoundingClientRect().top <= tope + encabezado && detalle.getBoundingClientRect().bottom > tope + encabezado + fila.offsetHeight);
+    };
+    medir();
+    window.addEventListener("scroll", medir, { passive: true, capture: true });
+    window.addEventListener("resize", medir);
+    return () => { window.removeEventListener("scroll", medir, { capture: true } as any); window.removeEventListener("resize", medir); };
+  }, [abierta, relaciones]);
 
   const botonSub = (id: SubPestana, texto: string) => (
     <button type="button" onClick={() => setSub(id)} className={`px-3 py-1.5 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${sub === id ? "border-blue-600 text-blue-600 dark:text-blue-400 dark:border-blue-400" : "border-transparent text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-300"}`}>
@@ -180,6 +250,30 @@ export const AntiguedadArcaTab: React.FC<{ onCountChange?: (n: number | undefine
           {estado && estado.totales.relaciones === 0 ? "Todavía no hay relaciones cargadas: corré el seed desde los TXT de Dropbox o «Sincronizar ahora»." : "No hay personas que coincidan."}
         </p>
       ) : (
+        <>
+        <div ref={anclaRef} className="sticky top-[var(--wp-sticky-top,64px)] z-30 h-0">
+          {pegada && (() => {
+            const f = filas.find((x) => x.cuil === abierta);
+            if (!f) return null;
+            return (
+              <div style={{ height: altoFila || undefined, top: altoEncabezado }} className="relative flex items-center gap-4 border-x border-b border-gray-200 dark:border-gray-700 bg-gray-100 dark:bg-gray-900 px-4">
+                <button type="button" onClick={() => { void toggleFila(f.cuil); filaAbiertaRef.current?.scrollIntoView({ block: "center" }); }} className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200" title="Cerrar">
+                  <FontAwesomeIcon icon={faChevronDown} className="h-3 w-3" />
+                </button>
+                <div className="min-w-0">
+                  <p className="font-medium text-gray-900 dark:text-gray-100 truncate">{f.apellidoNombre || "—"}</p>
+                  <p className="text-xs text-gray-500 font-mono">{fmtCuil(f.cuil)}</p>
+                </div>
+                <div className="ml-auto flex items-center gap-6 text-xs text-gray-600 dark:text-gray-300 whitespace-nowrap">
+                  <span>Primera alta <strong className="text-gray-900 dark:text-gray-100">{fechaCorta(f.primeraAlta)}</strong></span>
+                  <span>Antigüedad <strong className="text-gray-900 dark:text-gray-100">{anios(f.antiguedadDesdePrimeraAlta.anios)}</strong></span>
+                  <span>Trabajados <strong className="text-gray-900 dark:text-gray-100">{dias(f.diasTrabajados)}</strong></span>
+                  <span><strong className="text-gray-900 dark:text-gray-100">{f.cantidadContratos}</strong> contratos</span>
+                </div>
+              </div>
+            );
+          })()}
+        </div>
         <TablaConEncabezadoFijo className="rounded-xl border border-gray-200 dark:border-gray-700" tabla="min-w-full">
           <thead>
             <tr>
@@ -202,7 +296,7 @@ export const AntiguedadArcaTab: React.FC<{ onCountChange?: (n: number | undefine
               const rel = relaciones[f.cuil];
               return (
                 <React.Fragment key={clave}>
-                  <tr className="border-t border-gray-100 dark:border-gray-800 hover:bg-gray-50 dark:hover:bg-gray-800/50 cursor-pointer" onClick={() => void toggleFila(f.cuil)}>
+                  <tr ref={desplegada ? filaAbiertaRef : undefined} className="border-t border-gray-100 dark:border-gray-800 hover:bg-gray-50 dark:hover:bg-gray-800/50 cursor-pointer" onClick={() => void toggleFila(f.cuil)}>
                     <td className={td}>
                       <div className="flex items-center gap-2">
                         <FontAwesomeIcon icon={desplegada ? faChevronDown : faChevronRight} className="h-3 w-3 text-gray-400" />
@@ -254,12 +348,12 @@ export const AntiguedadArcaTab: React.FC<{ onCountChange?: (n: number | undefine
                     <td className={`${td} whitespace-nowrap`}>{fechaCorta(f.ultimaFecha)}</td>
                   </tr>
                   {desplegada && (
-                    <tr className="bg-gray-50 dark:bg-gray-900/40">
+                    <tr ref={detalleRef} className="bg-gray-50 dark:bg-gray-900/40">
                       <td colSpan={empresaCuit ? 9 : 10} className="px-6 py-3">
                         {rel === "cargando" || !rel ? (
                           <span className="text-xs text-gray-500"><FontAwesomeIcon icon={faSpinner} spin /> Cargando relaciones…</span>
                         ) : (
-                          <TablaRelacionesArca relaciones={rel} razonSocialDe={razonSocialDe} />
+                          <TablaRelacionesArca relaciones={rel} razonSocialDe={razonSocialDe} onExcluir={excluirRelacion} />
                         )}
                       </td>
                     </tr>
@@ -269,6 +363,7 @@ export const AntiguedadArcaTab: React.FC<{ onCountChange?: (n: number | undefine
             })}
           </tbody>
         </TablaConEncabezadoFijo>
+        </>
       )}
       {!cargando && <Paginador pagina={pagina} totalPaginas={totalPaginas} total={total} desde={(pagina - 1) * POR_PAGINA} mostrados={filas.length} onPagina={setPagina} />}
       </>

@@ -1,11 +1,19 @@
 import axios from "./axiosConfig";
+import type { ReglasEstrellas } from "@compartido/reglasEstrellas";
 
 /**
  * Calificaciones de las personas: de 1 a 5 estrellas, sin el 3 (no se quieren intermedias), con
  * comentario opcional. La de una persona es el promedio de todas las suyas (0 = sin calificar).
  * Reglas en el server: `models/Calificacion.ts`.
  */
+/** Las de siempre; las que valen salen de las reglas del tenant (`useReglasEstrellas`). */
 export const ESTRELLAS_ELEGIBLES = [1, 2, 4, 5];
+
+/** Las reglas de las estrellas del tenant y si quien mira puede cambiarlas (Admin). Ver `compartido/reglasEstrellas.ts`. */
+export interface ReglasEstrellasDelTenant {
+  reglas: ReglasEstrellas;
+  puedeConfigurar: boolean;
+}
 
 export type OrigenCalificacion = "fin_contrato" | "equipos" | "usuarios" | "solicitud_renovacion";
 
@@ -45,6 +53,15 @@ export interface NuevaCalificacion {
 }
 
 export const calificacionesAPI = {
+  // ── Qué hace cada estrella (lo leen escritorio y móvil; lo cambia un Admin) ──
+  async reglasEstrellas(): Promise<ReglasEstrellasDelTenant> {
+    const { data } = await axios.get(`/calificaciones/estrellas`);
+    return data;
+  },
+  async guardarReglasEstrellas(reglas: ReglasEstrellas): Promise<ReglasEstrellasDelTenant> {
+    const { data } = await axios.put(`/calificaciones/estrellas`, { reglas });
+    return data;
+  },
   // ── Escritorio (Usuarios, Solicitudes) ──
   async resumen(userIds: string[]): Promise<Record<string, ResumenCalificacion>> {
     if (userIds.length === 0) return {};

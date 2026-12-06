@@ -1,12 +1,15 @@
 import { Types } from "mongoose";
 import { Project } from "../models/Project.js";
+import { horarioDelTurno } from "../compartido/horarioTurno.js";
+import { sedePrincipalDe } from "../compartido/areaTurno.js";
+import { diasDeLaSede } from "../compartido/diasDesdeSedes.js";
+import { catalogoDeSedesConDias } from "./diasDeTurnos.js";
 import { Shift } from "../models/Shift.js";
 import { Area } from "../models/Area.js";
 import { User } from "../models/User.js";
-import { Holiday } from "../models/Holiday.js";
 import { Request } from "../models/Request.js";
 import { ActivityLogGeneralConfig } from "../models/ActivityLogGeneralConfig.js";
-import { expandExpectedDates, eachDateStr, holidayToDateStr, todayStr, computeOpenWindow, ScheduleType } from "../utils/scheduleDates.js";
+import { expandExpectedDates, eachDateStr, todayStr, computeOpenWindow, ScheduleType, type VentanaDeCarga } from "../utils/scheduleDates.js";
 
 export interface ComplianceParams {
   from: string;
@@ -110,19 +113,17 @@ export async function computeCompliance(tenantId: Types.ObjectId, params: Compli
   // OJO: traer activityLogConfig COMPLETO (no sólo .schedule): necesitamos useGlobalConfig
   // y allowedPastDays para resolver la ventana de "Días Permitidos" por proyecto.
   const projects = await Project.find(projectFilter)
-    .select("name coordinatorAssignments activityLogConfig")
+    .select("name coordinatorAssignments activityLogConfig metadata.sedeIds metadata.sedeId metadata.horariosPorSede")
     .lean();
 
   // 2. Catálogos de referencia + config global de "Días Permitidos".
-  const [shifts, areas, holidayDocs, generalConfig] = await Promise.all([
-    Shift.find({ tenantId }).select("name days").lean(),
+  const [shifts, areas, generalConfig] = await Promise.all([
+    Shift.find({ tenantId }).select("name days startTime endTime horariosPorSede").lean(),
     Area.find({ tenantId }).select("name").lean(),
-    Holiday.find({ tenantId, date: { $gte: new Date(from + "T00:00:00Z"), $lte: new Date(to + "T23:59:59Z") } }).select("date").lean(),
     ActivityLogGeneralConfig.getOrCreateDefault(tenantId),
   ]);
   const shiftById = new Map<string, any>(shifts.map((s: any) => [String(s._id), s]));
   const areaById = new Map<string, any>(areas.map((a: any) => [String(a._id), a]));
-  const holidaySet = new Set<string>(holidayDocs.map((h: any) => holidayToDateStr(h.date)));
 
   // 3. Agrupar asignaciones por (coordinador, proyecto). La novedad es 1 por día/proyecto,
   //    así que la unidad de cumplimiento es (coordinador, proyecto, día).
@@ -135,11 +136,15 @@ export async function computeCompliance(tenantId: Types.ObjectId, params: Compli
     areaIds: Set<string>;
     shiftIds: Set<string>;
     shiftDaysUnion: Set<number>;
+    /** Días de cada turno en este proyecto (unión de sus sedes), para `turnosInfo`. */
+    diasPorTurno: Map<string, Set<number>>;
     expected: string[];
   }
   const groups = new Map<string, Group>();
   // Ventana de carga abierta por proyecto (según "Días Permitidos": global u override del proyecto).
-  const openWindowByProject = new Map<string, Set<string>>();
+  const openWindowByProject = new Map<string, VentanaDeCarga>();
+  // Los días los dicta la sede (04/12/2026): el turno vale en una sede sólo los días en que abre.
+  const sedesConDias = await catalogoDeSedesConDias();
 
   for (const p of projects as any[]) {
     const schedule = p.activityLogConfig?.schedule || {};
@@ -174,18 +179,28 @@ export async function computeCompliance(tenantId: Types.ObjectId, params: Compli
           areaIds: new Set(),
           shiftIds: new Set(),
           shiftDaysUnion: new Set(),
+          diasPorTurno: new Map(),
           expected: [],
         };
         groups.set(key, g);
       }
       g.areaIds.add(areaId);
       g.shiftIds.add(shiftId);
+      // Los días del turno EN ESA SEDE Y PROYECTO (el divisor de turnos puede dejar la Tarde sólo Lu–Vi en una
+      // sede); si no hay horario resuelto, los del catálogo como antes.
       const shift = shiftById.get(shiftId);
-      if (Array.isArray(shift?.days)) shift.days.forEach((d: number) => g!.shiftDaysUnion.add(d));
+      const sedeDeLaAsignacion = a.sedeId ?? sedePrincipalDe(p.metadata);
+      const resuelto = shift ? horarioDelTurno(p, sedeDeLaAsignacion, shift, null, diasDeLaSede(sedeDeLaAsignacion, sedesConDias)) : null;
+      const dias = resuelto?.grupos.length ? resuelto.dias : Array.isArray(shift?.days) ? shift.days : [];
+      dias.forEach((d: number) => g!.shiftDaysUnion.add(d));
+      const delTurno = g.diasPorTurno.get(shiftId) || new Set<number>();
+      dias.forEach((d: number) => delTurno.add(d));
+      g.diasPorTurno.set(shiftId, delTurno);
     }
   }
 
-  // Días esperados por grupo (schedule ∩ unión de días de sus turnos − feriados).
+  // Días esperados por grupo (schedule ∩ unión de días de sus turnos). Los feriados cuentan como cualquier
+  // día: en un feriado también se carga la novedad (ver EXCLUDE_HOLIDAYS en utils/scheduleDates).
   for (const g of groups.values()) {
     g.expected = expandExpectedDates({
       from,
@@ -193,7 +208,6 @@ export async function computeCompliance(tenantId: Types.ObjectId, params: Compli
       scheduleType: g.scheduleType,
       scheduleDays: g.scheduleDays,
       shiftDays: g.shiftDaysUnion.size ? [...g.shiftDaysUnion] : undefined,
-      holidays: holidaySet,
       excludeFuture: true,
       today,
     });
@@ -249,7 +263,7 @@ export async function computeCompliance(tenantId: Types.ObjectId, params: Compli
     const submittedLookup = new Set(submittedDates);
     const missingDates = g.expected.filter((d) => !submittedLookup.has(d));
     // Faltantes que todavía se pueden cargar (dentro de la ventana del proyecto).
-    const openWindow = openWindowByProject.get(g.projectId) || new Set<string>();
+    const openWindow: VentanaDeCarga = openWindowByProject.get(g.projectId) || { ilimitada: false, has: () => false };
     const pendingDates = missingDates.filter((d) => openWindow.has(d));
     const pendingLookup = new Set(pendingDates);
 
@@ -270,7 +284,8 @@ export async function computeCompliance(tenantId: Types.ObjectId, params: Compli
       turnos: [...g.shiftIds].map((id) => shiftById.get(id)?.name || "(sin turno)"),
       turnosInfo: [...g.shiftIds].map((id) => ({
         name: shiftById.get(id)?.name || "(sin turno)",
-        days: Array.isArray(shiftById.get(id)?.days) ? shiftById.get(id).days : [],
+        // Los días del turno EN ESTE PROYECTO (por sede, divisor de turnos), no los del catálogo.
+        days: [...(g.diasPorTurno.get(id) || [])].sort((a, b) => a - b),
       })),
       expectedDates: g.expected,
       submittedDates,

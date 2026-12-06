@@ -49,7 +49,7 @@ export const escaleraContratacionAPI = {
     return data.config;
   },
   /** `null` si la escalera está apagada o el tipo no entra. */
-  async sugerencia(p: { userId: string; empresaId?: string; contratoId: string; inicio: string; projectId?: string }): Promise<SugerenciaConContexto | null> {
+  async sugerencia(p: { userId: string; empresaId?: string; /** Sin tipo, el server usa el último de la escalera de la persona. */ contratoId?: string; inicio: string; projectId?: string }): Promise<SugerenciaConContexto | null> {
     const { data } = await axios.get("/escalera-contratacion/sugerencia", { params: p });
     return data?.sugerencia ?? null;
   },

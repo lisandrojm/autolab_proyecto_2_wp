@@ -4,7 +4,7 @@ import { authenticateToken, AuthenticatedRequest } from "../middleware/auth.js";
 import { requireTenant, TenantRequest } from "../middleware/tenant.js";
 import { User } from "../models/User.js";
 import { RenovacionContrato } from "../models/RenovacionContrato.js";
-import { calificarFinDeContrato, leerCalificacion } from "../services/calificaciones.js";
+import { calificarFinDeContrato, leerCalificacion, reglasDeEstrellas } from "../services/calificaciones.js";
 import { ContratoPorVencer, DIAS_DE_AVISO, DIAS_DE_AVISO_MAX, listarContratosPorVencer, olvidarContratosPorVencer } from "../services/contratosPorVencer.js";
 import { claveDeContrato } from "../services/claveDeContrato.js";
 
@@ -92,7 +92,7 @@ router.post("/dejar-vencer", requireTenant, authenticateToken, async (req: Authe
       return;
     }
     // La calificación es obligatoria: se decide Y se califica.
-    const calificacion = leerCalificacion(req.body);
+    const calificacion = leerCalificacion(req.body, await reglasDeEstrellas(req.tenantObjectId));
     if ("error" in calificacion) {
       res.status(400).json({ error: calificacion.error });
       return;
@@ -142,7 +142,7 @@ router.post("/dejar-vencer", requireTenant, authenticateToken, async (req: Authe
 router.post("/calificar", requireTenant, authenticateToken, async (req: AuthenticatedRequest & TenantRequest, res) => {
   try {
     const { userProjectId, fechaBajaContrato } = req.body || {};
-    const calificacion = leerCalificacion(req.body);
+    const calificacion = leerCalificacion(req.body, await reglasDeEstrellas(req.tenantObjectId));
     if ("error" in calificacion) {
       res.status(400).json({ error: calificacion.error });
       return;

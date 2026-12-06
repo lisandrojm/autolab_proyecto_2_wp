@@ -29,6 +29,11 @@ export interface GrupoDelPlan {
     /** La sede de la fila (área × turno × sede), o null. */
     sedeId: number | null;
     sedeNombre: string;
+    /**
+     * El horario del turno EN ESTE PROYECTO Y SEDE («08:00–16:00», con « · de este proyecto» si lo fija el
+     * proyecto; 04/12/2026). Va en el grupo y no en `shifts`: el mismo turno puede tener un horario en cada sede.
+     */
+    horario: string;
     rolFrameId: string | null;
     nombreRol: string;
     userIds: string[];

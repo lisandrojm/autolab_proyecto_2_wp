@@ -148,6 +148,29 @@ export function sedeParaGuardar(areasConfig: FilaAreaConfig[] | undefined, areaI
   return undefined;
 }
 
+/*
+  TURNOS POR SEDE (03/12/2026, pedido del usuario). Un turno del catálogo puede valer sólo en algunas
+  sedes (`Shift.sedeIds`); vacío = en TODAS, que es lo que eran todos los turnos hasta hoy, así que
+  ninguno cambió de comportamiento y no hizo falta migrar. Esta es LA regla: la usan Configuración por
+  Área (qué turnos ofrece cada etiqueta de sede), el equipo (qué turnos ofrece una fila), la app y el
+  pedido de cambio de turno. Un turno que ya estaba elegido y dejó de valer NO se borra ni se esconde en
+  silencio: se muestra marcado para que alguien lo saque. El ABM de turnos nunca rompe proyectos solo.
+*/
+
+/** El turno vale en esa sede: no tiene sedes (vale en todas) o la incluye. Sin sede (null) → vale siempre. */
+export function turnoValeEnSede(shift: { sedeIds?: unknown[] | null } | null | undefined, sedeId: unknown): boolean {
+  const sede = sedeDe(sedeId);
+  if (sede == null) return true;
+  const propias = (Array.isArray(shift?.sedeIds) ? shift!.sedeIds : []).map(sedeDe).filter((x): x is number => x != null);
+  return propias.length === 0 || propias.includes(sede);
+}
+
+/**
+ * La sede de una FILA de `areasConfig`: la suya, o la principal del proyecto si es la fila sin sede.
+ * null = el proyecto no tiene sedes (entonces no se filtra ningún turno).
+ */
+export const sedeDeLaFila = (fila: { sedeId?: unknown } | null | undefined, sedePrincipal: unknown): number | null => sedeDe(fila?.sedeId) ?? sedeDe(sedePrincipal);
+
 /** «Edición · Libertador» (o sólo «Edición» sin sede). */
 export const etiquetaArea = (areaNombre: string, sedeNombre?: string | null): string => (sedeNombre ? `${areaNombre} · ${sedeNombre}` : areaNombre);
 

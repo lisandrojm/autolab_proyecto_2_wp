@@ -1,3 +1,4 @@
+import { horarioDelTurno, textoHorarioTurno } from "../../compartido/horarioTurno.js";
 import { Types } from "mongoose";
 import { PlanVacaciones, type IPlanVacaciones, type IMiembroDelPlan, type IItemDelPlan } from "../../models/PlanVacaciones.js";
 import { Project } from "../../models/Project.js";
@@ -64,6 +65,11 @@ export interface GrupoDelPlan {
   /** La sede de la fila (área × turno × sede), o null. */
   sedeId: number | null;
   sedeNombre: string;
+  /**
+   * El horario del turno EN ESTE PROYECTO Y SEDE («08:00–16:00», con « · de este proyecto» si lo fija el
+   * proyecto; 04/12/2026). Va en el grupo y no en `shifts`: el mismo turno puede tener un horario en cada sede.
+   */
+  horario: string;
   rolFrameId: string | null;
   nombreRol: string;
   userIds: string[];
@@ -86,7 +92,7 @@ export interface EquipoParaPlan {
  * disponibles del año de saldo según la MISMA cuenta de «Gestión por Usuario» (`saldosDeVacaciones`).
  */
 export async function equipoParaPlan(tenantObjectId: Types.ObjectId, tenantId: string, projectId: string, anioDeSaldo: number): Promise<EquipoParaPlan> {
-  const project: any = await Project.findOne({ _id: projectId, tenantId: tenantObjectId }).select("name teamConfig areasConfig turnos metadata.sedeIds metadata.sedeId").lean();
+  const project: any = await Project.findOne({ _id: projectId, tenantId: tenantObjectId }).select("name teamConfig areasConfig turnos metadata.sedeIds metadata.sedeId metadata.horariosPorSede").lean();
   if (!project) throw new ErrorPlan("Proyecto no encontrado.", 404);
   const hoy = hoyArgentina();
   const [members, contratoDe] = await Promise.all([
@@ -173,7 +179,7 @@ async function gruposDe(tenantObjectId: Types.ObjectId, project: any, equipo: IM
   const sedeIds = [...new Set(equipo.flatMap((m) => m.grupos.map((g) => sedeDe(g.sedeId)).filter((x): x is number => x != null)))];
   const [areasDoc, shiftsDoc, sedesDoc] = await Promise.all([
     areaIds.length ? Area.find({ _id: { $in: areaIds } }).select("name").lean() : [],
-    shiftIds.length ? Shift.find({ _id: { $in: shiftIds } }).select("name order startTime endTime").lean() : [],
+    shiftIds.length ? Shift.find({ _id: { $in: shiftIds } }).select("name order startTime endTime days horariosPorSede").lean() : [],
     // Los nombres de las sedes de las filas con sede (sin sedes por área no se consulta nada). El catálogo
     // de sedes (`Info` type "sede") es global, sin tenantId: igual que en `routes/projects.ts`.
     sedeIds.length ? Info.find({ type: "sede", "data.id": { $in: sedeIds } }).select("name data.id data.nombre").lean() : [],
@@ -202,6 +208,7 @@ async function gruposDe(tenantObjectId: Types.ObjectId, project: any, equipo: IM
           shiftNombre: shiftPorId.get(String(g.shiftId))?.name || "Turno",
           sedeId: sedeDe(g.sedeId),
           sedeNombre: sedeDe(g.sedeId) ? nombreSede.get(sedeDe(g.sedeId)!) || `Sede ${sedeDe(g.sedeId)}` : "",
+          horario: shiftPorId.get(String(g.shiftId)) ? textoHorarioTurno(horarioDelTurno(project, g.sedeId, shiftPorId.get(String(g.shiftId)))) : "",
           rolFrameId: g.rolFrameId ? String(g.rolFrameId) : null,
           nombreRol: g.nombreRol,
           userIds: [],
@@ -320,7 +327,7 @@ export async function listarPlanes(tenantObjectId: Types.ObjectId, o: { projectI
 
 /** El plan como lo recibe la pantalla: con grupos, nombres, avisos y cobertura por grupo y mes. */
 export async function detalleDelPlan(tenantObjectId: Types.ObjectId, plan: IPlanVacaciones) {
-  const project: any = await Project.findOne({ _id: plan.projectId, tenantId: tenantObjectId }).select("name areasConfig vacationConfig").lean();
+  const project: any = await Project.findOne({ _id: plan.projectId, tenantId: tenantObjectId }).select("name areasConfig vacationConfig metadata.sedeIds metadata.sedeId metadata.horariosPorSede").lean();
   const equipo = plan.equipo as IMiembroDelPlan[];
   const { grupos, areas, shifts } = await gruposDe(tenantObjectId, project || {}, equipo);
   const avisos = await avisosDelPlan(tenantObjectId, plan, project);

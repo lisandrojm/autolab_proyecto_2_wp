@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { diasComoAniosMesesDias } from "../utils/antiguedadTexto";
 import { AntiguedadEscaleraFicha } from '../components/contratos/AntiguedadEscaleraFicha';
 import { useAuthStore } from '../stores/authStore';
 import { usersAPI, User } from '../api/users';
@@ -26,10 +27,11 @@ import { EmptyState } from '../components/ui/EmptyState';
 import { LoadingSpinner } from '../components/ui/LoadingSpinner';
 import { UserCard } from '../components/users/UserCard';
 import { UserFormModal } from '../components/users/UserFormModal';
+import { ProximosCumpleanios } from '../components/users/ProximosCumpleanios';
 import { Card } from '../components/ui/Card';
 import { sweetAlert } from '../utils/sweetAlert';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faUser, faUserShield, faEdit, faTrash, faKey, faPlus, faLayerGroup, faCalendar, faBriefcase, faChevronLeft, faChevronRight, faBuilding, faIdCard, faTable, faGrip, faClock, faFileContract, faChevronDown, faChevronUp, faMapMarkerAlt, faUniversity, faPassport, faVenusMars, faGraduationCap, faCreditCard, faLock, faUmbrellaBeach, faInfoCircle, faLink, faCheck, faBell, faSort, faSortUp, faSortDown, faLandmark, faCircleCheck, faTriangleExclamation, faSpinner, faPeopleGroup, faFileSignature, faStar } from '@fortawesome/free-solid-svg-icons';
+import { faUser, faUserShield, faEdit, faTrash, faKey, faPlus, faLayerGroup, faCalendar, faBriefcase, faChevronLeft, faChevronRight, faBuilding, faIdCard, faTable, faGrip, faClock, faFileContract, faChevronDown, faChevronUp, faMapMarkerAlt, faUniversity, faPassport, faVenusMars, faGraduationCap, faCreditCard, faLock, faUmbrellaBeach, faInfoCircle, faLink, faCheck, faBell, faSort, faSortUp, faSortDown, faLandmark, faCircleCheck, faTriangleExclamation, faSpinner, faPeopleGroup, faFileSignature, faStar, faCakeCandles, faEnvelope } from '@fortawesome/free-solid-svg-icons';
 import { RichTextViewer } from '../components/ui/RichTextEditor';
 import { terminosCondicionesAPI } from '../api/terminosCondiciones';
 import { getHelp, hasHelp } from '../data/help/helpContent';
@@ -43,6 +45,13 @@ import { calificacionesAPI, ResumenCalificacion } from '../api/calificaciones';
 import { CalificacionesModal, CalificacionesPanel } from '../components/calificaciones/CalificacionesModal';
 import { CalificacionPromedio } from '../components/calificaciones/Estrellas';
 import { TablaConEncabezadoFijo } from '../components/ui/TablaConEncabezadoFijo';
+import { horarioDelTurno, textoHorarioTurno } from "@compartido/horarioTurno";
+
+/** « (08:00 - 16:00 · de este proyecto)»: el horario que fija el proyecto para el turno en esa sede, o el del catálogo. */
+const horarioEntreParentesis = (project: any, sedeId: number | null, shift: any): string => {
+  const texto = textoHorarioTurno(horarioDelTurno(project, sedeId, shift), " - ");
+  return texto ? ` (${texto})` : "";
+};
 
 const HELP_KEY = 'users' as const;
 
@@ -149,6 +158,8 @@ export const UsersPage: React.FC = () => {
   const [totalPages, setTotalPages] = useState(1);
   const [limit] = useState(25);
   const [viewMode, setViewMode] = useState<'table' | 'cards'>('cards');
+  // Las dos pestañas de la página (30/11/2026): la lista de usuarios de siempre y los próximos cumpleaños.
+  const [vista, setVista] = useState<'usuarios' | 'cumpleanios'>('usuarios');
   const [validandoNombres, setValidandoNombres] = useState(false);
   /** Por dónde va «Validar nombres»: se manda de a tandas y la corrida puede tardar minutos. */
   const [avanceNombres, setAvanceNombres] = useState<{ hechos: number; total: number } | null>(null);
@@ -1003,6 +1014,21 @@ export const UsersPage: React.FC = () => {
         </div>
       }
       searchAndFilters={
+        <div className="flex flex-col gap-4">
+          <div className="flex items-center gap-2">
+            {(
+              [
+                { id: 'usuarios', label: 'Usuarios', icon: faUser },
+                { id: 'cumpleanios', label: 'Cumpleaños', icon: faCakeCandles },
+              ] as const
+            ).map((t) => (
+              <button key={t.id} type="button" onClick={() => setVista(t.id)} className={`inline-flex items-center gap-2 px-4 py-2 rounded-md border text-sm font-semibold transition-all dark:border-gray-700 ${vista === t.id ? 'bg-blue-500 text-white border-blue-500 shadow-sm' : 'text-gray-600 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-700'}`}>
+                <FontAwesomeIcon icon={t.icon} className="h-3.5 w-3.5" />
+                {t.label}
+              </button>
+            ))}
+          </div>
+          {vista === 'usuarios' && (
         <div className="flex flex-col md:flex-row gap-4 items-start">
           <div className="flex-1 w-full">
             <SearchAndFilters
@@ -1078,6 +1104,8 @@ export const UsersPage: React.FC = () => {
                 <FontAwesomeIcon icon={faTable} className="h-4 w-4" />
               </button>
             </div>
+          )}
+        </div>
           )}
         </div>
       }
@@ -1261,6 +1289,17 @@ export const UsersPage: React.FC = () => {
                           CUIT / CUIL
                         </label>
                         <p className="text-sm font-semibold text-gray-700 dark:text-gray-200">{viewUser.metadata.cuit}</p>
+                      </div>
+                    )}
+
+                    {/* El email también como campo (01/12/2026), además de debajo del nombre: se copia de acá como el documento. */}
+                    {!!viewUser.email && (
+                      <div className="space-y-1 md:col-span-2">
+                        <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest flex items-center gap-2">
+                          <FontAwesomeIcon icon={faEnvelope} className="text-gray-300" />
+                          Email
+                        </label>
+                        <p className="text-sm font-semibold text-gray-700 dark:text-gray-200 break-all">{viewUser.email}</p>
                       </div>
                     )}
 
@@ -1565,7 +1604,7 @@ export const UsersPage: React.FC = () => {
                           </label>
                           <div>
                             <p className="text-sm font-semibold text-gray-700 dark:text-gray-200">
-                              {arca ? arca.texto : `${totalDaysCount} ${totalDaysCount === 1 ? 'día' : 'días'}`}
+                              {arca ? arca.texto : diasComoAniosMesesDias(totalDaysCount)}
                             </p>
                             <p className="text-[10px] text-gray-400 mt-0.5">
                               {arca ? `(${arca.diasTrabajados} días trabajados en ${arca.cantidadContratos} ${arca.cantidadContratos === 1 ? 'relación' : 'relaciones'}${totalDaysCount > 0 ? ` · ${totalDaysCount} jornadas en WeProdu` : ''})` : `(${totalDaysCount} días en total)`}
@@ -1796,7 +1835,7 @@ export const UsersPage: React.FC = () => {
                                       const actualSid = typeof sid === 'object' ? sid?._id : sid;
                                       const shift = allShifts.find((s) => String(s._id) === String(actualSid));
                                       if (shift) {
-                                        const timeStr = shift.startTime && shift.endTime ? ` (${shift.startTime} - ${shift.endTime})` : '';
+                                        const timeStr = horarioEntreParentesis(project, areaAssign.sedeId ?? null, shift);
                                         shiftsForArea.push(`${shift.name}${timeStr}`);
                                       }
                                     });
@@ -1813,7 +1852,7 @@ export const UsersPage: React.FC = () => {
                                       const sId = typeof asm.shiftId === 'object' ? asm.shiftId?._id : asm.shiftId;
                                       const shift = allShifts.find((s) => String(s._id) === String(sId));
                                       if (shift) {
-                                        const timeStr = shift.startTime && shift.endTime ? ` (${shift.startTime} - ${shift.endTime})` : '';
+                                        const timeStr = horarioEntreParentesis(project, asm.sedeId ?? null, shift);
                                         shiftsForArea.push(`${shift.name}${timeStr}`);
                                       }
                                     });
@@ -1825,7 +1864,7 @@ export const UsersPage: React.FC = () => {
                                     const finalShiftId = c.shiftId || userConfig?.shiftId || shiftIdFromUser;
                                     const shift = allShifts.find((sh) => String(sh._id) === String(finalShiftId));
                                     if (shift) {
-                                      const timeStr = shift.startTime && shift.endTime ? ` (${shift.startTime} - ${shift.endTime})` : '';
+                                      const timeStr = horarioEntreParentesis(project, null, shift);
                                       shiftsForArea.push(`${shift.name}${timeStr}`);
                                     } else if (c.nombre_turno) {
                                       shiftsForArea.push(c.nombre_turno);
@@ -1859,7 +1898,7 @@ export const UsersPage: React.FC = () => {
                                     const aName = typeof asm.areaId === 'object' ? asm.areaId?.name : areas.find((a) => String(a._id) === String(aId))?.name || 'Área Supervisada';
                                     const sId = typeof asm.shiftId === 'object' ? asm.shiftId?._id : asm.shiftId;
                                     const shift = allShifts.find((s) => String(s._id) === String(sId));
-                                    const sName = shift ? `${shift.name}${shift.startTime && shift.endTime ? ` (${shift.startTime} - ${shift.endTime})` : ''}` : typeof asm.shiftId === 'object' ? asm.shiftId?.name : undefined;
+                                    const sName = shift ? `${shift.name}${horarioEntreParentesis(project, asm.sedeId ?? null, shift)}` : typeof asm.shiftId === 'object' ? asm.shiftId?.name : undefined;
 
                                     if (aId && sName) {
                                       const key = String(aId);
@@ -1977,7 +2016,9 @@ export const UsersPage: React.FC = () => {
         ) : null,
       }}
     >
-      {initialLoading || !hasLoaded ? (
+      {vista === 'cumpleanios' ? (
+        <ProximosCumpleanios />
+      ) : initialLoading || !hasLoaded ? (
         <div className="flex justify-center items-center py-20">
           <LoadingSpinner message="Cargando usuarios..." />
         </div>

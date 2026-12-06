@@ -16,6 +16,13 @@ export interface IProjectMetadata {
    * proyectos de antes sólo tienen `sedeId`: ver `sedesDelProyecto` en `routes/projects.ts`.
    */
   sedeIds?: number[];
+  /**
+   * HORARIO DE CADA TURNO EN CADA SEDE DE ESTE PROYECTO (04/12/2026). El catálogo tiene pocos turnos
+   * genéricos (Mañana, Tarde…) y cada proyecto fija a qué hora van en cada sede. Es un override: sin
+   * fila para (sede, turno) vale el horario del catálogo. Se lee SIEMPRE con `horarioDelTurno`
+   * (`compartido/horarioTurno.ts`). Vale para todas las áreas del proyecto en esa sede.
+   */
+  horariosPorSede?: { sedeId: number; shiftId: Types.ObjectId; startTime: string; endTime: string; dias?: number[] }[];
   activo: boolean;
   centroCostoId: number;
   /**
@@ -322,6 +329,22 @@ const projectSchema = new Schema<IProject>(
       fechaAlta: { type: String },
       sedeId: { type: Number },
       sedeIds: { type: [Number], default: undefined },
+      horariosPorSede: {
+        type: [
+          new Schema(
+            {
+              sedeId: { type: Number, required: true },
+              shiftId: { type: Schema.Types.ObjectId, ref: "Shift", required: true },
+              startTime: { type: String, required: true },
+              endTime: { type: String, required: true },
+              // Días en que vale (0 = domingo … 6). Sin días = los del turno que ninguna otra fila nombra.
+              dias: { type: [Number], default: undefined },
+            },
+            { _id: false },
+          ),
+        ],
+        default: undefined,
+      },
       activo: { type: Boolean },
       centroCostoId: { type: Number },
       centroCostoEmpresaTangoId: { type: Number },

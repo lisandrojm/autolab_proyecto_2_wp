@@ -10,7 +10,8 @@ import { Shift } from "../../api/shifts";
 import { sweetAlert } from "../../utils/sweetAlert";
 import { coordinaAreas } from "../../utils/permisosMobile";
 import { claveOrdenTurno, etiquetaDeTurno, textoDeDias } from "../../utils/jerarquiaTurnos";
-import { claveAreaTurno, claveFilaArea, clavesDelMiembro, partirClaveAreaTurno, sedeDe, sedeParaGuardar, sedePrincipalDe } from "@compartido/areaTurno";
+import { conHorarioDelProyecto, textoHorarioTurno } from "@compartido/horarioTurno";
+import { claveAreaTurno, claveFilaArea, clavesDelMiembro, partirClaveAreaTurno, sedeDe, sedeDeLaFila, sedeParaGuardar, sedePrincipalDe, turnoValeEnSede } from "@compartido/areaTurno";
 import { cachedFetch } from "../../utils/refCache";
 import { infoAPI } from "../../api/info";
 import { sedesDelForm } from "../../utils/sedesProyecto";
@@ -56,6 +57,11 @@ interface Columna {
   sedeId: number | null;
   turnoNombre: string;
   horario: string;
+  /**
+   * El turno ya no vale en la sede de la fila (le sacaron la sede en Turnos, 03/12/2026). La columna sigue
+   * con su gente, marcada, pero no acepta a nadie nuevo: sería una asignación nueva a un turno que no va ahí.
+   */
+  yaNoVale: boolean;
   /** Los días del turno, ya en texto. Se muestran en el área cuando todos sus turnos coinciden. */
   dias: string;
   orden: string;
@@ -291,7 +297,9 @@ export const TeamJerarquiaTab: React.FC<Props> = ({ project, teamMembers, allAre
 
       for (const s of ac.shiftIds || []) {
         const shiftId = idDe(s);
-        const turno = turnoPorId.get(shiftId);
+        // El horario es el de este proyecto en la sede de la fila (04/12/2026), no el del catálogo.
+        const turnoCatalogo = turnoPorId.get(shiftId);
+        const turno = turnoCatalogo ? conHorarioDelProyecto(turnoCatalogo, project as any, sedeDeLaFila(ac as any, sedePrincipalDe(project.metadata))) : undefined;
         const nombreCrudo = turno?.name || (typeof s === "object" ? (s as any)?.name : "") || "Turno";
         const clave = claveAreaTurno({ areaId, shiftId, sedeId });
         const coordAsig = (project.coordinatorAssignments || []).find((a: any) => claveAreaTurno(a) === clave);
@@ -302,7 +310,8 @@ export const TeamJerarquiaTab: React.FC<Props> = ({ project, teamMembers, allAre
           shiftId,
           sedeId,
           turnoNombre: etiquetaDeTurno(nombreCrudo),
-          horario: turno?.startTime && turno?.endTime ? turno.startTime + " a " + turno.endTime : "",
+          horario: textoHorarioTurno(turno, " a "),
+          yaNoVale: !!turno && !turnoValeEnSede(turno, sedeDeLaFila(ac as any, sedePrincipalDe(project.metadata))),
           dias: textoDeDias(turno?.days),
           // Un turno sin horario cargado se va al final en vez de colarse primero como "".
           orden: claveOrdenTurno(turno),
@@ -435,6 +444,9 @@ export const TeamJerarquiaTab: React.FC<Props> = ({ project, teamMembers, allAre
   const zonaAcepta = (zonaId: string): boolean => {
     if (!arrastrando) return true;
     if (zonaId.startsWith("coord::")) return coordinaAreas(arrastrando.roles);
+    // Un turno que ya no vale en esa sede no recibe gente nueva (la que ya está, sigue).
+    const columna = bloques.flatMap((b) => b.turnos).find((c) => c.clave === zonaId);
+    if (columna?.yaNoVale && !columna.colaboradores.some((u) => String(u._id) === String(arrastrando._id))) return false;
     return true;
   };
 
@@ -444,7 +456,21 @@ export const TeamJerarquiaTab: React.FC<Props> = ({ project, teamMembers, allAre
     if (!e.over || !persona) return;
 
     const zona = String(e.over.id);
-    if (!zonaAcepta(zona)) return;
+    if (!zonaAcepta(zona)) {
+      /*
+        EXPLÍCITO (04/12/2026): si la zona no acepta por un turno que ya no vale en esa sede, se dice. Si no,
+        «no me deja asignar» parece un bug, cuando en realidad alguien le sacó la sede al turno en Turnos.
+      */
+      const columna = bloques.flatMap((b) => b.turnos.map((c) => ({ b, c }))).find(({ c }) => c.clave === zona);
+      if (columna?.c.yaNoVale) {
+        sweetAlert.mensaje(
+          "Este turno ya no vale en esta sede",
+          `«${columna.c.turnoNombre}» dejó de valer en ${columna.b.sedeNombre || "la sede principal"}: alguien le sacó esa sede en Admin General › Turnos. ` +
+            "Quien ya estaba sigue, pero no se puede sumar gente nueva. Para volver a asignar: en Turnos agregale la sede al turno, o en el proyecto elegí otro turno para esta área.",
+        );
+      }
+      return;
+    }
 
     /*
       SACAR A ALGUIEN DE COORDINAR ES UNA DECISIÓN, NO UN EFECTO COLATERAL.
@@ -634,6 +660,11 @@ export const TeamJerarquiaTab: React.FC<Props> = ({ project, teamMembers, allAre
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-baseline gap-x-2">
                             <span className="text-sm font-bold text-gray-800 dark:text-gray-100">{c.turnoNombre}</span>
+                            {c.yaNoVale && (
+                              <span className="rounded bg-red-100 px-1.5 py-0.5 text-[10px] font-bold text-red-700 dark:bg-red-900/30 dark:text-red-300" title="Este turno ya no vale en esta sede (se cambió en Turnos). Quien ya está sigue; no se puede sumar gente nueva.">
+                                Ya no vale en esta sede
+                              </span>
+                            )}
                             {/* Los días sólo acá cuando los turnos del área no coinciden: si no, ya están arriba. */}
                             {!b.diasComunes && c.dias && (
                               <span className="rounded bg-gray-200 px-1.5 py-0.5 text-[10px] font-semibold text-gray-600 dark:bg-gray-700 dark:text-gray-300">{c.dias}</span>
@@ -699,11 +730,16 @@ export const TeamJerarquiaTab: React.FC<Props> = ({ project, teamMembers, allAre
                         </ZonaSoltar>
 
                         {/* Y su gente. */}
-                        <ZonaSoltar id={c.clave} activa className="flex-1">
+                        <ZonaSoltar id={c.clave} activa={zonaAcepta(c.clave)} className="flex-1">
                           <p className="mb-1 flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-gray-500 dark:text-gray-400">
                             <FontAwesomeIcon icon={faUsers} />
                             Colaboradores ({c.colaboradores.length}){tarjetaCoordEnTurno && " + supervisor"}
                           </p>
+                          {c.yaNoVale && (
+                            <p className="mb-2 rounded-lg border border-red-200 bg-red-50 px-2 py-1.5 text-[11px] text-red-800 dark:border-red-800 dark:bg-red-900/20 dark:text-red-300">
+                              <strong>No acepta gente nueva.</strong> Este turno dejó de valer en {b.sedeNombre || "la sede principal"} (se le sacó la sede en Admin General › Turnos). Quien ya está, sigue. Para volver a asignar acá: agregale la sede al turno en Turnos, o elegí otro turno para esta área en el proyecto.
+                            </p>
+                          )}
                           {detalle && detalle.total > 0 && (
                             <p
                               className="mb-2 rounded-lg border border-green-200 bg-green-50 px-2 py-1.5 text-[11px] text-green-800 dark:border-green-800 dark:bg-green-900/20 dark:text-green-300"

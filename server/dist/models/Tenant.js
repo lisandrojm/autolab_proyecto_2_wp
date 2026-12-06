@@ -35,6 +35,7 @@ const tenantSchema = new Schema({
         language: { type: String, default: "en" },
         features: [{ type: String }],
         registroDiasLinkMovil: { type: Number, default: 7, min: 1, max: 365 },
+        calificacionesEstrellas: { type: Schema.Types.Mixed, default: undefined },
     },
     integrations: {
         dropbox: {

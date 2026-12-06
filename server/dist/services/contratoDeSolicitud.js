@@ -25,11 +25,20 @@ export async function quitarContrato(up, idx) {
  * coordinación, ficha), como si nunca hubiera estado. Lo usan el borrado físico (deprecado) y la
  * anulación del último contrato de verdad (`services/anulacionContrato.ts`).
  */
-export async function eliminarVinculo(up) {
+export async function eliminarVinculo(up, opciones = {}) {
     const projectId = up.projectId;
     const userId = up.userId;
     const upId = up._id;
     await up.deleteOne();
+    /*
+      SIGUE EN EL EQUIPO, SIN CONTRATO ACÁ (02/12/2026): la copia del contrato de un coordinador se va, pero
+      él sigue siendo parte del equipo y supervisando sus áreas, como cuando se crea el proyecto (que lo
+      suma sin vínculo). Sólo se saca la referencia al vínculo borrado.
+    */
+    if (opciones.conservarEnElEquipo) {
+        await User.findByIdAndUpdate(userId, { $pull: { "metadata.projects": upId } });
+        return;
+    }
     await Project.findByIdAndUpdate(projectId, { $pull: { assignedUsers: userId, teamConfig: { userId }, coordinatorAssignments: { userId } } });
     await User.findByIdAndUpdate(userId, { $pull: { projectIds: projectId, "metadata.projects": upId } });
 }

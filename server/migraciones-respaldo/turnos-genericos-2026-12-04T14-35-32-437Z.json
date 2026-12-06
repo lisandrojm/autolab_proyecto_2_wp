@@ -1,0 +1,214 @@
+[
+  {
+    "_id": "6b12b1bc8928b3a606a694c0",
+    "tenantId": "696e0afdee864e3d5ceec539",
+    "name": "Huidobro Mañana",
+    "order": 6,
+    "days": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      0
+    ],
+    "startTime": "08:00",
+    "endTime": "16:00",
+    "description": "",
+    "isSystem": false,
+    "sedeIds": [
+      3
+    ],
+    "createdAt": "2026-12-04T12:27:40.035Z",
+    "updatedAt": "2026-12-04T12:27:40.035Z",
+    "__v": 0
+  },
+  {
+    "_id": "6b12b1d28928b3a606a694d8",
+    "tenantId": "696e0afdee864e3d5ceec539",
+    "name": "Huidobro Tarde",
+    "order": 7,
+    "days": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      0
+    ],
+    "startTime": "14:00",
+    "endTime": "22:00",
+    "description": "",
+    "isSystem": false,
+    "sedeIds": [
+      3
+    ],
+    "createdAt": "2026-12-04T12:28:02.702Z",
+    "updatedAt": "2026-12-04T12:28:02.702Z",
+    "__v": 0
+  },
+  {
+    "_id": "69d2f99b0b595a5123cc2894",
+    "tenantId": "696e0afdee864e3d5ceec539",
+    "name": "Mañana",
+    "type": "Mañana",
+    "order": 1,
+    "days": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      0
+    ],
+    "startTime": "06:00",
+    "endTime": "12:00",
+    "description": "",
+    "createdAt": "2026-04-06T00:08:59.312Z",
+    "updatedAt": "2026-12-04T12:41:31.253Z",
+    "__v": 0,
+    "sedeIds": [
+      1,
+      6,
+      2,
+      5
+    ]
+  },
+  {
+    "_id": "69b76778f674acf80d873b29",
+    "tenantId": "696e0afdee864e3d5ceec539",
+    "name": "Noche",
+    "startTime": "18:00",
+    "endTime": "00:00",
+    "description": "",
+    "createdAt": "2026-03-16T02:14:16.303Z",
+    "updatedAt": "2026-12-04T12:42:22.687Z",
+    "__v": 0,
+    "days": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      0
+    ],
+    "type": "Noche",
+    "order": 3,
+    "sedeIds": [
+      1,
+      6,
+      2,
+      5
+    ]
+  },
+  {
+    "_id": "69b76751f674acf80d873b18",
+    "tenantId": "696e0afdee864e3d5ceec539",
+    "name": "Tarde",
+    "startTime": "12:00",
+    "endTime": "18:00",
+    "description": "",
+    "createdAt": "2026-03-16T02:13:37.470Z",
+    "updatedAt": "2026-12-04T12:41:49.688Z",
+    "__v": 0,
+    "days": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      0
+    ],
+    "type": "Tarde",
+    "order": 2,
+    "sedeIds": [
+      1,
+      6,
+      2,
+      5
+    ]
+  },
+  {
+    "_id": "6aa9292fbc4e014f30b43bf2",
+    "tenantId": "696e0afdee864e3d5ceec539",
+    "name": "Trasnoche",
+    "order": 5,
+    "days": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      0
+    ],
+    "startTime": "00:00",
+    "endTime": "06:00",
+    "description": "",
+    "isSystem": false,
+    "createdAt": "2026-09-15T11:17:03.891Z",
+    "updatedAt": "2026-12-04T12:42:47.327Z",
+    "__v": 0,
+    "sedeIds": [
+      1,
+      6,
+      2,
+      5
+    ]
+  },
+  {
+    "_id": "6b12b1ea8928b3a606a694f8",
+    "tenantId": "696e0afdee864e3d5ceec539",
+    "name": "Tronador Mañana",
+    "order": 8,
+    "days": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      0
+    ],
+    "startTime": "09:00",
+    "endTime": "15:00",
+    "description": "",
+    "isSystem": false,
+    "sedeIds": [
+      4
+    ],
+    "createdAt": "2026-12-04T12:28:26.086Z",
+    "updatedAt": "2026-12-04T12:28:26.086Z",
+    "__v": 0
+  },
+  {
+    "_id": "6b12b2038928b3a606a6950f",
+    "tenantId": "696e0afdee864e3d5ceec539",
+    "name": "Tronador Tarde",
+    "order": 9,
+    "days": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      0
+    ],
+    "startTime": "11:00",
+    "endTime": "17:00",
+    "description": "",
+    "isSystem": false,
+    "sedeIds": [
+      4
+    ],
+    "createdAt": "2026-12-04T12:28:51.662Z",
+    "updatedAt": "2026-12-04T12:28:51.662Z",
+    "__v": 0
+  }
+]

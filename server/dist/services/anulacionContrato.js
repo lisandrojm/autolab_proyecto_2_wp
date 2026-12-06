@@ -62,7 +62,7 @@ deps = {}) {
     });
     try {
         if (vinculoEliminado) {
-            await eliminarVinculo(up);
+            await eliminarVinculo(up, { conservarEnElEquipo: !!o.conservarEnElEquipo });
         }
         else {
             up.contracts[idx] = lapidaDe(contrato, contratoKey, { el: anuladoEl, por, porNombre, motivo });

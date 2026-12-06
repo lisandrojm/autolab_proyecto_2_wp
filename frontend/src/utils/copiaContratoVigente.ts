@@ -15,6 +15,7 @@
 export const NO_SE_COPIAN = [
   // del otro proyecto
   "proyecto_id",
+  "projectId",
   "nombre_proyecto",
   "areaId",
   "shiftId",

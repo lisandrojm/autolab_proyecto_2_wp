@@ -358,8 +358,8 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({ isOpen, onClose, u
     LOS ROLES, EN DOS SECCIONES CON SU INTERRUPTOR: APP MOBILE Y PLATAFORMA (24/11/2026), igual que el
     editor de roles. Un rol va a la sección de lo que abre: a App Mobile si tiene alguna tarjeta de la
     app (o sólo capacidades de proyecto, que son cosa del equipo de campo); a Plataforma si tiene algún
-    permiso de la web (o ninguno). Un rol con las dos cosas aparece en las dos listas, con su aviso: es
-    la misma casilla, y tildarla da las dos entradas.
+    permiso de la web (o ninguno). Un rol con las dos cosas va sólo a Plataforma, con el aviso de que
+    también abre la app (desde 04/12/2026; antes aparecía en las dos listas).
 
     Lo que se guarda NO cambia: sigue siendo la lista de roles tildados (`formData.roles`). Las
     secciones son una forma de verla y de apagar de una vez todo lo de un lado. Por eso cada sección
@@ -369,10 +369,16 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({ isOpen, onClose, u
   const esRolMobile = (r: Role) => (r.permissions || []).some(esPermisoMobile) || (!(r.permissions || []).some(esPermisoPlataforma) && (r.permissions || []).some(esCapacidad));
   const esRolPlataforma = (r: Role) => (r.permissions || []).some(esPermisoPlataforma) || (r.permissions || []).length === 0;
   const rolesVisibles = roles.filter((r) => r.name.toLowerCase() !== "superadmin");
-  const rolesMobile = rolesVisibles.filter(esRolMobile);
+  // Un rol con permisos de la web va sólo a Plataforma (04/12/2026): Admin y Admin RRHH son de la
+  // Plataforma aunque también abran la app, y listarlos en App Mobile confundía. Lo que ve en la app
+  // sigue saliendo de todos los roles tildados, también de esos.
+  const rolesMobile = rolesVisibles.filter((r) => esRolMobile(r) && !esRolPlataforma(r));
   const rolesPlataforma = rolesVisibles.filter(esRolPlataforma);
   /** Prendida a mano (true/false) o, si nadie la tocó, según tenga roles tildados. Se olvida al abrir el modal. */
   const [seccionForzada, setSeccionForzada] = useState<{ mobile?: boolean; plataforma?: boolean }>({});
+  // Estado del formulario. Va ANTES de las secciones: `tildadosDe` lo lee al renderizar y, declarado más abajo,
+  // tiraba «Cannot access 'formData' before initialization» y dejaba la pantalla en negro al editar (30/11/2026).
+  const [formData, setFormData] = useState<UserFormData>(emptyForm());
   const tildadosDe = (lista: Role[]) => lista.filter((r) => formData.roles.includes(r._id));
   const seccionMobile = seccionForzada.mobile ?? tildadosDe(rolesMobile).length > 0;
   const seccionPlataforma = seccionForzada.plataforma ?? tildadosDe(rolesPlataforma).length > 0;
@@ -416,7 +422,7 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({ isOpen, onClose, u
         <input type="checkbox" checked={tildado} onChange={(e) => toggleRol(r, e.target.checked, sec)} className="mt-0.5 rounded text-blue-500 focus:ring-blue-500" />
         <span className="min-w-0 flex-1">
           <span className="block text-sm font-medium text-gray-700 dark:text-gray-300">{r.name}</span>
-          {tambien && <span className="block text-[10px] text-gray-400 dark:text-gray-500">{sec === "mobile" ? "También abre la Plataforma" : "También abre la App Mobile"}</span>}
+          {tambien && <span className="block text-[10px] text-gray-400 dark:text-gray-500">También abre la App Mobile</span>}
           {(r.permissions || []).length === 0 && <span className="block text-[10px] text-amber-600 dark:text-amber-400">Sin permisos: no abre nada</span>}
         </span>
       </label>
@@ -437,8 +443,6 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({ isOpen, onClose, u
   // El catálogo de obras sociales ya no se carga acá: el campo se mudó al contrato.
   const [catalogsLoaded, setCatalogsLoaded] = useState(false);
 
-  // Estado del formulario
-  const [formData, setFormData] = useState<UserFormData>(emptyForm());
   /** Un CBU argentino tiene exactamente 22 dígitos. */
   // La regla del CBU —22 dígitos, sin guiones— vive en `utils/cbu.ts` y tiene tests: la comparten
   // este modal («Nuevo Usuario» y «Editar Usuario») y el link de registro público.

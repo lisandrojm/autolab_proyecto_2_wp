@@ -93,6 +93,17 @@ export declare const filasDelArea: (areasConfig: FilaAreaConfig[] | undefined, a
  * para la fila sin sede de un área con varias sedes, la principal; si el área tiene una sola fila, nada.
  */
 export declare function sedeParaGuardar(areasConfig: FilaAreaConfig[] | undefined, areaId: unknown, sedeFila: unknown, sedePrincipal: unknown): number | undefined;
+/** El turno vale en esa sede: no tiene sedes (vale en todas) o la incluye. Sin sede (null) → vale siempre. */
+export declare function turnoValeEnSede(shift: {
+    sedeIds?: unknown[] | null;
+} | null | undefined, sedeId: unknown): boolean;
+/**
+ * La sede de una FILA de `areasConfig`: la suya, o la principal del proyecto si es la fila sin sede.
+ * null = el proyecto no tiene sedes (entonces no se filtra ningún turno).
+ */
+export declare const sedeDeLaFila: (fila: {
+    sedeId?: unknown;
+} | null | undefined, sedePrincipal: unknown) => number | null;
 /** «Edición · Libertador» (o sólo «Edición» sin sede). */
 export declare const etiquetaArea: (areaNombre: string, sedeNombre?: string | null) => string;
 export interface CambioDeTurno {

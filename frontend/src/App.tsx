@@ -76,6 +76,7 @@ import { ArcaCategoriasPage } from "./pages/ArcaCategoriasPage";
 import { BancosPage } from "./pages/BancosPage";
 import { ObrasSocialesPage } from "./pages/ObrasSocialesPage";
 import { SindicatosPage } from "./pages/SindicatosPage";
+import { CalificacionesConfigPage } from "./pages/CalificacionesConfigPage";
 import { ValoracionesPage } from "./pages/ValoracionesPage";
 import { ModalidadesPage } from "./pages/ModalidadesPage";
 import { PaisesResidenciaPage } from "./pages/PaisesResidenciaPage";
@@ -734,6 +735,14 @@ function App() {
                 element={
                   <ProtectedRoute>
                     <SindicatosPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/calificaciones-config"
+                element={
+                  <ProtectedRoute>
+                    <CalificacionesConfigPage />
                   </ProtectedRoute>
                 }
               />

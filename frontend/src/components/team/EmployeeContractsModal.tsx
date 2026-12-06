@@ -1,12 +1,13 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faFileContract, faFileLines, faListUl, faSpinner } from "@fortawesome/free-solid-svg-icons";
+import { faArrowUpRightFromSquare, faFileContract, faFileLines, faListUl, faSpinner } from "@fortawesome/free-solid-svg-icons";
 import { MemberContractsManagerModal } from "./MemberContractsManagerModal";
 import { Modal } from "../ui/Modal";
-import { User, Contract, usersAPI } from "../../api/users";
+import { User, Contract, usersAPI, type AltaArcaDelContrato } from "../../api/users";
 import { contratoFrameAPI, ContratoFrameItem } from "../../api/contratosFrame";
 import { releasesAPI, Release } from "../../api/release";
 import { sweetAlert } from "../../utils/sweetAlert";
+import { afipAPI } from "../../api/afip";
 import { getContratoActivo, ordenarContratosDesc } from "../../utils/contratoVigencia";
 import { ContractCard, EmpresaOption, findTemplate, templateHasContent } from "./ContractCard";
 
@@ -41,9 +42,11 @@ interface EmployeeContractsModalProps {
   onDelete: (userId: string) => void;
   /** Sube (o reemplaza) el PDF de "Alta ARCA"/"Alta Servicios" de un contrato puntual (por índice original). */
   onUploadAltaDocumento?: (user: User, contractIndex: number, file: File) => Promise<void>;
+  /** Sin contratos acá pero con uno en otro proyecto: llevar a ese proyecto con sus contratos abiertos. */
+  onIrAlProyectoDelContrato?: (projectId: string, user: User) => void;
 }
 
-export const EmployeeContractsModal: React.FC<EmployeeContractsModalProps> = ({ isOpen, onClose, user, projectId, contratoFrames, releases, contratoEmpresas = [], releaseEmpresas = [], onEdit, onDelete, onUploadAltaDocumento }) => {
+export const EmployeeContractsModal: React.FC<EmployeeContractsModalProps> = ({ isOpen, onClose, user, projectId, contratoFrames, releases, contratoEmpresas = [], releaseEmpresas = [], onEdit, onDelete, onUploadAltaDocumento, onIrAlProyectoDelContrato }) => {
   const fullName = user ? `${user.firstName || ""} ${user.lastName || ""}`.trim() || user.email : "";
 
   /*
@@ -61,6 +64,8 @@ export const EmployeeContractsModal: React.FC<EmployeeContractsModalProps> = ({ 
     y no se pide nada: el modal sigue sirviendo a quien lo abra con un usuario ya hidratado.
   */
   const [historial, setHistorial] = useState<Contract[] | null>(null);
+  /** El alta temprana de ARCA de cada contrato, por índice en el UserProject. `null` = todavía no se pidió. */
+  const [altasArca, setAltasArca] = useState<Record<number, AltaArcaDelContrato> | null>(null);
   // «Todos los contratos»: el gestor completo (anular cualquiera, mover recibos, ver anulados), filtrado por este proyecto.
   const [verTodos, setVerTodos] = useState(false);
   const [cargandoHistorial, setCargandoHistorial] = useState(false);
@@ -95,7 +100,9 @@ export const EmployeeContractsModal: React.FC<EmployeeContractsModalProps> = ({ 
     if (!user || cargandoHistorial) return;
     setCargandoHistorial(true);
     try {
-      setHistorial(await usersAPI.contratosDelProyecto(user._id, projectId));
+      const r = await usersAPI.contratosYAltasDelProyecto(user._id, projectId);
+      setHistorial(r.contracts);
+      setAltasArca(r.altasArca);
     } catch {
       /* Sin los contratos completos queda el de la fila: se ve igual, con los releases sin afinar por el texto custom. */
     } finally {
@@ -138,7 +145,10 @@ export const EmployeeContractsModal: React.FC<EmployeeContractsModalProps> = ({ 
     // El historial es de una persona y un proyecto: si cambia cualquiera de los dos, se pide de nuevo.
     setHistorial(null);
     setAltaSubida({});
+    setAltasArca(null);
     if (user && contratosEmbebidos.length === 0) void verHistorial();
+    // Con los contratos ya en la mano, igual hace falta saber dónde está el alta de ARCA de cada uno.
+    else if (user) void usersAPI.contratosYAltasDelProyecto(user._id, projectId).then((r) => setAltasArca(r.altasArca)).catch(() => setAltasArca({}));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, user?._id, projectId]);
 
@@ -202,6 +212,20 @@ export const EmployeeContractsModal: React.FC<EmployeeContractsModalProps> = ({ 
           <div className="flex flex-col items-center justify-center text-center gap-3 py-10">
             <FontAwesomeIcon icon={faFileLines} className="h-10 w-10 text-gray-300 dark:text-gray-600" />
             <p className="text-sm text-gray-500">Este empleado no tiene contratos en el proyecto.</p>
+            {/*
+              SU CONTRATO ES DE OTRO PROYECTO (03/12/2026): el coordinador, o alguien sumado al equipo sin copiarle
+              el contrato. Se lo lleva a ese proyecto, con la misma ventana abierta ahí.
+            */}
+            {user?.contratoEnOtroProyecto?.projectId && user.contratoEnOtroProyecto.projectId !== projectId && onIrAlProyectoDelContrato && (
+              <button
+                type="button"
+                onClick={() => onIrAlProyectoDelContrato(String(user.contratoEnOtroProyecto!.projectId), user)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-sm font-semibold border border-amber-300/60 dark:border-amber-700/60 bg-amber-50 text-amber-700 hover:bg-amber-100 dark:bg-amber-900/20 dark:text-amber-400 dark:hover:bg-amber-900/40"
+              >
+                <FontAwesomeIcon icon={faArrowUpRightFromSquare} className="h-3.5 w-3.5" />
+                Ver su contrato en {user.contratoEnOtroProyecto.nombre_proyecto || "su proyecto"}
+              </button>
+            )}
           </div>
         ) : (
           <div className="space-y-3">
@@ -225,6 +249,20 @@ export const EmployeeContractsModal: React.FC<EmployeeContractsModalProps> = ({ 
                 deleteTitle="Sacar a la persona del proyecto (para anular un contrato: «Todos los contratos»)"
                 onDownloadContract={(empresaId) => handleDownloadContract(contract, empresaId)}
                 onDownloadRelease={(release, empresaId) => handleDownloadRelease(release, contract, empresaId)}
+                altaArca={altasArca === null ? "cargando" : altasArca[indiceEnBD(contract)] ?? null}
+                // El link de Dropbox vence a las pocas horas: se pide al tocar.
+                onVerConstanciaCuit={
+                  user
+                    ? async () => {
+                        try {
+                          const url = await afipAPI.constanciaLink({ projectId, userId: user._id, contractIndex: indiceEnBD(contract) });
+                          window.open(url, "_blank", "noopener,noreferrer");
+                        } catch (e: any) {
+                          sweetAlert.error("Error", e?.response?.data?.error || "No se pudo abrir el JSON en Dropbox.");
+                        }
+                      }
+                    : undefined
+                }
                 /* Se guarda el parche acá también: el modal ya no lee el array del usuario, así que el
                    documento recién subido no volvería solo. */
                 onUploadAltaDocumento={

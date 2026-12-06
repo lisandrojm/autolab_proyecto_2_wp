@@ -752,7 +752,7 @@ class ProjectsAPI {
     return data;
   }
 
-  async assignMember(projectId: string, data: { userId: string; contract: any; isUpdate?: boolean; contractIndex?: number; approveSolicitud?: string | boolean; comentarioRevision?: string; actualizarEquipo?: { areas: boolean; rol: boolean } }): Promise<{ userProject?: { contracts?: any[] } }> {
+  async assignMember(projectId: string, data: { userId: string; contract: any; isUpdate?: boolean; contractIndex?: number; approveSolicitud?: string | boolean; comentarioRevision?: string; actualizarEquipo?: { areas: boolean; rol: boolean } }): Promise<{ userProject?: { contracts?: any[] }; sinContratoPropio?: boolean }> {
     const { data: respuesta } = await axios.post(`/projects/${projectId}/assign-member`, data, {
       headers: this.getHeaders(),
     });

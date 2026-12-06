@@ -110,7 +110,7 @@ const ContratosBody: React.FC<{ empresa: Company }> = ({ empresa }) => {
             </thead>
             <tbody className="divide-y divide-gray-100 dark:divide-gray-700/50">
               {rows.map((r) => {
-                const vigente = isContractVigente(r.fecha_alta_contrato, r.fecha_baja_contrato);
+                const vigente = isContractVigente(r.fecha_alta_contrato, r.fecha_baja_contrato, r.estadoContrato);
                 return (
                   <tr key={`${r._id}-${r.contractIndex}`} onClick={() => navigate(`/projects/${r.projectId}/team`)} title="Ir al equipo del proyecto" className="hover:bg-gray-50 dark:hover:bg-gray-700/30 transition-colors cursor-pointer">
                     <td className="px-4 py-3">

@@ -1,4 +1,5 @@
 import React from "react";
+import { diasComoAniosMesesDias } from "../../utils/antiguedadTexto";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faUser, faUsers, faUserShield, faLayerGroup, faUserTie, faUserGraduate, faClock, faBuilding, faIdCard, faBriefcase, faFileContract, faUmbrellaBeach, faChevronDown, faChevronUp, faLock, faInfoCircle, faBell, faTriangleExclamation, faFileInvoice, faCircleCheck, faStar } from "@fortawesome/free-solid-svg-icons";
 import { formatCuit } from "../../utils/cuit";
@@ -434,7 +435,7 @@ export const UserCard: React.FC<UserCardProps> = ({ user, allProjects, allClient
                     {arca && <span className="px-1 rounded bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300 text-[8px]" title="Según las relaciones laborales registradas en ARCA (Documentos → Antigüedad ARCA)">ARCA</span>}
                   </label>
                   <div className="text-gray-900 dark:text-gray-100 text-sm font-semibold">
-                    {arca ? arca.texto : `${totalDaysCount} ${totalDaysCount === 1 ? "día" : "días"}`}
+                    {arca ? arca.texto : diasComoAniosMesesDias(totalDaysCount)}
                   </div>
                   {arca ? (
                     <div className="text-[9px] text-gray-400 mt-0.5 ml-1">({arca.diasTrabajados} días trabajados en {arca.cantidadContratos} {arca.cantidadContratos === 1 ? "relación" : "relaciones"}{totalDaysCount > 0 ? ` · ${totalDaysCount} jornadas en WeProdu` : ""})</div>

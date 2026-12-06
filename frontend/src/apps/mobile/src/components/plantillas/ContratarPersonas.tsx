@@ -473,6 +473,8 @@ export function HojaPuntual({ equipo, x, fila, estado, onCerrar, onGuardar }: Ho
               {/* ── Contrato: el campo del alta individual, con el badge de trámite ── */}
               {catalogos.contratos.length > 0 && <CampoTipoContrato contratos={catalogos.contratos} contratoId={contratoRige} tramitePorContrato={catalogos.tramitePorContrato} estados={catalogos.estados} onAbrir={() => setHoja("contrato")} marca={marca(contratoRige !== base.contratoId)} />}
               <AvisoSoloServicios mensaje={soloServicios} contratoId={contratoRige} catalogos={catalogos} />
+              {/* La escalera, debajo del tipo (03/12/2026): qué contrato corresponde y por qué. */}
+              {sugerencia && <SugerenciaEscalera s={sugerencia} precarga={precarga} />}
 
               {/* ── Fechas: las suyas si son distintas de las del equipo; los mismos campos del individual ── */}
               <section className="space-y-2">
@@ -512,7 +514,6 @@ export function HojaPuntual({ equipo, x, fila, estado, onCerrar, onGuardar }: Ho
                   </div>
                 )}
                 {esTipoAPrueba(configEscalera, contratoRige) && <AvisoPeriodoDePrueba className="mt-2" alta={desdePropio} meses={configEscalera!.mesesDePrueba} userId={persona?._id} empresaId={empresaId || null} />}
-                {sugerencia && <SugerenciaEscalera className="mt-2" s={sugerencia} precarga={precarga} />}
               </section>
 
               {/* ── Horario ── */}

@@ -258,7 +258,9 @@ export const vacationsAPI = {
 
   /** Con `userIds`, sólo esas personas (un server viejo los ignora y devuelve todas: igual sirve). */
   getUsersBalance: async (year: number, userIds?: string[]): Promise<any[]> => {
-    const response = await axios.get("/vacations/users-balance", { params: { year, ...(userIds?.length ? { userIds: userIds.join(",") } : {}) } });
+    // Sin `userIds` es la cuenta del tenant entero (2300+ personas): pasaba los 60 s del corte general y
+    // la pantalla decía «No se pudieron cargar los balances» (02/12/2026). Este pedido tiene su propio margen.
+    const response = await axios.get("/vacations/users-balance", { params: { year, ...(userIds?.length ? { userIds: userIds.join(",") } : {}) }, timeout: userIds?.length ? undefined : 180000 });
     return response.data;
   },
 

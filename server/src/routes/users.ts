@@ -58,6 +58,7 @@ import { toObjectIdArray } from "../utils/mongoIds.js";
 import { createUserSchema, normalizarRolesFrame } from "../validators/usuarioSchemas.js";
 import { createFuzzySearchRegex } from "../utils/searchHelpers.js";
 import { esContratoVigente, fechaISO, getContratoActivo, hoyArgentina } from "../utils/contratoVigencia.js";
+import { compararPorCumple, proximoCumple } from "../compartido/cumpleanios.js";
 import { contratosQueRigenDeLasPersonas, contratosQueRigenDelProyecto, fechaISOExpr } from "../utils/contratosQueRigen.js";
 import { momentoDeCarga } from "../utils/archivoDeContrato.js";
 import { claveEstado } from "../utils/estadoClave.js";
@@ -232,6 +233,69 @@ const updatePasswordSchema = z.object({
 });
 
 // GET /users/count - Contar usuarios
+/*
+ * GET /users/cumpleanios - Los próximos cumpleaños (30/11/2026, pedido del usuario): la pestaña «Cumpleaños» de
+ * Usuarios. Una fila por persona con fecha de nacimiento (`metadata.fechaNac`), ordenada por cuántos días faltan.
+ * Las solicitudes de contratación no son personas y no entran. Sólo las activas, salvo `todos=true`. La cuenta es
+ * pura (`compartido/cumpleanios.ts`): el día argentino entra como «hoy».
+ */
+/** La respuesta de /cumpleanios, un minuto por tenant: cambiar de pestaña o de filtro no vuelve a Atlas (unos 5 s). */
+const CACHE_CUMPLEANIOS_MS = 60_000;
+const cacheCumpleanios = new Map<string, { hasta: number; promesa: Promise<unknown> }>();
+
+router.get("/cumpleanios", requireTenant, authenticateToken, requirePermission("admin_users:view"), async (req: AuthenticatedRequest & TenantRequest, res) => {
+  try {
+    const todos = req.query.todos === "true";
+    const hoy = hoyArgentina();
+    const claveCache = `${String(req.tenantObjectId)}:${todos ? "todos" : "activos"}:${hoy}`;
+    const guardado = cacheCumpleanios.get(claveCache);
+    if (guardado && guardado.hasta > Date.now()) {
+      res.json(await guardado.promesa);
+      return;
+    }
+    const promesa = (async () => {
+    const filtro: any = { tenantId: req.tenantObjectId, "metadata.isSolicitud": { $ne: true }, "metadata.fechaNac": { $nin: [null, ""] } };
+    if (!todos) filtro["metadata.activo"] = true;
+    const docs: any[] = await User.find(filtro).select("firstName lastName email metadata.fullName metadata.activo metadata.fechaNac").lean();
+    /*
+      LOS PROYECTOS Y EL TIPO DE CONTRATO DE CADA PERSONA (30/11/2026, pedido del usuario): una columna con cada
+      proyecto (con su centro de costo, como el badge de la tarjeta de usuario) y el tipo del contrato que rige
+      en él. El que rige lo elige MONGO, proyecto por proyecto y en paralelo (`contratosQueRigenDelProyecto`, la
+      misma regla que `getContratoActivo`): traer los 8165 contratos de las 1574 personas para quedarse con uno
+      por vínculo eran 1,4 MB y 16 s desde Atlas; así viaja una fila chica por persona y proyecto.
+    */
+    const proyectos: any[] = await Project.find({ tenantId: req.tenantObjectId }).select("name metadata.centroCostoId metadata.centroCostoEmpresaTangoId").lean();
+    const [, queRigen] = await Promise.all([resolverCentroCostoDeProyectos(proyectos), Promise.all(proyectos.map((p) => contratosQueRigenDelProyecto(String(p._id), hoy, ["nombre_contrato"])))]);
+    const proyectosDe = new Map<string, { nombre: string; centroCosto: string; contrato: string; vigente: boolean }[]>();
+    proyectos.forEach((p, i) => {
+      const base = { nombre: String(p.name || ""), centroCosto: etiquetaCentroCostoDe(p) };
+      for (const [userId, c] of queRigen[i]) {
+        if (!c) continue;
+        const lista = proyectosDe.get(userId) || [];
+        lista.push({ ...base, contrato: String(c.nombre_contrato || ""), vigente: esContratoVigente(c, hoy) });
+        proyectosDe.set(userId, lista);
+      }
+    });
+    const personas = docs
+      .map((u) => {
+        const proximo = proximoCumple(u.metadata?.fechaNac, hoy);
+        if (!proximo) return null;
+        const proyectosDeLaPersona = (proyectosDe.get(String(u._id)) || []).sort((a, b) => a.nombre.localeCompare(b.nombre, "es", { sensitivity: "base" }));
+        return { userId: String(u._id), nombre: String(u.metadata?.fullName || `${u.firstName || ""} ${u.lastName || ""}`.trim() || u.email || ""), email: String(u.email || ""), activo: !!u.metadata?.activo, fechaNac: String(u.metadata.fechaNac).slice(0, 10), proyectos: proyectosDeLaPersona, ...proximo };
+      })
+      .filter((p): p is NonNullable<typeof p> => !!p)
+      .sort(compararPorCumple);
+    return { hoy, personas };
+    })();
+    cacheCumpleanios.set(claveCache, { hasta: Date.now() + CACHE_CUMPLEANIOS_MS, promesa });
+    promesa.catch(() => cacheCumpleanios.delete(claveCache));
+    res.json(await promesa);
+  } catch (error) {
+    console.error("Cumpleaños error:", error);
+    res.status(500).json({ error: "No se pudieron leer los cumpleaños." });
+  }
+});
+
 router.get("/count", requireTenant, authenticateToken, requirePermission("admin_users:view"), async (req: AuthenticatedRequest & TenantRequest, res) => {
   try {
     const { isActive } = req.query;
@@ -1084,7 +1148,7 @@ router.get("/roles-frame-counts", requireTenant, authenticateToken, requireAnyPe
  */
 const CAMPOS_FILA_CONTRATO = [
   "_id", "nombre_contrato", "nombre_estado_empleado", "nombre_sede", "areaShiftAssignments", "areaId", "shiftId", "nombre_area", "nombre_turno", "reemplazo", "empleado_id_reemplezado",
-  "fecha_alta_contrato", "fecha_baja_contrato", "fecha_carga", "sueldo_mano", "cantidad_jornadas_laborales", "hora_inicio", "hora_fin",
+  "fecha_alta_contrato", "fecha_baja_contrato", "estadoContrato", "fecha_carga", "sueldo_mano", "cantidad_jornadas_laborales", "hora_inicio", "hora_fin",
   "altaDocumentoUrl", "altaDocumentoNombre", "altaArcaPresentada",
   // Las operaciones sobre la relación en ARCA (Modificaciones y Bajas): la columna «ARCA» las muestra.
   "bajaArcaPresentada", "modificacionArcaPresentada", "anulacionArcaPresentada",
@@ -1692,7 +1756,7 @@ router.get("/contracts-overview", requireTenant, authenticateToken, requirePermi
       miles de filas (Firmados), por eso no es una consulta por fila. Si falla, la columna queda vacía.
     */
     const solicitantePorSolicitud = new Map<string, { nombre: string; roles: string[] } | null>();
-    const ultimoPorFila = new Map<string, { alta: string; baja: string | null; nombre: string; proyecto: string }>();
+    const ultimoPorFila = new Map<string, { alta: string; baja: string | null; nombre: string; proyecto: string; estadoContrato?: string }>();
     const centroCostoPorProyecto = new Map<string, string>();
     // Sólo el padrón (Contratados): la constancia de ARCA de cada contrato, para la columna «ARCA».
     let constanciaPorContrato = new Map<string, unknown>();
@@ -1718,7 +1782,7 @@ router.get("/contracts-overview", requireTenant, authenticateToken, requirePermi
             { $match: { userId: { $in: [...new Set(consultasUltimo.map((q) => q.userId))].map((id) => new Types.ObjectId(id)) } } },
             { $unwind: { path: "$contracts", includeArrayIndex: "i" } },
             // sin-estado: busca el contrato ANTERIOR por fecha; no decide vigencia.
-            { $project: { _id: 0, up: "$_id", i: 1, u: "$userId", alta: fechaISOExpr("$contracts.fecha_alta_contrato"), baja: fechaISOExpr("$contracts.fecha_baja_contrato"), nombre: "$contracts.nombre_contrato", proyecto: "$nombre_proyecto" } },
+            { $project: { _id: 0, up: "$_id", i: 1, u: "$userId", alta: fechaISOExpr("$contracts.fecha_alta_contrato"), baja: fechaISOExpr("$contracts.fecha_baja_contrato"), nombre: "$contracts.nombre_contrato", proyecto: "$nombre_proyecto", estado: "$contracts.estadoContrato" } },
             { $match: { alta: { $ne: "" } } },
             { $set: { dia: { $dateFromString: { dateString: "$alta", format: "%Y-%m-%d", onError: null, onNull: null } } } },
             { $match: { dia: { $ne: null } } },
@@ -1726,14 +1790,14 @@ router.get("/contracts-overview", requireTenant, authenticateToken, requirePermi
               $setWindowFields: {
                 partitionBy: "$u",
                 sortBy: { dia: 1 },
-                output: { previo: { $last: { alta: "$alta", baja: "$baja", nombre: "$nombre", proyecto: "$proyecto" }, window: { range: ["unbounded", -1], unit: "day" } } },
+                output: { previo: { $last: { alta: "$alta", baja: "$baja", nombre: "$nombre", proyecto: "$proyecto", estado: "$estado" }, window: { range: ["unbounded", -1], unit: "day" } } },
               },
             },
             { $match: { $or: consultasUltimo.map((q) => ({ up: new Types.ObjectId(q.upId), i: q.idx })) } },
             { $project: { up: 1, i: 1, previo: 1 } },
           ]);
           for (const x of previos) {
-            if (x.previo?.alta) ultimoPorFila.set(claveFila(String(x.up), Number(x.i)), { alta: x.previo.alta, baja: x.previo.baja || null, nombre: String(x.previo.nombre || ""), proyecto: String(x.previo.proyecto || "") });
+            if (x.previo?.alta) ultimoPorFila.set(claveFila(String(x.up), Number(x.i)), { alta: x.previo.alta, baja: x.previo.baja || null, nombre: String(x.previo.nombre || ""), proyecto: String(x.previo.proyecto || ""), estadoContrato: x.previo.estado || "" });
           }
         } catch (e: any) {
           console.error("contracts-overview: no pude calcular el último contrato:", e?.message || e);
@@ -1813,6 +1877,8 @@ router.get("/contracts-overview", requireTenant, authenticateToken, requirePermi
         nombre_reemplazado: c.reemplazo && c.empleado_id_reemplezado != null ? nombreReemplazado.get(String(c.empleado_id_reemplezado)) || "" : "",
         fecha_alta_contrato: c.fecha_alta_contrato || "",
         fecha_baja_contrato: c.fecha_baja_contrato || "",
+        // La vigencia sale del estado (etapa 3): sin él, el badge del panel decía «No vigente» en todo.
+        estadoContrato: c.estadoContrato || "",
         // Cuándo se cargó el contrato en el sistema (columna «Fecha de creación»).
         fecha_carga: c.fecha_carga || "",
         sueldo_mano: c.sueldo_mano,
@@ -2310,6 +2376,13 @@ router.get("/solicitudes-overview", requireTenant, authenticateToken, requirePer
 
     // Para la columna «Solicitó» (ver `solicitantesDe`).
     const solicitantes = await solicitantesDe(req.tenantObjectId as Types.ObjectId, docs);
+    // Para la columna «Reemplazo»: a quién reemplaza. La solicitud guarda sólo el id; una consulta por página.
+    const idsReemplazados = [...new Set(docs.filter((u: any) => u.metadata?.isReplacement).map((u: any) => String(u.metadata?.replacedUserId || "")).filter((id: string) => Types.ObjectId.isValid(id)))];
+    const nombreReemplazado = new Map<string, string>();
+    if (idsReemplazados.length) {
+      const personas: any[] = await User.find({ _id: { $in: idsReemplazados.map((id) => new Types.ObjectId(id)) }, tenantId: req.tenantObjectId }).select("firstName lastName email metadata.fullName").lean();
+      for (const p of personas) nombreReemplazado.set(String(p._id), p.metadata?.fullName || `${p.firstName || ""} ${p.lastName || ""}`.trim() || p.email || "");
+    }
 
     /*
       EL ÚLTIMO CONTRATO DE LA PERSONA (27/10/2026), en cualquier proyecto: el de alta más reciente (a
@@ -2339,7 +2412,7 @@ router.get("/solicitudes-overview", requireTenant, authenticateToken, requirePer
         if (inicio && fechaISO(x.c.fecha_alta_contrato) >= inicio) continue;
         if (!mejor || claveContrato(x.c) > claveContrato(mejor.c)) mejor = x;
       }
-      return mejor ? { alta: fechaISO(mejor.c.fecha_alta_contrato), baja: fechaISO(mejor.c.fecha_baja_contrato) || null, nombre: String(mejor.c.nombre_contrato || ""), proyecto: mejor.proyecto } : null;
+      return mejor ? { alta: fechaISO(mejor.c.fecha_alta_contrato), baja: fechaISO(mejor.c.fecha_baja_contrato) || null, nombre: String(mejor.c.nombre_contrato || ""), proyecto: mejor.proyecto, estadoContrato: String(mejor.c.estadoContrato || "") } : null;
     };
 
     const rows = docs.map((u: any) => {
@@ -2378,6 +2451,10 @@ router.get("/solicitudes-overview", requireTenant, authenticateToken, requirePer
         motivoRechazo: m.solicitudMotivoRechazo || null,
         // Renueva un contrato por vencer: la tabla la muestra con la etiqueta «Renovación».
         esRenovacion: !!m.esRenovacion,
+        // Columna «Reemplazo» (02/12/2026): sí/no y el motivo; el nombre del motivo lo resuelve la tabla.
+        esReemplazo: !!m.isReplacement,
+        motivoReemplazoId: m.isReplacement && m.motivoReemplazoId ? String(m.motivoReemplazoId) : null,
+        reemplazaA: m.isReplacement && m.replacedUserId ? nombreReemplazado.get(String(m.replacedUserId)) || null : null,
         // Lo que usa «Validar en ARCA» desde Solicitudes, de la PERSONA (ver `personaDe`): el nombre
         // contra el padrón (por CUIT) y la obra social de las aprobadas (por empleadora).
         personaId,
@@ -2956,7 +3033,15 @@ router.get("/:id/contracts", requireTenant, authenticateToken, requirePermission
     }
 
     const vinculo: any = await UserProject.findOne({ userId: id, projectId }).select("contracts nombre_rol_frame").lean();
-    res.json({ contracts: vinculo?.contracts || [], nombre_rol_frame: vinculo?.nombre_rol_frame || "" });
+    /*
+      EL ALTA TEMPRANA DE ARCA DE CADA CONTRATO (03/12/2026, pedido del usuario: descargarla desde la tarjeta del
+      contrato). Sale del ciclo de constancias (`constancias_arca`, una fila por alta presentada): dónde está hoy el
+      PDF y en qué estado. Un contrato sin fila es un alta que el sistema no presentó ni adoptó.
+    */
+    const constancias = vinculo ? await constanciasPorContrato(req.tenantObjectId, [String(vinculo._id)]) : new Map();
+    const altasArca: Record<number, { estado: string; documento: unknown; presentadaEl: string | null }> = {};
+    for (const k of constancias.values()) altasArca[k.contractIndex] = { estado: k.estado, documento: k.documento, presentadaEl: k.presentadaEl };
+    res.json({ contracts: vinculo?.contracts || [], nombre_rol_frame: vinculo?.nombre_rol_frame || "", altasArca });
   } catch (error) {
     console.error("Get user contracts error:", error);
     res.status(500).json({ error: "Internal server error" });

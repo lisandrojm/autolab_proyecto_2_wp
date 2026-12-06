@@ -47,6 +47,11 @@ export interface PedidoDeSugerencia {
         baja: string;
         estadoContrato?: string | null;
     } | null;
+    /**
+     * Un alta que todavía no tiene tipo (03/12/2026): se calcula con el último tipo de la escalera que la persona tuvo
+     * con esa empleadora, o con el primero de la escalera. La respuesta dice qué tipo poner (`tipoId`).
+     */
+    tipoPorDefecto?: boolean;
 }
 export interface SugerenciaConContexto extends SugerenciaEscalera {
     antiguedad: AntiguedadAlInicio & {

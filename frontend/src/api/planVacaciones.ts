@@ -82,6 +82,8 @@ export interface GrupoDelPlan {
   areaNombre: string;
   shiftId: string;
   shiftNombre: string;
+  /** El horario del turno en este proyecto y sede («08:00–16:00 · de este proyecto»); "" si el turno no tiene. */
+  horario?: string;
   sedeId?: number | null;
   /** «Libertador»; vacío sin sede. */
   sedeNombre?: string;

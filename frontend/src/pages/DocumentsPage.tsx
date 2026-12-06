@@ -1,10 +1,10 @@
+import { useBarraFija } from "../components/ui/BarraFija";
 import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faLandmark, faFileSignature, faIdCard, faHourglassHalf, faUserPlus, faTriangleExclamation } from "@fortawesome/free-solid-svg-icons";
 import { faDropbox } from "@fortawesome/free-brands-svg-icons";
 import { PageLayout } from "../components/ui/PageLayout";
-import { useBarraFija } from "../components/ui/BarraFija";
 import { DropboxTab } from "../components/documents/DropboxTab";
 import { AntiguedadArcaTab } from "../components/arca/AntiguedadArcaTab";
 import { AuditoriaArcaTab } from "../components/arca/AuditoriaArcaTab";
@@ -35,9 +35,7 @@ export function DocumentsPage() {
   const handleCountChange = useCallback((count: number | undefined) => setItemCount(count), []);
   const handleAuditoriaCount = useCallback((count: number | undefined) => { setItemCount(count); if (count !== undefined) setAuditoriaTotal(count); }, []);
 
-  // La barra de pestañas se pega debajo del encabezado y las tablas de cada pestaña pegan el suyo DEBAJO de ella
-  // (06/12/2026: estaba en `top-[140px]` y tapaba el encabezado fijo de las tablas). Ver `BarraFija`.
-  const barra = useBarraFija();
+  const barraPestanas = useBarraFija();
   return (
     <PageLayout
       // "Documentos" a secas, igual que en el menú: el ícono ya dice que vienen de Dropbox.
@@ -47,9 +45,14 @@ export function DocumentsPage() {
       shouldShowInfo={hasHelp("documents")}
       infoModal={{ isOpen: showInfo, onOpen: () => setShowInfo(true), onClose: () => setShowInfo(false), title: helpEntry.title, size: helpEntry.size, content: helpEntry.content }}
       searchAndFilters={
-        <div className="mx-auto" style={barra.raiz}>
-          {/* Tabs Header */}
-          <div ref={barra.ref} className="flex items-center justify-between gap-3 border-b border-gray-200 dark:border-gray-700 mb-6 sticky top-[var(--wp-sticky-top-pagina,64px)] z-20 bg-white dark:bg-gray-900 overflow-x-auto">
+        <div className="mx-auto" style={barraPestanas.raiz}>
+          {/*
+            LAS PESTAÑAS, FIJAS DEBAJO DEL ENCABEZADO (03/12/2026, pedido del usuario: «pierdo los tabs»). Estaban con un
+            `top-[140px]` escrito a mano que no coincidía con el encabezado. Ahora es una `BarraFija`: se pega donde termina
+            el encabezado de la pantalla y corre `--wp-sticky-top` para que lo de abajo (los encabezados de las tablas, la
+            persona desplegada en Antigüedad ARCA) se pegue debajo de las pestañas y no detrás.
+          */}
+          <div ref={barraPestanas.ref} className="flex items-center justify-between gap-3 border-b border-gray-200 dark:border-gray-700 mb-6 sticky top-[var(--wp-sticky-top-pagina,64px)] z-20 bg-white dark:bg-gray-900 overflow-x-auto">
             <div className="flex">
               <button className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors whitespace-nowrap flex items-center gap-2 ${activeTab === "dropbox" ? "border-blue-600 text-blue-600 dark:text-blue-400 dark:border-blue-400" : "border-transparent text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-300"}`} onClick={() => setActiveTab("dropbox")}>
                 <FontAwesomeIcon icon={faDropbox} className="text-xs" />

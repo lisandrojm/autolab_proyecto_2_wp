@@ -36,6 +36,8 @@ export interface ITenant extends Document {
         features: string[];
         /** Cuántos días dura un link de registro generado desde la app móvil (sección Registro). Ver `routes/registroLinks.ts`. */
         registroDiasLinkMovil?: number;
+        /** Qué hace cada estrella al calificar (se guarda como sí misma, como otra, o anulada). Ver `compartido/reglasEstrellas.ts`. */
+        calificacionesEstrellas?: Record<string, number | null>;
     };
     integrations?: {
         dropbox?: {

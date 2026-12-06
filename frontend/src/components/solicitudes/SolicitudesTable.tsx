@@ -6,6 +6,7 @@ import { roleFrameAPI, RoleFrameItem } from "../../api/roleFrames";
 import { categoriaSatAPI, CategoriaSatItem } from "../../api/categoriasSat";
 import { infoAPI, InfoItem } from "../../api/info";
 import { contratosAPI, ContratoItem } from "../../api/contratos";
+import { activityLogTypesAPI, RequestConfig } from "../../api/requestConfig";
 import type { ObraSocialDeSolicitud, ResultadoEliminarSolicitud } from "../../api/users";
 import { EstadoBadge } from "../EstadoSelect";
 import { estadoImpositivoPorTipo, esTipoImpositivo } from "../../utils/tramiteImpositivo";
@@ -45,6 +46,8 @@ export interface ProyectoDeSolicitud {
   clienteNombre?: string;
   /** El centro de costo del proyecto, ya como etiqueta (código de Tango). */
   centroCosto?: string;
+  /** Sedes y `horariosPorSede`, para mostrar el horario del turno que fija el proyecto (`compartido/horarioTurno.ts`). */
+  metadata?: { sedeIds?: number[]; sedeId?: number | null; horariosPorSede?: unknown } | null;
 }
 
 /**
@@ -99,7 +102,12 @@ export interface SolicitudVista {
   empresaContratoId?: string | null;
   obraSocial?: ObraSocialDeSolicitud | null;
   /** El último contrato de la persona, en cualquier proyecto. null = no tiene (alguien nuevo). */
-  ultimoContrato?: { alta: string; baja: string | null; nombre: string; proyecto: string } | null;
+  ultimoContrato?: { alta: string; baja: string | null; nombre: string; proyecto: string; estadoContrato?: string } | null;
+  /** Entra como reemplazo de alguien, y por qué (id del motivo en el catálogo de Novedades). */
+  esReemplazo?: boolean;
+  motivoReemplazoId?: string | null;
+  /** A quién reemplaza, por nombre. Lo trae el overview; la pestaña del equipo no lo tiene y no se muestra. */
+  reemplazaA?: string | null;
   /** Con qué se superpone lo pedido (contratos en cualquier proyecto u otras solicitudes), la foto del server. */
   superposiciones?: Array<{ tipo: "horario" | "fechas"; mensaje: string }>;
 }
@@ -128,6 +136,8 @@ export const solicitudDesdeUser = (u: any): SolicitudVista => {
     dueDate: m.dueDate ?? null,
     schedule: m.schedule ?? null,
     dailyRate: m.dailyRate ?? null,
+    esReemplazo: !!m.isReplacement,
+    motivoReemplazoId: m.isReplacement && m.motivoReemplazoId ? String(m.motivoReemplazoId) : null,
     comentarios: m.comentarios ?? null,
     solicitudUserId: m.solicitudUserId ? String(m.solicitudUserId) : null,
     motivoRechazo: m.solicitudMotivoRechazo ?? null,
@@ -148,6 +158,8 @@ export const useCatalogosDeSolicitudes = () => {
   const [categoriasSat, setCategoriasSat] = useState<CategoriaSatItem[]>([]);
   const [estados, setEstados] = useState<InfoItem[]>([]);
   const [tiposContrato, setTiposContrato] = useState<ContratoItem[]>([]);
+  // Los motivos de reemplazo son los tipos de Novedades (`RequestConfig`), igual que en el detalle del alta.
+  const [motivos, setMotivos] = useState<RequestConfig[]>([]);
 
   useEffect(() => {
     let vivo = true;
@@ -165,6 +177,7 @@ export const useCatalogosDeSolicitudes = () => {
       setEstados(infos);
     });
     o(contratosAPI.list(), [] as ContratoItem[], "tipos de contrato").then((l) => vivo && setTiposContrato(l));
+    o(activityLogTypesAPI.getAll(), [] as RequestConfig[], "motivos de reemplazo").then((l) => vivo && setMotivos(Array.isArray(l) ? l : []));
     return () => {
       vivo = false;
     };
@@ -191,8 +204,10 @@ export const useCatalogosDeSolicitudes = () => {
 
     // El estado del Paso 1: el tag de una solicitud sin decidir ES este estado, con su nombre y su color del ABM.
     const estadoPendiente = estados.find((e) => e.data?.esSolicitud)?.name || "Solicitud pendiente";
-    return { roleFrames, categoriasSat, estados, estadoPendiente, resolverRolFrame, resolverTramite, resolverTipoContrato };
-  }, [roleFrames, categoriasSat, estados, tiposContrato]);
+    /** El nombre del motivo de reemplazo; "" si no tiene o ya no está en el catálogo. */
+    const resolverMotivoReemplazo = (s: SolicitudVista): string => (s.motivoReemplazoId ? motivos.find((x: any) => String(x._id) === s.motivoReemplazoId)?.name || "" : "");
+    return { roleFrames, categoriasSat, estados, estadoPendiente, resolverRolFrame, resolverTramite, resolverTipoContrato, resolverMotivoReemplazo };
+  }, [roleFrames, categoriasSat, estados, tiposContrato, motivos]);
 };
 
 /** Lo que dice la confirmación de «Eliminar»: en una aprobada se va también el contrato que creó. */
@@ -306,7 +321,7 @@ interface SolicitudesTableProps {
 export const MS_SALIDA_FILA = 700;
 
 export const SolicitudesTable: React.FC<SolicitudesTableProps> = ({ solicitudes, catalogos, mostrarProyectos = false, onAprobar, onRechazar, onReabrir, onEliminar, onEditarAprobada, onVerDetalle, seleccionadas, onCambiarSeleccion, renderObraSocial, onSeleccionarTodas, totalSeleccionable, saliendo }) => {
-  const { estadoPendiente, resolverRolFrame, resolverTramite, resolverTipoContrato } = catalogos;
+  const { estadoPendiente, resolverRolFrame, resolverTramite, resolverTipoContrato, resolverMotivoReemplazo } = catalogos;
   const conSeleccion = !!seleccionadas && !!onCambiarSeleccion;
   // La casilla del encabezado marca o desmarca las de ESTA página (la selección de otras páginas se conserva).
   const enPagina = solicitudes.filter((s) => seleccionadas?.has(s._id)).length;
@@ -366,7 +381,7 @@ export const SolicitudesTable: React.FC<SolicitudesTableProps> = ({ solicitudes,
       <th className="px-4 py-3 font-semibold" title="El período que se pidió en la solicitud">Alta / Baja</th>
       <th className="px-4 py-3 font-semibold whitespace-nowrap">Contrato</th>
       <th className="px-4 py-3 font-semibold">Horario</th>
-      <th className="px-4 py-3 font-semibold">Solicitó</th>
+      <th className="px-4 py-3 font-semibold" title="Si la persona entra en reemplazo de otra, y el motivo">Reemplazo</th>
       <th className="px-4 py-3 font-semibold">Rol/es Empresa</th>
       {renderObraSocial && <th className="px-4 py-3 font-semibold">Obra social</th>}
       {mostrarProyectos && (
@@ -375,6 +390,7 @@ export const SolicitudesTable: React.FC<SolicitudesTableProps> = ({ solicitudes,
           <th className="px-4 py-3 font-semibold">Proyecto</th>
         </>
       )}
+      <th className="px-4 py-3 font-semibold">Solicitó</th>
       <th className="px-4 py-3 font-semibold whitespace-nowrap" title="Día y hora en que se hizo la solicitud (horario argentino)">Fecha Solicitud</th>
       {/* Las acciones quedan FIJAS a la derecha (27/10/2026): con la tabla ancha, «Editar para Aprobar» y «Rechazar» quedaban fuera de la vista. */}
       <th className="col-acciones px-4 py-3 font-semibold text-left bg-gray-50 dark:bg-[#18202f]">Acciones</th>
@@ -492,7 +508,7 @@ export const SolicitudesTable: React.FC<SolicitudesTableProps> = ({ solicitudes,
                 <td className="px-4 py-3 text-sm text-gray-500 whitespace-nowrap" title={s.ultimoContrato ? [s.ultimoContrato.nombre, s.ultimoContrato.proyecto].filter(Boolean).join(" · ") : "Sin contratos anteriores a lo pedido"}>
                   {s.ultimoContrato ? (
                     (() => {
-                      const vigente = isContractVigente(s.ultimoContrato.alta, s.ultimoContrato.baja || undefined);
+                      const vigente = isContractVigente(s.ultimoContrato.alta, s.ultimoContrato.baja || undefined, s.ultimoContrato.estadoContrato);
                       return (
                         <div className="flex flex-col gap-1">
                           <span className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] uppercase font-bold w-fit ${vigente ? "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400" : "bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400"}`}>{vigente ? "VIGENTE" : "NO VIGENTE"}</span>
@@ -563,26 +579,16 @@ export const SolicitudesTable: React.FC<SolicitudesTableProps> = ({ solicitudes,
                   </div>
                 </td>
                 <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-400 whitespace-nowrap">{s.schedule || "-"}</td>
-
-                {/*
-                  QUIÉN LA PIDIÓ, con sus roles de coordinación o supervisión arriba: es lo que dice
-                  con qué autoridad se pidió el alta. Los demás roles (administrativos, etc.) no
-                  suman a esa lectura y se omiten. Las solicitudes viejas sin autor muestran un guión.
-                */}
-                <td className="px-4 py-3">
-                  <div className="min-w-0">
-                    {/* Los roles ARRIBA del nombre (01/11/2026), como «Renovación» arriba del colaborador. */}
-                    {s.solicitante?.nombre && s.solicitante.roles.some((r) => ROL_QUE_SOLICITA.test(r)) && (
-                      <div className="mb-1 flex flex-wrap gap-1">
-                        {s.solicitante.roles.filter((r) => ROL_QUE_SOLICITA.test(r)).map((r) => (
-                          <span key={r} className="inline-flex items-center rounded-full bg-blue-50 dark:bg-blue-900/30 px-2 py-0.5 text-[10px] font-medium text-blue-700 dark:text-blue-300">
-                            {r}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                    {s.solicitante?.nombre ? <p className="text-sm text-gray-900 dark:text-white truncate">{s.solicitante.nombre}</p> : <span className="text-sm text-gray-400">—</span>}
-                  </div>
+                <td className="px-4 py-3 text-sm">
+                  {s.esReemplazo ? (
+                    <div className="min-w-[7rem]">
+                      <span className="inline-block px-2 py-0.5 rounded text-[11px] font-semibold bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300">Sí</span>
+                      {s.reemplazaA && <p className="mt-1 text-xs font-semibold text-gray-800 dark:text-gray-200 whitespace-nowrap">A {s.reemplazaA}</p>}
+                      <p className="mt-1 text-xs text-gray-600 dark:text-gray-400">{resolverMotivoReemplazo(s) || "Sin motivo"}</p>
+                    </div>
+                  ) : (
+                    <span className="text-gray-400 dark:text-gray-500">No</span>
+                  )}
                 </td>
 
                 <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-400">{resolverRolFrame(s)}</td>
@@ -632,6 +638,27 @@ export const SolicitudesTable: React.FC<SolicitudesTableProps> = ({ solicitudes,
                   </>
                 )}
 
+
+                {/*
+                  QUIÉN LA PIDIÓ, con sus roles de coordinación o supervisión arriba: es lo que dice
+                  con qué autoridad se pidió el alta. Los demás roles (administrativos, etc.) no
+                  suman a esa lectura y se omiten. Las solicitudes viejas sin autor muestran un guión.
+                */}
+                <td className="px-4 py-3">
+                  <div className="min-w-0">
+                    {/* Los roles ARRIBA del nombre (01/11/2026), como «Renovación» arriba del colaborador. */}
+                    {s.solicitante?.nombre && s.solicitante.roles.some((r) => ROL_QUE_SOLICITA.test(r)) && (
+                      <div className="mb-1 flex flex-wrap gap-1">
+                        {s.solicitante.roles.filter((r) => ROL_QUE_SOLICITA.test(r)).map((r) => (
+                          <span key={r} className="inline-flex items-center rounded-full bg-blue-50 dark:bg-blue-900/30 px-2 py-0.5 text-[10px] font-medium text-blue-700 dark:text-blue-300">
+                            {r}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    {s.solicitante?.nombre ? <p className="text-sm text-gray-900 dark:text-white truncate">{s.solicitante.nombre}</p> : <span className="text-sm text-gray-400">—</span>}
+                  </div>
+                </td>
 
                 {/*
                   CUÁNDO SE HIZO LA SOLICITUD, en una columna propia (la última, 01/11/2026): día de la

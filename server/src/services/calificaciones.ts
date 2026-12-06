@@ -2,6 +2,8 @@ import { Types } from "mongoose";
 import { Calificacion, ESTRELLAS_VALIDAS, OrigenCalificacion } from "../models/Calificacion.js";
 import { User } from "../models/User.js";
 import { Project } from "../models/Project.js";
+import { Tenant } from "../models/Tenant.js";
+import { REGLAS_POR_DEFECTO, ReglasEstrellas, estrellasAGuardar, estrellasElegibles, normalizarReglas } from "../compartido/reglasEstrellas.js";
 import { alcanceDeResponsable } from "../utils/visibilidadResponsable.js";
 
 /*
@@ -15,13 +17,23 @@ export interface ResumenCalificacion {
   cantidad: number;
 }
 
+/** Las reglas de las estrellas del tenant (por defecto, las cinco normales). */
+export async function reglasDeEstrellas(tenantId: Types.ObjectId | string | undefined): Promise<ReglasEstrellas> {
+  if (!tenantId) return REGLAS_POR_DEFECTO;
+  const t: any = await Tenant.findById(tenantId).select("settings.calificacionesEstrellas").lean();
+  return normalizarReglas(t?.settings?.calificacionesEstrellas);
+}
+
 /**
- * Lo que manda el formulario, validado: estrellas 1, 2, 4 o 5, y comentario opcional.
- * Devuelve el error en texto para mostrarlo tal cual.
+ * Lo que manda el formulario, validado y CONVERTIDO según las reglas del tenant: la estrella elegida
+ * tiene que estar habilitada, y se devuelve con cuántas se guarda (elegir 3 puede guardar 2).
+ * Comentario opcional. Devuelve el error en texto para mostrarlo tal cual.
  */
-export function leerCalificacion(body: any): { estrellas: number; comentario?: string } | { error: string } {
-  const estrellas = Number(body?.estrellas);
-  if (!(ESTRELLAS_VALIDAS as readonly number[]).includes(estrellas)) return { error: "La calificación tiene que ser de 1, 2, 4 o 5 estrellas." };
+export function leerCalificacion(body: any, reglas: ReglasEstrellas = REGLAS_POR_DEFECTO): { estrellas: number; comentario?: string } | { error: string } {
+  const elegida = Number(body?.estrellas);
+  const guardada = estrellasAGuardar(reglas, elegida);
+  if (guardada === null || !(ESTRELLAS_VALIDAS as readonly number[]).includes(guardada)) return { error: `La calificación tiene que ser de ${estrellasElegibles(reglas).join(", ")} estrellas.` };
+  const estrellas = guardada;
   const comentario = typeof body?.comentario === "string" ? body.comentario.trim().slice(0, 1000) : "";
   return { estrellas, comentario: comentario || undefined };
 }

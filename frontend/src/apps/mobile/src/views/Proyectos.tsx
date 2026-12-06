@@ -13,6 +13,8 @@ import SectionHeader from '../components/SectionHeader';
 import { ViewType } from '../types';
 import ProyectoInfoModal from '../components/ProyectoInfoModal';
 import { etiquetaDeTurno } from '../../../../utils/jerarquiaTurnos';
+import { sedeEnArea, sedePrincipalDe } from '@compartido/areaTurno';
+import { horarioDelTurno, textoHorarioTurno } from '@compartido/horarioTurno';
 import { fechaDeCalendario } from '../../../../utils/fechas';
 import { esFechaBajaVigente } from '../../../../utils/contratoVigencia';
 
@@ -196,7 +198,8 @@ export default function Proyectos({ onNavigate }: { onNavigate?: (view: ViewType
           if (!shifts.some((s) => s.name === shiftName)) {
             shifts.push({
               name: shiftName,
-              time: shiftObj?.startTime && shiftObj?.endTime ? `${shiftObj.startTime} - ${shiftObj.endTime}` : shiftObj?.hora_inicio && shiftObj?.hora_fin ? `${shiftObj.hora_inicio} - ${shiftObj.hora_fin}` : 'Sin horario',
+              // El horario que fija ESTE proyecto en la sede de la coordinación (`compartido/horarioTurno.ts`).
+              time: shiftObj?.startTime && shiftObj?.endTime ? textoHorarioTurno(horarioDelTurno(proj, asm.sedeId ?? null, shiftObj), ' - ') : shiftObj?.hora_inicio && shiftObj?.hora_fin ? `${shiftObj.hora_inicio} - ${shiftObj.hora_fin}` : 'Sin horario',
               order: Number(shiftObj?.order) || 0,
             });
           }
@@ -242,7 +245,7 @@ export default function Proyectos({ onNavigate }: { onNavigate?: (view: ViewType
 
           detailedShifts.push({
             name,
-            time: fullShift?.startTime && fullShift?.endTime ? `${fullShift.startTime} - ${fullShift.endTime}` : fullShift?.hora_inicio && fullShift?.hora_fin ? `${fullShift.hora_inicio} - ${fullShift.hora_fin}` : s.hora_inicio && s.hora_fin ? `${s.hora_inicio} - ${s.hora_fin}` : s.startTime && s.endTime ? `${s.startTime} - ${s.endTime}` : 'Sin horario',
+            time: fullShift?.startTime && fullShift?.endTime ? textoHorarioTurno(horarioDelTurno(proj, sedeEnArea((proj as any).areasConfig || [], idDe(aId), asa.sedeId, sedePrincipalDe((proj as any).metadata)) ?? null, fullShift), ' - ') : fullShift?.hora_inicio && fullShift?.hora_fin ? `${fullShift.hora_inicio} - ${fullShift.hora_fin}` : s.hora_inicio && s.hora_fin ? `${s.hora_inicio} - ${s.hora_fin}` : s.startTime && s.endTime ? `${s.startTime} - ${s.endTime}` : 'Sin horario',
             area: areaName,
             order: Number(fullShift?.order || s.order || 0),
           });

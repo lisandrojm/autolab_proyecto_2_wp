@@ -50,15 +50,17 @@ export function filasPorContrato(
   personaId: string,
   porContrato: ContratoConTurnos[] | null | undefined,
   enAlcance: (clave: string) => boolean,
-  horarioDelTurno: (shiftId: string) => { startTime?: string; endTime?: string } | null | undefined,
+  /** El horario del turno EN ESA SEDE del proyecto (`compartido/horarioTurno.ts`); `sedeId` null = la fila sin sede (la principal). */
+  horarioDelTurno: (shiftId: string, sedeId: number | null) => { startTime?: string; endTime?: string } | null | undefined,
 ): FilaDeContrato[] {
   if (!porContrato || porContrato.length < 2) return [];
   const filas: FilaDeContrato[] = [];
   for (const contrato of porContrato) {
     const clave = (contrato.claves || []).find(enAlcance);
     if (!clave) continue;
-    const [areaId = "", shiftId = ""] = clave.split("::");
-    const turno = horarioDelTurno(shiftId);
+    const [areaId = "", shiftId = "", sede = ""] = clave.split("::");
+    const sedeNum = sede.startsWith("s") ? Number(sede.slice(1)) : NaN;
+    const turno = horarioDelTurno(shiftId, Number.isInteger(sedeNum) && sedeNum > 0 ? sedeNum : null);
     filas.push({
       id: `${personaId}${SEP_FILA}${contrato.claves[0]}`,
       turnoDeFila: { areaId, shiftId, startTime: contrato.horaInicio || turno?.startTime || undefined, endTime: contrato.horaFin || turno?.endTime || undefined },

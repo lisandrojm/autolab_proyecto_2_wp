@@ -68,8 +68,10 @@ const INFO =
 
 type Parte = "menu" | "mis";
 
-export default function Contratos({ onNavigate, puedeSolicitar }: { onNavigate: (v: ViewType) => void; puedeSolicitar: boolean }) {
-  const [parte, setParte] = useState<Parte>(puedeSolicitar ? "menu" : "mis");
+export default function Contratos({ onNavigate, puedeSolicitar, puedeVencimientos = false }: { onNavigate: (v: ViewType) => void; puedeSolicitar: boolean; /** Vencimientos tiene permiso propio (03/12/2026). */ puedeVencimientos?: boolean }) {
+  // Con alguna de las dos tarjetas de gestión se abre el menú; si no, directo en «Mis contratos».
+  const conMenu = puedeSolicitar || puedeVencimientos;
+  const [parte, setParte] = useState<Parte>(conMenu ? "menu" : "mis");
   const [contratos, setContratos] = useState<MiContrato[] | null>(null);
   const [error, setError] = useState(false);
   const [abierto, setAbierto] = useState<MiContrato | null>(null);
@@ -79,12 +81,12 @@ export default function Contratos({ onNavigate, puedeSolicitar }: { onNavigate: 
   const nuevas = NOVEDADES_CONTRATACION.reduce((total, tipo) => total + (porTipo[tipo] || 0), 0);
   const [porVencer, setPorVencer] = useState(0);
   const contarPorVencer = useCallback(() => {
-    if (!puedeSolicitar) return;
+    if (!puedeVencimientos) return;
     contratosPorVencerAPI
       .contar()
       .then(setPorVencer)
       .catch(() => undefined);
-  }, [puedeSolicitar]);
+  }, [puedeVencimientos]);
   useEffect(() => {
     contarPorVencer();
   }, [contarPorVencer]);
@@ -105,14 +107,14 @@ export default function Contratos({ onNavigate, puedeSolicitar }: { onNavigate: 
 
   return (
     <div className="flex-1 pb-24">
-      <SectionHeader icon={parte === "mis" && puedeSolicitar ? faFileContract : faUsers} titulo={parte === "mis" && puedeSolicitar ? "Mis contratos" : "Contratos"} onBack={() => (parte === "mis" && puedeSolicitar ? setParte("menu") : onNavigate("home"))} info={INFO} />
+      <SectionHeader icon={parte === "mis" && conMenu ? faFileContract : faUsers} titulo={parte === "mis" && conMenu ? "Mis contratos" : "Contratos"} onBack={() => (parte === "mis" && conMenu ? setParte("menu") : onNavigate("home"))} info={INFO} />
 
       {parte === "menu" && (
         <div className="px-4 pt-4">
           <MenuDeTarjetas
             opciones={[
-              { id: "solicitud" as const, label: "Solicitud de contratación", icon: faUsers, contador: nuevas },
-              { id: "vencimientos" as const, label: "Vencimientos", icon: faCalendarAlt, contador: porVencer },
+              ...(puedeSolicitar ? [{ id: "solicitud" as const, label: "Solicitud de contratación", icon: faUsers, contador: nuevas }] : []),
+              ...(puedeVencimientos ? [{ id: "vencimientos" as const, label: "Vencimientos", icon: faCalendarAlt, contador: porVencer }] : []),
               { id: "mis" as const, label: "Mis contratos", icon: faFileContract },
             ]}
             onElegir={elegir}

@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faChevronDown, faFileContract, faSearch, faXmark } from "@fortawesome/free-solid-svg-icons";
+import { faChevronDown, faFileContract, faLock, faSearch, faXmark } from "@fortawesome/free-solid-svg-icons";
 import { Modal } from "../ui/Modal";
 import { EstadoBadge } from "../EstadoSelect";
 import { InfoItem } from "../../api/info";
@@ -39,11 +39,12 @@ const estadoDelTramite = ({ estados, tramitePorContrato }: Pick<Comun, "estados"
 };
 
 /** El campo cerrado: lo elegido con su trámite, o «Elegí el tipo de contrato…». Toca y abre la ventana. */
-export const CampoTipoContrato: React.FC<Comun & { onAbrir: () => void; placeholder?: string }> = ({ contratos, contratoId, tramitePorContrato, estados, onAbrir, placeholder = "Elegí el tipo de contrato…" }) => {
+/** `bloqueado`: se muestra pero no se abre (editando un contrato, el tipo no se cambia); `titulo` dice por qué. */
+export const CampoTipoContrato: React.FC<Comun & { onAbrir: () => void; placeholder?: string; bloqueado?: boolean; titulo?: string }> = ({ contratos, contratoId, tramitePorContrato, estados, onAbrir, placeholder = "Elegí el tipo de contrato…", bloqueado = false, titulo }) => {
   const elegido = contratos.find((c) => String(c._id) === String(contratoId)) || null;
   const estado = elegido ? estadoDelTramite({ estados, tramitePorContrato }, elegido._id) : null;
   return (
-    <button type="button" onClick={onAbrir} className="input-field w-full flex items-center gap-2 text-left" aria-haspopup="dialog">
+    <button type="button" onClick={bloqueado ? undefined : onAbrir} disabled={bloqueado} title={titulo} className={`input-field w-full flex items-center gap-2 text-left ${bloqueado ? "cursor-not-allowed opacity-70" : ""}`} aria-haspopup={bloqueado ? undefined : "dialog"}>
       {elegido ? (
         <>
           <span className="flex-1 truncate">
@@ -58,7 +59,7 @@ export const CampoTipoContrato: React.FC<Comun & { onAbrir: () => void; placehol
           <span className="flex-1 text-gray-400">{placeholder}</span>
         </>
       )}
-      <FontAwesomeIcon icon={faChevronDown} className="h-3 w-3 text-gray-400 shrink-0" />
+      <FontAwesomeIcon icon={bloqueado ? faLock : faChevronDown} className="h-3 w-3 text-gray-400 shrink-0" />
     </button>
   );
 };

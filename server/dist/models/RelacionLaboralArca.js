@@ -21,6 +21,15 @@ const relacionLaboralArcaSchema = new Schema({
     origen: { type: String, enum: ["seed-dropbox", "sync"], required: true },
     sincronizadoEl: { type: Date, required: true },
     rawLinea: { type: String, default: "" },
+    excluidaDeAntiguedad: {
+        type: new Schema({
+            el: { type: Date, required: true },
+            por: { type: Schema.Types.ObjectId, ref: "User", default: null },
+            porNombre: { type: String, default: "" },
+            motivo: { type: String, required: true },
+        }, { _id: false }),
+        default: null,
+    },
 }, { timestamps: true, collection: "relaciones_laborales_arca" });
 // La clave natural (ver arriba). Único: el upsert del seed y del sync escribe siempre sobre esta clave.
 relacionLaboralArcaSchema.index({ tenantId: 1, empleadoraCuit: 1, cuil: 1, fechaInicio: 1 }, { unique: true });

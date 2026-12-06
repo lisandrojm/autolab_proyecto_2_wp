@@ -5,7 +5,8 @@ import { diferenciasConElEquipo, firmaDeAreas, horarioAlElegirTurno, queActualiz
 import { useParams, useNavigate, useLocation, Link } from 'react-router-dom';
 import axios from '../api/axiosConfig';
 import { projectsAPI, Project, AreaShiftMembersResponse } from '../api/projects';
-import { claveAreaTurno, claveFilaArea, sedeDe, sedeEnArea, sedeParaGuardar, sedePrincipalDe } from '@compartido/areaTurno';
+import { claveAreaTurno, claveFilaArea, sedeDe, sedeDeLaFila, sedeEnArea, sedeParaGuardar, sedePrincipalDe, turnoValeEnSede } from '@compartido/areaTurno';
+import { conHorarioDelProyecto, horarioDelTurno, textoHorarioTurno } from '@compartido/horarioTurno';
 import { usersAPI, User, Contract } from '../api/users';
 import { useAuthStore } from '../stores/authStore';
 import { sweetAlert } from '../utils/sweetAlert';
@@ -22,7 +23,7 @@ import { SearchAndFilters } from '../components/ui/SearchAndFilters';
 import { getHelp } from '../data/help/helpContent';
 
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faRotateRight, faUsers, faSearch, faFilter, faTrash, faBriefcase, faClock, faGrip, faTable, faPlus, faEdit, faIdCard, faUmbrellaBeach, faClipboardList, faUserTie, faLayerGroup, faUserShield, faUserGraduate, faBuilding, faFileContract, faInfoCircle, faTriangleExclamation, faChevronDown, faXmark, faChevronLeft, faChevronRight, faSitemap, faCommentDots , faSpinner, faCheck } from '@fortawesome/free-solid-svg-icons';
+import { faRotateRight, faUsers, faSearch, faFilter, faTrash, faBriefcase, faClock, faGrip, faTable, faPlus, faEdit, faIdCard, faUmbrellaBeach, faClipboardList, faUserTie, faLayerGroup, faUserShield, faLock, faUserGraduate, faBuilding, faFileContract, faInfoCircle, faTriangleExclamation, faChevronDown, faXmark, faChevronLeft, faChevronRight, faSitemap, faCommentDots , faSpinner, faCheck } from '@fortawesome/free-solid-svg-icons';
 import { vacationsAPI, VacationRequest } from '../api/vacations';
 import { TeamSolicitudesTab } from '../components/team/TeamSolicitudesTab';
 import { TeamVacacionesTab } from '../components/team/TeamVacacionesTab';
@@ -399,6 +400,15 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
   // Índice (en el array original de contracts del UserProject) del contrato que se está editando desde el
   // modal de contratos. null = no se edita uno puntual (alta nueva o edición genérica → se toca el último).
   const [editingContractIndex, setEditingContractIndex] = useState<number | null>(null);
+  /*
+    LO QUE VA A ARCA NO SE CAMBIA EDITANDO (03/12/2026, pedido del usuario). Editando un contrato que ya existe,
+    el tipo, el alta, la baja (o los días, en los por día), el rol FRAME y las dos empresas quedan como están:
+    otro tipo, otras fechas u otra empresa es una renovación o un contrato nuevo. Cada uno se bloquea SÓLO si el
+    contrato guardado lo tiene cargado (a uno viejo al que le falta se le completa). Guarda los valores TAL CUAL
+    estaban, y eso es lo que se manda: el formulario reinterpreta las fechas viejas («DD/MM/AAAA») y sin esto las
+    corría. El server aplica la misma regla (`utils/datosArcaDelContrato.ts`). null = no se edita un contrato.
+  */
+  const [datosArcaOriginales, setDatosArcaOriginales] = useState<Record<string, any> | null>(null);
   /** La valoración con la que NACIÓ el contrato que se está editando (si salió de una excepción del proyecto). */
   const [reglaContratoEditado, setReglaContratoEditado] = useState('');
   // Lo que decide la regla del alta vigente (tipo, fechas, empresa) del contrato que se edita, como entró al wizard.
@@ -440,7 +450,7 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
   const [comentarioRevision, setComentarioRevision] = useState('');
   // Se incrementa tras aprobar para que la pestaña Solicitudes recargue su lista.
   const [solicitudesRefresh, setSolicitudesRefresh] = useState(0);
-  const [viewingShiftsData, setViewingShiftsData] = useState<{ user: User; areaId: string; areaName: string } | null>(null);
+  const [viewingShiftsData, setViewingShiftsData] = useState<{ user: User; areaId: string; areaName: string; sedeId?: number | null } | null>(null);
 
   /* ------------------------- Convenio: FILTRO, no dato -------------------------
    * El CCT no se guarda en ninguna parte: ARCA lo deduce de la categoría profesional, y el TXT lo
@@ -656,6 +666,25 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
   const sedePrincipalProyecto = sedePrincipalDe(project?.metadata);
   const eleccionActual = wizardData.areaShiftAssignments[0];
   const sedeFijadaPorArea = eleccionActual && !eleccionActual.pendienteSede ? sedeParaGuardar(project?.areasConfig as any, eleccionActual.areaId, eleccionActual.sedeId, sedePrincipalProyecto) ?? null : null;
+  /*
+    LA SEDE MANDA SOBRE LAS ÁREAS (03/12/2026, pedido del usuario; antes era al revés y la sede quedaba fija).
+    Se elige la sede y abajo se ofrecen las filas de área de ESA sede y las que no tienen sede. La sede de una
+    fila es la misma que se guarda (`sedeParaGuardar`): la fila sin sede de un área que también está en otras
+    sedes es la de la principal. Si ninguna fila es de la sede elegida, el listado lo aclara.
+  */
+  const sedeDeFila = (ac: any): number | null => sedeParaGuardar(project?.areasConfig as any, typeof ac?.areaId === 'object' ? ac.areaId?._id : ac?.areaId, ac?.sedeId, sedePrincipalProyecto) ?? null;
+  const filaEnLaSede = (ac: any, sede: number | null): boolean => !sede || (() => { const s = sedeDeFila(ac); return s == null || s === sede; })();
+  /** Cambiar la sede: si el área elegida es de otra sede, se suelta (hay que elegir una de la sede nueva). */
+  const cambiarSedeWizard = (valor: string) =>
+    setWizardData((prev) => {
+      const sede = Number(valor) || null;
+      const fueraDeLaSede = prev.areaShiftAssignments.some((a) => {
+        if (a.pendienteSede) return false;
+        const fila = (project?.areasConfig || []).find((ac: any) => String(typeof ac.areaId === 'object' ? ac.areaId?._id : ac.areaId) === String(a.areaId) && sedeDe(ac.sedeId) === sedeDe(a.sedeId));
+        return !!fila && !filaEnLaSede(fila, sede);
+      });
+      return { ...prev, sede_id: valor, ...(fueraDeLaSede ? { areaShiftAssignments: [] } : {}) };
+    });
   // Si el área elegida es de otra sede que la cargada (p. ej. el área sólo existe en Libertador), manda el área:
   // si no, el select bloqueado mostraría una sede y el contrato se guardaría con otra.
   useEffect(() => {
@@ -1325,8 +1354,9 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
   */
   const editaContratoExistente = !esAltaNueva;
   const diaSiguiente = (iso: string) => (/^\d{4}-\d{2}-\d{2}/.test(iso) ? new Date(Date.parse(`${iso.slice(0, 10)}T12:00:00Z`) + 86_400_000).toISOString().slice(0, 10) : '');
+  // Editando un contrato que ya existe, la escalera no se muestra (03/12/2026, pedido del usuario): «para la próxima renovación» confundía.
   const sugerenciaWizard = useSugerenciaEscalera({
-    activo: !!selectedUserForWizard,
+    activo: !!selectedUserForWizard && !editaContratoExistente,
     // Al aprobar una solicitud, la persona es la de la solicitud, no el documento de la solicitud.
     userId: (selectedUserForWizard as any)?.metadata?.solicitudUserId || selectedUserForWizard?._id,
     empresaId: wizardData.empresaContratoId,
@@ -1371,7 +1401,8 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
         const area = allAreas.find((x: any) => String(x._id) === String(a.areaId)) as any;
         return a.shiftIds.map((sid) => {
           const turno = allShifts.find((x: any) => String(x._id) === String(sid)) as any;
-          const horario = turno?.startTime && turno?.endTime ? ` (${turno.startTime} a ${turno.endTime})` : '';
+          const h = turno ? textoHorarioTurno(horarioDelTurno(project as any, sedeDe(a.sedeId), turno), ' a ') : '';
+          const horario = h ? ` (${h})` : '';
           const sede = nombreDeSedeId(sedeDe(a.sedeId));
           return `${area?.name || 'Área'}${sede ? ` · ${sede}` : ''} · ${turno?.name || 'Turno'}${horario}`;
         });
@@ -1488,10 +1519,14 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
   const turnosFueraDeHorario = useMemo(() => {
     if (!wizardData.hora_inicio || !wizardData.hora_fin) return [];
     return wizardData.areaShiftAssignments
-      .flatMap((a) => a.shiftIds.map((id) => allShifts.find((s) => String(s._id) === String(id))))
+      // El horario del turno en este proyecto y sede (04/12/2026): contra ése se avisa, no contra el del catálogo.
+      .flatMap((a) => a.shiftIds.map((id) => {
+        const sh = allShifts.find((s) => String(s._id) === String(id));
+        return sh ? conHorarioDelProyecto(sh, project as any, sedeDe((a as any).sedeId)) : undefined;
+      }))
       .filter((sh): sh is NonNullable<typeof sh> => !!sh && !!sh.startTime && !!sh.endTime)
       .filter((sh) => !horarioDentroDelTurno(sh.startTime, sh.endTime, wizardData.hora_inicio, wizardData.hora_fin));
-  }, [wizardData.areaShiftAssignments, wizardData.hora_inicio, wizardData.hora_fin, allShifts]);
+  }, [wizardData.areaShiftAssignments, wizardData.hora_inicio, wizardData.hora_fin, allShifts, project]);
   /*
     CÓMO TRABAJA EN ESE TURNO: los días, el horario y las jornadas, adentro del turno que se eligió.
 
@@ -1830,6 +1865,9 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
     (`reglaDeValoracion`), con el mismo criterio de «edición» que el guardado (`isUpdate`/índice).
   */
   const wizardEditaContrato = !approvingSolicitudId && !renovando && (editingContractIndex != null || (!!selectedUserForWizard && teamMembers.some((m) => m._id === selectedUserForWizard._id)));
+  /** Si ese dato de ARCA está bloqueado en esta edición (ver `datosArcaOriginales`). */
+  const bloqueadoArca = (campo: string) => !!datosArcaOriginales && campo in datosArcaOriginales;
+  const tituloBloqueoArca = 'Dato de ARCA: no se cambia editando el contrato. Para otro tipo, otras fechas u otra empresa, hacé una renovación o un contrato nuevo.';
   /*
     LA REGLA DEL ALTA VIGENTE (05/11/2026; nueva el 21/11/2026, ver `hooks/useContratoEnFechas.ts`): un alta
     mensual en esas fechas deja sólo Servicios; una por jornada, sólo frena otra alta con la misma empresa.
@@ -2153,7 +2191,7 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
   // persona: el modal del área no muestra turnos del área que el coordinador no tiene asignados.
   const handleOpenAreaShiftDetail = async (areaId: string, areaName: string, shift: any | null, shiftsDelArea?: any[], sedeId?: number | null) => {
     if (!projectId) return;
-    setViewingAreaShift({ areaId, areaName, shift, shifts: shiftsDelArea });
+    setViewingAreaShift({ areaId, areaName, shift, shifts: shiftsDelArea, sedeId } as any);
     setAreaShiftMembers(null);
     setLoadingAreaShiftMembers(true);
     try {
@@ -2277,6 +2315,7 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
     // Renovar precarga el contrato del índice, pero NO lo edita: guarda uno nuevo (ver `renovando`).
     const renovar = !!opciones?.renovar && typeof contractIndex === 'number';
     setRenovando(renovar);
+    setDatosArcaOriginales(null);
     // Si viene de editar una tarjeta puntual del modal de contratos, guardamos ese índice para
     // actualizar EXACTAMENTE ese contrato al guardar (si no, el backend toca el último).
     setEditingContractIndex(typeof contractIndex === 'number' && !renovar ? contractIndex : null);
@@ -2608,6 +2647,28 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
       renovar) sí parte del área que tiene hoy en el equipo.
     */
     const editaContratoExistente = !approveSolicitudId && !renovar && !nuevoEnEsteProyecto && !!currentProjectMeta && lastProject === currentProjectMeta && !!lastContract;
+    {
+      const editaEse = !approveSolicitudId && !renovar && !!lastContract && (editaContratoExistente || (typeof contractIndex === 'number' && !!contratoPorIndice));
+      const c: any = lastContract;
+      const tiene = (v: any) => v != null && String(v).trim() !== '' && String(v) !== 'null';
+      setDatosArcaOriginales(
+        editaEse
+          ? Object.fromEntries(
+              (
+                [
+                  ['contrato_id', c.contrato_id],
+                  ['fecha_alta_contrato', c.fecha_alta_contrato],
+                  ['fecha_baja_contrato', c.fecha_baja_contrato],
+                  ['fechas_trabajadas', Array.isArray(c.fechas_trabajadas) && c.fechas_trabajadas.length ? c.fechas_trabajadas : null],
+                  ['rol_frame_id', Number(c.rol_frame_id) > 0 ? c.rol_frame_id : null],
+                  ['empresaContratoId', c.empresaContratoId],
+                  ['empresaReleaseId', c.empresaReleaseId],
+                ] as [string, any][]
+              ).filter(([, v]) => tiene(v)),
+            )
+          : null,
+      );
+    }
     const delContratoEditado: any[] = editaContratoExistente ? (lastContract as any)?.areaShiftAssignments || [] : [];
     let existingAssignments = delContratoEditado.length ? delContratoEditado : existingConfig?.areaShiftAssignments || [];
 
@@ -2916,18 +2977,24 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
   const [agregandoConContrato, setAgregandoConContrato] = useState<string | null>(null);
   const agregarConContratoVigente = async (user: User) => {
     const contrato = user.contratoQueRige;
-    if (!project || !contrato || !esContratoVigente(contrato as any)) return;
+    if (!project || !contrato) return;
+    /*
+      TAMBIÉN CON UN CONTRATO NO VIGENTE (02/12/2026, pedido del usuario): se lo suma al equipo con el
+      contrato que tiene, aunque ya haya terminado. El server lo acepta igual que la copia de uno vigente
+      (mismo estado, sin regla de alta ARCA porque es una copia, no un alta). Se avisa que no rige hoy.
+    */
+    const vigente = esContratoVigente(contrato as any);
     const nombre = user.metadata?.fullName || `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.email;
     const r = await sweetAlert.confirm(
-      'Agregar con su contrato vigente',
-      `${nombre} entra a este proyecto con su contrato ${contrato.nombre_contrato || ''} (alta ${formatContractDate(contrato.fecha_alta_contrato)}, baja ${contrato.fecha_baja_contrato ? formatContractDate(contrato.fecha_baja_contrato) : '—'})${contrato.nombre_proyecto ? `, el mismo que tiene en ${contrato.nombre_proyecto}` : ''}. El área y el turno se le asignan después desde la tabla de equipo.`,
+      vigente ? 'Agregar con su contrato vigente' : 'Agregar con su contrato (no vigente)',
+      `${nombre} entra a este proyecto con su contrato ${contrato.nombre_contrato || ''} (alta ${formatContractDate(contrato.fecha_alta_contrato)}, baja ${contrato.fecha_baja_contrato ? formatContractDate(contrato.fecha_baja_contrato) : '—'})${contrato.nombre_proyecto ? `, el mismo que tiene en ${contrato.nombre_proyecto}` : ''}.${vigente ? '' : ' Ese contrato NO está vigente: queda en el equipo con esas fechas. Si va a volver a trabajar, usá «Nuevo contrato».'} El área y el turno se le asignan después desde la tabla de equipo.`,
       'Sí, agregar',
       'Cancelar',
     );
     if (!r.isConfirmed) return;
     setAgregandoConContrato(user._id);
     try {
-      await projectsAPI.assignMember(project._id, {
+      const resultado = await projectsAPI.assignMember(project._id, {
         userId: user._id,
         contract: {
           ...copiaParaOtroProyecto(contrato as any),
@@ -2935,7 +3002,9 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
           externalProjectId: (project.metadata as any)?.id || (project as any).externalId,
         },
       });
-      sweetAlert.success('Miembro agregado', `${nombre} entró con su contrato vigente.`);
+      // Un coordinador no se copia el contrato (server, 02/12/2026): queda en el equipo con el de su proyecto.
+      if (resultado?.sinContratoPropio) sweetAlert.success('Miembro agregado', `${nombre} es coordinador: queda en el equipo con su contrato de ${contrato.nombre_proyecto || 'su proyecto'}, sin copiarlo a este proyecto. Los recibos le siguen llegando por ese contrato.`);
+      else sweetAlert.success('Miembro agregado', `${nombre} entró con su contrato${vigente ? ' vigente' : ''}.`);
       const updatedProject = await projectsAPI.getProject(project._id, { team: 'ids' });
       setProject(updatedProject);
       setTeamConfig(updatedProject.teamConfig || []);
@@ -2963,6 +3032,20 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
     void abrirWizardAhora(...args);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [catalogosWizardListos, aperturaPendiente]);
+
+  /*
+    AL LLEGAR DESDE «Ver su contrato en X» (03/12/2026): el modal de contratos de otro proyecto, sin contratos
+    ahí, manda acá con la persona. Cuando el equipo de ESTE proyecto está cargado se le abre la ventana.
+  */
+  useEffect(() => {
+    const quien = (location.state as any)?.abrirContratosDe;
+    if (!quien || !project || String(project._id) !== String(projectId)) return;
+    const u = allUsers.find((x) => String(x._id) === String(quien));
+    if (!u) return;
+    navigate(location.pathname, { replace: true, state: null });
+    void handleOpenMemberDetail(u);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.state, project, allUsers]);
 
   // Al llegar desde "Editar" del modal de Contratos (admin), abrir el wizard precargado con ese contrato.
   const wizardAutoOpenedRef = useRef(false);
@@ -3189,6 +3272,8 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
           empresaReleaseId: wizardData.empresaReleaseId || null,
           // Vacío = la por defecto: el server la resuelve y la deja escrita en el contrato.
           modalidadId: wizardData.modalidadId || modalidadPorDefectoId || null,
+          // Los datos de ARCA bloqueados viajan TAL CUAL estaban guardados (ver `datosArcaOriginales`).
+          ...(datosArcaOriginales || {}),
           // Jornadas cargadas a mano: el server no las pisa con las que fija el tipo de contrato.
           jornadas_ajustadas: hayAjuste(datosJornadasWizard),
           motivo_ajuste_jornadas: hayAjuste(datosJornadasWizard) ? [ajusteJornadas.motivo, ajusteJornadas.nota.trim()].filter(Boolean).join(' · ') : '',
@@ -3410,7 +3495,9 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
         const areaObj = allAreas.find((ar) => String(ar._id) === a.areaId);
         if (areaObj?.isSystem && !isCoordinadorRole) return null;
         const allowedShiftIds = ((areaConfig as any).shiftIds || []).map((s: any) => String(typeof s === 'object' ? s._id : s));
-        const shiftIds = a.shiftIds.filter((s) => allowedShiftIds.includes(s));
+        // Heredar es una asignación NUEVA: sólo turnos que valen en la sede de la fila (03/12/2026, turnos por sede).
+        const sedeDeTurnos = sedeDeLaFila(areaConfig as any, sedePrincipalProyecto);
+        const shiftIds = a.shiftIds.filter((s) => allowedShiftIds.includes(s) && turnoValeEnSede(allShifts.find((sh) => String(sh._id) === s), sedeDeTurnos));
         return shiftIds.length > 0 ? { areaId: a.areaId, shiftIds, sedeId: a.sedeId } : null;
       })
       .filter(Boolean) as { areaId: string; shiftIds: string[]; sedeId: number | null }[];
@@ -3659,7 +3746,7 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
             const isCoord = checkIsCoordinator(user);
 
             // Build area data list
-            let areaData: { id: string; name: string; sede?: string; faltaSede?: boolean }[] = [];
+            let areaData: { id: string; name: string; sede?: string; sedeNum?: number | null; faltaSede?: boolean }[] = [];
             // La sede en que cae en esa área (sólo si el proyecto tiene esa área por sede): se muestra «Edición · Libertador».
             const filaDe = (asa: any, aId: any) => sedeEnArea(project?.areasConfig as any, aId, asa?.sedeId, sedePrincipalDe(project?.metadata));
             // La fila sin sede es la de la sede PRINCIPAL del proyecto: se nombra también («Técnica · La corte»),
@@ -3676,9 +3763,9 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                 .map((asa: any) => {
                   const aId = typeof asa.areaId === 'object' ? asa.areaId?._id : asa.areaId;
                   const aName = typeof asa.areaId === 'object' ? asa.areaId?.name : allAreas.find((a) => String(a._id) === String(aId) || String(a.data?.id) === String(aId))?.name;
-                  return aName ? { id: String(aId), name: aName, sede: sedeDeLaFila(asa, aId), faltaSede: filaDe(asa, aId) === undefined } : null;
+                  return aName ? { id: String(aId), name: aName, sede: sedeDeLaFila(asa, aId), sedeNum: filaDe(asa, aId) ?? sedeDe(asa?.sedeId) ?? null, faltaSede: filaDe(asa, aId) === undefined } : null;
                 })
-                .filter(Boolean) as { id: string; name: string; sede?: string; faltaSede?: boolean }[];
+                .filter(Boolean) as { id: string; name: string; sede?: string; sedeNum?: number | null; faltaSede?: boolean }[];
             }
 
             // 1b. Alternative: Check last contract in projects metadata (backup source)
@@ -3688,9 +3775,9 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                 .map((asa: any) => {
                   const aId = typeof asa.areaId === 'object' ? asa.areaId?._id : asa.areaId;
                   const aName = typeof asa.areaId === 'object' ? asa.areaId?.name : allAreas.find((a) => String(a._id) === String(aId))?.name;
-                  return aName ? { id: String(aId), name: aName, sede: sedeDeLaFila(asa, aId), faltaSede: filaDe(asa, aId) === undefined } : null;
+                  return aName ? { id: String(aId), name: aName, sede: sedeDeLaFila(asa, aId), sedeNum: filaDe(asa, aId) ?? sedeDe(asa?.sedeId) ?? null, faltaSede: filaDe(asa, aId) === undefined } : null;
                 })
-                .filter(Boolean) as { id: string; name: string; sede?: string; faltaSede?: boolean }[];
+                .filter(Boolean) as { id: string; name: string; sede?: string; sedeNum?: number | null; faltaSede?: boolean }[];
             }
             // 2. Secondary: If coordinator and no detailed config, check coordinatorAssignments
             if (areaData.length === 0 && isCoord && project?.coordinatorAssignments) {
@@ -3721,7 +3808,8 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
             return (
               <div className="flex flex-wrap items-center gap-1.5">
                 {areaData.map((ad, i) => {
-                  const shifts = getStandardShifts(user, userConfig, activeContract, ad.id, ad.name);
+                  // Con el horario de este proyecto en la sede de la fila (04/12/2026).
+                  const shifts = getStandardShifts(user, userConfig, activeContract, ad.id, ad.name).map((s: any) => (s && typeof s === 'object' ? conHorarioDelProyecto(s, project as any, ad.sedeNum ?? null) : s));
                   return (
                     <div key={i} className="flex flex-col gap-1">
                       <div className="group relative flex items-center gap-1.5 bg-blue-50 dark:bg-blue-900/20 pl-2 pr-1 py-1 rounded-lg border border-blue-100 dark:border-blue-800 hover:border-blue-300 dark:hover:border-blue-600 transition-all w-fit">
@@ -3735,7 +3823,7 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            setViewingShiftsData({ user, areaId: ad.id, areaName: ad.name, assignmentType: 'standard' });
+                            setViewingShiftsData({ user, areaId: ad.id, areaName: ad.name, assignmentType: 'standard', sedeId: ad.sedeNum ?? null } as any);
                           }}
                           className="flex items-center justify-center w-4 h-4 rounded-md text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-200 transition-colors text-xs font-black"
                           title="Ver turnos"
@@ -3746,8 +3834,8 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                       {shifts.length > 0 && (
                         <div className="flex flex-col gap-1 mt-0.5 pl-0.5">
                           {shifts.map((s, idx) => (
-                            <span key={idx} className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-semibold bg-blue-50/50 text-blue-700 dark:bg-blue-950/30 dark:text-blue-400 border border-blue-100/50 dark:border-blue-900/40 whitespace-nowrap w-fit" title={`${s.startTime} - ${s.endTime}`}>
-                              {s.name} ({s.startTime} - {s.endTime})
+                            <span key={idx} className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-semibold bg-blue-50/50 text-blue-700 dark:bg-blue-950/30 dark:text-blue-400 border border-blue-100/50 dark:border-blue-900/40 whitespace-nowrap w-fit" title={textoHorarioTurno(s, ' - ')}>
+                              {s.name} ({textoHorarioTurno(s, ' - ')})
                             </span>
                           ))}
                         </div>
@@ -3785,7 +3873,7 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
             return (
               <div className="flex flex-wrap items-center gap-1.5">
                 {coordAreaData.map((ad, i) => {
-                  const shifts = getCoordinatedShifts(user, ad.id, ad.sedeId);
+                  const shifts = getCoordinatedShifts(user, ad.id, ad.sedeId).map((s: any) => (s && typeof s === 'object' ? conHorarioDelProyecto(s, project as any, ad.sedeId ?? null) : s));
                   // Total del área: personas distintas entre todos sus horarios (sin repetir a
                   // quien esté asignado a más de uno).
                   const totalArea = getAreaPeopleCount(
@@ -3811,7 +3899,7 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            setViewingShiftsData({ user, areaId: ad.id, areaName: ad.name, assignmentType: 'coordinated' });
+                            setViewingShiftsData({ user, areaId: ad.id, areaName: ad.name, assignmentType: 'coordinated', sedeId: ad.sedeId ?? null } as any);
                           }}
                           className="flex items-center justify-center w-4 h-4 rounded-md text-amber-600 dark:text-amber-400 hover:text-amber-800 dark:hover:text-amber-200 transition-colors text-xs font-black"
                           title="Ver turnos supervisados"
@@ -3834,7 +3922,7 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                                 className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-semibold bg-amber-50/50 text-amber-700 dark:bg-amber-950/30 dark:text-amber-400 border border-amber-100/50 dark:border-amber-900/40 hover:bg-amber-100 dark:hover:bg-amber-900/40 hover:border-amber-300 dark:hover:border-amber-700 transition-colors whitespace-nowrap w-fit cursor-pointer"
                                 title={`Ver las ${coordinados} persona${coordinados === 1 ? '' : 's'} activa${coordinados === 1 ? '' : 's'} con contrato vigente en ${ad.name} / ${s.name}`}
                               >
-                                {s.name} ({s.startTime} - {s.endTime})<span className="font-black text-amber-800 dark:text-amber-300">({coordinados})</span>
+                                {s.name} ({textoHorarioTurno(s, ' - ')})<span className="font-black text-amber-800 dark:text-amber-300">({coordinados})</span>
                               </button>
                             );
                           })}
@@ -4278,16 +4366,16 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                           {user.contratoQueRige ? <ContratoDeOtroProyecto contrato={user.contratoQueRige as any} conNombre /> : <span className="text-xs text-gray-400">Sin contrato</span>}
                         </td>
                         <td className="px-4 py-3 text-right">
-                          {user.contratoQueRige && esContratoVigente(user.contratoQueRige as any) ? (
+                          {user.contratoQueRige ? (
                             <div className="flex flex-col items-end gap-1.5">
                               <button
                                 onClick={() => void agregarConContratoVigente(user)}
                                 disabled={agregandoConContrato === user._id}
-                                title="Entra a este proyecto con el mismo contrato que ya tiene vigente; el área y el turno se asignan después"
+                                title={esContratoVigente(user.contratoQueRige as any) ? "Entra a este proyecto con el mismo contrato que ya tiene vigente; el área y el turno se asignan después" : "Entra a este proyecto con el último contrato que tiene, aunque ya no esté vigente; el área y el turno se asignan después"}
                                 className="btn-primary text-[11px] py-1.5 px-3 flex items-center gap-2 ml-auto font-bold disabled:opacity-60 whitespace-nowrap"
                               >
                                 <FontAwesomeIcon icon={agregandoConContrato === user._id ? faSpinner : faFileContract} spin={agregandoConContrato === user._id} className="text-[10px]" />
-                                Agregar con contrato vigente
+                                {esContratoVigente(user.contratoQueRige as any) ? 'Agregar con contrato vigente' : 'Agregar con su contrato'}
                               </button>
                               <button onClick={() => handleOpenWizard(user._id)} className="btn-secondary text-[11px] py-1.5 px-3 flex items-center gap-2 ml-auto hover:bg-primary-600 hover:text-white hover:border-primary-600 transition-all font-bold whitespace-nowrap">
                                 <FontAwesomeIcon icon={faPlus} className="text-[10px]" />
@@ -4575,9 +4663,10 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
             // tabla ya muestra sólo las áreas, así que es el camino para ver un horario puntual.
             const abrirDetalle = (s: any) => {
               setViewingShiftsData(null);
-              handleOpenAreaShiftDetail(areaId, viewingShiftsData.areaName, s);
+              handleOpenAreaShiftDetail(areaId, viewingShiftsData.areaName, s, undefined, viewingShiftsData.sedeId ?? undefined);
             };
-            return shifts.map((s, idx) => (
+            // Con el horario de este proyecto en la sede de la fila (04/12/2026).
+            return shifts.map((sh: any) => (sh && typeof sh === 'object' ? conHorarioDelProyecto(sh, project as any, viewingShiftsData.sedeId ?? null) : sh)).map((s, idx) => (
               <div key={idx} onClick={assignmentType === 'coordinated' ? () => abrirDetalle(s) : undefined} title={assignmentType === 'coordinated' ? 'Ver las personas de este turno' : undefined} className={`p-4 rounded-2xl bg-blue-50/50 dark:bg-blue-900/10 border border-blue-100 dark:border-blue-800 flex flex-col gap-3 ${assignmentType === 'coordinated' ? 'cursor-pointer hover:border-amber-300 dark:hover:border-amber-600 transition-colors' : ''}`}>
                 <div className="flex justify-between items-center">
                   <span className="text-sm font-black text-gray-900 dark:text-white uppercase tracking-tighter">
@@ -4585,7 +4674,7 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                     {assignmentType === 'coordinated' && <span className="ml-1.5 text-amber-600 dark:text-amber-400">({getAreaShiftPeopleCount(areaId, String(s._id))})</span>}
                   </span>
                   <span className="px-2 py-1 bg-blue-500 text-white rounded-lg text-[10px] font-black shadow-sm">
-                    {s.startTime} — {s.endTime} HS
+                    {s.startTime} — {s.endTime} HS{s.horarioOrigen === 'proyecto' && <span className="ml-1 font-semibold normal-case opacity-80">· de este proyecto</span>}{s.horarioOrigen === 'sede' && <span className="ml-1 font-semibold normal-case opacity-80">· de la sede</span>}
                   </span>
                 </div>
                 {s.days && s.days.length > 0 && (
@@ -4611,7 +4700,7 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
           setAreaShiftMembers(null);
         }}
         title={viewingAreaShift ? `Personas en ${viewingAreaShift.areaName}` : 'Personas'}
-        subtitle={viewingAreaShift ? <p className="text-sm font-bold text-amber-600 dark:text-amber-400 mt-1">{viewingAreaShift.shift ? `${viewingAreaShift.shift.name} (${viewingAreaShift.shift.startTime} - ${viewingAreaShift.shift.endTime})` : (viewingAreaShift.shifts || []).map((s: any) => s.name).join(' · ') || 'Todos los horarios del área'}</p> : ''}
+        subtitle={viewingAreaShift ? <p className="text-sm font-bold text-amber-600 dark:text-amber-400 mt-1">{viewingAreaShift.shift ? `${viewingAreaShift.shift.name} (${textoHorarioTurno(conHorarioDelProyecto(viewingAreaShift.shift, project as any, (viewingAreaShift as any).sedeId ?? null), ' - ')})` : (viewingAreaShift.shifts || []).map((s: any) => s.name).join(' · ') || 'Todos los horarios del área'}</p> : ''}
         size="lg"
       >
         {loadingAreaShiftMembers ? (
@@ -4640,10 +4729,11 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                   {mostrarTurnos && (m.shiftIds || []).length > 0 && (
                     <div className="flex flex-wrap gap-1">
                       {(m.shiftIds || []).map((sid) => {
-                        const s: any = allShifts.find((x) => String(x._id) === String(sid));
+                        const enCatalogo: any = allShifts.find((x) => String(x._id) === String(sid));
+                        const s: any = enCatalogo ? conHorarioDelProyecto(enCatalogo, project as any, (viewingAreaShift as any)?.sedeId ?? null) : null;
                         return (
                           <span key={sid} className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-semibold bg-amber-50/50 text-amber-700 dark:bg-amber-950/30 dark:text-amber-400 border border-amber-100/50 dark:border-amber-900/40 whitespace-nowrap">
-                            {s ? `${s.name} (${s.startTime} - ${s.endTime})` : 'Turno'}
+                            {s ? `${s.name} (${textoHorarioTurno(s, ' - ')})` : 'Turno'}
                           </span>
                         );
                       })}
@@ -4903,7 +4993,7 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                     <label className="block text-xs font-bold text-gray-400 uppercase tracking-widest">
                       Tipo de contrato <span className="text-red-500">*</span>
                     </label>
-                    {impositivosDelAbm.length > 0 && (
+                    {impositivosDelAbm.length > 0 && !bloqueadoArca('contrato_id') && (
                       /*
                         DICE «FILTRAR», no sólo el embudo.
 
@@ -4941,7 +5031,12 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                     `components/contratos/TipoContratoSelect.tsx`.
                   */}
                   {/* El tipo va primero y las fechas después (27/11/2026): con fechas ya cargadas la lista se recorta a Servicios si hay un contrato de ARCA en ellas; sin fechas, se avisa y se rechaza al guardar. */}
-                  <CampoTipoContrato contratos={contratosFiltradosPorTramite} contratoId={wizardData.contrato_id} estados={allEstados} tramitePorContrato={tramitePorContrato} onAbrir={() => setTipoContratoOpen(true)} />
+                  <CampoTipoContrato contratos={bloqueadoArca('contrato_id') ? contratos : contratosFiltradosPorTramite} contratoId={wizardData.contrato_id} estados={allEstados} tramitePorContrato={tramitePorContrato} onAbrir={() => setTipoContratoOpen(true)} bloqueado={bloqueadoArca('contrato_id')} titulo={bloqueadoArca('contrato_id') ? tituloBloqueoArca : undefined} />
+                  {/* La escalera, debajo del tipo (03/12/2026): qué contrato corresponde y por qué, antes de las fechas. */}
+                  {!sugerenciaWizard && !editaContratoExistente && !wizardData.empresaContratoId && (
+                    <p className="text-xs font-medium text-sky-700 dark:text-sky-300">Elegí la empresa que contrata y se sugiere el tipo de contrato y la fecha de fin que corresponden, con la antigüedad de la persona en esa empresa.</p>
+                  )}
+                  {sugerenciaWizard && <SugerenciaEscalera s={sugerenciaWizard} paraLaProximaRenovacion={editaContratoExistente} precarga={editaContratoExistente ? undefined : precargaWizard} />}
                   <ModalTipoContrato
                     abierto={tipoContratoOpen}
                     onCerrar={() => setTipoContratoOpen(false)}
@@ -5122,7 +5217,10 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                     primero y el último.
                   */
                   <div className="md:col-span-2 space-y-1.5">
-                    <CustomMultiDatePicker label="Días que trabaja" value={wizardData.fechas_trabajadas} onChange={(d: string | string[]) => elegirDiasSueltosWizard(Array.isArray(d) ? d : d ? [d] : [])} />
+                    {/* Bloqueado (contrato por día que ya existe): cada día marcado es un alta en ARCA. */}
+                    <div className={bloqueadoArca('fechas_trabajadas') ? 'pointer-events-none opacity-70' : ''} title={bloqueadoArca('fechas_trabajadas') ? tituloBloqueoArca : undefined} aria-disabled={bloqueadoArca('fechas_trabajadas') || undefined}>
+                      <CustomMultiDatePicker label="Días que trabaja" value={wizardData.fechas_trabajadas} onChange={(d: string | string[]) => elegirDiasSueltosWizard(Array.isArray(d) ? d : d ? [d] : [])} />
+                    </div>
                     <p className="text-[11px] text-gray-500 dark:text-gray-400 ml-1">
                       {wizardData.fechas_trabajadas.length > 0 ? (
                         <>
@@ -5140,14 +5238,15 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                 <div className="md:col-span-2 grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div className="space-y-1.5">
                     <label className="block text-xs font-bold text-gray-400 uppercase tracking-widest ml-1">Fecha alta contrato</label>
-                    <input type="date" className="input-field w-full text-sm" value={wizardData.fecha_alta_contrato} onChange={(e) => cambiarFechaWizard('fecha_alta_contrato', e.target.value)} />
+                    <input type="date" className="input-field w-full text-sm disabled:cursor-not-allowed disabled:opacity-70" value={wizardData.fecha_alta_contrato} onChange={(e) => cambiarFechaWizard('fecha_alta_contrato', e.target.value)} disabled={bloqueadoArca('fecha_alta_contrato')} title={bloqueadoArca('fecha_alta_contrato') ? tituloBloqueoArca : undefined} />
                   </div>
-                  {!(contratos.find((c) => c._id === wizardData.contrato_id)?.data.esTiempoIndeterminado ?? false) && (
+                  {/* Un tiempo indeterminado que ya terminó tiene baja: bloqueada, se muestra igual. */}
+                  {(bloqueadoArca('fecha_baja_contrato') || !(contratos.find((c) => c._id === wizardData.contrato_id)?.data.esTiempoIndeterminado ?? false)) && (
                     <div className="space-y-1.5">
                       <label className="block text-xs font-bold text-gray-400 uppercase tracking-widest ml-1">
                         Fecha baja contrato <span className="text-red-500">*</span>
                       </label>
-                      <input type="date" className="input-field w-full text-sm" value={wizardData.fecha_baja_contrato} onChange={(e) => cambiarFechaWizard('fecha_baja_contrato', e.target.value)} />
+                      <input type="date" className="input-field w-full text-sm disabled:cursor-not-allowed disabled:opacity-70" value={wizardData.fecha_baja_contrato} onChange={(e) => cambiarFechaWizard('fecha_baja_contrato', e.target.value)} disabled={bloqueadoArca('fecha_baja_contrato')} title={bloqueadoArca('fecha_baja_contrato') ? tituloBloqueoArca : undefined} />
                     </div>
                   )}
                   {/*
@@ -5169,7 +5268,6 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                     </p>
                   )}
                   {esTipoAPrueba(configEscalera, wizardData.contrato_id) && <AvisoPeriodoDePrueba className="md:col-span-2" alta={wizardData.fecha_alta_contrato} meses={configEscalera!.mesesDePrueba} userId={(selectedUserForWizard as any)?.metadata?.solicitudUserId || selectedUserForWizard?._id} empresaId={wizardData.empresaContratoId} />}
-                  {sugerenciaWizard && <SugerenciaEscalera className="md:col-span-2" s={sugerenciaWizard} paraLaProximaRenovacion={editaContratoExistente} precarga={editaContratoExistente ? undefined : precargaWizard} />}
                 </div>
                 )}
 
@@ -5213,7 +5311,13 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                     otro, se marca UNO —con el que se la contrata acá—; el tacho, afuera de la opción, lo saca de
                     las opciones de este alta (con confirmación); «Otro rol» suma uno del catálogo.
                   */}
-                  {rolesFrameOfrecidos.length === 0 ? (
+                  {bloqueadoArca('rol_frame_id') ? (
+                    // Editando: el rol del contrato, sin elegir otro (ver `datosArcaOriginales`).
+                    <div className="input-field flex w-full cursor-not-allowed items-center gap-2.5 opacity-70" title={tituloBloqueoArca}>
+                      <FontAwesomeIcon icon={faLock} className="h-3 w-3 shrink-0 text-gray-400" />
+                      <span className="flex-1 truncate font-medium">{allRoleFrames.find((rf) => String(rf.data?.rol?.id) === String(wizardData.rol_frame_id))?.name || `Rol ${wizardData.rol_frame_id}`}</span>
+                    </div>
+                  ) : rolesFrameOfrecidos.length === 0 ? (
                     <p className="ml-1 text-xs text-gray-400">La persona no tiene roles en su ficha: elegí uno con «Otro rol».</p>
                   ) : (
                     <div className="space-y-1.5">
@@ -5252,9 +5356,9 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                       })}
                     </div>
                   )}
-                  <button type="button" onClick={() => setRolFrameBuscadorOpen(true)} title="Buscar otro rol empresa" className="ml-1 inline-flex items-center gap-1.5 text-xs font-semibold text-blue-600 hover:underline dark:text-blue-400">
+                  {!bloqueadoArca('rol_frame_id') && <button type="button" onClick={() => setRolFrameBuscadorOpen(true)} title="Buscar otro rol empresa" className="ml-1 inline-flex items-center gap-1.5 text-xs font-semibold text-blue-600 hover:underline dark:text-blue-400">
                     <FontAwesomeIcon icon={faPlus} className="h-3 w-3" /> Otro rol
-                  </button>
+                  </button>}
                   {rolFrameAgregado && !userAssignedRoleFrames.some((rf) => rf._id === rolFrameAgregado._id) && <p className="ml-1 text-[11px] text-amber-600 dark:text-amber-400">«{rolFrameAgregado.name}» no estaba en su ficha: se le agrega al guardar.</p>}
                 </div>
 
@@ -5284,7 +5388,7 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                       <FontAwesomeIcon icon={faInfoCircle} className="h-3.5 w-3.5" />
                     </button>
                   </div>
-                  <select className="input-field w-full" value={wizardData.empresaContratoId} onChange={(e) => setWizardData((prev) => ({ ...prev, empresaContratoId: e.target.value }))}>
+                  <select className="input-field w-full disabled:cursor-not-allowed disabled:opacity-70" value={wizardData.empresaContratoId} onChange={(e) => setWizardData((prev) => ({ ...prev, empresaContratoId: e.target.value }))} disabled={bloqueadoArca('empresaContratoId')} title={bloqueadoArca('empresaContratoId') ? tituloBloqueoArca : undefined}>
                     {(contratoEmpresas.length !== 1 || !contratoEmpresas.some((e) => e.id === wizardData.empresaContratoId)) && <option value="">{contratoEmpresas.length ? 'Selecciona empresa...' : 'No hay empresas cargadas'}</option>}
                     {contratoEmpresas.map((emp) => (
                       <option key={emp.id} value={emp.id}>
@@ -5303,7 +5407,7 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                       <FontAwesomeIcon icon={faInfoCircle} className="h-3.5 w-3.5" />
                     </button>
                   </div>
-                  <select className="input-field w-full" value={wizardData.empresaReleaseId} onChange={(e) => setWizardData((prev) => ({ ...prev, empresaReleaseId: e.target.value }))}>
+                  <select className="input-field w-full disabled:cursor-not-allowed disabled:opacity-70" value={wizardData.empresaReleaseId} onChange={(e) => setWizardData((prev) => ({ ...prev, empresaReleaseId: e.target.value }))} disabled={bloqueadoArca('empresaReleaseId')} title={bloqueadoArca('empresaReleaseId') ? tituloBloqueoArca : undefined}>
                     {(releaseEmpresas.length !== 1 || !releaseEmpresas.some((e) => e.id === wizardData.empresaReleaseId)) && <option value="">{releaseEmpresas.length ? 'Selecciona empresa...' : 'No hay empresas cargadas'}</option>}
                     {releaseEmpresas.map((emp) => (
                       <option key={emp.id} value={emp.id}>
@@ -5352,7 +5456,7 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                 {/* La sede, debajo de la empresa: sale de las del proyecto donde trabaja esa empresa. */}
                 <div className="space-y-1.5">
                   <label className="block text-xs font-bold text-gray-400 uppercase tracking-widest ml-1">Sede</label>
-                  <select className="input-field w-full" value={wizardData.sede_id} onChange={(e) => setWizardData((prev) => ({ ...prev, sede_id: e.target.value }))} disabled={opcionesSedeWizard.length === 0 || !!sedeFijadaPorArea}>
+                  <select className="input-field w-full" value={wizardData.sede_id} onChange={(e) => cambiarSedeWizard(e.target.value)} disabled={opcionesSedeWizard.length === 0}>
                     {(opcionesSedeWizard.length === 0 || !wizardData.sede_id) && <option value="">{opcionesSedeWizard.length ? 'Elegí la sede...' : 'El proyecto no tiene sedes cargadas'}</option>}
                     {opcionesSedeWizard.map((s) => (
                       <option key={s.id} value={String(s.id)}>
@@ -5362,7 +5466,7 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                     ))}
                   </select>
                   <p className="text-[11px] text-gray-500 dark:text-gray-400 ml-1">
-                    {sedeFijadaPorArea ? `La fija el área elegida (${nombreDeSedeId(sedeFijadaPorArea)}). Para cambiarla, elegí el área en otra sede.` : 'Las sedes del proyecto. Viene elegida la principal.'}
+                    Las sedes del proyecto. Abajo se ofrecen las áreas de esta sede y las que no tienen sede asignada; si cambiás la sede y el área elegida es de otra, hay que elegirla de nuevo.
                   </p>
                 </div>
 
@@ -5423,18 +5527,30 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                       */
                       const rolElegido = allRoleFrames.find((rf) => String(rf.data?.rol?.id) === String(wizardData.rol_frame_id) || String(rf._id) === String(wizardData.rol_frame_id));
                       const elegidas = new Set(wizardData.areaShiftAssignments.map((a) => String(a.areaId)));
-                      const todasLasFilas = (project?.areasConfig || []) as any[];
-                      const delRol = (ac: any) => {
-                        const id = String(typeof ac.areaId === 'object' ? ac.areaId?._id : ac.areaId);
-                        const area = allAreas.find((a) => a._id === id);
-                        return !!area?.isSystem || elegidas.has(id) || (!!rolElegido && (area?.rolesFrame || []).map(String).includes(String(rolElegido._id)));
-                      };
+                      // Sólo las filas de la sede elegida y las que no tienen sede (ver `filaEnLaSede`).
+                      const sedeElegida = Number(wizardData.sede_id) || null;
+                      const filasDelProyecto = (project?.areasConfig || []) as any[];
+                      const todasLasFilas = filasDelProyecto.filter((ac) => filaEnLaSede(ac, sedeElegida));
+                      if (filasDelProyecto.length > 0 && todasLasFilas.length === 0) {
+                        return [
+                          <p key="sin-areas-sede" className="ml-1 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-800 dark:bg-amber-900/20 dark:text-amber-300">
+                            Ninguna área del proyecto está en la sede «{nombreDeSedeId(sedeElegida!)}»: todas tienen otra sede asignada. Elegí otra sede, o agregá el área en esta sede desde Editar proyecto (Configuración por Área).
+                          </p>,
+                        ];
+                      }
+                      const areaDeFila = (ac: any) => allAreas.find((a) => a._id === String(typeof ac.areaId === 'object' ? ac.areaId?._id : ac.areaId));
+                      const trabajaElRol = (ac: any) => !!rolElegido && (areaDeFila(ac)?.rolesFrame || []).map(String).includes(String(rolElegido._id));
+                      const delRol = (ac: any) => !!areaDeFila(ac)?.isSystem || elegidas.has(String(typeof ac.areaId === 'object' ? ac.areaId?._id : ac.areaId)) || trabajaElRol(ac);
                       const filtradas = rolElegido ? todasLasFilas.filter(delRol) : todasLasFilas;
-                      const sinCoincidencias = !!rolElegido && !filtradas.some((ac) => !allAreas.find((a) => a._id === String(typeof ac.areaId === 'object' ? ac.areaId?._id : ac.areaId))?.isSystem && !elegidas.has(String(typeof ac.areaId === 'object' ? ac.areaId?._id : ac.areaId)));
+                      /*
+                        «Ninguna área» es que el rol no está en NINGUNA (03/12/2026). Antes la elegida no contaba aunque el rol
+                        estuviera en ella: el Iluminador ya en Técnica veía «no figura en ninguna área… se muestran todas».
+                      */
+                      const sinCoincidencias = !!rolElegido && !todasLasFilas.some((ac) => !areaDeFila(ac)?.isSystem && trabajaElRol(ac));
                       const filasVisibles = sinCoincidencias ? todasLasFilas : filtradas;
                       const avisoRol = rolElegido && todasLasFilas.length > 0 ? (
                         <p key="aviso-rol" className={`text-[11px] ml-1 ${sinCoincidencias ? 'text-amber-600 dark:text-amber-400' : 'text-gray-500 dark:text-gray-400'}`}>
-                          {sinCoincidencias ? `«${rolElegido.name}» no figura en ninguna área de este proyecto (Áreas → Roles empresa): se muestran todas.` : `Sólo las áreas donde trabaja «${rolElegido.name}»: ${filasVisibles.length} de ${todasLasFilas.length}.`}
+                          {sinCoincidencias ? `«${rolElegido.name}» no figura en ninguna área ${sedeElegida && filasDelProyecto.length !== todasLasFilas.length ? `de esta sede (${nombreDeSedeId(sedeElegida)})` : "de este proyecto"} (Áreas → Roles empresa): se muestran todas.` : `Sólo las áreas donde trabaja «${rolElegido.name}»: ${filasVisibles.length} de ${todasLasFilas.length}.`}
                         </p>
                       ) : null;
 
@@ -5454,12 +5570,18 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                         const isCoordinadorArea = areaObj?.isSystem;
                         const isAreaRestricted = isCoordinadorArea && !isCoordinadorRole;
 
-                        const shiftIdsForArea = (ac.shiftIds || []).map((s: any) => String(typeof s === 'object' ? s._id : s));
-                        const shiftsForArea = allShifts.filter((s) => shiftIdsForArea.includes(String(s._id))).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
-
                         // Current assignment for this area
                         const currentAssignment = wizardData.areaShiftAssignments.find((a) => !a.pendienteSede && a.areaId === aId && sedeDe(a.sedeId) === sedeFila);
                         const selectedShiftIds = currentAssignment?.shiftIds || [];
+
+                        /*
+                          TURNOS POR SEDE (03/12/2026): de los turnos de la fila, sólo los que valen en su sede (la de la
+                          fila, o la principal si es la fila sin sede; sin sedes en el proyecto no se filtra). Uno ya
+                          elegido que dejó de valer se sigue mostrando, marcado, para poder sacarlo: no se pierde en silencio.
+                        */
+                        const sedeDeTurnos = sedeDeLaFila(ac, sedePrincipalProyecto);
+                        const shiftIdsForArea = (ac.shiftIds || []).map((s: any) => String(typeof s === 'object' ? s._id : s));
+                        const shiftsForArea = allShifts.filter((s) => shiftIdsForArea.includes(String(s._id)) && (turnoValeEnSede(s, sedeDeTurnos) || selectedShiftIds.includes(String(s._id)))).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
                         const isAreaActive = selectedShiftIds.length > 0;
                         const estaAbierta = areaAbierta === filaKey;
                         // Qué turno quedó elegido, para leerlo con el área cerrada.
@@ -5504,7 +5626,10 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                                 <div className={`grid grid-cols-1 gap-2 px-4 pb-3 sm:grid-cols-2 lg:grid-cols-3 ${isAreaRestricted ? 'pointer-events-none grayscale-[0.5]' : ''}`}>
                                   {shiftsForArea.map((shift) => {
                                     const isSelected = selectedShiftIds.includes(String(shift._id));
-                                    const horario = shift.startTime && shift.endTime ? `${shift.startTime} a ${shift.endTime}` : '';
+                                    const yaNoVale = !turnoValeEnSede(shift, sedeDeTurnos);
+                                    // El horario de este turno en este proyecto y sede (04/12/2026): el que se muestra y el que completa el contrato.
+                                    const shiftEnSede = conHorarioDelProyecto(shift, project as any, sedeDeTurnos);
+                                    const horario = textoHorarioTurno(shiftEnSede, ' a ');
                                     const dias = textoDeDias(shift.days);
 
                                     return (
@@ -5536,17 +5661,21 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                                               : horarioAlElegirTurno({
                                                   horaInicio: prev.hora_inicio,
                                                   horaFin: prev.hora_fin,
-                                                  turnoAnterior: allShifts.find((sh) => String(sh._id) === String(prev.areaShiftAssignments[0]?.shiftIds?.[0])) || null,
-                                                  turnoNuevo: shift,
+                                                  turnoAnterior: (() => {
+                                                    const anterior = allShifts.find((sh) => String(sh._id) === String(prev.areaShiftAssignments[0]?.shiftIds?.[0]));
+                                                    return anterior ? conHorarioDelProyecto(anterior, project as any, sedeDe((prev.areaShiftAssignments[0] as any)?.sedeId) ?? sedePrincipalProyecto ?? null) : null;
+                                                  })(),
+                                                  turnoNuevo: shiftEnSede,
                                                 }) || {}),
                                           }));
                                         }}
-                                        className={`flex items-center gap-2 rounded-lg border px-2.5 py-2 text-left transition-all ${isSelected ? 'border-blue-500 bg-blue-50 text-blue-700 dark:border-blue-600 dark:bg-blue-900/20 dark:text-blue-300' : 'border-gray-200 bg-white text-gray-600 hover:border-blue-300 dark:border-gray-700 dark:bg-gray-800/50 dark:text-gray-300 dark:hover:border-blue-600'}`}
-                                        title={isSelected ? `${shift.name} (tocá para quitarlo)` : shift.name}
+                                        className={`flex items-center gap-2 rounded-lg border px-2.5 py-2 text-left transition-all ${yaNoVale ? 'border-red-400 bg-red-50 text-red-700 dark:border-red-700 dark:bg-red-900/20 dark:text-red-300' : isSelected ? 'border-blue-500 bg-blue-50 text-blue-700 dark:border-blue-600 dark:bg-blue-900/20 dark:text-blue-300' : 'border-gray-200 bg-white text-gray-600 hover:border-blue-300 dark:border-gray-700 dark:bg-gray-800/50 dark:text-gray-300 dark:hover:border-blue-600'}`}
+                                        title={yaNoVale ? `${shift.name}: ya no vale en esta sede (se cambió en Turnos). Tocá para quitarlo.` : isSelected ? `${shift.name} (tocá para quitarlo)` : shift.name}
                                       >
                                         <span className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${isSelected ? 'border-blue-600' : 'border-gray-300 dark:border-gray-600'}`}>{isSelected && <span className="h-2 w-2 rounded-full bg-blue-600" />}</span>
                                         <span className="min-w-0">
                                           <span className="block truncate text-sm font-medium">{shift.name}</span>
+                                          {yaNoVale && <span className="block text-[10px] font-bold text-red-600 dark:text-red-400">Ya no vale en esta sede</span>}
                                           {/* Horario y días en que corre: con eso se elige el turno, no sólo con el nombre. */}
                                           {(horario || dias) && <span className="block text-[10px] text-gray-400">{[horario, dias].filter(Boolean).join(' · ')}</span>}
                                         </span>
@@ -6125,6 +6254,10 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
           handleRemoveUser(id);
         }}
         onUploadAltaDocumento={handleUploadAltaDocumento}
+        onIrAlProyectoDelContrato={(otroProyectoId, u) => {
+          setSelectedMemberForDetail(null);
+          navigate(`/projects/${otroProyectoId}/team`, { state: { abrirContratosDe: u._id } });
+        }}
       />
 
       {/* Info: por qué no se puede guardar el miembro si el proyecto no tiene áreas */}

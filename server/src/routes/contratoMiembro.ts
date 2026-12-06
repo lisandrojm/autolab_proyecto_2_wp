@@ -17,7 +17,7 @@ import { Info } from "../models/Info.js";
 import { alcanceDeResponsable } from "../utils/visibilidadResponsable.js";
 import { esContratoVigente, fechaISO, getContratoActivo, hoyArgentina } from "../utils/contratoVigencia.js";
 import { z } from "zod";
-import { cambiarTurnoEnFila, idDe, sedeDe, sedePrincipalDe, type CambioDeTurno } from "../compartido/areaTurno.js";
+import { cambiarTurnoEnFila, idDe, sedeDe, sedeDeLaFila, sedePrincipalDe, turnoValeEnSede, type CambioDeTurno } from "../compartido/areaTurno.js";
 import { contratosQueRigenDelProyecto } from "../utils/contratosQueRigen.js";
 import { superponerContratos } from "../services/equipoSegunContratos.js";
 import { asignarAreasDeMiembro } from "../services/areasDeMiembro.js";
@@ -219,6 +219,12 @@ router.patch("/projects/:projectId/miembros/:userId/turno", requireTenant, authe
     const fila = (ctx.areasConfig || []).find((f: any) => idDe(f.areaId) === cambio.areaId && sedeDe(f.sedeId) === cambio.sedeId);
     if (!fila || !(fila.shiftIds || []).some((s: unknown) => idDe(s) === cambio.aShiftId)) {
       res.status(400).json({ error: "Ese turno no está en el área del proyecto." });
+      return;
+    }
+    // Y tiene que valer en la sede de esa fila (turnos por sede, 03/12/2026): uno que perdió la sede queda en la fila, marcado, pero no recibe gente.
+    const turnoDestino: any = await Shift.findOne({ _id: cambio.aShiftId, tenantId }).select("sedeIds").lean();
+    if (turnoDestino && !turnoValeEnSede(turnoDestino, sedeDeLaFila(fila, ctx.sedePrincipal))) {
+      res.status(400).json({ error: "Ese turno ya no se usa en esa sede." });
       return;
     }
 

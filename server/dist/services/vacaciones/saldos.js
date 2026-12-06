@@ -12,61 +12,27 @@ import { contratosQueRigenDeLasPersonas } from "../../utils/contratosQueRigen.js
 import { contratoVigenteDeComputo } from "../../utils/contratoDeComputo.js";
 import { lectorDeTiposDeContrato } from "./tiposDeContrato.js";
 import { baseDeAntiguedad, empresaDeComputo, isoDia } from "../../utils/antiguedadArca.js";
-export async function saldosDeVacaciones(tenantId, tenantObjectId, selectedYear, opciones = {}) {
-    /*
-      LOS USUARIOS, SIN SUS VÍNCULOS POBLADOS.
-  
-      Acá se traían los 1576 usuarios del tenant con `metadata.projects` POBLADO ENTERO —o sea con
-      los 7462 contratos— y el `metadata` completo de cada uno: 10,8 MB. La consulta no terminaba
-      dentro del request, así que la pantalla se quedaba con una lista vacía y decía «no se
-      encontraron usuarios».
-  
-      De todo eso se usan tres cosas —cuántos días trabajó, con qué rol empresa y qué contrato rige—
-      que se calculan más abajo con una sola consulta liviana, y `metadata.activo`, que es el único
-      campo del `metadata` que la pantalla mira.
-    */
-    // Con `userIds` se calcula sólo para esas personas (el plan de vacaciones por proyecto pide su equipo).
-    const filtroUsuarios = { tenantId, isSystem: { $ne: true } };
-    if (opciones.userIds)
-        filtroUsuarios._id = { $in: opciones.userIds.map((id) => new Types.ObjectId(String(id))) };
-    const users = await User.find(filtroUsuarios)
-        .select("firstName lastName email hireDate extraVacationDays carryOverVacationDays metadata.activo metadata.cuit metadata.roles_frame projectIds")
-        .lean();
-    /*
-      LOS ROLES EMPRESA PROPIOS DE LA FICHA (`metadata.roles_frame`), POR NOMBRE.
-  
-      Son los que la tarjeta de Usuarios muestra como «Rol/es Empresa» y los que `externalInfo.rolFrames`
-      suma en `routes/users.ts`. Quien no tiene proyecto ni contrato (un fotógrafo cargado sólo en la
-      ficha) no tiene otro rol que éste, y la grilla decía «Sin rol empresa» aunque su tarjeta dijera
-      FOTOGRAFO. Una sola consulta por los ids de todos, sólo el nombre.
-    */
-    const idsRolesPropios = new Set();
-    for (const u of users)
-        for (const id of u.metadata?.roles_frame || [])
-            if (id)
-                idsRolesPropios.add(String(id));
-    const nombreDeRolPropio = new Map();
-    if (idsRolesPropios.size) {
-        const { RoleFrame } = await import("../../models/RoleFrame.js");
-        const filas = await RoleFrame.find({ _id: { $in: Array.from(idsRolesPropios) } }).select("name").lean();
-        for (const rf of filas)
-            if (rf.name)
-                nombreDeRolPropio.set(String(rf._id), rf.name);
-    }
-    const rolesPropiosDe = (u) => (u.metadata?.roles_frame || [])
-        .map((id) => ({ id: String(id), nombre: nombreDeRolPropio.get(String(id)) || "" }))
-        .filter((r) => r.nombre);
-    /*
-      LOS CONTRATOS, EN CUATRO CAMPOS POR CONTRATO.
-  
-      Las cuentas se siguen haciendo en JavaScript y con las mismas funciones que antes —la
-      antigüedad decide días de licencia por ley, y eso no se reescribe en una agregación—. Lo que
-      cambia es que en vez del contrato entero viajan las dos fechas que miden el período, la de
-      carga (que desempata cuál rige) y los tres nombres que la pantalla muestra.
-    */
-    const idsUsuarios = users.map((u) => u._id);
-    const vinculos = await UserProject.aggregate([
-        { $match: { userId: { $in: idsUsuarios } } },
+/*
+  LOS CONTRATOS DE LAS PERSONAS, EN CUATRO CAMPOS POR CONTRATO.
+
+  Las cuentas se siguen haciendo en JavaScript y con las mismas funciones que antes —la antigüedad
+  decide días de licencia por ley, y eso no se reescribe en una agregación—. En vez del contrato entero
+  viajan las dos fechas que miden el período, la de carga (que desempata cuál rige) y los nombres que
+  la pantalla muestra.
+
+  En TANDAS PARALELAS (02/12/2026): son casi 3 MB y contra Atlas una sola consulta va a ~100 KB/s por
+  conexión; partida en varias, cada una usa su conexión (medido: 7 s contra 1,3 s en otra consulta).
+*/
+const TANDAS_DE_VINCULOS = 8;
+async function vinculosDeLasPersonas(idsUsuarios) {
+    if (idsUsuarios.length === 0)
+        return [];
+    const porTanda = Math.ceil(idsUsuarios.length / TANDAS_DE_VINCULOS);
+    const tandas = [];
+    for (let i = 0; i < idsUsuarios.length; i += porTanda)
+        tandas.push(idsUsuarios.slice(i, i + porTanda));
+    const partes = await Promise.all(tandas.map((ids) => UserProject.aggregate([
+        { $match: { userId: { $in: ids } } },
         {
             $project: {
                 _id: 0,
@@ -96,9 +62,96 @@ export async function saldosDeVacaciones(tenantId, tenantObjectId, selectedYear,
                 },
             },
         },
-    ]);
+    ])));
+    return partes.flat();
+}
+export async function saldosDeVacaciones(tenantId, tenantObjectId, selectedYear, opciones = {}) {
+    /*
+      LOS USUARIOS, SIN SUS VÍNCULOS POBLADOS.
+  
+      Acá se traían los 1576 usuarios del tenant con `metadata.projects` POBLADO ENTERO —o sea con
+      los 7462 contratos— y el `metadata` completo de cada uno: 10,8 MB. La consulta no terminaba
+      dentro del request, así que la pantalla se quedaba con una lista vacía y decía «no se
+      encontraron usuarios».
+  
+      De todo eso se usan tres cosas —cuántos días trabajó, con qué rol empresa y qué contrato rige—
+      que se calculan más abajo con una sola consulta liviana, y `metadata.activo`, que es el único
+      campo del `metadata` que la pantalla mira.
+    */
+    // Con `userIds` se calcula sólo para esas personas (el plan de vacaciones por proyecto pide su equipo).
+    const filtroUsuarios = { tenantId, isSystem: { $ne: true } };
+    if (opciones.userIds)
+        filtroUsuarios._id = { $in: opciones.userIds.map((id) => new Types.ObjectId(String(id))) };
+    const users = await User.find(filtroUsuarios)
+        .select("firstName lastName email hireDate extraVacationDays carryOverVacationDays metadata.activo metadata.cuit metadata.roles_frame projectIds")
+        .lean();
+    /*
+      LOS ROLES EMPRESA PROPIOS DE LA FICHA (`metadata.roles_frame`), POR NOMBRE.
+  
+      Son los que la tarjeta de Usuarios muestra como «Rol/es Empresa» y los que `externalInfo.rolFrames`
+      suma en `routes/users.ts`. Quien no tiene proyecto ni contrato (un fotógrafo cargado sólo en la
+      ficha) no tiene otro rol que éste, y la grilla decía «Sin rol empresa» aunque su tarjeta dijera
+      FOTOGRAFO. Una sola consulta por los ids de todos, sólo el nombre.
+    */
+    /*
+      TODO LO QUE SIGUE DEPENDE SÓLO DE `users`, Y SE PIDE JUNTO (02/12/2026).
+  
+      Eran once consultas en serie: con la base en Atlas cada una espera la anterior, y la pantalla
+      tardaba más que el corte de 60 s del front («No se pudieron cargar los balances de vacaciones»).
+      Se lanzan todas acá y cada bloque de abajo espera la suya donde la usa; las cuentas no cambian.
+    */
+    const idsUsuarios = users.map((u) => u._id);
+    const cuilsDeUsuarios = users.map((u) => String(u.metadata?.cuit || "").replace(/\D/g, "")).filter((c) => c.length === 11);
+    const filtroDePersonasPedido = opciones.userIds ? { userId: { $in: idsUsuarios } } : {};
+    const vinculosPedido = vinculosDeLasPersonas(idsUsuarios);
+    const contratoQueRigePedido = contratosQueRigenDeLasPersonas(idsUsuarios, hoyArgentina(), ["nombre_contrato", "tipo_contrato"]);
+    const overridesPedido = import("../../models/UserVacationBalance.js").then(({ UserVacationBalance }) => UserVacationBalance.find({ tenantId, year: selectedYear, ...filtroDePersonasPedido }).lean().exec());
+    const vacacionesPedido = Vacation.find({
+        tenantId,
+        ...filtroDePersonasPedido,
+        status: { $nin: ["rejected", "cancelled"] },
+        $or: [{ periodoSaldo: selectedYear }, { periodoSaldo: null, startDate: { $gte: new Date(selectedYear, 0, 1), $lte: new Date(selectedYear, 11, 31, 23, 59, 59, 999) } }],
+    }).lean().exec();
+    const configPedido = VacationConfig.findOne({ tenantId }).exec();
+    const arcaGlobalPedido = cuilsDeUsuarios.length
+        ? AntiguedadArca.find({ tenantId: tenantObjectId || tenantId, empleadoraCuit: null, cuil: { $in: cuilsDeUsuarios } })
+            .select("cuil primeraAlta ultimaFecha diasTrabajados antiguedadDesdePrimeraAlta cantidadContratos empresas tieneRelacionAbierta calculadoEl")
+            .lean()
+            .exec()
+        : Promise.resolve([]);
+    const arcaPorEmpresaPedido = cuilsDeUsuarios.length
+        ? AntiguedadArca.find({ tenantId: tenantObjectId || tenantId, empleadoraCuit: { $ne: null }, cuil: { $in: cuilsDeUsuarios } })
+            .select("cuil empleadoraCuit diasTrabajados primeraAlta ultimaFecha tieneRelacionAbierta cantidadContratos")
+            .lean()
+            .exec()
+        : Promise.resolve([]);
+    const empresasPedido = Company.find({}).select("cuit razonSocial").lean().exec();
+    const tiposPedido = lectorDeTiposDeContrato();
+    // Con `.exec()` cada consulta es una promesa que corre UNA vez (una Query de Mongoose se ejecuta de
+    // nuevo en cada `.then`). Si una falla, las otras ya no tienen quién las espere: se marcan atendidas
+    // para no dejar un rechazo suelto; el error sigue saliendo por el `await` de la que falló.
+    for (const pedido of [vinculosPedido, contratoQueRigePedido, overridesPedido, vacacionesPedido, configPedido, arcaGlobalPedido, arcaPorEmpresaPedido, empresasPedido, tiposPedido])
+        pedido.catch(() => { });
+    const idsRolesPropios = new Set();
+    for (const u of users)
+        for (const id of u.metadata?.roles_frame || [])
+            if (id)
+                idsRolesPropios.add(String(id));
+    const nombreDeRolPropio = new Map();
+    if (idsRolesPropios.size) {
+        const { RoleFrame } = await import("../../models/RoleFrame.js");
+        const filas = await RoleFrame.find({ _id: { $in: Array.from(idsRolesPropios) } }).select("name").lean();
+        for (const rf of filas)
+            if (rf.name)
+                nombreDeRolPropio.set(String(rf._id), rf.name);
+    }
+    const rolesPropiosDe = (u) => (u.metadata?.roles_frame || [])
+        .map((id) => ({ id: String(id), nombre: nombreDeRolPropio.get(String(id)) || "" }))
+        .filter((r) => r.nombre);
+    // Los contratos en cuatro campos por contrato (ver `vinculosDeLasPersonas`).
+    const vinculos = await vinculosPedido;
     // El contrato que rige de cada persona, elegido adentro de Mongo: una fila chica por usuario.
-    const contratoQueRigeDe = await contratosQueRigenDeLasPersonas(idsUsuarios, hoyArgentina(), ["nombre_contrato", "tipo_contrato"]);
+    const contratoQueRigeDe = await contratoQueRigePedido;
     const vinculosPorUsuario = new Map();
     for (const v of vinculos) {
         const clave = String(v.userId);
@@ -130,24 +183,15 @@ export async function saldosDeVacaciones(tenantId, tenantObjectId, selectedYear,
     };
     const rolEmpresaDe = (misVinculos, rolesPropios) => rolesEmpresaDe(misVinculos, rolesPropios).join(", ") || "Sin rol empresa";
     // 2. Fetch all overrides for the selected year
-    const { UserVacationBalance } = await import("../../models/UserVacationBalance.js");
     // Con `userIds` (el perfil de la app, una solicitud, el plan) sólo los de esas personas, no los de todo el tenant.
-    const filtroDePersonas = opciones.userIds ? { userId: { $in: idsUsuarios } } : {};
-    const overrides = await UserVacationBalance.find({ tenantId, year: selectedYear, ...filtroDePersonas }).lean();
+    const overrides = await overridesPedido;
     const overridesMap = new Map(overrides.map((o) => [o.userId.toString(), o]));
     /*
       LAS VACACIONES QUE DESCUENTAN DE ESTE PERÍODO. Una vacación cuenta en el año de su `periodoSaldo`
       si lo tiene (las del plan de vacaciones por proyecto lo fijan: la temporada 2026/27 descuenta de
       2026 aunque el bloque caiga en enero) y, si no lo tiene, en el año en que empieza, como siempre.
     */
-    const startOfYear = new Date(selectedYear, 0, 1);
-    const endOfYear = new Date(selectedYear, 11, 31, 23, 59, 59, 999);
-    const allVacations = await Vacation.find({
-        tenantId,
-        ...filtroDePersonas,
-        status: { $nin: ["rejected", "cancelled"] },
-        $or: [{ periodoSaldo: selectedYear }, { periodoSaldo: null, startDate: { $gte: startOfYear, $lte: endOfYear } }],
-    }).lean();
+    const allVacations = await vacacionesPedido;
     // Map vacations by user
     const userVacationsMap = new Map();
     for (const v of allVacations) {
@@ -158,7 +202,7 @@ export async function saldosDeVacaciones(tenantId, tenantObjectId, selectedYear,
         userVacationsMap.get(uIdStr).push(v);
     }
     // Get global vacation config for benefit days & carry over settings
-    const globalConfig = await VacationConfig.findOne({ tenantId });
+    const globalConfig = await configPedido;
     const globalBenefitDays = globalConfig?.diasBeneficio || 0;
     const isArrastreEnabled = globalConfig?.permiteArrastre || false;
     /*
@@ -176,14 +220,8 @@ export async function saldosDeVacaciones(tenantId, tenantObjectId, selectedYear,
     const isoDe = (d) => (d ? new Date(d).toISOString().slice(0, 10) : null);
     const arcaPorCuil = new Map();
     {
-        const cuils = users.map(cuilDe).filter((c) => c.length === 11);
-        if (cuils.length) {
-            const filas = await AntiguedadArca.find({ tenantId: tenantObjectId || tenantId, empleadoraCuit: null, cuil: { $in: cuils } })
-                .select("cuil primeraAlta ultimaFecha diasTrabajados antiguedadDesdePrimeraAlta cantidadContratos empresas tieneRelacionAbierta calculadoEl")
-                .lean();
-            for (const f of filas)
-                arcaPorCuil.set(f.cuil, f);
-        }
+        for (const f of await arcaGlobalPedido)
+            arcaPorCuil.set(f.cuil, f);
     }
     /*
       POR EMPRESA (pedido del 17/10/2026). Cada persona puede haber trabajado para varias empleadoras,
@@ -196,10 +234,10 @@ export async function saldosDeVacaciones(tenantId, tenantObjectId, selectedYear,
        - Los días extra, el beneficio y el arrastre son de la PERSONA, no de una empresa: van en la fila
          acumulada y no se reparten.
     */
-    const empresasDoc = await Company.find({}).select("cuit razonSocial").lean();
+    const empresasDoc = await empresasPedido;
     const soloDigitos = (v) => String(v ?? "").replace(/\D/g, "");
     const empresaPorCuit = new Map();
-    const tipoDelContrato = await lectorDeTiposDeContrato();
+    const tipoDelContrato = await tiposPedido;
     const empresaPorId = new Map();
     for (const e of empresasDoc) {
         const item = { id: String(e._id), cuit: soloDigitos(e.cuit), nombre: String(e.razonSocial || "") };
@@ -209,16 +247,10 @@ export async function saldosDeVacaciones(tenantId, tenantObjectId, selectedYear,
     }
     const arcaPorEmpresa = new Map();
     {
-        const cuils = users.map(cuilDe).filter((c) => c.length === 11);
-        if (cuils.length) {
-            const filas = await AntiguedadArca.find({ tenantId: tenantObjectId || tenantId, empleadoraCuit: { $ne: null }, cuil: { $in: cuils } })
-                .select("cuil empleadoraCuit diasTrabajados primeraAlta ultimaFecha tieneRelacionAbierta cantidadContratos")
-                .lean();
-            for (const f of filas) {
-                if (!arcaPorEmpresa.has(f.cuil))
-                    arcaPorEmpresa.set(f.cuil, []);
-                arcaPorEmpresa.get(f.cuil).push(f);
-            }
+        for (const f of await arcaPorEmpresaPedido) {
+            if (!arcaPorEmpresa.has(f.cuil))
+                arcaPorEmpresa.set(f.cuil, []);
+            arcaPorEmpresa.get(f.cuil).push(f);
         }
     }
     /*

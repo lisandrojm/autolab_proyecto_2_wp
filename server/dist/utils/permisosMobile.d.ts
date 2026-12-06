@@ -30,6 +30,8 @@ export declare const MOBILE_HIRING_TEMPLATES = "mobile_hiring_templates:view";
 export declare const MOBILE_REGISTRO = "mobile_registro:view";
 /** Aprobaciones (15/11/2026): aprobar las vacaciones de su gente (supervisor → coordinador → admin); después, los pedidos. */
 export declare const MOBILE_APPROVALS = "mobile_approvals:view";
+/** Vencimientos (03/12/2026): los contratos de su gente que vencen o vencieron, para renovarlos o dejarlos vencer. Antes iba con Contratación. */
+export declare const MOBILE_VENCIMIENTOS = "mobile_vencimientos:view";
 export declare const ALL_MOBILE_PERMISSIONS: string[];
 /** Lo que veía un Colaborador: sus pedidos y sus vacaciones. Es el piso de cualquier alta. */
 export declare const MOBILE_BASE_PERMISSIONS: string[];

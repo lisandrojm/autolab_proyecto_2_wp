@@ -129,6 +129,11 @@ export interface PedidoDeSugerencia {
   projectId?: string | null;
   /** El contrato que se renueva (Por vencer): su duración es el último plazo, y se mira si se cumplió. */
   anterior?: { alta: string; baja: string; estadoContrato?: string | null } | null;
+  /**
+   * Un alta que todavía no tiene tipo (03/12/2026): se calcula con el último tipo de la escalera que la persona tuvo
+   * con esa empleadora, o con el primero de la escalera. La respuesta dice qué tipo poner (`tipoId`).
+   */
+  tipoPorDefecto?: boolean;
 }
 
 export interface SugerenciaConContexto extends SugerenciaEscalera {
@@ -142,7 +147,30 @@ export interface SugerenciaConContexto extends SugerenciaEscalera {
 }
 
 const dig = (v: unknown) => String(v ?? "").replace(/\D/g, "");
+/** Una relación de ARCA excluida a mano (mal cargada, 03/12/2026) no suma antigüedad; para todo lo demás sigue siendo de ARCA. */
+const cuentaParaAntiguedad = (r: RelacionArcaResumida) => !r.excluidaDeAntiguedad;
 const coma = (n: number) => String(Math.round(n * 10) / 10).replace(".", ",");
+/**
+ * Los días de antigüedad como «3 años, 6 meses y 21 días» (03/12/2026, pedido del usuario: los meses solos no se
+ * reconocían contra la antigüedad de Vacaciones). Se cuenta en calendario hacia atrás desde hoy.
+ */
+const enAniosMesesDias = (dias: number): string => {
+  const fin = new Date(`${hoyArgentina()}T12:00:00Z`);
+  const ini = new Date(fin.getTime() - Math.round(dias) * 86_400_000);
+  let a = fin.getUTCFullYear() - ini.getUTCFullYear();
+  let m = fin.getUTCMonth() - ini.getUTCMonth();
+  let d = fin.getUTCDate() - ini.getUTCDate();
+  if (d < 0) {
+    m -= 1;
+    d += new Date(Date.UTC(fin.getUTCFullYear(), fin.getUTCMonth(), 0)).getUTCDate();
+  }
+  if (m < 0) {
+    a -= 1;
+    m += 12;
+  }
+  const partes = [a ? `${a} ${a === 1 ? "año" : "años"}` : "", m ? `${m} ${m === 1 ? "mes" : "meses"}` : "", d || (!a && !m) ? `${d} ${d === 1 ? "día" : "días"}` : ""].filter(Boolean);
+  return partes.length > 1 ? `${partes.slice(0, -1).join(", ")} y ${partes[partes.length - 1]}` : partes[0];
+};
 const valido = (ids: (string | null | undefined)[]) => [...new Set(ids.filter((x): x is string => !!x && Types.ObjectId.isValid(x)))].map((x) => new Types.ObjectId(x));
 
 /** Lo que se lee de cada contrato de las personas: sólo fechas, empresa, estado y tipo. Pesa poco. */
@@ -192,6 +220,22 @@ export async function sugerenciasEscalera(tenantId: Types.ObjectId | string, ped
   // Entra sólo lo tildado (y que siga siendo elegible). Vale para el contrato nuevo y para buscar el anterior.
   const entra = (tipoId: string | null | undefined) => tipoEnLaEscalera(config, tipoId, !!tipoId && entraEnLaEscalera(tipoPorId.get(tipoId)?.data, tramiteDe({ contrato_id: tipoId } as any)));
   for (const p of pedidos) if (!p.tipoId && p.contrato) p.tipoId = tipoDelCatalogo(p.contrato, catalogoPlano, plantillas);
+  // Altas sin tipo todavía (ver `tipoPorDefecto`): el último de la escalera con esa empleadora, o el primero tildado.
+  const sinTipo = pedidos.filter((p) => !p.tipoId && !p.contrato && p.tipoPorDefecto);
+  if (sinTipo.length) {
+    const deLasPersonas: any[] = await contratosDeLasPersonas(valido(sinTipo.map((p) => p.userId)));
+    const primero = config.tiposIncluidosIds.find((id) => entra(id)) || null;
+    for (const p of sinTipo) {
+      const ultimo = deLasPersonas
+        .filter((v) => String(v.userId) === String(p.userId))
+        .flatMap((v) => v.contratos || [])
+        .filter((c: any) => c.alta && c.estadoContrato !== "ANULADO" && String(c.empresa || "") === String(p.empresaId || ""))
+        .sort((a: any, b: any) => (a.alta < b.alta ? 1 : -1))
+        .map((c: any) => tipoDelCatalogo(c, catalogoPlano, plantillas))
+        .find((id: string | null) => entra(id));
+      p.tipoId = ultimo || primero;
+    }
+  }
   const enAlcance = pedidos.filter((p) => entra(p.tipoId) && /^\d{4}-\d{2}-\d{2}$/.test(p.inicio));
   if (enAlcance.length === 0) return out;
 
@@ -240,7 +284,7 @@ export async function sugerenciasEscalera(tenantId: Types.ObjectId | string, ped
     const suyos = (contratosDe.get(String(p.userId)) || []).filter((c) => String(c.empresa || "") === p.empresaId && c.estadoContrato !== "ANULADO" && c.alta && tramiteDe(c) !== "constancia_cuit");
     const rels = empresa.cuit.length === 11 ? relaciones.filter((r) => r.cuil === cuil && r.empleadoraCuit === empresa.cuit) : [];
     const antiguedad = antiguedadAlInicio({
-      relacionesArca: rels.map((r) => ({ empleadoraCuit: r.empleadoraCuit, fechaInicio: r.inicio, fechaFin: r.fin || null })),
+      relacionesArca: rels.filter(cuentaParaAntiguedad).map((r) => ({ empleadoraCuit: r.empleadoraCuit, fechaInicio: r.inicio, fechaFin: r.fin || null })),
       contratos: suyos.map((c) => ({ alta: c.alta, baja: c.baja || null })),
       inicio: p.inicio,
       medida: config.medida,
@@ -269,7 +313,7 @@ export async function sugerenciasEscalera(tenantId: Types.ObjectId | string, ped
     const otra = antiguedad.fuente === "arca" ? antiguedad.weprodu : antiguedad.arca;
     const nombreFuente = (f: "arca" | "weprodu") => (f === "arca" ? "ARCA" : "contratos de WeProdu");
     const textoAntiguedad = antiguedad.fuente
-      ? `Antigüedad con ${empresa.nombre}: ${coma(meses)} meses según ${nombreFuente(antiguedad.fuente)}${otra !== null ? ` (${antiguedad.fuente === "arca" ? "WeProdu" : "ARCA"}: ${coma(otra / DIAS_POR_MES)})` : ""}.`
+      ? `Antigüedad con ${empresa.nombre} (la empresa que contrata): ${enAniosMesesDias(antiguedad.dias)} (${coma(meses)} meses) según ${nombreFuente(antiguedad.fuente)}${otra !== null ? `; según ${antiguedad.fuente === "arca" ? "WeProdu" : "ARCA"}: ${enAniosMesesDias(otra)}` : ""}.`
       : `Sin antigüedad con ${empresa.nombre} (ni en ARCA ni en WeProdu).`;
     if (antiguedad.difieren) s.alertas.push({ codigo: "fuentes_difieren", texto: `ARCA y WeProdu difieren en más de 30 días (ARCA ${antiguedad.arca} días, WeProdu ${antiguedad.weprodu}): se usó la mayor.` });
     const nombre = (id: string | null | undefined) => (id ? String(tipoPorId.get(id)?.name || "") : "");
@@ -333,7 +377,7 @@ export async function antiguedadParaLaFicha(tenantId: Types.ObjectId, userId: st
     const rels = cuit.length === 11 ? relaciones.filter((r) => r.empleadoraCuit === cuit) : [];
     if (!suyos.length && !rels.length) continue;
     // «Mañana» como inicio: cuenta hasta hoy inclusive.
-    const a = antiguedadAlInicio({ relacionesArca: rels.map((r) => ({ empleadoraCuit: r.empleadoraCuit, fechaInicio: r.inicio, fechaFin: r.fin || null })), contratos: suyos.map((c) => ({ alta: c.alta, baja: c.baja || null })), inicio: manana, medida: config.medida });
+    const a = antiguedadAlInicio({ relacionesArca: rels.filter(cuentaParaAntiguedad).map((r) => ({ empleadoraCuit: r.empleadoraCuit, fechaInicio: r.inicio, fechaFin: r.fin || null })), contratos: suyos.map((c) => ({ alta: c.alta, baja: c.baja || null })), inicio: manana, medida: config.medida });
     const plazoFijoVigente = suyos.some((c) => c.alta <= hoy && (!c.baja || c.baja >= hoy) && (() => {
       const tipo = tipoDelCatalogo(c, catalogoPlano, plantillas);
       // La misma lista que la sugerencia: un plazo fijo de un tipo no tildado no dispara la alerta.
@@ -388,6 +432,6 @@ export async function antiguedadConEmpleadora(tenantId: Types.ObjectId, userId: 
   const cuit = dig(empresa.cuit);
   const relaciones = cuil.length === 11 && cuit.length === 11 ? (await relacionesArcaDe(tenantId, [cuil])).filter((r) => r.empleadoraCuit === cuit) : [];
   const suyos = vinculos.flatMap((v) => v.contratos || []).filter((c) => String(c.empresa || "") === empresaId && c.estadoContrato !== "ANULADO" && c.alta && tramiteDe(c) !== "constancia_cuit");
-  const a = antiguedadAlInicio({ relacionesArca: relaciones.map((r) => ({ empleadoraCuit: r.empleadoraCuit, fechaInicio: r.inicio, fechaFin: r.fin || null })), contratos: suyos.map((c) => ({ alta: c.alta, baja: c.baja || null })), inicio, medida: "diasTrabajados" });
+  const a = antiguedadAlInicio({ relacionesArca: relaciones.filter(cuentaParaAntiguedad).map((r) => ({ empleadoraCuit: r.empleadoraCuit, fechaInicio: r.inicio, fechaFin: r.fin || null })), contratos: suyos.map((c) => ({ alta: c.alta, baja: c.baja || null })), inicio, medida: "diasTrabajados" });
   return { visible: true, yaTrabajo: a.dias > 0, dias: a.dias, fuente: a.fuente, empresa: String(empresa.razonSocial || "") };
 }

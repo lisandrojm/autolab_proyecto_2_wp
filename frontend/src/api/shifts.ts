@@ -4,25 +4,41 @@ export interface Shift {
   _id: string;
   tenantId: string;
   name: string;
-
+  /**
+   * Días en que se trabaja (0 = domingo … 6). DERIVADO por el server de los días en que abren las sedes donde
+   * vale el turno (@compartido/diasDesdeSedes): no se edita acá, se lee.
+   */
   days: number[];
   startTime: string; // HH:mm
   endTime: string;   // HH:mm
   order: number;
   description?: string;
   isSystem?: boolean;
+  /** En qué sedes vale (`data.id` del Info «sede»). Vacío = en todas. Regla: `turnoValeEnSede` (@compartido/areaTurno). */
+  sedeIds?: number[];
+  /** Horario por sede en el catálogo: le gana al por defecto en esa sede; el override de un proyecto le gana a éste. */
+  horariosPorSede?: HorarioDeSedeDelTurno[];
   createdAt: string;
 
   updatedAt: string;
 }
 
+export interface HorarioDeSedeDelTurno {
+  sedeId: number;
+  startTime: string;
+  endTime: string;
+  /** Días en que abre esa sede (0 = domingo … 6). Lo pone el server; el front no lo manda. */
+  dias?: number[];
+}
+
+/** Lo que se manda al crear o editar: los días NO van, salen de las sedes. */
 export interface ShiftFormData {
   name: string;
-
-  days: number[];
   startTime: string;
   endTime: string;
   description?: string;
+  sedeIds?: number[];
+  horariosPorSede?: HorarioDeSedeDelTurno[];
 }
 
 export interface ShiftListResponse {
@@ -55,6 +71,18 @@ export const shiftsAPI = {
 
   create: async (data: ShiftFormData): Promise<Shift> => {
     const response = await axios.post("/shifts", data);
+    return response.data;
+  },
+
+  /**
+   * Qué proyectos activos alcanza un cambio (para avisar antes de guardar; ver `GET /shifts/:id/uso`).
+   * `horario`: los que usan el horario por defecto en alguna sede (sin override ni horario de sede).
+   * `horarioSede`: los que lo usan en esas sedes sin override propio. `sedes`: los que lo usan en una sede que no está en `quedan`.
+   */
+  uso: async (id: string, cambio: { motivo: "horario" } | { motivo: "horarioSede"; sedes: number[] } | { motivo: "sedes"; quedan: number[] }): Promise<{ total: number; proyectos: { projectId: string; nombre: string; sedes: (number | null)[] }[] }> => {
+    const params =
+      cambio.motivo === "sedes" ? { motivo: "sedes", quedan: cambio.quedan.join(",") } : cambio.motivo === "horarioSede" ? { motivo: "horarioSede", sedes: cambio.sedes.join(",") } : { motivo: "horario" };
+    const response = await axios.get(`/shifts/${id}/uso`, { params });
     return response.data;
   },
 
