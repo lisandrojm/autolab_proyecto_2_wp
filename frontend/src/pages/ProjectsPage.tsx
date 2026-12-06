@@ -397,6 +397,8 @@ export const ProjectsPage: React.FC = () => {
       if (modalMode === 'edit' && editingProject) {
         await projectsAPI.updateProject(editingProject._id, {
           ...formData,
+          // El cliente también se puede cambiar al editar (06/12/2026, pedido del usuario).
+          clientId: selectedClientId,
           metadata: metadataParaGuardar,
           margen: formData.margen.trim() === '' ? null : Number(formData.margen),
           ...cambiosDeValoracion(valoracionElegida, editingProject),
@@ -826,7 +828,7 @@ export const ProjectsPage: React.FC = () => {
             {/* Client selector - first field */}
             <div>
               <label className="block text-xs font-bold text-gray-400 dark:text-gray-500 uppercase tracking-widest mb-2">Cliente *</label>
-              <select className="input-field py-2.5 disabled:opacity-60 disabled:cursor-not-allowed" required disabled={modalMode === 'edit'} value={selectedClientId} onChange={(e) => setSelectedClientIdLocal(e.target.value)}>
+              <select className="input-field py-2.5 disabled:opacity-60 disabled:cursor-not-allowed" required value={selectedClientId} onChange={(e) => setSelectedClientIdLocal(e.target.value)}>
                 <option value="">Seleccionar cliente...</option>
                 {clients.map((c) => (
                   <option key={c._id} value={c._id}>
