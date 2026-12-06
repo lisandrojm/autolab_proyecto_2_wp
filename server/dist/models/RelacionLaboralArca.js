@@ -20,6 +20,7 @@ const relacionLaboralArcaSchema = new Schema({
     tipoServicio: { type: String, default: "" },
     origen: { type: String, enum: ["seed-dropbox", "sync"], required: true },
     sincronizadoEl: { type: Date, required: true },
+    mesesIngreso: { type: [String], default: undefined },
     rawLinea: { type: String, default: "" },
     excluidaDeAntiguedad: {
         type: new Schema({

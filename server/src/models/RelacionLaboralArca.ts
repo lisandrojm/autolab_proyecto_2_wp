@@ -73,6 +73,13 @@ export interface IRelacionLaboralArca extends Document {
   origen: OrigenRelacionArca;
   /** Cuándo se leyó por última vez de ARCA (o del TXT) esta fila. */
   sincronizadoEl: Date;
+  /**
+   * EN QUÉ MESES ARCA INFORMÓ UN MOVIMIENTO DE ESTA RELACIÓN ("YYYY-MM", 06/12/2026). La sincronización consulta por
+   * «fecha de ingreso de movimientos, mes determinado»: si la relación vino en la consulta de un mes, su alta (o su baja)
+   * se registró en ARCA ese mes. El TXT no trae el día del registro; esto es lo más cerca que da. Se completa desde la
+   * primera sincronización con este campo, para los meses que esa corrida mira (por defecto, 12 hacia atrás).
+   */
+  mesesIngreso?: string[];
   rawLinea: string;
   /** `null` = cuenta para la antigüedad (lo normal). Ver arriba. */
   excluidaDeAntiguedad: ExclusionDeAntiguedad | null;
@@ -102,6 +109,7 @@ const relacionLaboralArcaSchema = new Schema<IRelacionLaboralArca>(
     tipoServicio: { type: String, default: "" },
     origen: { type: String, enum: ["seed-dropbox", "sync"], required: true },
     sincronizadoEl: { type: Date, required: true },
+    mesesIngreso: { type: [String], default: undefined },
     rawLinea: { type: String, default: "" },
     excluidaDeAntiguedad: {
       type: new Schema<ExclusionDeAntiguedad>(

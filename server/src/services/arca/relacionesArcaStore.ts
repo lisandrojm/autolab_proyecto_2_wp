@@ -56,6 +56,8 @@ export async function guardarRelaciones(o: {
   ahora?: Date;
   /** Cuenta qué haría, sin escribir. */
   dryRun?: boolean;
+  /** El mes de la consulta de la sincronización ("YYYY-MM"): se anota en `mesesIngreso` de cada relación que vino (ver el modelo). */
+  mesIngreso?: string;
 }): Promise<ResultadoGuardado> {
   const ahora = o.ahora || new Date();
   const res: ResultadoGuardado = { nuevas: 0, actualizadas: 0, bajasAplicadas: 0, sinCambios: 0, conservadas: 0, cuilsTocados: new Set() };
@@ -76,10 +78,13 @@ export async function guardarRelaciones(o: {
   for (const [k, f] of candidatas) {
     const existente = existentes.get(k);
     const version = existente ? { fechaFin: isoDe(existente.fechaFin) } : null;
-    if (version && !ganaLaNueva(version, f, o.modo)) { res.conservadas++; continue; }
+    const filtro = { tenantId: o.tenantId, empleadoraCuit: o.empleadoraCuit, cuil: f.cuil, fechaInicio: fechaUtc(f.fechaInicio) };
+    // Aunque no cambie nada, vino en la consulta de ese mes: se anota el mes (no cuenta como cambio).
+    const anotarMes = () => { if (o.mesIngreso) ops.push({ updateOne: { filter: filtro, update: { $addToSet: { mesesIngreso: o.mesIngreso } } } }); };
+    if (version && !ganaLaNueva(version, f, o.modo)) { res.conservadas++; anotarMes(); continue; }
     if (version) {
       const igual = isoDe(existente.fechaFin) === f.fechaFin && CAMPOS_CONTENIDO.every((c) => (existente[c] ?? null) === (f[c] ?? null) || (existente[c] === "" && f[c] === null));
-      if (igual) { res.sinCambios++; continue; }
+      if (igual) { res.sinCambios++; anotarMes(); continue; }
       res.actualizadas++;
       if (aplicaBaja(version, f)) res.bajasAplicadas++;
     } else {
@@ -96,8 +101,8 @@ export async function guardarRelaciones(o: {
     for (const c of CAMPOS_CONTENIDO) set[c] = f[c];
     ops.push({
       updateOne: {
-        filter: { tenantId: o.tenantId, empleadoraCuit: o.empleadoraCuit, cuil: f.cuil, fechaInicio: fechaUtc(f.fechaInicio) },
-        update: { $set: set },
+        filter: filtro,
+        update: { $set: set, ...(o.mesIngreso ? { $addToSet: { mesesIngreso: o.mesIngreso } } : {}) },
         upsert: true,
       },
     });

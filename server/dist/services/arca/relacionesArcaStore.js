@@ -47,14 +47,20 @@ export async function guardarRelaciones(o) {
     for (const [k, f] of candidatas) {
         const existente = existentes.get(k);
         const version = existente ? { fechaFin: isoDe(existente.fechaFin) } : null;
+        const filtro = { tenantId: o.tenantId, empleadoraCuit: o.empleadoraCuit, cuil: f.cuil, fechaInicio: fechaUtc(f.fechaInicio) };
+        // Aunque no cambie nada, vino en la consulta de ese mes: se anota el mes (no cuenta como cambio).
+        const anotarMes = () => { if (o.mesIngreso)
+            ops.push({ updateOne: { filter: filtro, update: { $addToSet: { mesesIngreso: o.mesIngreso } } } }); };
         if (version && !ganaLaNueva(version, f, o.modo)) {
             res.conservadas++;
+            anotarMes();
             continue;
         }
         if (version) {
             const igual = isoDe(existente.fechaFin) === f.fechaFin && CAMPOS_CONTENIDO.every((c) => (existente[c] ?? null) === (f[c] ?? null) || (existente[c] === "" && f[c] === null));
             if (igual) {
                 res.sinCambios++;
+                anotarMes();
                 continue;
             }
             res.actualizadas++;
@@ -76,8 +82,8 @@ export async function guardarRelaciones(o) {
             set[c] = f[c];
         ops.push({
             updateOne: {
-                filter: { tenantId: o.tenantId, empleadoraCuit: o.empleadoraCuit, cuil: f.cuil, fechaInicio: fechaUtc(f.fechaInicio) },
-                update: { $set: set },
+                filter: filtro,
+                update: { $set: set, ...(o.mesIngreso ? { $addToSet: { mesesIngreso: o.mesIngreso } } : {}) },
                 upsert: true,
             },
         });

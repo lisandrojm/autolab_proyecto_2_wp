@@ -200,7 +200,7 @@ export async function sincronizarRelacionesTenant(tenantId: string, o: { meses?:
             filas = filas.concat(p.filas);
             descartes += p.descartes.length;
           }
-          const g = await guardarRelaciones({ tenantId: tenantObjectId, empleadoraCuit: cuit, empleadoraCompanyId: e._id, filas, origen: "sync", modo: "sync" });
+          const g = await guardarRelaciones({ tenantId: tenantObjectId, empleadoraCuit: cuit, empleadoraCompanyId: e._id, filas, origen: "sync", modo: "sync", mesIngreso: mes });
           for (const c of g.cuilsTocados) cuilsTocados.add(c);
           re.nuevas += g.nuevas; re.actualizadas += g.actualizadas; re.bajasAplicadas += g.bajasAplicadas; re.sinCambios += g.sinCambios;
           re.meses.push({ mes, resultado: "ok", paginas: r.paginas.length, filas: filas.length, descartes });

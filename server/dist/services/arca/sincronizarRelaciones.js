@@ -148,7 +148,7 @@ export async function sincronizarRelacionesTenant(tenantId, o = {}) {
                         filas = filas.concat(p.filas);
                         descartes += p.descartes.length;
                     }
-                    const g = await guardarRelaciones({ tenantId: tenantObjectId, empleadoraCuit: cuit, empleadoraCompanyId: e._id, filas, origen: "sync", modo: "sync" });
+                    const g = await guardarRelaciones({ tenantId: tenantObjectId, empleadoraCuit: cuit, empleadoraCompanyId: e._id, filas, origen: "sync", modo: "sync", mesIngreso: mes });
                     for (const c of g.cuilsTocados)
                         cuilsTocados.add(c);
                     re.nuevas += g.nuevas;

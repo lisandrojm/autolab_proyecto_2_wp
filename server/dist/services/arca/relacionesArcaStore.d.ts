@@ -38,6 +38,8 @@ export declare function guardarRelaciones(o: {
     ahora?: Date;
     /** Cuenta qué haría, sin escribir. */
     dryRun?: boolean;
+    /** El mes de la consulta de la sincronización ("YYYY-MM"): se anota en `mesesIngreso` de cada relación que vino (ver el modelo). */
+    mesIngreso?: string;
 }): Promise<ResultadoGuardado>;
 /**
  * Recalcula `AntiguedadArca` para esos CUIL (una fila por empleadora + la global), con el «hoy» que
