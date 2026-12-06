@@ -15,6 +15,7 @@ import { hoyArgentina } from "../utils/contratoVigencia.js";
 import { isoDe } from "../services/arca/relacionesArcaStore.js";
 import { aplicarBajasArca, planDeBajasArca } from "../services/arca/bajasArcaContratos.js";
 import { auditoriaArca, guardarTotalesAuditoria, recalcularAuditoriaArca, totalesGuardados } from "../services/arca/auditoriaArca.js";
+import { tipoDeModalidadArca } from "../compartido/arca/modalidadArca.js";
 /**
  * RELACIONES LABORALES DE ARCA Y ANTIGÜEDAD: lo que se lee en la pestaña «Antigüedad ARCA» de
  * Documentos y lo que la hace sincronizar. Nada de acá escribe en ARCA; la sincronización sólo lee.
@@ -65,6 +66,24 @@ router.get("/antiguedad", requireTenant, authenticateToken, permiso, async (req,
             AntiguedadArca.find(filtro).sort({ apellidoNombre: 1, empleadoraCuit: 1 }).limit(limit).lean(),
             AntiguedadArca.countDocuments(filtro),
         ]);
+        /*
+          EL TIPO DE CONTRATO DE CADA PERSONA (06/12/2026, pedido del usuario): la modalidad y la modalidad de liquidación
+          de su relación MÁS RECIENTE en ARCA (la abierta si hay; si no, la de inicio más nuevo). En la fila de una
+          empleadora, la de esa empleadora; en la global, la de cualquiera. Se resuelve en Atlas (una por persona):
+          traer todas las relaciones de la página serían miles de filas.
+        */
+        const ultimas = new Map();
+        if (filas.length) {
+            const porEmpleadora = filtro.empleadoraCuit ? { empleadoraCuit: filtro.empleadoraCuit } : {};
+            const docs = await RelacionLaboralArca.aggregate([
+                { $match: { tenantId: req.tenantObjectId, cuil: { $in: [...new Set(filas.map((f) => f.cuil))] }, ...porEmpleadora } },
+                { $project: { cuil: 1, empleadoraCuit: 1, fechaInicio: 1, modalidadContrato: 1, modLiquidacion: 1, abierta: { $cond: [{ $eq: ["$fechaFin", null] }, 1, 0] } } },
+                { $sort: { cuil: 1, abierta: -1, fechaInicio: -1 } },
+                { $group: { _id: "$cuil", modalidad: { $first: "$modalidadContrato" }, liquidacion: { $first: "$modLiquidacion" }, abierta: { $first: "$abierta" }, empleadoraCuit: { $first: "$empleadoraCuit" }, inicio: { $first: "$fechaInicio" } } },
+            ]);
+            for (const d of docs)
+                ultimas.set(String(d._id), { modalidad: String(d.modalidad || ""), liquidacion: String(d.liquidacion || ""), abierta: d.abierta === 1, empleadoraCuit: String(d.empleadoraCuit || ""), inicio: d.inicio ? isoDe(d.inicio) : null });
+        }
         res.json({
             total,
             empresas,
@@ -81,6 +100,10 @@ router.get("/antiguedad", requireTenant, authenticateToken, permiso, async (req,
                 tieneRelacionAbierta: !!f.tieneRelacionAbierta,
                 empresas: f.empresas || [],
                 calculadoEl: f.calculadoEl,
+                ultimaRelacion: (() => {
+                    const u = ultimas.get(f.cuil);
+                    return u ? { ...u, tipo: tipoDeModalidadArca(u.modalidad) } : null;
+                })(),
             })),
         });
     }
