@@ -1,8 +1,9 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faSpinner, faChevronDown, faChevronRight, faCircleInfo } from "@fortawesome/free-solid-svg-icons";
 import { arcaRelacionesAPI, type AntiguedadFila, type EmpresaConCuit, type EstadoSyncRelaciones, type RelacionLaboral } from "../../api/arcaRelaciones";
-import { BotonOrden, useOrdenTabla } from "../ui/OrdenTabla";
+import { BotonOrden, useOrden } from "../ui/OrdenTabla";
+import { Paginador } from "../contratos/ContractBulkTabs";
 import { LoadingSpinner } from "../ui/LoadingSpinner";
 import { sweetAlert } from "../../utils/sweetAlert";
 import { TablaRelacionesArca } from "./TablaRelacionesArca";
@@ -15,7 +16,13 @@ import { EncabezadoSincronizacionArca } from "./EncabezadoSincronizacionArca";
   la sincronización: cuándo corre sola, cómo le fue la última vez y «Sincronizar ahora». Abajo, la
   tabla por persona: con «Todas las empresas» se ven las filas globales (las tres empleadoras
   juntas, sin contar dos veces los días solapados); con una empresa, las de esa empleadora.
+
+  DOS SUB-PESTAÑAS (06/12/2026, pedido del usuario): «Contratos» (la tabla por persona, paginada en el server) y
+  «Sincronización ARCA» (el encabezado de la sincronización, con su detalle por empleadora). Los datos de la tabla
+  viven acá, así cambiar de sub-pestaña no los vuelve a pedir; al terminar una sincronización se recargan.
 */
+type SubPestana = "contratos" | "sincronizacion";
+const POR_PAGINA = 50;
 
 const fmtCuil = (c: string) => (c.length === 11 ? `${c.slice(0, 2)}-${c.slice(2, 10)}-${c.slice(10)}` : c);
 const fechaCorta = (iso: string | null | undefined) => (iso && /^\d{4}-\d{2}-\d{2}/.test(iso) ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : "—");
@@ -37,12 +44,16 @@ export const AntiguedadArcaTab: React.FC<{ onCountChange?: (n: number | undefine
   const [qAplicada, setQAplicada] = useState("");
   const [abierta, setAbierta] = useState<string | null>(null);
   const [relaciones, setRelaciones] = useState<Record<string, RelacionLaboral[] | "cargando">>({});
+  const [sub, setSub] = useState<SubPestana>("contratos");
+  const [pagina, setPagina] = useState(1);
+  // El orden lo resuelve el server (sólo por las columnas guardadas): las que se arman por fila no se ordenan.
+  const { orden, alternar } = useOrden({ columna: "colaborador", direccion: "asc" });
 
   const razonSocialDe = useCallback((cuit: string) => empresas.find((e) => e.cuit === cuit)?.razonSocial || cuit, [empresas]);
 
   const cargarFilas = useCallback(async () => {
     try {
-      const r = await arcaRelacionesAPI.antiguedad({ empresaCuit: empresaCuit || undefined, q: qAplicada || undefined });
+      const r = await arcaRelacionesAPI.antiguedad({ empresaCuit: empresaCuit || undefined, q: qAplicada || undefined, pagina, porPagina: POR_PAGINA, orden: orden?.columna, direccion: orden?.direccion });
       setEmpresas(r.empresas);
       setFilas(r.filas);
       setTotal(r.total);
@@ -52,11 +63,14 @@ export const AntiguedadArcaTab: React.FC<{ onCountChange?: (n: number | undefine
     } finally {
       setCargando(false);
     }
-  }, [empresaCuit, qAplicada, onCountChange]);
+  }, [empresaCuit, qAplicada, pagina, orden, onCountChange]);
 
   useEffect(() => { void cargarFilas(); }, [cargarFilas]);
   // La búsqueda va al server, con una pausa corta para no pedir por cada tecla.
   useEffect(() => { const t = setTimeout(() => setQAplicada(q.trim()), 350); return () => clearTimeout(t); }, [q]);
+  // Otro filtro u otro orden: de vuelta a la primera página.
+  useEffect(() => { setPagina(1); }, [empresaCuit, qAplicada, orden]);
+  const totalPaginas = Math.max(1, Math.ceil(total / POR_PAGINA));
 
   const toggleFila = async (cuil: string) => {
     if (abierta === cuil) { setAbierta(null); return; }
@@ -73,27 +87,27 @@ export const AntiguedadArcaTab: React.FC<{ onCountChange?: (n: number | undefine
     }
   };
 
-  const { ordenados, orden, alternar } = useOrdenTabla(
-    filas,
-    useMemo(() => ({
-      colaborador: (f: AntiguedadFila) => f.apellidoNombre,
-      primeraAlta: (f: AntiguedadFila) => f.primeraAlta,
-      antiguedad: (f: AntiguedadFila) => f.antiguedadDesdePrimeraAlta.dias,
-      trabajados: (f: AntiguedadFila) => f.diasTrabajados,
-      contratos: (f: AntiguedadFila) => f.cantidadContratos,
-      ultima: (f: AntiguedadFila) => f.ultimaFecha,
-      tipo: (f: AntiguedadFila) => f.ultimaRelacion?.tipo || "",
-      liquidacion: (f: AntiguedadFila) => f.ultimaRelacion?.liquidacion || "",
-      // Primero los vigentes, después los no vigentes y al final los sin contrato; adentro, por alta.
-      ultimoContrato: (f: AntiguedadFila) => (f.ultimoContrato ? `${f.ultimoContrato.vigente ? 2 : 1}|${f.ultimoContrato.alta}` : "0"),
-    }), []),
-    { columna: "colaborador", direccion: "asc", porDefecto: true },
+  const botonSub = (id: SubPestana, texto: string) => (
+    <button type="button" onClick={() => setSub(id)} className={`px-3 py-1.5 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${sub === id ? "border-blue-600 text-blue-600 dark:text-blue-400 dark:border-blue-400" : "border-transparent text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-300"}`}>
+      {texto}
+    </button>
   );
 
   return (
     <div className="space-y-6">
+      <div className="flex gap-1 border-b border-gray-200 dark:border-gray-700">
+        {botonSub("contratos", "Contratos")}
+        {botonSub("sincronizacion", "Sincronización ARCA")}
+      </div>
+
       {/* La sincronización: el mismo encabezado que Gestión › Bajas ARCA (`EncabezadoSincronizacionArca`). */}
-      <EncabezadoSincronizacionArca onEstado={setEstado} onSincronizada={() => void cargarFilas()} />
+      {/* Montado aunque no se vea: si una sincronización termina mientras se mira «Contratos», la tabla igual se recarga. */}
+      <div className={sub === "sincronizacion" ? "" : "hidden"}>
+        <EncabezadoSincronizacionArca onEstado={setEstado} onSincronizada={() => void cargarFilas()} />
+      </div>
+
+      {sub === "contratos" && (
+      <>
 
       {/* Filtros */}
       <div className="flex flex-wrap items-center gap-3">
@@ -127,9 +141,9 @@ export const AntiguedadArcaTab: React.FC<{ onCountChange?: (n: number | undefine
             <tr>
               <th className={th}><BotonOrden columna="colaborador" orden={orden} onAlternar={alternar}>Colaborador</BotonOrden></th>
               {!empresaCuit && <th className={th}>Empresas</th>}
-              <th className={th}><BotonOrden columna="tipo" orden={orden} onAlternar={alternar}>Modalidad de contrato</BotonOrden></th>
-              <th className={th}><BotonOrden columna="liquidacion" orden={orden} onAlternar={alternar}>Mod. liquidación</BotonOrden></th>
-              <th className={th}><BotonOrden columna="ultimoContrato" orden={orden} onAlternar={alternar}>Último contrato</BotonOrden></th>
+              <th className={th}>Modalidad de contrato</th>
+              <th className={th}>Mod. liquidación</th>
+              <th className={th}>Último contrato</th>
               <th className={th}><BotonOrden columna="primeraAlta" orden={orden} onAlternar={alternar}>Primera alta</BotonOrden></th>
               <th className={th}><BotonOrden columna="antiguedad" orden={orden} onAlternar={alternar}>Antigüedad</BotonOrden></th>
               <th className={th}><BotonOrden columna="trabajados" orden={orden} onAlternar={alternar}>Trabajados</BotonOrden></th>
@@ -138,7 +152,7 @@ export const AntiguedadArcaTab: React.FC<{ onCountChange?: (n: number | undefine
             </tr>
           </thead>
           <tbody>
-            {ordenados.map((f) => {
+            {filas.map((f) => {
               const clave = `${f.cuil}|${f.empleadoraCuit || ""}`;
               const desplegada = abierta === f.cuil;
               const rel = relaciones[f.cuil];
@@ -208,6 +222,9 @@ export const AntiguedadArcaTab: React.FC<{ onCountChange?: (n: number | undefine
             })}
           </tbody>
         </TablaConEncabezadoFijo>
+      )}
+      {!cargando && <Paginador pagina={pagina} totalPaginas={totalPaginas} total={total} desde={(pagina - 1) * POR_PAGINA} mostrados={filas.length} onPagina={setPagina} />}
+      </>
       )}
     </div>
   );

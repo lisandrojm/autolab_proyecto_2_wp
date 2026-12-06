@@ -232,7 +232,8 @@ export const arcaRelacionesAPI = {
     const { data } = await axios.post("/arca/relaciones/personas", { cuils });
     return data;
   },
-  async antiguedad(params: { empresaCuit?: string; cuil?: string; q?: string; limit?: number } = {}): Promise<{ total: number; empresas: EmpresaConCuit[]; filas: AntiguedadFila[] }> {
+  /** Paginada en el server: `orden` es la columna (colaborador, primeraAlta, antiguedad, trabajados, contratos, ultima). */
+  async antiguedad(params: { empresaCuit?: string; cuil?: string; q?: string; pagina?: number; porPagina?: number; orden?: string; direccion?: "asc" | "desc" } = {}): Promise<{ total: number; pagina: number; porPagina: number; empresas: EmpresaConCuit[]; filas: AntiguedadFila[] }> {
     const { data } = await axios.get("/arca/relaciones/antiguedad", { params });
     return data;
   },
