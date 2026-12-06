@@ -1595,12 +1595,21 @@ router.patch("/projects/:projectId", requireTenant, authenticateToken, requireAn
       currentProject.valoracionManual = false;
     }
 
-    // Re-verify clientId/externalId relation if needed
-    if (updateData.clientId) {
-      const updatedClient = await Client.findById(updateData.clientId);
-      if (updatedClient?.externalId) {
-        currentProject.metadata.clienteId = Number(updatedClient.externalId);
+    /*
+      CAMBIAR EL CLIENTE DEL PROYECTO (06/12/2026, pedido del usuario: «tengo que poder cambiar el cliente»). Antes no se
+      podía: el esquema de edición no tiene `clientId` y lo descartaba. El cliente sólo vive en el proyecto (los vínculos
+      y los contratos no lo copian), así que alcanza con cambiarlo acá; tiene que ser un cliente de este tenant. Se copia
+      también su id de FRAME (`metadata.clienteId`), como al crearlo.
+    */
+    const clienteNuevo = typeof req.body?.clientId === "string" && Types.ObjectId.isValid(req.body.clientId) ? req.body.clientId : null;
+    if (clienteNuevo && String(currentProject.clientId || "") !== clienteNuevo) {
+      const cliente = await Client.findOne({ _id: clienteNuevo, tenantId: req.tenantObjectId }).select("externalId").lean();
+      if (!cliente) {
+        res.status(400).json({ error: "El cliente elegido no existe." });
+        return;
       }
+      currentProject.clientId = new Types.ObjectId(clienteNuevo);
+      if ((cliente as any).externalId) currentProject.metadata.clienteId = Number((cliente as any).externalId);
     }
 
 
@@ -1628,6 +1637,11 @@ router.patch("/projects/:projectId", requireTenant, authenticateToken, requireAn
   } catch (error) {
     if (error instanceof z.ZodError) {
       res.status(400).json({ error: "Invalid data", details: error.errors });
+      return;
+    }
+    // El nombre es único por cliente: al cambiar de cliente puede chocar con un proyecto que ya tiene ese nombre.
+    if ((error as any)?.code === 11000) {
+      res.status(409).json({ error: "Ese cliente ya tiene un proyecto con este nombre. Cambiá el nombre o elegí otro cliente." });
       return;
     }
     console.error("Update project error:", error);
