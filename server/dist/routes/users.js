@@ -901,7 +901,7 @@ router.get("/", requireTenant, authenticateToken, requireAnyPermission("admin_us
           la página que no tienen contrato acá: una consulta, y nada para el resto.
         */
         const sinContratoAca = teamTable ? idsPagina.filter((id) => !contratoQueRige?.get(String(id))) : [];
-        const contratoEnOtroProyecto = sinContratoAca.length > 0 ? await contratosQueRigenDeLasPersonas(sinContratoAca, hoyArgentina(), ["nombre_contrato", "nombre_proyecto", "nombre_estado_empleado"]) : new Map();
+        const contratoEnOtroProyecto = sinContratoAca.length > 0 ? await contratosQueRigenDeLasPersonas(sinContratoAca, hoyArgentina(), ["nombre_contrato", "nombre_proyecto", "nombre_estado_empleado", "nombre_empresa_contrato", "nombre_empresa_release", "nombre_rol_frame", "nombre_categoria_sat"]) : new Map();
         /*
           DE QUÉ PROYECTO ES EL CONTRATO (modo tabla). Un contrato que entró con «Agregar con contrato
           vigente» es una copia del que la persona tiene en otro proyecto, y la tabla lo dice con un badge
