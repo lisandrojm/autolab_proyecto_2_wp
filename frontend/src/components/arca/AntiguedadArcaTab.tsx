@@ -48,8 +48,6 @@ const LineaAntiguedad: React.FC<{ empresa: string; anios: number; dias: number; 
 );
 
 const th = "px-4 py-3 text-xs font-bold text-gray-500 uppercase tracking-wider whitespace-nowrap bg-gray-50 dark:bg-gray-900 text-left";
-/** La columna Colaborador, fija a la izquierda con su borde (el fondo opaco lo pone cada celda). */
-const FIJA_IZQ = "sticky left-0 z-[2] border-r border-gray-200 dark:border-gray-700";
 const td = "px-4 py-3 text-sm text-gray-700 dark:text-gray-300";
 
 export const AntiguedadArcaTab: React.FC<{ onCountChange?: (n: number | undefined) => void }> = ({ onCountChange }) => {
@@ -213,7 +211,7 @@ export const AntiguedadArcaTab: React.FC<{ onCountChange?: (n: number | undefine
   const celdasDeFila = (f: AntiguedadFila) => (
     <>
       {/* COLABORADOR FIJA A LA IZQUIERDA (06/12/2026, pedido del usuario): con el scroll lateral no se pierde de quién es la fila. */}
-      <td className={`${td} ${FIJA_IZQ} bg-white dark:bg-gray-900 group-hover:bg-gray-50 dark:group-hover:bg-gray-800`}>
+      <td className={td}>
         <div className="flex items-center gap-2">
           <div>
             <p className="font-medium text-gray-900 dark:text-gray-100">{f.apellidoNombre || "—"}</p>
@@ -402,7 +400,7 @@ export const AntiguedadArcaTab: React.FC<{ onCountChange?: (n: number | undefine
         <TablaConEncabezadoFijo className="rounded-xl border border-gray-200 dark:border-gray-700" tabla="min-w-full">
           <thead>
             <tr>
-              <th className={`${th} ${FIJA_IZQ}`}><BotonOrden columna="colaborador" orden={orden} onAlternar={alternar}>Colaborador</BotonOrden></th>
+              <th className={`${th} col-fija-izq`}><BotonOrden columna="colaborador" orden={orden} onAlternar={alternar}>Colaborador</BotonOrden></th>
               {!empresaCuit && <th className={th}>Empresas</th>}
               <th className={th}>Modalidad de contrato</th>
               <th className={th}>Mod. liquidación</th>

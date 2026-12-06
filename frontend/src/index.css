@@ -120,6 +120,56 @@
     pointer-events: none;
   }
 
+  /*
+    LA PRIMERA COLUMNA FIJA A LA IZQUIERDA (06/12/2026, Antigüedad ARCA: «Colaborador»), espejo de `col-acciones`: con
+    `col-fija-izq` en el <th> se fijan ese encabezado y la primera celda de cada fila. Fondo opaco con la misma cadena
+    que Acciones (la fila pone el color, la celda lo pinta encima de una base), y los bordes con pseudo-elementos y
+    sombras: en una tabla `border-collapse` los bordes de una celda sticky se quedan atrás al correr la tabla.
+  */
+  th.col-fija-izq,
+  table:has(> thead > tr > th.col-fija-izq) > tbody > tr > td:first-child:not([colspan]) {
+    --fija-base: #ffffff;
+    --fija-borde: #d1d5db;
+    position: sticky;
+    left: 0;
+    z-index: 5;
+    background-image: linear-gradient(var(--fija-base), var(--fija-base));
+    box-shadow: inset 1px 0 0 var(--fija-borde);
+  }
+  th.col-fija-izq {
+    z-index: 7;
+  }
+  .dark th.col-fija-izq,
+  .dark table:has(> thead > tr > th.col-fija-izq) > tbody > tr > td:first-child:not([colspan]) {
+    --fija-base: #1f2937;
+    --fija-borde: #4b5563;
+  }
+  :where(table:has(> thead > tr > th.col-fija-izq) > thead > tr, table:has(> thead > tr > th.col-fija-izq) > tbody > tr),
+  :where(th.col-fija-izq, table:has(> thead > tr > th.col-fija-izq) > tbody > tr > td:first-child:not([colspan])) {
+    background-color: inherit;
+  }
+  th.col-fija-izq::before,
+  table:has(> thead > tr > th.col-fija-izq) > tbody > tr > td:first-child:not([colspan])::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background-color: inherit;
+    pointer-events: none;
+  }
+  th.col-fija-izq::after,
+  table:has(> thead > tr > th.col-fija-izq) > tbody > tr > td:first-child:not([colspan])::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    right: 0;
+    width: 2px;
+    background-color: var(--fija-borde);
+    box-shadow: 4px 0 6px -2px rgba(0, 0, 0, 0.25);
+    pointer-events: none;
+  }
+
   .btn-primary {
     @apply bg-primary-600 hover:bg-primary-700 text-white font-medium py-2 px-4 rounded transition-colors duration-200 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2;
   }
