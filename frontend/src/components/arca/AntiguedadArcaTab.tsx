@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faSpinner, faCircleInfo, faEye, faCheck, faTimes } from "@fortawesome/free-solid-svg-icons";
+import { faSpinner, faCircleInfo, faEye } from "@fortawesome/free-solid-svg-icons";
 import { Modal } from "../ui/Modal";
 import { arcaRelacionesAPI, type AntiguedadFila, type EmpresaConCuit, type EstadoSyncRelaciones, type RelacionLaboral } from "../../api/arcaRelaciones";
 import { BotonOrden, useOrden } from "../ui/OrdenTabla";
@@ -48,6 +48,13 @@ const LineaAntiguedad: React.FC<{ empresa: string; anios: number; dias: number; 
 );
 
 const th = "px-4 py-3 text-xs font-bold text-gray-500 uppercase tracking-wider whitespace-nowrap bg-gray-50 dark:bg-gray-900 text-left";
+/*
+  LAS COLUMNAS FIJAS (ver `.fija-izq` en index.css): ancho fijo y corrimiento = la suma de los anchos de las de su izquierda.
+  Si se cambia un ancho, hay que correr los `left` de las que siguen.
+*/
+const FIJA_COLABORADOR = "fija-izq fija-izq-primera left-0 w-[13rem] min-w-[13rem] max-w-[13rem]";
+const FIJA_MODALIDAD = "fija-izq left-[13rem] w-[10rem] min-w-[10rem] max-w-[10rem] !whitespace-normal";
+const FIJA_PROXIMO = "fija-izq fija-izq-ultima left-[23rem] w-[11rem] min-w-[11rem] max-w-[11rem] !whitespace-normal";
 const td = "px-4 py-3 text-sm text-gray-700 dark:text-gray-300";
 
 export const AntiguedadArcaTab: React.FC<{ onCountChange?: (n: number | undefined) => void }> = ({ onCountChange }) => {
@@ -185,6 +192,9 @@ export const AntiguedadArcaTab: React.FC<{ onCountChange?: (n: number | undefine
       const ok = await sweetAlert.confirm("Deshacer la decisión", `${f.apellidoNombre} queda sin decisión en ${empresa}.`, "Sí, deshacer");
       if (!ok.isConfirmed) return;
       nueva = null;
+    } else if (decision === "sigue") {
+      const ok = await sweetAlert.confirm(`Sigue en ${empresa}`, `${f.apellidoNombre}: cuando haya que hacerle el próximo contrato en ${empresa}, queda indicado que sigue.`, "Sí, sigue");
+      if (!ok.isConfirmed) return;
     } else if (decision === "no_sigue") {
       const res = await sweetAlert.prompt(`No sigue en ${empresa}`, {
         text: `${f.apellidoNombre}: cuando haya que hacerle el próximo contrato en ${empresa}, la plataforma va a avisar que no se recomienda renovarlo. ¿Por qué?`,
@@ -210,8 +220,12 @@ export const AntiguedadArcaTab: React.FC<{ onCountChange?: (n: number | undefine
   */
   const celdasDeFila = (f: AntiguedadFila) => (
     <>
-      {/* COLABORADOR FIJA A LA IZQUIERDA (06/12/2026, pedido del usuario): con el scroll lateral no se pierde de quién es la fila. */}
-      <td className={td}>
+      {/*
+        TRES COLUMNAS FIJAS A LA IZQUIERDA (06/12/2026, pedido del usuario): Colaborador, Mod. Contrato y Prox. Contr. Sugerido,
+        con anchos fijos (de eso sale el corrimiento de cada una: ver FIJA_*). Con el scroll lateral no se pierde de quién es
+        la fila ni qué contrato le toca.
+      */}
+      <td className={`${td} ${FIJA_COLABORADOR}`}>
         <div className="flex items-center gap-2">
           <div>
             <p className="font-medium text-gray-900 dark:text-gray-100">{f.apellidoNombre || "—"}</p>
@@ -219,13 +233,12 @@ export const AntiguedadArcaTab: React.FC<{ onCountChange?: (n: number | undefine
           </div>
         </div>
       </td>
-      {!empresaCuit && <td className={`${td} text-xs`}>{f.empresas.map(razonSocialDe).join(" · ")}</td>}
       {/*
         TIPO DE CONTRATO (06/12/2026, pedido del usuario): el de su relación más reciente en ARCA (la abierta si
         hay). Modalidad de contrato (el tipo corto y, abajo, el texto de ARCA) y modalidad de liquidación en
         columnas separadas (06/12/2026, pedido del usuario).
       */}
-      <td className={`${td} max-w-[260px]`}>
+      <td className={`${td} ${FIJA_MODALIDAD}`}>
         {f.ultimaRelacion ? (
           <div title={`${f.ultimaRelacion.abierta ? "Relación abierta" : "Última relación (cerrada)"}${!empresaCuit && f.ultimaRelacion.empleadoraCuit ? ` · ${razonSocialDe(f.ultimaRelacion.empleadoraCuit)}` : ""}${f.ultimaRelacion.inicio ? ` · desde ${fechaCorta(f.ultimaRelacion.inicio)}` : ""}`}>
             <p className={`font-medium ${f.ultimaRelacion.abierta ? "text-gray-900 dark:text-gray-100" : "text-gray-500 dark:text-gray-400"}`}>{f.ultimaRelacion.tipo}</p>
@@ -235,30 +248,11 @@ export const AntiguedadArcaTab: React.FC<{ onCountChange?: (n: number | undefine
           <span className="text-gray-400">—</span>
         )}
       </td>
-      <td className={`${td} whitespace-nowrap ${f.ultimaRelacion && !f.ultimaRelacion.abierta ? "text-gray-500 dark:text-gray-400" : ""}`}>{f.ultimaRelacion?.liquidacion || <span className="text-gray-400">—</span>}</td>
-      {/*
-        ÚLTIMO CONTRATO EN WEPRODU (06/12/2026, pedido del usuario), como en Contratos: vigente o no, y desde/hasta.
-        Es el que rige en cualquier proyecto; sin usuario con ese CUIL o sin contratos, «—».
-      */}
-      <td className={`${td} whitespace-nowrap text-xs`}>
-        {f.ultimoContrato ? (
-          <div className="flex flex-col gap-1" title={f.ultimoContrato.tipo || undefined}>
-            <span className={`inline-flex w-fit items-center rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${f.ultimoContrato.vigente ? "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400" : "bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400"}`}>{f.ultimoContrato.vigente ? "Vigente" : "No vigente"}</span>
-            <span className="text-gray-500 dark:text-gray-400"><span className="text-gray-400">Alta:</span> {fechaCorta(f.ultimoContrato.alta)}</span>
-            <span className="text-gray-500 dark:text-gray-400"><span className="text-gray-400">Baja:</span> {f.ultimoContrato.baja ? fechaCorta(f.ultimoContrato.baja) : "Sin fecha de fin"}</span>
-          </div>
-        ) : (
-          // Sin último contrato, se dice por qué (06/12/2026): no hay usuario con ese CUIL, o no tiene contratos.
-          <span className="text-gray-400" title={f.enWeprodu === "sin_contratos" ? "La persona está en WeProdu pero no tiene contratos cargados" : "No hay ningún usuario de WeProdu con este CUIL: está sólo en ARCA"}>
-            {f.enWeprodu === "sin_contratos" ? "Sin contratos en WeProdu" : "Sin usuario en WeProdu"}
-          </span>
-        )}
-      </td>
       {/*
         EL PRÓXIMO CONTRATO SUGERIDO (06/12/2026, pedido del usuario): la escalera aplicada al último contrato, como si se lo
         renovara. Con «No sigue» decidido, eso va primero y en rojo.
       */}
-      <td className={`${td} text-xs max-w-[240px]`}>
+      <td className={`${td} text-xs ${FIJA_PROXIMO}`}>
         {f.continuidad?.decision === "no_sigue" ? (
           <span className="font-semibold text-red-600 dark:text-red-400" title={f.continuidad.motivo}>No sigue en {corta(razonSocialDe(f.continuidad.empresaCuit))}</span>
         ) : f.proximoSugerido ? (
@@ -278,6 +272,26 @@ export const AntiguedadArcaTab: React.FC<{ onCountChange?: (n: number | undefine
           </div>
         ) : (
           <span className="text-gray-400">—</span>
+        )}
+      </td>
+      {!empresaCuit && <td className={`${td} text-xs`}>{f.empresas.map(razonSocialDe).join(" · ")}</td>}
+      <td className={`${td} whitespace-nowrap ${f.ultimaRelacion && !f.ultimaRelacion.abierta ? "text-gray-500 dark:text-gray-400" : ""}`}>{f.ultimaRelacion?.liquidacion || <span className="text-gray-400">—</span>}</td>
+      {/*
+        ÚLTIMO CONTRATO EN WEPRODU (06/12/2026, pedido del usuario), como en Contratos: vigente o no, y desde/hasta.
+        Es el que rige en cualquier proyecto; sin usuario con ese CUIL o sin contratos, «—».
+      */}
+      <td className={`${td} whitespace-nowrap text-xs`}>
+        {f.ultimoContrato ? (
+          <div className="flex flex-col gap-1" title={f.ultimoContrato.tipo || undefined}>
+            <span className={`inline-flex w-fit items-center rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${f.ultimoContrato.vigente ? "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400" : "bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400"}`}>{f.ultimoContrato.vigente ? "Vigente" : "No vigente"}</span>
+            <span className="text-gray-500 dark:text-gray-400"><span className="text-gray-400">Alta:</span> {fechaCorta(f.ultimoContrato.alta)}</span>
+            <span className="text-gray-500 dark:text-gray-400"><span className="text-gray-400">Baja:</span> {f.ultimoContrato.baja ? fechaCorta(f.ultimoContrato.baja) : "Sin fecha de fin"}</span>
+          </div>
+        ) : (
+          // Sin último contrato, se dice por qué (06/12/2026): no hay usuario con ese CUIL, o no tiene contratos.
+          <span className="text-gray-400" title={f.enWeprodu === "sin_contratos" ? "La persona está en WeProdu pero no tiene contratos cargados" : "No hay ningún usuario de WeProdu con este CUIL: está sólo en ARCA"}>
+            {f.enWeprodu === "sin_contratos" ? "Sin contratos en WeProdu" : "Sin usuario en WeProdu"}
+          </span>
         )}
       </td>
       <td className={`${td} whitespace-nowrap`}>{fechaCorta(f.primeraAlta)}</td>
@@ -307,8 +321,9 @@ export const AntiguedadArcaTab: React.FC<{ onCountChange?: (n: number | undefine
       <td className={`${td} whitespace-nowrap`}>{fechaCorta(f.ultimaFecha)}</td>
       <td className="px-4 py-3">
         {/*
-          ACCIONES COMO EN SOLICITUDES (06/12/2026, pedido del usuario): primero el ojo (ver detalle), después el check verde
-          (sigue) y la cruz roja (no sigue). La decisión tomada se ve rellena; tocarla de nuevo la deshace.
+          ACCIONES (06/12/2026, pedido del usuario): primero el ojo (ver detalle); después «Sigue» en verde y «No sigue» en rojo,
+          con los colores de aprobar / rechazar de Solicitudes pero con texto, para que sea bien claro. Las dos piden confirmación.
+          La decisión tomada se ve rellena; tocarla de nuevo la deshace.
         */}
         <div className="flex items-center gap-1.5">
         <button type="button" onClick={(e) => { e.stopPropagation(); void toggleFila(f.cuil); }} title="Ver detalle" aria-label="Ver detalle" className="h-8 w-8 rounded flex items-center justify-center text-gray-600 dark:text-gray-300 hover:bg-blue-100 dark:hover:bg-blue-900/40 transition-colors">
@@ -316,11 +331,11 @@ export const AntiguedadArcaTab: React.FC<{ onCountChange?: (n: number | undefine
         </button>
         {f.continuidad?.empresaCuit && (
           <>
-            <button type="button" onClick={(e) => { e.stopPropagation(); void decidir(f, "sigue"); }} aria-label="Sigue" title={`Sigue en ${razonSocialDe(f.continuidad.empresaCuit)} en el próximo contrato${f.continuidad.decision === "sigue" ? " (decidido; click para deshacer)" : ""}`} className={`h-8 w-8 rounded transition-colors flex items-center justify-center ${f.continuidad.decision === "sigue" ? "bg-green-600 text-white hover:bg-green-700" : "bg-green-100 text-green-700 hover:bg-green-200 dark:bg-green-900/30 dark:text-green-400 dark:hover:bg-green-900/50"}`}>
-              <FontAwesomeIcon icon={faCheck} className="h-3.5 w-3.5" />
+            <button type="button" onClick={(e) => { e.stopPropagation(); void decidir(f, "sigue"); }} aria-label="Sigue" title={`Sigue en ${razonSocialDe(f.continuidad.empresaCuit)} en el próximo contrato${f.continuidad.decision === "sigue" ? " (decidido; click para deshacer)" : ""}`} className={`h-8 px-3 rounded transition-colors flex items-center justify-center text-xs font-bold whitespace-nowrap ${f.continuidad.decision === "sigue" ? "bg-green-600 text-white hover:bg-green-700" : "bg-green-100 text-green-700 hover:bg-green-200 dark:bg-green-900/30 dark:text-green-400 dark:hover:bg-green-900/50"}`}>
+              Sigue
             </button>
-            <button type="button" onClick={(e) => { e.stopPropagation(); void decidir(f, "no_sigue"); }} aria-label="No sigue" title={`No sigue en ${razonSocialDe(f.continuidad.empresaCuit)} en el próximo contrato${f.continuidad.decision === "no_sigue" ? ` (decidido: «${f.continuidad.motivo}»; click para deshacer)` : ""}`} className={`h-8 w-8 rounded transition-colors flex items-center justify-center ${f.continuidad.decision === "no_sigue" ? "bg-red-600 text-white hover:bg-red-700" : "bg-red-100 text-red-700 hover:bg-red-200 dark:bg-red-900/30 dark:text-red-400 dark:hover:bg-red-900/50"}`}>
-              <FontAwesomeIcon icon={faTimes} className="h-3.5 w-3.5" />
+            <button type="button" onClick={(e) => { e.stopPropagation(); void decidir(f, "no_sigue"); }} aria-label="No sigue" title={`No sigue en ${razonSocialDe(f.continuidad.empresaCuit)} en el próximo contrato${f.continuidad.decision === "no_sigue" ? ` (decidido: «${f.continuidad.motivo}»; click para deshacer)` : ""}`} className={`h-8 px-3 rounded transition-colors flex items-center justify-center text-xs font-bold whitespace-nowrap ${f.continuidad.decision === "no_sigue" ? "bg-red-600 text-white hover:bg-red-700" : "bg-red-100 text-red-700 hover:bg-red-200 dark:bg-red-900/30 dark:text-red-400 dark:hover:bg-red-900/50"}`}>
+              No sigue
             </button>
           </>
         )}
@@ -404,12 +419,12 @@ export const AntiguedadArcaTab: React.FC<{ onCountChange?: (n: number | undefine
         <TablaConEncabezadoFijo className="rounded-xl border border-gray-200 dark:border-gray-700" tabla="min-w-full">
           <thead>
             <tr>
-              <th className={`${th} col-fija-izq`}><BotonOrden columna="colaborador" orden={orden} onAlternar={alternar}>Colaborador</BotonOrden></th>
+              <th className={`${th} ${FIJA_COLABORADOR}`}><BotonOrden columna="colaborador" orden={orden} onAlternar={alternar}>Colaborador</BotonOrden></th>
+              <th className={`${th} ${FIJA_MODALIDAD}`} title="Modalidad de contrato de su relación más reciente en ARCA">Mod. Contrato</th>
+              <th className={`${th} ${FIJA_PROXIMO}`} title="Próximo contrato sugerido según la escalera de contratación (Configuración › Contratos › Escalera), como si se renovara el último contrato">Prox. Contr. Sugerido</th>
               {!empresaCuit && <th className={th}>Empresas</th>}
-              <th className={th}>Modalidad de contrato</th>
               <th className={th}>Mod. liquidación</th>
               <th className={th}>Último contrato</th>
-              <th className={th} title="Según la escalera de contratación (Configuración › Contratos › Escalera), como si se renovara el último contrato">Próximo contrato sugerido</th>
               <th className={th}><BotonOrden columna="primeraAlta" orden={orden} onAlternar={alternar}>Primera alta</BotonOrden></th>
               <th className={th}><BotonOrden columna="antiguedad" orden={orden} onAlternar={alternar}>Antigüedad</BotonOrden></th>
               <th className={th}><BotonOrden columna="trabajados" orden={orden} onAlternar={alternar}>Trabajados</BotonOrden></th>

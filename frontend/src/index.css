@@ -170,6 +170,52 @@
     pointer-events: none;
   }
 
+  /*
+    VARIAS COLUMNAS FIJAS A LA IZQUIERDA (06/12/2026, Antigüedad ARCA). `fija-izq` en el <th> y en el <td> de cada columna,
+    con su `left-[…]` (la suma de los anchos de las de su izquierda) y un ancho fijo. `fija-izq-primera` lleva el borde
+    izquierdo y `fija-izq-ultima` el derecho con la sombra. Mismo fondo opaco que `col-acciones`.
+  */
+  .fija-izq {
+    --fija-base: #ffffff;
+    --fija-borde: #d1d5db;
+    position: sticky;
+    z-index: 5;
+    background-color: inherit;
+    background-image: linear-gradient(var(--fija-base), var(--fija-base));
+  }
+  th.fija-izq {
+    z-index: 7;
+  }
+  .dark .fija-izq {
+    --fija-base: #1f2937;
+    --fija-borde: #4b5563;
+  }
+  :where(table:has(> thead > tr > th.fija-izq) > thead > tr, table:has(> thead > tr > th.fija-izq) > tbody > tr) {
+    background-color: inherit;
+  }
+  .fija-izq::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background-color: inherit;
+    pointer-events: none;
+  }
+  .fija-izq-primera {
+    box-shadow: inset 1px 0 0 var(--fija-borde);
+  }
+  .fija-izq-ultima::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    right: 0;
+    width: 2px;
+    background-color: var(--fija-borde);
+    box-shadow: 4px 0 6px -2px rgba(0, 0, 0, 0.25);
+    pointer-events: none;
+  }
+
   .btn-primary {
     @apply bg-primary-600 hover:bg-primary-700 text-white font-medium py-2 px-4 rounded transition-colors duration-200 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2;
   }
