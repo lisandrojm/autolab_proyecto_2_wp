@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faFileContract, faRotateRight, faLandmark, faReceipt, faHourglassHalf, faTriangleExclamation, type IconDefinition } from "@fortawesome/free-solid-svg-icons";
+import { faFileContract, faRotateRight, faLandmark, faReceipt, faUsersGear, faTriangleExclamation, type IconDefinition } from "@fortawesome/free-solid-svg-icons";
 import { bandejaPorClave } from "../../config/bandejasContratacion";
 import { usePuedeAbrir } from "../../hooks/usePuedeAbrir";
 import { arcaRelacionesAPI } from "../../api/arcaRelaciones";
@@ -36,7 +36,7 @@ const PESTANAS: Pestana[] = [
   { ruta: "/admin/renovaciones", label: "Renovaciones", icono: faRotateRight },
   { ruta: "/admin/arca-bajas", label: "Bajas", icono: faLandmark, contador: "bajas" },
   { ruta: "/admin/recibos-sueldo", label: "Recibos de sueldo", icono: faReceipt },
-  { ruta: RUTA_ANTIGUEDAD_ARCA, label: "Antigüedad", icono: faHourglassHalf },
+  { ruta: RUTA_ANTIGUEDAD_ARCA, label: "Gestión colaboradores", icono: faUsersGear },
   { ruta: RUTA_AUDITORIA_ARCA, label: "Auditoría ARCA", icono: faTriangleExclamation, contador: "auditoria" },
 ];
 
