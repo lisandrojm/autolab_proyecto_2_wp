@@ -32,7 +32,7 @@ import { LoadingSpinner } from '../components/ui/LoadingSpinner';
 import { SearchAndFilters } from '../components/ui/SearchAndFilters';
 import { sweetAlert } from '../utils/sweetAlert';
 import { emitProjectsChanged } from '../utils/navbarEvents';
-import { faBriefcase, faBuilding, faTable, faGrip, faPlus, faEdit, faTrash, faInfoCircle, faCalendarDay, faCalendarCheck, faUsers, faFileLines, faBell, faPiggyBank } from '@fortawesome/free-solid-svg-icons';
+import { faBriefcase, faBuilding, faTable, faGrip, faPlus, faEdit, faTrash, faInfoCircle, faCalendarDay, faCalendarCheck, faUsers, faFileLines, faBell, faPiggyBank, faCopy } from '@fortawesome/free-solid-svg-icons';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 
 import { getHelp, hasHelp } from '../data/help/helpContent';
@@ -66,6 +66,13 @@ export const ProjectsPage: React.FC = () => {
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [modalMode, setModalMode] = useState<'create' | 'edit' | null>(null);
   const [editingProject, setEditingProject] = useState<Project | null>(null);
+  /**
+   * DUPLICAR PROYECTO (06/12/2026, pedido del usuario): el original del que sale el «Nuevo Proyecto» precargado.
+   * Se copia la configuración (cliente, sedes y horarios, áreas y turnos, empresas, convenios, valoración,
+   * coordinador del proyecto), NUNCA el equipo: ni miembros, ni contratos, ni supervisores de turno. Pasa por el
+   * alta de siempre, así que el coordinador queda como único miembro inicial, como en cualquier proyecto nuevo.
+   */
+  const [duplicandoDe, setDuplicandoDe] = useState<Project | null>(null);
   // Aparte de `formData`: no es un campo más del proyecto sino un modo (automática / fijada), y lo
   // que se manda al guardar depende de cómo estaba (ver `cambiosDeValoracion`).
   const [valoracionElegida, setValoracionElegida] = useState('');
@@ -272,6 +279,7 @@ export const ProjectsPage: React.FC = () => {
   const handleOpenCreate = () => {
     setModalMode('create');
     setEditingProject(null);
+    setDuplicandoDe(null);
     setSelectedClientIdLocal('');
     setValoracionElegida('');
     setFormData({
@@ -300,16 +308,19 @@ export const ProjectsPage: React.FC = () => {
     fetchAuxData();
   };
 
-  const handleOpenEdit = (project: Project) => {
-    setModalMode('edit');
-    setEditingProject(project);
+  const handleOpenEdit = (project: Project, duplicar = false) => {
+    setModalMode(duplicar ? 'create' : 'edit');
+    setEditingProject(duplicar ? null : project);
+    setDuplicandoDe(duplicar ? project : null);
     const cId = typeof project.clientId === 'object' ? project.clientId._id : project.clientId;
     setSelectedClientIdLocal(cId || '');
     setValoracionElegida(valorInicialValoracion(project));
     setFormData({
-      name: project.name || '',
+      // El nombre es único por cliente: la copia lleva «(copia)» para poder guardarse de una; se cambia en el formulario.
+      name: duplicar ? `${project.name || ''} (copia)` : project.name || '',
       description: project.description || '',
-      status: project.status || 'active',
+      // La copia nace activa aunque el original ya haya terminado: es para arrancar algo nuevo.
+      status: duplicar ? 'active' : project.status || 'active',
       startDate: project.startDate ? project.startDate.split('T')[0] : '',
       endDate: project.endDate ? project.endDate.split('T')[0] : '',
       contratoEmpresas: project.contratoEmpresas || [],
@@ -411,15 +422,21 @@ export const ProjectsPage: React.FC = () => {
           margen: formData.margen.trim() === '' ? null : Number(formData.margen),
           ...cambiosDeValoracion(valoracionElegida),
         } as any);
-        sweetAlert.success('Proyecto creado', 'El proyecto se ha creado correctamente');
+        if (duplicandoDe) {
+          sweetAlert.warningAlert(
+            'Proyecto duplicado, sin equipo',
+            `«${formData.name}» tiene la misma configuración que «${duplicandoDe.name}» (áreas, turnos, sedes, horarios y empresas), pero el equipo NO se copió. Entrá a Equipo para sumar a las personas y asignar los supervisores de cada turno.`,
+            'Entendido',
+          );
+        } else sweetAlert.success('Proyecto creado', 'El proyecto se ha creado correctamente');
       }
 
       setShowCreateModal(false);
       emitProjectsChanged(modalMode === 'edit' ? 'update' : 'create', editingProject?._id || '', selectedClientId);
       fetchData();
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error saving project:', error);
-      sweetAlert.error('Error', modalMode === 'edit' ? 'No se pudo actualizar el proyecto' : 'No se pudo crear el proyecto');
+      sweetAlert.error('Error', error?.response?.data?.error || (modalMode === 'edit' ? 'No se pudo actualizar el proyecto' : 'No se pudo crear el proyecto'));
     } finally {
       setCreating(false);
     }
@@ -595,6 +612,16 @@ export const ProjectsPage: React.FC = () => {
                         handleOpenEdit(project);
                       },
                       title: 'Editar proyecto',
+                      variant: 'default',
+                    },
+                    {
+                      icon: faCopy,
+                      onClick: (e: any) => {
+                        e.stopPropagation();
+                        handleOpenEdit(project, true);
+                      },
+                      title: 'Duplicar proyecto (sin equipo)',
+                      tooltip: 'Duplicar',
                       variant: 'default',
                     },
                     {
@@ -804,6 +831,16 @@ export const ProjectsPage: React.FC = () => {
                         <button
                           onClick={(e) => {
                             e.stopPropagation();
+                            handleOpenEdit(project, true);
+                          }}
+                          className="p-1.5 text-gray-400 hover:text-gray-300 rounded transition-colors"
+                          title="Duplicar proyecto (sin equipo)"
+                        >
+                          <FontAwesomeIcon icon={faCopy} />
+                        </button>
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
                             handleDeleteProject(project._id);
                           }}
                           className="p-1.5 text-gray-400 hover:text-gray-300 rounded transition-colors"
@@ -822,7 +859,7 @@ export const ProjectsPage: React.FC = () => {
       )}
 
       {/* Create Project Modal */}
-      <Modal isOpen={showCreateModal} onClose={() => setShowCreateModal(false)} title={modalMode === 'edit' ? 'Editar Proyecto' : 'Nuevo Proyecto'} subtitle={modalMode === 'edit' ? 'Actualiza los datos del proyecto' : 'Seleccioná el cliente y completá los datos'}
+      <Modal isOpen={showCreateModal} onClose={() => setShowCreateModal(false)} title={modalMode === 'edit' ? 'Editar Proyecto' : duplicandoDe ? 'Duplicar Proyecto' : 'Nuevo Proyecto'} subtitle={modalMode === 'edit' ? 'Actualiza los datos del proyecto' : duplicandoDe ? `Copia de «${duplicandoDe.name}»: misma configuración, sin equipo (se gestiona después). Revisá el nombre y las fechas.` : 'Seleccioná el cliente y completá los datos'}
         size="lg"
         /*
           GUARDAR Y CANCELAR EN EL PIE FIJO DEL MODAL (06/12/2026, pedido del usuario: «así no tengo que bajar para guardar
