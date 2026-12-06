@@ -1,4 +1,5 @@
-import React from "react";
+import React, { useMemo } from "react";
+import { BotonOrden, useOrdenTabla } from "../ui/OrdenTabla";
 import type { RelacionLaboral } from "../../api/arcaRelaciones";
 import { TablaConEncabezadoFijo } from "../ui/TablaConEncabezadoFijo";
 
@@ -46,7 +47,7 @@ export function antiguedadPorEmpresa(relaciones: RelacionLaboral[]): Array<{ cui
 
 const MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
 /** "2026-02" → "feb 2026". */
-const mesCorto = (ym: string) => (/^d{4}-d{2}$/.test(ym) ? `${MESES[Number(ym.slice(5, 7)) - 1]} ${ym.slice(0, 4)}` : ym);
+const mesCorto = (ym: string) => (/^\d{4}-\d{2}$/.test(ym) ? `${MESES[Number(ym.slice(5, 7)) - 1]} ${ym.slice(0, 4)}` : ym);
 
 function diasPorRelacion(relaciones: RelacionLaboral[]): Map<string, { dias: number; suma: number }> {
   const hoy = hoyIso();
@@ -83,24 +84,45 @@ const fechaHora = (iso: string) => { const d = new Date(iso); return isNaN(d.get
 /* Sólo muestra lo que dice ARCA. Las bajas se dan desde Gestión › Bajas ARCA, el único lugar (22/11/2026). */
 export const TablaRelacionesArca: React.FC<{ relaciones: RelacionLaboral[]; razonSocialDe: (cuit: string) => string; onExcluir?: (r: RelacionLaboral, excluir: boolean) => void | Promise<void> }> = ({ relaciones, razonSocialDe, onExcluir }) => {
   const diasDe = diasPorRelacion(relaciones);
+  /*
+    SE ORDENA DESDE LOS TÍTULOS (06/12/2026, pedido del usuario), en memoria: son las relaciones de una persona. Por
+    defecto, por inicio, la más nueva primero (como vienen).
+  */
+  const { ordenados, orden, alternar } = useOrdenTabla(
+    relaciones,
+    useMemo(() => ({
+      cuenta: (r: RelacionLaboral) => (r.excluidaDeAntiguedad ? 0 : 1),
+      empleadora: (r: RelacionLaboral) => razonSocialDe(r.empleadoraCuit),
+      inicio: (r: RelacionLaboral) => r.fechaInicio,
+      fin: (r: RelacionLaboral) => r.fechaFin || "9999-12-31",
+      dias: (r: RelacionLaboral) => diasDe.get(r._id)?.dias ?? 0,
+      modalidad: (r: RelacionLaboral) => r.modalidadContrato,
+      puesto: (r: RelacionLaboral) => r.puestoDesempenado,
+      obraSocial: (r: RelacionLaboral) => r.obraSocial,
+      retribucion: (r: RelacionLaboral) => r.retribucionPactada ?? -1,
+      baja: (r: RelacionLaboral) => r.situacionBaja,
+    }), [razonSocialDe, diasDe]),
+    { columna: "inicio", direccion: "desc", porDefecto: true },
+  );
+  const o = (columna: string, texto: string) => <BotonOrden columna={columna} orden={orden} onAlternar={alternar}>{texto}</BotonOrden>;
   return (
   <TablaConEncabezadoFijo tabla="min-w-full text-xs">
     <thead>
       <tr>
-        {onExcluir && <th className={`${th} text-center`} title="Si la relación cuenta para la antigüedad. Una relación mal cargada en ARCA se puede excluir: sigue acá, pero no suma.">Cuenta</th>}
-        <th className={th}>Empleadora</th>
-        <th className={th}>Inicio</th>
-        <th className={th}>Fin</th>
-        <th className={`${th} text-right`} title="Días de la relación (abierta o con fin futuro: hasta hoy). Abajo, los que suma a «Trabajados»: sin los ya cubiertos por otra relación que se pisa.">Días</th>
-        <th className={th}>Modalidad</th>
-        <th className={th}>Puesto / Categoría</th>
-        <th className={th}>Obra social</th>
-        <th className={th}>Retribución</th>
-        <th className={th}>Baja</th>
+        {onExcluir && <th className={`${th} text-center`} title="Si la relación cuenta para la antigüedad. Una relación mal cargada en ARCA se puede excluir: sigue acá, pero no suma.">{o("cuenta", "Cuenta")}</th>}
+        <th className={th}>{o("empleadora", "Empleadora")}</th>
+        <th className={th}>{o("inicio", "Inicio")}</th>
+        <th className={th}>{o("fin", "Fin")}</th>
+        <th className={`${th} text-right`} title="Días de la relación (abierta o con fin futuro: hasta hoy). Abajo, los que suma a «Trabajados»: sin los ya cubiertos por otra relación que se pisa.">{o("dias", "Días")}</th>
+        <th className={th}>{o("modalidad", "Modalidad")}</th>
+        <th className={th}>{o("puesto", "Puesto / Categoría")}</th>
+        <th className={th}>{o("obraSocial", "Obra social")}</th>
+        <th className={th}>{o("retribucion", "Retribución")}</th>
+        <th className={th}>{o("baja", "Baja")}</th>
       </tr>
     </thead>
     <tbody>
-      {relaciones.map((r) => {
+      {ordenados.map((r) => {
         const ex = r.excluidaDeAntiguedad || null;
         return (
         <tr key={r._id} className={`border-t border-gray-100 dark:border-gray-800 align-top ${ex ? "opacity-60" : ""}`} title={ex ? `Excluida de la antigüedad por ${ex.porNombre || "—"} el ${fechaHora(ex.el)}: ${ex.motivo}` : undefined}>
