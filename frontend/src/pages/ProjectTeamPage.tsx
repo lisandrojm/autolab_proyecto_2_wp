@@ -4021,17 +4021,7 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
             <span className="text-xs text-gray-400">—</span>
           )}
         </td>
-        {/* Monto / Jornadas del contrato vigente (mismo formato que la tabla de Contratos). */}
-        <td className="px-4 py-3 text-right whitespace-nowrap">
-          {activeContract?.sueldo_mano != null ? (
-            <>
-              <div className="text-sm font-bold text-primary-600 dark:text-primary-400">${Number(activeContract.sueldo_mano).toLocaleString('es-AR')}</div>
-              {activeContract?.cantidad_jornadas_laborales ? <div className="text-xs text-gray-400">{activeContract.cantidad_jornadas_laborales} jor.</div> : null}
-            </>
-          ) : (
-            <span className="text-xs text-gray-400">—</span>
-          )}
-        </td>
+        {/* «Monto / Jorn.» se sacó (06/12/2026, pedido del usuario): confundía con el importe por jornada del contrato. */}
         {/*
           LAS JORNADAS, EN SU PROPIA COLUMNA.
 
@@ -4039,8 +4029,6 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
           cifra —«$44.282,11 de 1 jornada»— y no como un dato que se pueda recorrer y comparar entre
           filas, que es para lo que se mira. En su columna se pueden barrer con el ojo.
 
-          Sigue apareciendo también bajo el monto: ahí es el denominador que explica esa cifra, y
-          sacarlo dejaría el importe sin decir de cuántas jornadas sale.
         */}
         <td className="px-4 py-3 text-right whitespace-nowrap">{activeContract?.cantidad_jornadas_laborales ? <span className="text-sm font-semibold text-gray-700 dark:text-gray-300 tabular-nums">{activeContract.cantidad_jornadas_laborales}</span> : <span className="text-xs text-gray-400">—</span>}</td>
         {/*
@@ -6703,7 +6691,6 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                             <th className="px-4 py-3 font-semibold whitespace-nowrap"><BotonOrden columna="estadoContrato" {...ordenEquipoProps}>Estado Contrato</BotonOrden></th>
                             <th className="px-4 py-3 font-semibold whitespace-nowrap">Estado Impositivo</th>
                             <th className="px-4 py-3 font-semibold"><BotonOrden columna="reemplazo" {...ordenEquipoProps}>Reemplazo</BotonOrden></th>
-                            <th className="px-4 py-3 font-semibold text-left whitespace-nowrap"><BotonOrden columna="montoJornada" {...ordenEquipoProps}>Monto / Jorn.</BotonOrden></th>
                             <th className="px-4 py-3 font-semibold text-left whitespace-nowrap"><BotonOrden columna="jornadas" {...ordenEquipoProps}>Jornadas</BotonOrden></th>
                             <th className="px-4 py-3 font-semibold text-left whitespace-nowrap"><BotonOrden columna="diasPorSemana" {...ordenEquipoProps}>Días por semana</BotonOrden></th>
                             <th className="px-4 py-3 font-semibold"><BotonOrden columna="horario" {...ordenEquipoProps}>Horario</BotonOrden></th>
