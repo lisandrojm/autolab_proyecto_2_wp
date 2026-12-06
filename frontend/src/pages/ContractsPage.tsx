@@ -6,6 +6,7 @@ import { infoAPI, InfoItem } from '../api/info';
 import { MemberContractsManagerModal } from '../components/team/MemberContractsManagerModal';
 import { releasesAPI, Release } from '../api/release';
 import { PageLayout } from '../components/ui/PageLayout';
+import { PestanasContratos } from '../components/contratos/PestanasContratos';
 import { Modal } from '../components/ui/Modal';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faDropbox } from '@fortawesome/free-brands-svg-icons';
@@ -286,6 +287,8 @@ export const ContractsPage: React.FC<{ bandeja: Exclude<ClaveBandeja, 'solicitud
           title={bandeja.label}
           subtitle={bandeja.descripcion}
           faIcon={{ icon: faFileContract }}
+          // «Contratos» agrupa en pestañas Renovaciones, Bajas, Recibos de sueldo, Antigüedad y Auditoría ARCA (06/12/2026).
+          pestanas={bandeja.clave === 'contratos' ? <PestanasContratos /> : undefined}
           // Solo cuando se entró desde otra pantalla (ej. Gestionar Equipo del proyecto): volver ahí.
           // Se usa la ruta del proyecto y no history(-1) para que también funcione al recargar la URL.
           onBack={initialProjectId ? () => navigate(`/projects/${initialProjectId}/team`) : undefined}

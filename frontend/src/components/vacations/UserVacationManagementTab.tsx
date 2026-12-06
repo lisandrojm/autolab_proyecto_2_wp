@@ -1227,7 +1227,7 @@ export const UserVacationManagementTab: React.FC = () => {
             </div>
             <p className="text-xs text-gray-500">
               El detalle de cada relación (fechas, modalidad, puesto, obra social) está en{" "}
-              <LinkSiPuede to="/documents?tab=antiguedad" target="_blank" className="font-semibold text-blue-600 hover:underline dark:text-blue-400">
+              <LinkSiPuede to="/admin/antiguedad-arca" target="_blank" className="font-semibold text-blue-600 hover:underline dark:text-blue-400">
                 Documentos → Antigüedad ARCA
               </LinkSiPuede>
               .

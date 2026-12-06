@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useAuthStore } from '../stores/authStore';
 import { ClientSelector } from './ClientSelector';
 import { ClientContextMenu } from './ClientContextMenu';
@@ -6,14 +6,12 @@ import { EmpresaSelector } from './EmpresaSelector';
 import { EmpresaContextMenu } from './EmpresaContextMenu';
 import { Link, useLocation } from 'react-router-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faBolt, faPaperPlane, faXmark, faBars, faRightFromBracket, faUsers, faUserGear, faBuilding, faArrowUpRightFromSquare, faCalendar, faCog, faUser, faUserShield, faChevronDown, faChevronRight, faFileText, faShoppingCart, faFilePdf, faUsersGear, faLayerGroup, faUmbrellaBeach, faUserTag, faBriefcase, faFileContract, faClock, faListCheck, faBuildingColumns, faEarthAmericas, faBriefcaseMedical, faPiggyBank, faIdCard, faRocket, faLandmark, faPlug, faLocationDot, faSitemap, faIndustry, faShieldHeart, faTag, faPeopleGroup, faStar, faDatabase, faUserPlus, faFileSignature, faToggleOn, faRankingStar, faCalendarXmark, faRotateRight, faFileArrowDown, faReceipt, faMoneyBillTransfer, faHouseLaptop } from '@fortawesome/free-solid-svg-icons';
+import { faBolt, faPaperPlane, faXmark, faBars, faRightFromBracket, faUsers, faUserGear, faBuilding, faArrowUpRightFromSquare, faCalendar, faCog, faUser, faUserShield, faChevronDown, faChevronRight, faFileText, faShoppingCart, faFilePdf, faUsersGear, faLayerGroup, faUmbrellaBeach, faUserTag, faBriefcase, faFileContract, faClock, faListCheck, faBuildingColumns, faEarthAmericas, faBriefcaseMedical, faPiggyBank, faIdCard, faRocket, faLandmark, faPlug, faLocationDot, faSitemap, faIndustry, faShieldHeart, faTag, faPeopleGroup, faStar, faDatabase, faUserPlus, faFileSignature, faToggleOn, faRankingStar, faCalendarXmark, faFileArrowDown, faMoneyBillTransfer, faHouseLaptop } from '@fortawesome/free-solid-svg-icons';
 import { usePermisoInactivo } from '../stores/permisosInactivosStore';
 import { usePuedeAbrir } from '../hooks/usePuedeAbrir';
 import { faDropbox } from '@fortawesome/free-brands-svg-icons';
 import { Logo } from '../components/ui/Logo';
 import axios from '../api/axiosConfig';
-import { arcaRelacionesAPI } from '../api/arcaRelaciones';
-import { arcaOperacionesAPI } from '../api/arcaOperaciones';
 import { SettingsModal } from './SettingsModal';
 import { useClientContextStore } from '../stores/clientContextStore';
 import { useEmpresaContextStore } from '../stores/empresaContextStore';
@@ -22,6 +20,7 @@ import { BANDEJAS, contadorDeBandeja, sumaAccionable } from '../config/bandejasC
 import { useContadoresContratacionStore } from '../stores/contadoresContratacionStore';
 import { RUTAS_REGLAS_VACACIONES, SECCIONES_REGLAS_VACACIONES } from '../config/seccionesReglasVacaciones';
 import { RUTAS_VACACIONES, SECCIONES_VACACIONES } from '../config/seccionesVacaciones';
+import { RUTAS_PESTANAS_CONTRATOS } from './contratos/PestanasContratos';
 
 interface AdminCounts {
   clients: number;
@@ -177,7 +176,6 @@ const USUARIOS_PATHS_GENERAL = [USUARIOS_PATH, '/areas', '/modalidades', '/shift
  */
 const CONTRATACION_BLOQUES: { titulo: string; paths: string[] }[] = [
   { titulo: 'Flujo', paths: BANDEJAS.map((b) => b.ruta) },
-  { titulo: 'Gestión', paths: ['/admin/renovaciones', '/admin/recibos-sueldo', '/admin/arca-bajas'] },
   { titulo: 'Automatizaciones y archivo', paths: ['/admin/validacion-obras-sociales', '/admin/presentaciones-arca', '/admin/descargas-arca', '/admin/bajas-automaticas-arca', '/documents', '/admin/plantillas-equipo', '/admin/contratos-sin-dias'] },
 ];
 const CONTRATACION_PATHS = CONTRATACION_BLOQUES.flatMap((b) => b.paths);
@@ -431,46 +429,7 @@ export const MobileNavbar: React.FC = () => {
     tampoco se abre escribiendo la dirección. Un ítem nuevo necesita su regla en esa tabla.
   */
   const puedeAbrir = usePuedeAbrir();
-  /*
-    AUDITORÍA ARCA (etapa 5, 20/11/2026): el número de cosas que no encajan entre WeProdu y ARCA, al lado
-    de «Documentos», para que alguien lo vea sin ir a buscarlo. Son los totales que el server deja guardados
-    (cada corrida de las 06:00 y cada vez que se abre la pestaña): no recalcula nada.
-  */
-  const [auditoriaArca, setAuditoriaArca] = useState<number | undefined>(undefined);
-  useEffect(() => {
-    if (!user || !puedeAbrir('/documents')) return;
-    arcaRelacionesAPI.auditoriaResumen().then((r) => setAuditoriaArca(r.totales?.total ?? undefined)).catch(() => {});
-  }, [user, puedeAbrir]);
-
-  /*
-    BAJAS ARCA (22/11/2026): el número es LA CANTIDAD EXACTA de la lista —todas las relaciones vivas en ARCA—, el
-    mismo que muestra la pantalla al lado del título (pedido del usuario; antes era sólo lo pendiente, que ahora va
-    en el tooltip). Y ES DINÁMICO: se vuelve a leer al navegar (con tope de frecuencia), apenas alguien recalcula la
-    lista (abrirla, sincronizar, cargar un motivo: `bajasArcaChanged`) y, si el server avisa que lo guardado estaba
-    viejo y lo está recalculando, otra vez a los segundos.
-  */
-  const [bajasArca, setBajasArca] = useState<{ total: number; pendientes: number } | undefined>(undefined);
-  const ultimaLecturaBajas = useRef(0);
-  const leerBajasArca = useCallback(
-    (forzar = false) => {
-      if (!user || !puedeAbrir('/admin/arca-bajas')) return;
-      if (!forzar && Date.now() - ultimaLecturaBajas.current < 30_000) return;
-      ultimaLecturaBajas.current = Date.now();
-      arcaOperacionesAPI
-        .listaResumen()
-        .then((r) => {
-          const c = r.conteos;
-          // Unos conteos guardados antes de que existiera el total: se arma con lo que traen.
-          setBajasArca(c ? { total: c.total ?? c.pendientes + c.s5 + (c.s6 ?? 0), pendientes: c.pendientes } : undefined);
-          // El server lo está recalculando en segundo plano (tarda unos segundos): se vuelve a leer una vez.
-          if (r.actualizando) window.setTimeout(() => leerBajasArca(true), 12_000);
-        })
-        .catch(() => {});
-    },
-    [user, puedeAbrir],
-  );
-  useEffect(() => { leerBajasArca(); }, [leerBajasArca, location.pathname]);
-  useEffect(() => createNavbarEventListener('bajasArcaChanged', () => leerBajasArca(true)), [leerBajasArca]);
+  // Los números de Auditoría ARCA y de Bajas ARCA se fueron con ellas a las pestañas de «Contratos» (06/12/2026, ver PestanasContratos).
 
   const menuItems = useMemo(() => {
     const isSuperAdminTenant = user?.tenantSlug === 'superadmin';
@@ -536,12 +495,7 @@ export const MobileNavbar: React.FC = () => {
         if (!puedeAbrir(b.ruta)) continue;
         base.push({ permiso: b.permisos[0], path: b.ruta, icon: b.clave === 'solicitudes' ? faUserPlus : faFileContract, label: b.label, scope: 'global', paso: b.numero, accionable: b.accionable, title: `${b.label}: ${b.descripcion}`, pendientes: contadorDeBandeja(contadores, b.clave) ?? undefined });
       }
-      // La sábana de recibos del mes, partida por persona y mandada a firmar por el mismo circuito que los contratos.
-      if (puedeAbrir('/admin/recibos-sueldo')) base.push({ permiso: 'admin_contracts:view', path: '/admin/recibos-sueldo', icon: faReceipt, label: 'Recibos de sueldo', scope: 'global' });
-      // Los contratos vencidos sin otro vigente en el proyecto: el acceso simple para renovarlos.
-      if (puedeAbrir('/admin/renovaciones')) base.push({ permiso: 'admin_contracts:view', path: '/admin/renovaciones', icon: faRotateRight, label: 'Renovaciones', scope: 'global' });
-      // Bajas ARCA: la lista de relaciones vivas en ARCA con su situación; el único lugar desde donde se da de baja.
-      if (puedeAbrir('/admin/arca-bajas')) base.push({ permiso: 'admin_contracts:view', path: '/admin/arca-bajas', icon: faLandmark, label: 'Bajas ARCA', scope: 'global', pendientes: bajasArca?.total, title: bajasArca ? `Bajas ARCA: ${bajasArca.total} ${bajasArca.total === 1 ? 'relación viva' : 'relaciones vivas'} en ARCA · ${bajasArca.pendientes} para resolver (situaciones 1 a 4)` : undefined });
+      // Recibos de sueldo, Renovaciones y Bajas ARCA ya no son ítems del menú: son pestañas de «Contratos» (06/12/2026, ver PestanasContratos).
       // Las altas que se presentan solas a las 14 h del día de alta, con su cuenta regresiva.
       if (puedeAbrir('/admin/presentaciones-arca')) base.push({ permiso: 'admin_contracts:view', path: '/admin/presentaciones-arca', icon: faClock, label: 'A.R.C.A Altas Automáticas', scope: 'global' });
       if (puedeAbrir('/admin/descargas-arca')) base.push({ permiso: 'admin_contracts:view', path: '/admin/descargas-arca', icon: faFileArrowDown, label: 'A.R.C.A Descargas Automáticas', scope: 'global' });
@@ -561,7 +515,8 @@ export const MobileNavbar: React.FC = () => {
       }
       // El ícono de Dropbox dice de dónde salen los documentos, así que el nombre no tiene que
       // repetirlo: la marca queda en la imagen y la etiqueta nombra la pantalla.
-      if (puedeAbrir('/documents')) base.push({ permiso: 'admin_hr_documents:view', path: '/documents', icon: faDropbox, label: 'Documentos', scope: 'global', pendientes: auditoriaArca, title: auditoriaArca ? `Auditoría ARCA: ${auditoriaArca} para que mire una persona` : undefined });
+      // El número de Auditoría ARCA se fue con ella a las pestañas de «Contratos» (06/12/2026).
+      if (puedeAbrir('/documents')) base.push({ permiso: 'admin_hr_documents:view', path: '/documents', icon: faDropbox, label: 'Documentos', scope: 'global' });
 
       // CONFIGURACION Items
       if (puedeAbrir('/requests/config')) base.push({ permiso: 'config_activity_logs:view', path: '/requests/config', icon: faFileText, label: 'Novedades', scope: 'global' });
@@ -666,11 +621,12 @@ export const MobileNavbar: React.FC = () => {
     }
 
     return base;
-  }, [puedeAbrir, adminCounts, user?.tenantSlug, contadores, auditoriaArca, bajasArca]);
+  }, [puedeAbrir, adminCounts, user?.tenantSlug, contadores]);
 
   const handleMenuClick = () => {};
 
-  const isActive = (path: string) => location.pathname === path;
+  // «Contratos» queda marcado también en sus pestañas (Renovaciones, Bajas, Recibos, Antigüedad, Auditoría: ver PestanasContratos).
+  const isActive = (path: string) => location.pathname === path || (path === RUTAS_PESTANAS_CONTRATOS[0] && RUTAS_PESTANAS_CONTRATOS.includes(location.pathname));
 
   const RoleChips: React.FC<{ className?: string }> = ({ className = 'text-[9px]' }) =>
     userRoleNames.length ? (

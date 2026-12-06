@@ -3,6 +3,8 @@ import { Link } from "react-router-dom";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faFileExcel, faLandmark, faPen, faSpinner, faTriangleExclamation } from "@fortawesome/free-solid-svg-icons";
 import { PageLayout } from "../components/ui/PageLayout";
+import { PestanasContratos } from "../components/contratos/PestanasContratos";
+import { RUTA_AUDITORIA_ARCA } from "../components/contratos/PestanasContratos";
 import { LoadingSpinner } from "../components/ui/LoadingSpinner";
 import { TablaConEncabezadoFijo } from "../components/ui/TablaConEncabezadoFijo";
 import { SearchAndFilters, type FilterOption } from "../components/ui/SearchAndFilters";
@@ -246,6 +248,7 @@ export const BajasArcaPage: React.FC = () => {
       title="Bajas ARCA"
       subtitle="Todas las relaciones laborales vivas en ARCA y qué hay que hacer con cada una. Es el único lugar desde donde se da de baja."
       faIcon={{ icon: faLandmark }}
+      pestanas={<PestanasContratos />}
       itemCount={lista ? filas.length : undefined}
       infoModal={{
         isOpen: ayuda,
@@ -265,7 +268,7 @@ export const BajasArcaPage: React.FC = () => {
               <li><strong>Plazo vigente:</strong> plazo fijo o jornada que ARCA cierra sola en su fecha. También es inventario, pero se puede dar de baja antes de su fecha.</li>
             </ol>
             <p>El número del menú es la suma de las situaciones 1 a 4: lo pendiente. La 5 y la 6 no cuentan.</p>
-            <p><strong>Con el botón deshabilitado</strong> quedan las relaciones que desde acá no se pueden operar, con el motivo en la fila. Hoy son las que están cargadas en varios proyectos: se resuelven a mano (esta lista no elige un contrato por su cuenta) y están también en Documentos › Auditoría ARCA.</p>
+            <p><strong>Con el botón deshabilitado</strong> quedan las relaciones que desde acá no se pueden operar, con el motivo en la fila. Hoy son las que están cargadas en varios proyectos: se resuelven a mano (esta lista no elige un contrato por su cuenta) y están también en Contratos › Auditoría ARCA.</p>
             <p>El embudo abre los <strong>filtros</strong> (empresa, tipo, situación, contrato en WeProdu, proyecto, fecha de inicio, sólo pendientes); sin ninguno se ve todo. El número al lado del título es el total de la lista (con filtros, cuántas coinciden). Se ven de a {POR_PAGINA}; el botón «Excel» exporta todo lo filtrado, no sólo la página.</p>
             <p>ARCA pide informar la baja dentro de los {DIAS_PLAZO_BAJA} días corridos del fin; pasado ese plazo puede observarla. Por eso, dentro de cada situación, van primero las que llevan más días.</p>
             <p>Todo sale de la última sincronización con ARCA: si algo cambió hoy en ARCA, sincronizá primero.</p>
@@ -505,7 +508,7 @@ export const BajasArcaPage: React.FC = () => {
               {(c.bloqueadas?.varios_proyectos || c.bloqueadas?.varios_contratos) ? (
                 <p>
                   Las relaciones con varios contratos en WeProdu están también en{" "}
-                  <Link to="/documents" className="underline hover:text-gray-700 dark:hover:text-gray-300">Documentos › Auditoría ARCA</Link>: si es la misma relación en varios proyectos, se resuelve a mano; si es un contrato duplicado, se anula el que sobra y la fila toma su situación.
+                  <Link to={RUTA_AUDITORIA_ARCA} className="underline hover:text-gray-700 dark:hover:text-gray-300">Contratos › Auditoría ARCA</Link>: si es la misma relación en varios proyectos, se resuelve a mano; si es un contrato duplicado, se anula el que sobra y la fila toma su situación.
                 </p>
               ) : null}
             </div>

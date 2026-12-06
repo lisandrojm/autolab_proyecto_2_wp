@@ -34,6 +34,8 @@ import { DescargasArcaPage } from "./pages/DescargasArcaPage";
 import { BajasAutomaticasArcaPage } from "./pages/BajasAutomaticasArcaPage";
 import { RecibosSueldoPage } from "./pages/RecibosSueldoPage";
 import { BajasArcaPage } from "./pages/BajasArcaPage";
+import { AntiguedadArcaPage } from "./pages/AntiguedadArcaPage";
+import { AuditoriaArcaPage } from "./pages/AuditoriaArcaPage";
 import { SolicitudesPage } from "./pages/SolicitudesPage";
 import { BANDEJAS, RUTA_CONTRATACION, rutaNuevaDeContratos, type ClaveBandeja } from "./config/bandejasContratacion";
 
@@ -403,6 +405,23 @@ function App() {
                 element={
                   <ProtectedRoute>
                     <RecibosSueldoPage />
+                  </ProtectedRoute>
+                }
+              />
+              {/* Antigüedad y Auditoría ARCA: pestañas de «Contratos» (06/12/2026; antes, de Documentos). */}
+              <Route
+                path="/admin/antiguedad-arca"
+                element={
+                  <ProtectedRoute>
+                    <AntiguedadArcaPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/admin/auditoria-arca"
+                element={
+                  <ProtectedRoute>
+                    <AuditoriaArcaPage />
                   </ProtectedRoute>
                 }
               />

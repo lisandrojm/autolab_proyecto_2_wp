@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faReceipt, faUpload, faFilePdf, faPaperPlane, faTrash, faFileCode, faSpinner, faUserPen, faAlignLeft, faCircleCheck, faCircleXmark, faClock, faUserSlash, faRotateRight, faChevronDown, faLayerGroup } from "@fortawesome/free-solid-svg-icons";
 import { PageLayout } from "../components/ui/PageLayout";
+import { PestanasContratos } from "../components/contratos/PestanasContratos";
 import { LoadingSpinner } from "../components/ui/LoadingSpinner";
 import { Modal } from "../components/ui/Modal";
 import { BotonOrden, useOrdenTabla } from "../components/ui/OrdenTabla";
@@ -354,6 +355,7 @@ export const RecibosSueldoPage: React.FC = () => {
       title="Recibos de sueldo"
       itemCount={recibos.length}
       faIcon={{ icon: faReceipt }}
+      pestanas={<PestanasContratos />}
       subtitle="Subí de una vez las sábanas PDF y sus TXT de MEMOSOFT: cada PDF se separa por persona, los datos salen de su TXT y se manda a firmar"
       headerActions={
         <div className="flex flex-wrap items-center gap-2">

@@ -91,6 +91,9 @@ export const REGLAS_RUTAS: ReglaRuta[] = [
   { path: "/admin/bajas-automaticas-arca", permisos: ["admin_contracts:view"] },
   { path: "/admin/recibos-sueldo", permisos: ["admin_contracts:view"] },
   { path: "/admin/arca-bajas", permisos: ["admin_contracts:view"] },
+  // Pestañas de «Contratos» (06/12/2026; antes estaban en Documentos): las ven quienes ven Contratos.
+  { path: "/admin/antiguedad-arca", permisos: ["admin_contracts:view"] },
+  { path: "/admin/auditoria-arca", permisos: ["admin_contracts:view"] },
   { path: "/admin/validacion-obras-sociales", permisos: ["admin_contracts:view"] },
   { path: "/admin/contratos-sin-dias", permisos: ["admin_contracts:view"] },
   { path: "/admin/plantillas-equipo", permisos: ["admin_hiring_templates:view"] },
