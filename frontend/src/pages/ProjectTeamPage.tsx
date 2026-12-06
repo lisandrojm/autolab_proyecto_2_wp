@@ -43,7 +43,7 @@ import { CustomMultiDatePicker } from '../apps/mobile/src/components/CustomMulti
 import { EstadoBadge, EstadoSecundarioBadge, estadoLabel, claveEstado } from '../components/EstadoSelect';
 import { noPoseeCuit } from '../components/contratos/ConstanciaBulk';
 import { estadoImpositivoDelContrato, formatDate as fechaDDMMAAAA } from '../components/team/ContractCard';
-import { esContratoVigente, getContratoActivo } from '../utils/contratoVigencia';
+import { esContratoVigente, getContratoActivo, hoyISO } from '../utils/contratoVigencia';
 import { copiaParaOtroProyecto } from '../utils/copiaContratoVigente';
 import { useColorDeEstado } from '../components/EstadoSelect';
 import { CampoTipoContrato, ModalTipoContrato } from '../components/contratos/ModalTipoContrato';
@@ -401,6 +401,12 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
   // Índice (en el array original de contracts del UserProject) del contrato que se está editando desde el
   // modal de contratos. null = no se edita uno puntual (alta nueva o edición genérica → se toca el último).
   const [editingContractIndex, setEditingContractIndex] = useState<number | null>(null);
+  /*
+    CONTRATO NUEVO EN ESTE PROYECTO aunque la persona ya figure en el equipo (06/12/2026): quien está por un contrato de
+    OTRO proyecto («Crear un contrato en este proyecto») no tiene nada que editar acá. Se trata como un alta: título
+    «Agregar Miembro», estado impositivo del tipo, escalera y fechas sugeridas. Lo fija `abrirWizardAhora`.
+  */
+  const [altaEnEsteProyecto, setAltaEnEsteProyecto] = useState(false);
   /*
     LO QUE VA A ARCA NO SE CAMBIA EDITANDO (03/12/2026, pedido del usuario). Editando un contrato que ya existe,
     el tipo, el alta, la baja (o los días, en los por día), el rol FRAME y las dos empresas quedan como están:
@@ -1186,7 +1192,7 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
     de que cargue el equipo (desde Contratos o desde una solicitud aprobada) lo daba por nuevo y le
     pisaba el estado con el impositivo de su tipo, como si el trámite no hubiera avanzado.
   */
-  const esAltaNueva = !!approvingSolicitudId || renovando || (editingContractIndex === null && !allUsers.some((m) => m._id === selectedUserForWizard?._id));
+  const esAltaNueva = !!approvingSolicitudId || renovando || (editingContractIndex === null && (altaEnEsteProyecto || !allUsers.some((m) => m._id === selectedUserForWizard?._id)));
 
   // Un estado impositivo solo puede estar vinculado a una Plantilla (lo exige el ABM de Estados),
   // así que a lo sumo hay uno por Tipo de contrato/Plantilla elegido: no hace falta que el usuario
@@ -1363,7 +1369,8 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
     userId: (selectedUserForWizard as any)?.metadata?.solicitudUserId || selectedUserForWizard?._id,
     empresaId: wizardData.empresaContratoId,
     contratoId: wizardData.contrato_id,
-    inicio: editaContratoExistente ? diaSiguiente(wizardData.fecha_baja_contrato || '') : wizardData.fecha_alta_contrato,
+    // Sin alta todavía, la sugerencia se calcula desde hoy: es la que pone las fechas por defecto (abajo).
+    inicio: editaContratoExistente ? diaSiguiente(wizardData.fecha_baja_contrato || '') : /^\d{4}-\d{2}-\d{2}$/.test(wizardData.fecha_alta_contrato || '') ? wizardData.fecha_alta_contrato : hoyISO(),
     projectId,
   });
   /*
@@ -1377,6 +1384,26 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
     baja: wizardData.fecha_baja_contrato,
     ponerBaja: (f) => cambiarFechaWizard('fecha_baja_contrato', f),
   });
+  /*
+    LAS FECHAS SUGERIDAS, PUESTAS POR DEFECTO (06/12/2026, pedido del usuario, como en la solicitud del celular). En un
+    alta con las dos fechas vacías, si la escalera sugiere un plazo fijo (calculado desde hoy), el alta va a hoy y la
+    baja la completa la precarga de arriba con el fin sugerido. Una sola vez por persona: si después se borran o se
+    cambian, no se vuelven a poner. Se pueden cambiar; la sugerencia se recalcula con el nuevo inicio.
+  */
+  const fechasPuestasWizard = useRef<string | null>(null);
+  const personaDelWizard = selectedUserForWizard?._id || null;
+  useEffect(() => {
+    if (!personaDelWizard) fechasPuestasWizard.current = null;
+  }, [personaDelWizard]);
+  useEffect(() => {
+    const s = sugerenciaWizard;
+    if (!s || s.resultado !== 'plazo_fijo' || !s.fin || editaContratoExistente || porDiasSueltosWizard || !personaDelWizard) return;
+    if (wizardData.fecha_alta_contrato || wizardData.fecha_baja_contrato || fechasPuestasWizard.current === personaDelWizard) return;
+    fechasPuestasWizard.current = personaDelWizard;
+    cambiarFechaWizard('fecha_alta_contrato', hoyISO());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sugerenciaWizard]);
+  const fechasDeLaEscaleraWizard = !!personaDelWizard && fechasPuestasWizard.current === personaDelWizard && wizardData.fecha_alta_contrato === hoyISO() && precargaWizard.estado === 'precargada';
   // El tipo «a prueba» de la escalera: no lleva baja, se avisa cuándo termina la prueba.
   const configEscalera = useConfigEscalera();
   /*
@@ -1764,12 +1791,11 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
   // no depende de project.assignedUsers (que puede quedar desincronizado).
   const teamMembers = useMemo(() => allUsers, [allUsers]);
 
-  /**
-   * El wizard es "Configurar Miembro" (edición) cuando la persona ya está en el equipo, y "Agregar
-   * Miembro" cuando no. En edición los datos vienen precargados del contrato actual, así que se
-   * puede guardar desde cualquier paso; en un alta nueva no, porque quedaría un contrato a medias.
-   */
-  const esEdicionMiembro = useMemo(() => !!selectedUserForWizard && teamMembers.some((m) => m._id === selectedUserForWizard._id), [selectedUserForWizard, teamMembers]);
+  /*
+    EL TÍTULO DEL FORMULARIO (06/12/2026, pedido del usuario): «Agregar Miembro» cuando arma un contrato nuevo (`esAltaNueva`,
+    también para quien ya figura en el equipo por un contrato de otro proyecto) y «Editar Miembro» cuando toca uno que
+    existe. Antes decía «Configurar Miembro» con sólo estar en el equipo, aunque fuera a crear un contrato.
+  */
 
   /** Personas distintas asignadas como coordinadoras (una puede coordinar varias combinaciones área/turno). */
   const coordinadoresCount = useMemo(() => {
@@ -2421,6 +2447,9 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
     */
     const agregaNuevo = !approveSolicitudId && !renovar && !contractOverride && typeof contractIndex !== 'number' && !teamMembers.some((m) => m._id === userId);
     const sinFechasPrecargadas = renovar || precargaDeOtroProyecto || agregaNuevo;
+    // Ya en el equipo pero sin contrato en ESTE proyecto (está por uno de otro): es un alta acá (ver `altaEnEsteProyecto`).
+    const sinContratoAca = !approveSolicitudId && !renovar && !contractOverride && typeof contractIndex !== 'number' && !((currentProjectMeta?.contracts as any[])?.length);
+    setAltaEnEsteProyecto(agregaNuevo || sinContratoAca);
     /*
       RENOVAR CON LA ESCALERA PRENDIDA (30/11/2026, pedido del usuario: «verificar que se esté sugiriendo y poniendo la
       fecha»). Sin alta la escalera no tiene desde dónde calcular, y el formulario de renovar abre con las fechas vacías.
@@ -2433,7 +2462,7 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
     const altaDeLaRenovacion = (() => {
       if (!renovar || !escaleraPrendida) return '';
       const baja = String((lastContract as any)?.fecha_baja_contrato || '').slice(0, 10);
-      if (!/^d{4}-d{2}-d{2}$/.test(baja)) return '';
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(baja)) return '';
       const siguiente = new Date(Date.parse(`${baja}T12:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
       const ahora = new Date();
       const hoy = `${ahora.getFullYear()}-${String(ahora.getMonth() + 1).padStart(2, '0')}-${String(ahora.getDate()).padStart(2, '0')}`;
@@ -4851,7 +4880,7 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
         onClose={cerrarWizard}
         // Aprobando una solicitud (desde Solicitudes o desde la pestaña del equipo) es «Editar y Aprobar», como el botón que lo abre (01/11/2026).
         // Editando un contrato encima de otra pantalla (Contratos, una solicitud aprobada) es «Editar Miembro».
-        title={renovando ? 'Renovar contrato' : approvingSolicitudId ? 'Editar y Aprobar' : soloAprobacion?.editarContrato ? 'Editar Miembro' : esEdicionMiembro ? 'Configurar Miembro' : 'Agregar Miembro'}
+        title={renovando ? 'Renovar contrato' : approvingSolicitudId ? 'Editar y Aprobar' : soloAprobacion?.editarContrato ? 'Editar Miembro' : esAltaNueva ? 'Agregar Miembro' : 'Editar Miembro'}
         subtitle={
           selectedUserForWizard ? (
             <div className="flex flex-col gap-0.5">
@@ -5037,6 +5066,7 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                     <p className="text-xs font-medium text-sky-700 dark:text-sky-300">Elegí la empresa que contrata y se sugiere el tipo de contrato y la fecha de fin que corresponden, con la antigüedad de la persona en esa empresa.</p>
                   )}
                   {sugerenciaWizard && <SugerenciaEscalera s={sugerenciaWizard} paraLaProximaRenovacion={editaContratoExistente} precarga={editaContratoExistente ? undefined : precargaWizard} />}
+                  {fechasDeLaEscaleraWizard && <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-300">Fechas puestas según la sugerencia (desde hoy). Si hace falta, cambialas abajo: la sugerencia se recalcula con el nuevo inicio.</p>}
                   <ModalTipoContrato
                     abierto={tipoContratoOpen}
                     onCerrar={() => setTipoContratoOpen(false)}
