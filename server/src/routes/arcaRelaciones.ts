@@ -19,6 +19,7 @@ import { aplicarBajasArca, planDeBajasArca } from "../services/arca/bajasArcaCon
 import { auditoriaArca, guardarTotalesAuditoria, recalcularAuditoriaArca, totalesGuardados } from "../services/arca/auditoriaArca.js";
 import { tipoDeModalidadArca } from "../compartido/arca/modalidadArca.js";
 import { contratosQueRigenDeLasPersonas } from "../utils/contratosQueRigen.js";
+import UserProject from "../models/UserProject.js";
 import { esContratoVigente } from "../utils/contratoVigencia.js";
 
 /**
@@ -180,6 +181,20 @@ router.get("/antiguedad", requireTenant, authenticateToken, permiso, async (req:
       columna «Último contrato» de Contratos (ver `contratosWeproduPorCuil`). Si ya se calculó para todos (el filtro por
       vigencia), se reusa; si no, sólo para la página.
     */
+    /*
+      LA ANTIGÜEDAD DISCRIMINADA POR EMPRESA (06/12/2026, pedido del usuario: «por empresa, no por años»). La de
+      vacaciones es de una sola empleadora, así que un total sumado entre FZERO y 2030 confunde. Cada fila trae las
+      filas por empleadora de la persona (días trabajados en cada una, desde cuándo y si sigue abierta). Con una
+      empresa elegida, sólo esa.
+    */
+    const porEmpresa = new Map<string, Array<{ cuit: string; dias: number; anios: number; primeraAlta: string | null; ultimaFecha: string | null; abierta: boolean }>>();
+    if (filas.length) {
+      const filasEmpresa: any[] = await AntiguedadArca.find({ tenantId: req.tenantObjectId, cuil: { $in: [...new Set(filas.map((f: any) => f.cuil))] }, empleadoraCuit: filtro.empleadoraCuit ? filtro.empleadoraCuit : { $ne: null } })
+        .select("cuil empleadoraCuit diasTrabajados aniosTrabajados primeraAlta ultimaFecha tieneRelacionAbierta")
+        .sort({ ultimaFecha: -1 })
+        .lean();
+      for (const e of filasEmpresa) porEmpresa.set(e.cuil, [...(porEmpresa.get(e.cuil) || []), { cuit: String(e.empleadoraCuit), dias: e.diasTrabajados, anios: e.aniosTrabajados, primeraAlta: isoDe(e.primeraAlta), ultimaFecha: isoDe(e.ultimaFecha), abierta: !!e.tieneRelacionAbierta }]);
+    }
     const deLaPagina = todosLosContratos ?? (filas.length ? await contratosWeproduPorCuil(req.tenantObjectId, new Set(filas.map((f: any) => f.cuil)), hoy) : { contrato: new Map<string, ContratoWeprodu>(), conUsuario: new Set<string>() });
     // Las opciones de los filtros de modalidad y liquidación: los valores distintos que hay (pocos).
     const [textosModalidad, textosLiquidacion]: [string[], string[]] = await Promise.all([
@@ -214,6 +229,7 @@ router.get("/antiguedad", requireTenant, authenticateToken, permiso, async (req:
           return u ? { ...u, tipo: tipoDeModalidadArca(u.modalidad) } : null;
         })(),
         ultimoContrato: deLaPagina.contrato.get(f.cuil) ?? null,
+        porEmpresa: porEmpresa.get(f.cuil) || [],
         // Por qué no hay último contrato: no hay usuario con ese CUIL, o lo hay pero sin contratos cargados.
         enWeprodu: deLaPagina.contrato.has(f.cuil) ? "con_contrato" : deLaPagina.conUsuario.has(f.cuil) ? "sin_contratos" : "sin_usuario",
       })),
@@ -230,7 +246,36 @@ router.get("/persona/:cuil", requireTenant, authenticateToken, permiso, async (r
     if (cuil.length !== 11) { res.status(400).json({ error: "CUIL inválido." }); return; }
     // Sólo lo que dice ARCA. Las bajas se dan desde Gestión › Bajas ARCA, el único lugar (22/11/2026).
     const docs: any[] = await RelacionLaboralArca.find({ tenantId: req.tenantObjectId, cuil }).sort({ fechaInicio: -1 }).select("-rawLinea").lean();
-    res.json(docs.map((d) => ({ ...d, fechaInicio: isoDe(d.fechaInicio), fechaFin: isoDe(d.fechaFin) })));
+    /*
+      CUÁNDO SE REGISTRÓ EL ALTA (06/12/2026, pedido del usuario: «tengo inicio y fin y no el día que se hizo esa
+      presentación»). El TXT de ARCA no la trae. La sabemos de las altas que pasaron por WeProdu: el contrato guarda
+      `altaArcaPresentada` (fecha y vía). Se cruza por empleadora + fecha de inicio. `carga_masiva` / `altas_masivas`:
+      la presentó WeProdu ese día. `externa` / `verificacion`: alguien la hizo en ARCA y WeProdu la encontró ese día
+      (no es el día del registro). Las demás (lo anterior a WeProdu) no tienen fecha.
+    */
+    const registro = new Map<string, { fecha: string; via: string }>();
+    if (docs.length) {
+      const patron = new RegExp(`^\\D*${cuil.split("").join("\\D*")}\\D*$`);
+      const usuarios: any[] = await User.find({ tenantId: req.tenantObjectId, "metadata.cuit": patron }).select("_id").lean();
+      if (usuarios.length) {
+        const [empresas, altas]: [any[], any[]] = await Promise.all([
+          Company.find({}).select("cuit").lean(),
+          UserProject.aggregate([
+            { $match: { userId: { $in: usuarios.map((u) => u._id) } } },
+            { $unwind: "$contracts" },
+            { $match: { "contracts.altaArcaPresentada.resultado": "presentada" } },
+            { $project: { _id: 0, empresa: "$contracts.empresaContratoId", alta: "$contracts.fecha_alta_contrato", fecha: "$contracts.altaArcaPresentada.fecha", via: "$contracts.altaArcaPresentada.via" } },
+          ]),
+        ]);
+        const cuitDe = new Map(empresas.map((e) => [String(e._id), soloDigitos(e.cuit)]));
+        for (const a of altas) {
+          const alta = String(a.alta || "").slice(0, 10);
+          const cuit = cuitDe.get(String(a.empresa || ""));
+          if (cuit && /^\d{4}-\d{2}-\d{2}$/.test(alta) && a.fecha) registro.set(`${cuit}|${alta}`, { fecha: new Date(a.fecha).toISOString(), via: String(a.via || "") });
+        }
+      }
+    }
+    res.json(docs.map((d) => ({ ...d, fechaInicio: isoDe(d.fechaInicio), fechaFin: isoDe(d.fechaFin), registro: registro.get(`${d.empleadoraCuit}|${isoDe(d.fechaInicio)}`) ?? null })));
   } catch (e) {
     errorDe(res, e);
   }
