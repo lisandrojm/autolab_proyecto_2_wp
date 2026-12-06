@@ -161,7 +161,6 @@ export const AntiguedadArcaTab: React.FC<{ onCountChange?: (n: number | undefine
   const anclaRef = useRef<HTMLDivElement | null>(null);
   const [pegada, setPegada] = useState(false);
   const [altoFila, setAltoFila] = useState(0);
-  const [altoEncabezado, setAltoEncabezado] = useState(0);
   /*
     LOS TÍTULOS DE LAS RELACIONES, FIJOS DEBAJO DE LA PERSONA (06/12/2026, pedido del usuario: «Cuenta, Empleadora, Inicio,
     Fin… deben quedar sticky debajo del nombre del colaborador»). Por lo mismo que la persona, el encabezado de la tabla
@@ -182,10 +181,11 @@ export const AntiguedadArcaTab: React.FC<{ onCountChange?: (n: number | undefine
       // Debajo del encabezado de columnas (que también queda pegado): ahí es donde la fila desaparece.
       const encabezado = fila.closest("table")?.tHead?.offsetHeight || 0;
       setAltoFila(fila.offsetHeight);
-      setAltoEncabezado(encabezado);
       // El encabezado visible de la tabla de relaciones es la copia que dibuja TablaConEncabezadoFijo (su caja `sticky`).
       const copia = detalle.querySelector<HTMLElement>("div.sticky");
-      const limite = tope + encabezado + fila.offsetHeight;
+      // La barra va arriba de todo y TAPA el encabezado de columnas de la tabla (06/12/2026, pedido del usuario: con una
+      // persona abierta, ese encabezado pegado molesta). Debajo de la barra, los títulos de las relaciones.
+      const limite = tope + fila.offsetHeight;
       const base = ancla.getBoundingClientRect().left;
       const ths = copia ? Array.from(copia.querySelectorAll<HTMLElement>("thead th")) : [];
       setRotulos(ths.map((th) => {
@@ -281,7 +281,7 @@ export const AntiguedadArcaTab: React.FC<{ onCountChange?: (n: number | undefine
             const f = filas.find((x) => x.cuil === abierta);
             if (!f) return null;
             return (
-              <div style={{ top: altoEncabezado }} className="relative">
+              <div className="relative">
               <div style={{ height: altoFila || undefined }} className="relative flex items-center gap-4 border-x border-b border-gray-200 dark:border-gray-700 bg-gray-100 dark:bg-gray-900 px-4">
                 <button type="button" onClick={() => { void toggleFila(f.cuil); filaAbiertaRef.current?.scrollIntoView({ block: "center" }); }} className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200" title="Cerrar">
                   <FontAwesomeIcon icon={faChevronDown} className="h-3 w-3" />
