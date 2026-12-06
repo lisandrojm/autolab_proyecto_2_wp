@@ -16,6 +16,7 @@ import { LoadingSpinner } from '../components/ui/LoadingSpinner';
 import { EmptyState } from '../components/ui/EmptyState';
 import { UserCard } from '../components/users/UserCard';
 import { Modal } from '../components/ui/Modal';
+import { AreaTurnoDeOtroProyectoModal } from '../components/team/AreaTurnoDeOtroProyectoModal';
 import { SelectorBadges } from '../components/ui/SelectorBadges';
 import { InfoModal } from '../components/ui/InfoModal';
 import { SearchAndFilters } from '../components/ui/SearchAndFilters';
@@ -2285,7 +2286,17 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
       sweetAlert.error('Error', 'No se pudo guardar la configuración del equipo.');
     }
   };
+  /*
+    CONTRATO EN OTRO PROYECTO → SÓLO ÁREA Y TURNO (06/12/2026, pedido del usuario): si la persona no tiene contrato en
+    este proyecto pero sí uno en otro, el lápiz no abre «Configurar Miembro» (que armaría un contrato nuevo acá): abre la
+    ventana chica con su contrato fijo y el área y turno de este proyecto. Ver `AreaTurnoDeOtroProyectoModal`.
+  */
+  const [areaTurnoDe, setAreaTurnoDe] = useState<User | null>(null);
   const handleOpenScheduleModal = (user: User, contractOverride?: Contract, contractIndex?: number) => {
+    if (!contractOverride && contractIndex === undefined && !contratoQueRige(user, projectId) && (user as any).contratoEnOtroProyecto) {
+      setAreaTurnoDe(user);
+      return;
+    }
     handleOpenWizard(user._id, contractOverride, contractIndex);
   };
 
@@ -6223,6 +6234,26 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
           <p className="text-[11px] text-gray-500 dark:text-gray-400 pt-1">El filtro solo acota la lista de tipos de contrato. No cambia nada de lo que se guarda.</p>
         </div>
       </Modal>
+
+      {areaTurnoDe && project && (
+        <AreaTurnoDeOtroProyectoModal
+          project={project}
+          persona={{ _id: areaTurnoDe._id, nombre: `${areaTurnoDe.firstName || ''} ${areaTurnoDe.lastName || ''}`.trim() || areaTurnoDe.email }}
+          contrato={(areaTurnoDe as any).contratoEnOtroProyecto || {}}
+          asignaciones={teamConfig.find((c) => c.userId === areaTurnoDe._id)?.areaShiftAssignments || []}
+          areas={allAreas as any}
+          turnos={allShifts as any}
+          sedes={allSedes.map((x: any) => ({ id: Number(x.data?.id), nombre: String(x.data?.nombre || x.name || '') })).filter((x) => x.id)}
+          onClose={() => setAreaTurnoDe(null)}
+          onGuardado={async () => {
+            setAreaTurnoDe(null);
+            const updatedProject = await projectsAPI.getProject(projectId!, { team: 'ids' });
+            setProject(updatedProject);
+            setTeamConfig(updatedProject.teamConfig || []);
+            sweetAlert.success('Listo', 'Se guardó el área y turno en este proyecto.');
+          }}
+        />
+      )}
 
       {/* Modal de detalle del empleado: contratos del proyecto + descargas */}
       <EmployeeContractsModal
