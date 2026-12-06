@@ -25,6 +25,11 @@ export interface AntiguedadFila {
   tieneRelacionAbierta: boolean;
   empresas: string[];
   calculadoEl: string;
+  /**
+   * La relación más reciente en ARCA (la abierta si hay): su modalidad y su modalidad de liquidación, como las declara
+   * ARCA, y el tipo corto (`tipoDeModalidadArca`: Indeterminado, Plazo fijo, Directores (LRT)…). `null` si no hay.
+   */
+  ultimaRelacion?: { modalidad: string; liquidacion: string; tipo: string; abierta: boolean; empleadoraCuit: string; inicio: string | null } | null;
 }
 
 export interface RelacionLaboral {

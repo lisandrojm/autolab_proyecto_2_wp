@@ -82,6 +82,7 @@ export const AntiguedadArcaTab: React.FC<{ onCountChange?: (n: number | undefine
       trabajados: (f: AntiguedadFila) => f.diasTrabajados,
       contratos: (f: AntiguedadFila) => f.cantidadContratos,
       ultima: (f: AntiguedadFila) => f.ultimaFecha,
+      tipo: (f: AntiguedadFila) => f.ultimaRelacion?.tipo || "",
     }), []),
     { columna: "colaborador", direccion: "asc", porDefecto: true },
   );
@@ -123,6 +124,7 @@ export const AntiguedadArcaTab: React.FC<{ onCountChange?: (n: number | undefine
             <tr>
               <th className={th}><BotonOrden columna="colaborador" orden={orden} onAlternar={alternar}>Colaborador</BotonOrden></th>
               {!empresaCuit && <th className={th}>Empresas</th>}
+              <th className={th}><BotonOrden columna="tipo" orden={orden} onAlternar={alternar}>Tipo de contrato</BotonOrden></th>
               <th className={th}><BotonOrden columna="primeraAlta" orden={orden} onAlternar={alternar}>Primera alta</BotonOrden></th>
               <th className={th}><BotonOrden columna="antiguedad" orden={orden} onAlternar={alternar}>Antigüedad</BotonOrden></th>
               <th className={th}><BotonOrden columna="trabajados" orden={orden} onAlternar={alternar}>Trabajados</BotonOrden></th>
@@ -148,6 +150,21 @@ export const AntiguedadArcaTab: React.FC<{ onCountChange?: (n: number | undefine
                       </div>
                     </td>
                     {!empresaCuit && <td className={`${td} text-xs`}>{f.empresas.map(razonSocialDe).join(" · ")}</td>}
+                    {/*
+                      TIPO DE CONTRATO (06/12/2026, pedido del usuario): el de su relación más reciente en ARCA (la abierta si
+                      hay). Arriba el tipo corto; abajo la modalidad y la liquidación como las declara ARCA.
+                    */}
+                    <td className={`${td} max-w-[260px]`}>
+                      {f.ultimaRelacion ? (
+                        <div title={`${f.ultimaRelacion.abierta ? "Relación abierta" : "Última relación (cerrada)"}${!empresaCuit && f.ultimaRelacion.empleadoraCuit ? ` · ${razonSocialDe(f.ultimaRelacion.empleadoraCuit)}` : ""}${f.ultimaRelacion.inicio ? ` · desde ${fechaCorta(f.ultimaRelacion.inicio)}` : ""}`}>
+                          <p className={`font-medium ${f.ultimaRelacion.abierta ? "text-gray-900 dark:text-gray-100" : "text-gray-500 dark:text-gray-400"}`}>{f.ultimaRelacion.tipo}</p>
+                          {f.ultimaRelacion.modalidad && <p className="text-[11px] leading-snug text-gray-400 truncate">{f.ultimaRelacion.modalidad}</p>}
+                          {f.ultimaRelacion.liquidacion && <p className="text-[11px] text-gray-400">Liquidación: {f.ultimaRelacion.liquidacion}</p>}
+                        </div>
+                      ) : (
+                        <span className="text-gray-400">—</span>
+                      )}
+                    </td>
                     <td className={`${td} whitespace-nowrap`}>{fechaCorta(f.primeraAlta)}</td>
                     <td className={`${td} whitespace-nowrap`} title={dias(f.antiguedadDesdePrimeraAlta.dias)}>{anios(f.antiguedadDesdePrimeraAlta.anios)}<span className="block text-[11px] text-gray-400">{dias(f.antiguedadDesdePrimeraAlta.dias)}</span></td>
                     <td className={`${td} whitespace-nowrap`}>{anios(f.aniosTrabajados)}<span className="block text-[11px] text-gray-400">{dias(f.diasTrabajados)}</span></td>
@@ -156,7 +173,7 @@ export const AntiguedadArcaTab: React.FC<{ onCountChange?: (n: number | undefine
                   </tr>
                   {desplegada && (
                     <tr className="bg-gray-50 dark:bg-gray-900/40">
-                      <td colSpan={empresaCuit ? 6 : 7} className="px-6 py-3">
+                      <td colSpan={empresaCuit ? 7 : 8} className="px-6 py-3">
                         {rel === "cargando" || !rel ? (
                           <span className="text-xs text-gray-500"><FontAwesomeIcon icon={faSpinner} spin /> Cargando relaciones…</span>
                         ) : (
