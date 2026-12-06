@@ -470,7 +470,7 @@ export const MobileNavbar: React.FC = () => {
       if (puedeAbrir('/areas')) base.push({ permiso: 'admin_areas:view', path: '/areas', icon: faLayerGroup, label: 'Áreas', scope: 'global', count: adminCounts.areas });
       // Presencial, Remoto, Híbrido: se elige en cada contrato. Mismo permiso que Áreas (los roles están congelados en la base).
       if (puedeAbrir('/modalidades')) base.push({ permiso: 'admin_areas:view', path: '/modalidades', icon: faHouseLaptop, label: 'Modalidades', scope: 'global' });
-      if (puedeAbrir('/users')) base.push({ permiso: 'admin_users:view', path: '/users', icon: faUserGear, label: 'Usuarios', scope: 'global', count: adminCounts.users });
+      if (puedeAbrir('/users')) base.push({ permiso: 'admin_users:view', path: '/users', icon: faUserGear, label: 'Colaboradores', scope: 'global', count: adminCounts.users });
       if (puedeAbrir('/users/import-wp')) base.push({ permiso: 'admin_users_import:view', path: '/users/import-wp', icon: faArrowUpRightFromSquare, label: 'Import WP', scope: 'global' });
 
       // Admin GENERAL Items
