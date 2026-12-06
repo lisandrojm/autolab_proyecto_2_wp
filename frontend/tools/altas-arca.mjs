@@ -720,7 +720,11 @@ async function imprimirConstancia(page, id, estado = { dialogos: [] }) {
  */
 export async function entrarARelacionesLaborales({ page }) {
   await page.goto(`${page.url().split("/app/")[0]}/app/Contribuyente/RelacionLaboral/Altas.aspx`, { waitUntil: "domcontentloaded" });
-  if (!(await esperarPantalla(page, ["altas"], "Registrar Nuevas Altas"))) throw new Error(`No llegué a Registrar Nuevas Altas (estoy en ${await pantallaActual(page)}).`);
+  // Con la sesión cerrada por ARCA no se esperan los 25 s: no va a volver sola (06/12/2026). El error es el mismo;
+  // quien sabe reabrir la sesión lo distingue mirando la pantalla (ver `consultarMovimientosDelMes`).
+  await esperarPantalla(page, ["altas", "sin_sesion"], "Registrar Nuevas Altas");
+  const ahora = await pantallaActual(page);
+  if (ahora !== "altas") throw new Error(`No llegué a Registrar Nuevas Altas (estoy en ${ahora}).`);
 }
 
 /** Abre Consultas y busca por CUIL. Deja la pantalla en el resultado. */
