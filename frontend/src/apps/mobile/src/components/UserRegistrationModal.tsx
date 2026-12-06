@@ -510,7 +510,8 @@ export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ is
     if (!cascadasListas) return;
     const valida = empresasDelProyecto.some((c) => c._id === formData.empresaContratoId);
     if (!valida) {
-      const unica = empresasDelProyecto.length === 1 ? empresasDelProyecto[0]._id : "";
+      // La empresa por defecto del proyecto: la primera (06/12/2026; antes sólo si tenía una sola).
+      const unica = empresasDelProyecto.length >= 1 ? empresasDelProyecto[0]._id : "";
       /*
         Cambiar de empleadora se lleva convenio, categoría e importe.
 

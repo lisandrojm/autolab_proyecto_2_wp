@@ -632,8 +632,9 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
     ser de antes de que el proyecto acotara la lista, y cambiárselo por debajo sería reescribirle la
     empleadora a alguien que entró a tocar otra cosa—.
   */
-  const unicaEmpresaContrato = contratoEmpresas.length === 1 ? contratoEmpresas[0].id : '';
-  const unicaEmpresaRelease = releaseEmpresas.length === 1 ? releaseEmpresas[0].id : '';
+  // La empresa por defecto del proyecto: la primera de su lista (06/12/2026; antes sólo se ponía si tenía una sola).
+  const unicaEmpresaContrato = (project?.contratoEmpresas || []).length >= 1 && contratoEmpresas.length >= 1 ? contratoEmpresas[0].id : '';
+  const unicaEmpresaRelease = (project?.releaseEmpresas || []).length >= 1 && releaseEmpresas.length >= 1 ? releaseEmpresas[0].id : '';
   useEffect(() => {
     if (!selectedUserForWizard) return;
     setWizardData((prev) => {

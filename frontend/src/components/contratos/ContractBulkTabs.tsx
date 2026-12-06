@@ -3020,7 +3020,8 @@ const FirmaContratoCell: React.FC<{
   const tramite = estadoImpositivoDelContrato(record as unknown as Contract, contratoFrames, allEstados)?.data?.tipoImpositivo as TipoImpositivo | undefined;
   const tramiteFirma = { projectId: record.projectId, userId: record.userId, contractIndex: record.contractIndex };
 
-  const savedContratoEmpresaId = record.empresaContratoId || '';
+  // Sin una guardada, la por defecto del proyecto (la primera de su lista, 06/12/2026): no hay que elegirla fila por fila.
+  const savedContratoEmpresaId = record.empresaContratoId || record.empresaContratoPorDefecto || '';
   const contratoEmpresas = record.contratoEmpresas || [];
   const empresasParaGenerar: EmpresaOption[] = savedContratoEmpresaId ? [{ id: savedContratoEmpresaId, label: record.nombre_empresa_contrato || contratoEmpresas.find((e) => e.id === savedContratoEmpresaId)?.label || savedContratoEmpresaId }] : contratoEmpresas;
 
@@ -3125,7 +3126,7 @@ const FirmaContratoCell: React.FC<{
           ) : (
             <div className="flex items-center gap-1">
               <GenerarMenu empresas={empresasParaGenerar} onGenerar={generar} generando={generando} label={savedContratoEmpresaId ? `Generar Contrato · ${empresasParaGenerar[0]?.label || ''}` : 'Generar Contrato'} />
-              {savedContratoEmpresaId && <QuitarEmpresaBtn record={record} campo="contrato" onQuitado={onGenerado} />}
+              {record.empresaContratoId && <QuitarEmpresaBtn record={record} campo="contrato" onQuitado={onGenerado} />}
             </div>
           )
         ) : (

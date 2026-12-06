@@ -164,7 +164,8 @@ export default function NuevoEquipo() {
   // La empresa: con una sola, elegida sola (como en el alta individual).
   const empresas = catalogos.empresasDelProyecto(proyecto);
   useEffect(() => {
-    if (!b.empresaContratoId && empresas.length === 1) cambiar({ empresaContratoId: empresas[0]._id });
+    // La empresa por defecto del proyecto: la primera (06/12/2026; antes sólo si tenía una sola).
+    if (!b.empresaContratoId && empresas.length >= 1) cambiar({ empresaContratoId: empresas[0]._id });
   }, [empresas.length, b.empresaContratoId]);
   const convenioId = b.convenioId || catalogos.convenioUnico(proyecto, b.empresaContratoId)?._id || "";
 
