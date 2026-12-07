@@ -200,7 +200,10 @@ export default function CalendarioVacaciones({ modo, setModo, desde, hasta, onCa
     return ocupadas.some((o) => isWithinInterval(parseISO(o), { start: s, end: e }));
   };
 
-  const handleDateSelect = async (day: Date) => {
+  const modoActual = modo;
+  const handleDateSelect = async (day: Date, modoForzado?: 'start' | 'end') => {
+    // «Seleccionar todos» fija el fin aunque el calendario siga en modo inicio (`modoForzado`).
+    const modo = modoForzado ?? modoActual;
     const formattedDate = format(day, 'yyyy-MM-dd');
     if (isOccupied(day) || !permitida(formattedDate)) return;
     const yaElegido = tramoDelDia(formattedDate);
@@ -294,6 +297,23 @@ export default function CalendarioVacaciones({ modo, setModo, desde, hasta, onCa
     if (modo === 'start') setModo('end');
   };
 
+  /*
+    «SELECCIONAR TODOS» (07/12/2026, pedido del usuario): con el primer día elegido, de un toque el tramo con TODOS los
+    días que quedan (los de este tramo: lo disponible menos lo de los otros). Es como tocar ese último día: pasa por
+    las mismas reglas (`handleDateSelect`: fin de semana, otros tramos, solapamiento). Si ese día queda fuera de lo
+    que se puede pedir, se avisa y se elige a mano.
+  */
+  const finConTodos = desde && limite > 0 ? hastaParaDias(desde, limite, diasCorridos) : '';
+  const seleccionarTodos = async () => {
+    if (!finConTodos) return;
+    if (!permitida(finConTodos) || ocupadas.includes(finConTodos) || tramoDelDia(finConTodos)) {
+      await Swal.fire({ icon: 'info', title: 'No entran todos', text: `Con los ${limite} días, el tramo terminaría el ${format(parseISO(finConTodos), "EEEE d 'de' MMMM", { locale: es })}, que no se puede elegir${textoVentana ? ` (se pueden pedir ${textoVentana})` : ''}. Elegí el último día a mano.`, ...SWAL_INFO });
+      return;
+    }
+    if (modo !== 'end') setModo('end');
+    await handleDateSelect(parseISO(finConTodos), 'end');
+  };
+
   const seleccionados = contarDiasSeleccionados(desde, hasta, diasCorridos);
   const today = new Date();
   today.setHours(0, 0, 0, 0);
@@ -336,9 +356,16 @@ export default function CalendarioVacaciones({ modo, setModo, desde, hasta, onCa
                 <FontAwesomeIcon icon={faChevronRight} className="h-4 w-4 text-slate-600 dark:text-slate-400" />
               </button>
             </div>
-            <button type="button" onClick={handleClearSelection} className="rounded bg-blue-50 px-3 py-1.5 text-xs font-medium text-blue-600 transition-colors hover:bg-blue-100 dark:bg-blue-600 dark:text-white dark:hover:bg-blue-900/80" title="Borrar selección">
-              Limpiar
-            </button>
+            <div className="flex items-center gap-2">
+              {desde && finConTodos && hasta !== finConTodos && (
+                <button type="button" onClick={() => void seleccionarTodos()} className="rounded border border-blue-500 px-3 py-1.5 text-xs font-medium text-blue-600 transition-colors hover:bg-blue-50 dark:border-blue-400 dark:text-blue-300 dark:hover:bg-blue-900/40" title="El tramo con todos los días disponibles, desde el primer día elegido">
+                  Seleccionar todos ({limite})
+                </button>
+              )}
+              <button type="button" onClick={handleClearSelection} className="rounded bg-blue-50 px-3 py-1.5 text-xs font-medium text-blue-600 transition-colors hover:bg-blue-100 dark:bg-blue-600 dark:text-white dark:hover:bg-blue-900/80" title="Borrar selección">
+                Limpiar
+              </button>
+            </div>
           </div>
         </div>
 
