@@ -2992,6 +2992,26 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [accionAlAbrir, selectedReportId, isLoadingRoster, projectEmployees.length, selectedProject, selectedProjectId]);
 
+  /** La tarjeta muestra el lápiz: propia y dentro de la ventana de edición. */
+  const editableEnTarjeta = (report: ActivityReport): boolean => {
+    const duenio = typeof report.userId === "object" && report.userId ? (report.userId as any)._id : report.userId;
+    const esMio = alcanceHistorial !== "supervisadas" || misIdsDeUsuario.has(String(duenio));
+    return esMio && sePuedeEditar(report);
+  };
+
+  /** Al tocar el lápiz: hasta cuándo se puede editar, y recién ahí se abre (07/12/2026). */
+  const preguntarEditarDesdeTarjeta = async (report: ActivityReport) => {
+    const limite = new Date(startOfDay(parseISO(report.date)).getTime() + (diasParaEditar(report) - 1) * 24 * 60 * 60 * 1000);
+    const dd = (n: number) => String(n).padStart(2, "0");
+    const r = await sweetAlert.confirmEnvio(
+      "Editar reporte",
+      [`Tenés tiempo de editarlo hasta el ${dd(limite.getDate())}/${dd(limite.getMonth() + 1)}/${limite.getFullYear()} inclusive.`, "Lo que cambies se guarda sobre este mismo reporte."],
+      "Editar",
+      "Cancelar",
+    );
+    if (r.isConfirmed) await editarElQueYaHice(report);
+  };
+
   const handleEditFromDetail = () => {
     if (viewingReport) {
       if (!sePuedeEditar(viewingReport)) {
@@ -4543,6 +4563,7 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
                   <div key={report._id} onClick={() => handleViewReport(report)} className="bg-white border dark:border-slate-700 dark:bg-slate-900/70 rounded-xl p-4 shadow-sm cursor-pointer opacity-80 hover:opacity-100 transition-opacity">
                     <div className="flex justify-between items-center mb-2">
                       <span className="inline-block px-2 py-0.5 text-[12px] text-gray-500 dark:text-gray-400 bg-gray-100 dark:bg-gray-800 rounded">{report.reportNumber || `#${report._id.slice(-6).toUpperCase()}`}</span>
+                      <div className="flex items-center gap-2">
                       {isEdited && (
                         <span className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-bold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20 rounded shadow-sm">
                           <FontAwesomeIcon icon={faPen} className="text-[9px]" />
@@ -4559,6 +4580,23 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
                           })()})
                         </span>
                       )}
+                      {/* «Editar» como ícono arriba a la derecha, sin fecha a la vista (07/12/2026, pedido del usuario): el
+                          plazo se dice al tocarlo. Sólo en las propias y mientras dure la ventana de edición. */}
+                      {editableEnTarjeta(report) && (
+                        <button
+                          type="button"
+                          aria-label="Editar"
+                          title="Editar"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void preguntarEditarDesdeTarjeta(report);
+                          }}
+                          className="w-8 h-8 flex items-center justify-center rounded-full text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-900/30 transition-colors"
+                        >
+                          <FontAwesomeIcon icon={faPen} className="text-sm" />
+                        </button>
+                      )}
+                      </div>
                     </div>
                   <h4 className="font-semibold text-slate-800 dark:text-white mb-1">
                     {(() => {
@@ -4627,28 +4665,6 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
                     </span>
                     <span>{new Date(report.submittedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
                   </div>
-                  {/* «Editar» en la tarjeta mientras dure la ventana de edición (07/12/2026, pedido del usuario), sólo en
-                      las propias. Vencida, no aparece: el detalle dice hasta cuándo se podía. */}
-                  {(() => {
-                    const duenio = typeof report.userId === "object" && report.userId ? (report.userId as any)._id : report.userId;
-                    const esMio = alcanceHistorial !== "supervisadas" || misIdsDeUsuario.has(String(duenio));
-                    if (!esMio || !sePuedeEditar(report)) return null;
-                    const limite = new Date(startOfDay(parseISO(report.date)).getTime() + (diasParaEditar(report) - 1) * 24 * 60 * 60 * 1000);
-                    return (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          void editarElQueYaHice(report);
-                        }}
-                        className="mt-3 w-full py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold transition-colors flex items-center justify-center gap-2"
-                      >
-                        <FontAwesomeIcon icon={faPen} className="text-xs" />
-                        Editar
-                        <span className="font-normal text-blue-100 text-xs">· hasta el {String(limite.getDate()).padStart(2, "0")}/{String(limite.getMonth() + 1).padStart(2, "0")}</span>
-                      </button>
-                    );
-                  })()}
                   </div>
                 );
               })}
