@@ -114,11 +114,11 @@ export default function UserHistory({ onNavigate, pestanaInicial }: UserHistoryP
   /** «menu» = las tarjetas; las otras, adentro de una sección (la flecha vuelve al menú). */
   const [pestana, setPestana] = useState<"menu" | "historial" | "por_vencer" | "plantillas">(pestanaInicial || "menu");
   const SECCIONES: { id: "historial" | "por_vencer" | "plantillas"; label: string; icon: typeof faClock }[] = [
-    // Orden de las tarjetas: Enviados y Vencimientos arriba (en fila), Equipos debajo.
+    // Orden de las tarjetas: Enviados y Vencimientos arriba (en fila), Plantilla de equipos debajo.
     { id: "historial", label: "Enviados", icon: faClock },
     { id: "por_vencer", label: "Vencimientos", icon: faCalendarAlt },
     // Tarjeta propia del permiso «Plantillas de equipo» (`dentroDe` Contratación).
-    ...(puedePlantillas ? [{ id: "plantillas" as const, label: "Equipos", icon: faLayerGroup }] : []),
+    ...(puedePlantillas ? [{ id: "plantillas" as const, label: "Plantilla de equipos", icon: faLayerGroup }] : []),
   ];
   const [porVencer, setPorVencer] = useState<ContratoPorVencer[] | null>(null);
   const [procesando, setProcesando] = useState<string | null>(null);
