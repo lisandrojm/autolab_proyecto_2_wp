@@ -975,7 +975,7 @@ export const UsersPage: React.FC = () => {
 
   return (
     <PageLayout
-      title={selectedClient ? 'Usuarios del Cliente' : 'Usuarios'}
+      title={selectedClient ? 'Colaboradores del Cliente' : 'Colaboradores'}
       itemCount={totalUsers}
       subtitle={selectedClient ? `Gestiona los usuarios de ${selectedClient.name}` : 'Gestiona usuarios y sus roles'}
       faIcon={{ icon: faUser }}
@@ -1018,7 +1018,7 @@ export const UsersPage: React.FC = () => {
           <div className="flex items-center gap-2">
             {(
               [
-                { id: 'usuarios', label: 'Usuarios', icon: faUser },
+                { id: 'usuarios', label: 'Colaboradores', icon: faUser },
                 { id: 'cumpleanios', label: 'Cumpleaños', icon: faCakeCandles },
               ] as const
             ).map((t) => (

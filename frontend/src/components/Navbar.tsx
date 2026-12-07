@@ -157,11 +157,11 @@ const USUARIOS_PATH = '/users';
 /**
  * Subgrupo «Usuarios» de Admin GENERAL. `/roles` NO está: ése tiene el suyo en Configuración.
  *
- * Se muestra alfabético, como el resto del menú. Áreas y Turnos son el mismo tipo de dato —el par
- * con el que se ubica a una persona en un proyecto— y antes iban pegados por eso; el orden por
- * nombre los separa, y a cambio los cuatro se encuentran sin recordar cuál era «la entidad».
+ * En ESTE orden, no alfabético (06/12/2026, pedido del usuario): Áreas y Turnos pegados —son el par con el que
+ * se ubica a una persona en un proyecto—, después Roles Empresa, Colaboradores (/users) y Modalidades al final.
+ * (Colaboradores cerraba la lista antes de llamarse así; el usuario pidió después Modalidades al final.)
  */
-const USUARIOS_PATHS_GENERAL = [USUARIOS_PATH, '/areas', '/modalidades', '/shifts', '/roles-empresa'];
+const USUARIOS_PATHS_GENERAL = ['/areas', '/shifts', '/roles-empresa', USUARIOS_PATH, '/modalidades'];
 
 /**
  * Subgrupo «Contratación» de Admin GENERAL: las BANDEJAS del circuito y lo que lo acompaña.
@@ -686,8 +686,8 @@ export const MobileNavbar: React.FC = () => {
       están en `configPaths` y ya no hay grupo que los recoja, así que habrían desaparecido del menú
       sin que nada avisara. Se suman acá para que la mudanza no le saque pantallas a nadie.
     */
-    // Subgrupo «Usuarios» de Admin GENERAL, alfabético como todo el resto del menú.
-    const usuariosGeneralChildren = (USUARIOS_PATHS_GENERAL.map((p) => adminItems.find((item) => item.path === p)).filter(Boolean) as typeof adminItems).sort(byLabel);
+    // Subgrupo «Usuarios» de Admin GENERAL, en el orden de USUARIOS_PATHS_GENERAL.
+    const usuariosGeneralChildren = USUARIOS_PATHS_GENERAL.map((p) => adminItems.find((item) => item.path === p)).filter(Boolean) as typeof adminItems;
     const usuariosGeneralGroup = { path: '#usuarios-general', groupKey: 'usuariosGeneral', icon: faUserGear, label: 'Usuarios', scope: 'global' as const, children: usuariosGeneralChildren };
 
     /*
