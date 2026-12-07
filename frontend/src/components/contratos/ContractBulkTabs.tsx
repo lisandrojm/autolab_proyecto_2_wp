@@ -781,6 +781,22 @@ const CeldaAreaTurno: React.FC<{ filas?: { area: string; turnos: string[]; sede?
 /** Valor del filtro «Solicitud» para los contratos que no salieron de una solicitud. */
 const SIN_SOLICITUD = '__sin_solicitud__';
 
+/** Reemplazo, como la columna de Solicitudes: «Sí», a quién (si se encontró) y el motivo; si no, «No». */
+const CeldaReemplazo: React.FC<{ r: ContractOverviewRow }> = ({ r }) =>
+  r.reemplazo ? (
+    <div className="min-w-[7rem]">
+      <span className="inline-block px-2 py-0.5 rounded text-[11px] font-semibold bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300">Sí</span>
+      {r.nombre_reemplazado ? (
+        <p className="mt-1 text-xs font-semibold text-gray-800 dark:text-gray-200 whitespace-nowrap">A {r.nombre_reemplazado}</p>
+      ) : r.empleado_id_reemplezado ? (
+        <p className="mt-1 text-xs text-gray-500 dark:text-gray-400 whitespace-nowrap">Legajo {r.empleado_id_reemplezado}</p>
+      ) : null}
+      <p className="mt-1 text-xs text-gray-600 dark:text-gray-400">{r.motivo_reemplazo || 'Sin motivo'}</p>
+    </div>
+  ) : (
+    <span className="text-gray-400 dark:text-gray-500">No</span>
+  );
+
 const CeldaSolicito: React.FC<{ solicitante?: { nombre: string; roles: string[] } | null }> = ({ solicitante }) => (
   <div className="min-w-0">
     {solicitante?.nombre && solicitante.roles.some((x) => ROL_QUE_SOLICITA.test(x)) && (
@@ -2353,6 +2369,8 @@ export const ContractBulkAfipTab: React.FC<{
                   </BotonOrden>
                 </th>
                 <th className="px-4 py-3 text-xs font-bold text-gray-500 uppercase tracking-wider bg-gray-50 dark:bg-gray-900 whitespace-nowrap">Horario</th>
+                {/* «Reemplazo» (07/12/2026, pedido del usuario): como en Solicitudes, si entra en reemplazo, de quién y el motivo. */}
+                <th className="px-4 py-3 text-xs font-bold text-gray-500 uppercase tracking-wider bg-gray-50 dark:bg-gray-900 whitespace-nowrap" title="Si la persona entra en reemplazo de otra, y el motivo">Reemplazo</th>
                 <th className="px-4 py-3 text-xs font-bold text-gray-500 uppercase tracking-wider bg-gray-50 dark:bg-gray-900 whitespace-nowrap" title="Quién cargó la solicitud que originó el contrato">Solicitó</th>
                 <th className="px-4 py-3 text-xs font-bold text-gray-500 uppercase tracking-wider bg-gray-50 dark:bg-gray-900 whitespace-nowrap">Rol/es Empresa</th>
                 {/* Acá vivía «Verificar (Opc)», una columna entera para un botón que copiaba el CUIT
@@ -2508,6 +2526,9 @@ export const ContractBulkAfipTab: React.FC<{
                     </div>
                   </td>
                   <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-400 whitespace-nowrap">{r.hora_inicio && r.hora_fin ? `${r.hora_inicio} - ${r.hora_fin}` : '-'}</td>
+                  <td className="px-4 py-3 text-sm">
+                    <CeldaReemplazo r={r} />
+                  </td>
                   <td className="px-4 py-3">
                     <CeldaSolicito solicitante={r.solicitante} />
                   </td>

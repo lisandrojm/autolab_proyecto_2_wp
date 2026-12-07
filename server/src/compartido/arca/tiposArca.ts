@@ -125,6 +125,8 @@ export interface ContractOverviewRow {
   empleado_id_reemplezado?: number | null;
   /** El nombre de la persona reemplazada (el server lo resuelve por su id de FRAME). Vacío si no se encontró. */
   nombre_reemplazado?: string;
+  /** El motivo del reemplazo (nombre del tipo de Novedades), si lo tiene. Vacío si no. */
+  motivo_reemplazo?: string;
   fecha_alta_contrato: string;
   fecha_baja_contrato: string;
   /** VIGENTE, FINALIZADO, SIN_DETERMINAR…: la vigencia sale de acá (etapa 3), no de las fechas. */

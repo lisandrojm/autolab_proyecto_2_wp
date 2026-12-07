@@ -46,6 +46,7 @@ import "../models/Area.js";
 import "../models/Client.js";
 
 import { ImportConfig } from "../models/ImportConfig.js";
+import { RequestConfig } from "../models/RequestConfig.js";
 import { ImportHistory } from "../models/ImportHistory.js";
 import { AuditoriaContrato } from "../models/AuditoriaContrato.js";
 import { IMPORT_FRAME_DEPRECADO, IMPORT_FRAME_PAUSADO, confirmacionValida, fechaDeCorrida } from "../utils/importFramePausado.js";
@@ -1159,7 +1160,7 @@ router.get("/roles-frame-counts", requireTenant, authenticateToken, requireAnyPe
  * empieza a usar otro, hay que sumarlo acá: lo que no está no viaja.
  */
 const CAMPOS_FILA_CONTRATO = [
-  "_id", "nombre_contrato", "nombre_estado_empleado", "nombre_sede", "areaShiftAssignments", "areaId", "shiftId", "nombre_area", "nombre_turno", "reemplazo", "empleado_id_reemplezado",
+  "_id", "nombre_contrato", "nombre_estado_empleado", "nombre_sede", "areaShiftAssignments", "areaId", "shiftId", "nombre_area", "nombre_turno", "reemplazo", "empleado_id_reemplezado", "motivoReemplazoId",
   "fecha_alta_contrato", "fecha_baja_contrato", "estadoContrato", "fecha_carga", "sueldo_mano", "cantidad_jornadas_laborales", "hora_inicio", "hora_fin",
   "altaDocumentoUrl", "altaDocumentoNombre", "altaArcaPresentada",
   // Las operaciones sobre la relación en ARCA (Modificaciones y Bajas): la columna «ARCA» las muestra.
@@ -1752,6 +1753,13 @@ router.get("/contracts-overview", requireTenant, authenticateToken, requirePermi
       const reemplazados: any[] = await User.find({ tenantId: req.tenantObjectId, "metadata.id": { $in: valores } }).select("firstName lastName email metadata.id").lean();
       for (const u of reemplazados) nombreReemplazado.set(String(u.metadata?.id), `${u.firstName || ""} ${u.lastName || ""}`.trim() || u.email);
     }
+    // Y EL MOTIVO, por nombre (07/12/2026, columna «Reemplazo» de Trámite impositivo, como la de Solicitudes).
+    const idsMotivos = [...new Set([...contratoPorFila.values()].filter((c: any) => c?.reemplazo && c.motivoReemplazoId).map((c: any) => String(c.motivoReemplazoId)))].filter((id) => Types.ObjectId.isValid(id));
+    const nombreMotivo = new Map<string, string>();
+    if (idsMotivos.length > 0) {
+      const motivos: any[] = await RequestConfig.find({ _id: { $in: idsMotivos } }).select("name").lean();
+      for (const m of motivos) nombreMotivo.set(String(m._id), String(m.name || ""));
+    }
 
     /*
       LA SOLICITUD DE CADA CONTRATO DE LA PÁGINA (01/11/2026): Contratos muestra al colaborador igual que
@@ -1893,6 +1901,7 @@ router.get("/contracts-overview", requireTenant, authenticateToken, requirePermi
         reemplazo: !!c.reemplazo,
         empleado_id_reemplezado: c.empleado_id_reemplezado ?? null,
         nombre_reemplazado: c.reemplazo && c.empleado_id_reemplezado != null ? nombreReemplazado.get(String(c.empleado_id_reemplezado)) || "" : "",
+        motivo_reemplazo: c.reemplazo && c.motivoReemplazoId ? nombreMotivo.get(String(c.motivoReemplazoId)) || "" : "",
         fecha_alta_contrato: c.fecha_alta_contrato || "",
         fecha_baja_contrato: c.fecha_baja_contrato || "",
         // La vigencia sale del estado (etapa 3): sin él, el badge del panel decía «No vigente» en todo.
