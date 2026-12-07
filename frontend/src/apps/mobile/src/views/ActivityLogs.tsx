@@ -2328,6 +2328,10 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
 
   // ===================== WIZARD LOGIC =====================
   const startWizard = () => {
+    if (reporteHechoDelDia) {
+      void editarElQueYaHice(reporteHechoDelDia);
+      return;
+    }
     // «Todavía no llegó» no es «no tiene»: decir «Sin Personal» mientras el directorio está en vuelo
     // manda a buscar un problema de datos que no existe.
     if (isLoadingRoster && !projectEmployees.length) {
@@ -2716,6 +2720,20 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
       }
     } catch (error: any) {
       console.error("Save error", error);
+      // Ya hay un reporte mío de ese proyecto y día (el server lo frena, 07/12/2026): se ofrece editar ése.
+      if (error.response?.status === 409 && error.response?.data?.reportId) {
+        setShowSummaryModal(false);
+        const editar = await sweetAlert.confirm("Ya hiciste este reporte", `${error.response.data.error} Tus cambios de ahora no se guardaron.`, "Editar el que ya hice", "Cerrar");
+        if (editar.isConfirmed) {
+          try {
+            const existente = await activityReportsAPI.getById(error.response.data.reportId);
+            await editarElQueYaHice(existente);
+          } catch {
+            await sweetAlert.error("No se pudo abrir", "No se pudo traer el reporte que ya hiciste. Buscalo en la lista.");
+          }
+        }
+        return;
+      }
       await sweetAlert.error("Error al guardar", error.response?.data?.error || error.message);
       setShowSummaryModal(false); // Close modal on error to allow fix
     } finally {
@@ -2856,6 +2874,35 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
 
   /** `true` si todavía está dentro de la ventana de edición. Es lo que mira el botón Y el bloqueo. */
   const sePuedeEditar = (report: ActivityReport | null): boolean => (report ? dentroDeLaVentana(diasDesdeLaNovedad(report), diasParaEditar(report)) : false);
+
+  /*
+    EL REPORTE QUE YA HICE ESE DÍA (07/12/2026, pedido del usuario: «No debería dejarme hacer el mismo reporte si ya lo
+    hice. Me debería avisar y poder rehacer el que ya hice, que sería lo mismo que editar el que tengo»). Mismo
+    proyecto, misma fecha y cargado por mí: el calendario ya no deja elegir ese día, pero la fecha de hoy viene
+    elegida sola. El server tiene la misma regla y contesta 409 con el id (ver `reporteYaHecho`).
+  */
+  const miIdDeUsuario = String((profile as any)?._id || (profile as any)?.userId || "");
+  const reporteHechoDelDia = useMemo(() => {
+    if (selectedReportId || !reportDate || !selectedProjectId || !miIdDeUsuario) return null;
+    return (
+      reports.find((r) => {
+        const fecha = typeof r.date === "string" ? r.date.slice(0, 10) : "";
+        const proyecto = typeof r.projectId === "object" && r.projectId ? (r.projectId as any)._id : r.projectId;
+        const duenio = typeof r.userId === "object" && r.userId ? (r.userId as any)._id : r.userId;
+        return fecha === reportDate && String(proyecto) === String(selectedProjectId) && String(duenio) === miIdDeUsuario;
+      }) || null
+    );
+  }, [reports, reportDate, selectedProjectId, selectedReportId, miIdDeUsuario]);
+
+  /** Pasa el formulario a editar el reporte que ya existe (si todavía está en la ventana de edición). */
+  const editarElQueYaHice = async (r: ActivityReport) => {
+    if (!sePuedeEditar(r)) {
+      await sweetAlert.error("Fuera de la ventana de edición", `El reporte del ${String(r.date).slice(8, 10)}/${String(r.date).slice(5, 7)}/${String(r.date).slice(0, 4)} ya no se puede editar: sólo hasta ${diasParaEditar(r) - 1} día(s) después de su fecha.`);
+      return;
+    }
+    setShowSummaryModal(false);
+    handleEditReport(r);
+  };
 
   const handleEditFromDetail = () => {
     if (viewingReport) {
@@ -3187,6 +3234,27 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
                             </div>
                             {!selectedProjectId && <p className="text-xs text-orange-500 mt-1">Selecciona un proyecto primero</p>}
                           </div>
+
+                          {/* Ya hice el reporte de este día en este proyecto: no se hace otro, se edita ese (07/12/2026). */}
+                          {reporteHechoDelDia && (
+                            <div className="bg-blue-50 dark:bg-blue-900/20 border border-blue-300 dark:border-blue-700 rounded-lg p-4 flex items-start gap-3 animate-in fade-in slide-in-from-top-2">
+                              <div className="w-8 h-8 rounded-full bg-blue-100 dark:bg-blue-900/40 flex items-center justify-center shrink-0 mt-0.5">
+                                <FontAwesomeIcon icon={faInfoCircle} className="text-blue-600 dark:text-blue-400 text-sm" />
+                              </div>
+                              <div className="min-w-0 flex-1">
+                                <p className="text-sm font-bold text-blue-800 dark:text-blue-200">Ya hiciste el reporte de este día.</p>
+                                <p className="text-xs text-blue-700 dark:text-blue-300 mt-1">
+                                  {sePuedeEditar(reporteHechoDelDia) ? "No se hace otro: si querés cambiar algo, editá el que ya enviaste." : `Ya no se puede editar: sólo hasta ${diasParaEditar(reporteHechoDelDia) - 1} día(s) después de su fecha.`}
+                                </p>
+                                {sePuedeEditar(reporteHechoDelDia) && (
+                                  <button type="button" onClick={() => void editarElQueYaHice(reporteHechoDelDia)} className="mt-3 w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded font-bold text-sm transition-colors">
+                                    <FontAwesomeIcon icon={faPen} className="mr-2" />
+                                    Editar el reporte que ya hice
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          )}
 
                           {/* No coordinator assignments alert */}
                           {selectedProjectId && !hasCoordinatorAssignments && (
@@ -4251,9 +4319,9 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
                       // personas se puede elegir proyecto, área, turno y fecha.
                       <button
                         onClick={startWizard}
-                        disabled={!hasCoordinatorAssignments || isLoadingRoster}
+                        disabled={!hasCoordinatorAssignments || isLoadingRoster || !!reporteHechoDelDia}
                         title={isLoadingRoster ? "Se está trayendo la lista de personas del proyecto." : undefined}
-                        className={`w-full py-3 bg-blue-600 hover:bg-blue-700 text-white rounded font-bold shadow-md transition-all active:scale-95 text-sm md:text-base ${!hasCoordinatorAssignments || isLoadingRoster ? "opacity-50 cursor-not-allowed !bg-gray-500 hover:!bg-gray-500 shadow-none" : ""}`}
+                        className={`w-full py-3 bg-blue-600 hover:bg-blue-700 text-white rounded font-bold shadow-md transition-all active:scale-95 text-sm md:text-base ${!hasCoordinatorAssignments || isLoadingRoster || reporteHechoDelDia ? "opacity-50 cursor-not-allowed !bg-gray-500 hover:!bg-gray-500 shadow-none" : ""}`}
                       >
                         {isLoadingRoster ? "Cargando personal…" : "Comenzar Reporte"}
                       </button>

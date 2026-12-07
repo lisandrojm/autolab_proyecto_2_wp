@@ -316,6 +316,22 @@ router.get("/", async (req, res) => {
         res.status(500).json({ error: "Internal server error" });
     }
 });
+/*
+  UN REPORTE POR PERSONA, PROYECTO Y DÍA (07/12/2026, pedido del usuario: «No debería dejarme hacer el mismo reporte si
+  ya lo hice. Me debería avisar y poder rehacer el que ya hice, que sería lo mismo que editar el que tengo»). Es la
+  misma regla que ya usaba el calendario de la app (día verde = reportado, no se elige), ahora también acá: el parte
+  repetido llegaba igual si la fecha venía elegida de antes. Es por quien lo carga: dos supervisores del mismo
+  proyecto mandan cada uno el suyo. Se contesta 409 con el id del que ya está, para que la app ofrezca editarlo.
+*/
+async function reporteYaHecho(tenantId, duenio, data, excepto) {
+    if (!data.projectId || !mongoose.Types.ObjectId.isValid(data.projectId) || !data.date)
+        return null;
+    const filtro = { tenantId, userId: duenio, projectId: data.projectId, date: String(data.date).slice(0, 10) };
+    if (excepto)
+        filtro._id = { $ne: excepto };
+    return Request.findOne(filtro).select("_id date").lean();
+}
+const respuestaDeYaHecho = (r) => ({ error: `Ya hiciste el reporte de este proyecto para el ${String(r.date).slice(8, 10)}/${String(r.date).slice(5, 7)}/${String(r.date).slice(0, 4)}. Editá el que ya está.`, codigo: "reporte_existente", reportId: String(r._id) });
 router.post("/", async (req, res) => {
     try {
         const userId = req.user.userId;
@@ -329,6 +345,11 @@ router.post("/", async (req, res) => {
             });
         }
         const data = createReportSchema.parse(body);
+        const yaHecho = await reporteYaHecho(req.tenantObjectId, userId, data);
+        if (yaHecho) {
+            res.status(409).json(respuestaDeYaHecho(yaHecho));
+            return;
+        }
         const report = await Request.create({
             tenantId: req.tenantObjectId,
             userId,
@@ -834,6 +855,13 @@ router.put("/:id", async (req, res) => {
             });
         }
         const data = createReportSchema.parse(body);
+        // Al editar, que no choque con OTRO reporte del mismo dueño, proyecto y día (cambiar la fecha o el proyecto).
+        const actual = await Request.findOne(filter).select("userId").lean();
+        const yaHecho = actual ? await reporteYaHecho(req.tenantObjectId, String(actual.userId), data, String(actual._id)) : null;
+        if (yaHecho) {
+            res.status(409).json(respuestaDeYaHecho(yaHecho));
+            return;
+        }
         const report = await Request.findOneAndUpdate(filter, data, { new: true });
         if (!report) {
             res.status(404).json({ error: "Reporte no encontrado o no autorizado para editar" });
