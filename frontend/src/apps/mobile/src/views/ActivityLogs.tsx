@@ -3354,7 +3354,7 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
                               <div className="min-w-0 flex-1">
                                 <p className="text-sm font-bold text-blue-800 dark:text-blue-200">Ya hiciste el reporte de este día.</p>
                                 <p className="text-xs text-blue-700 dark:text-blue-300 mt-1">
-                                  {sePuedeEditar(reporteHechoDelDia) ? "No se hace otro: abajo podés hacerlo de nuevo o editar una persona." : `Ya no se puede editar: sólo hasta ${diasParaEditar(reporteHechoDelDia) - 1} día(s) después de su fecha.`}
+                                  {sePuedeEditar(reporteHechoDelDia) ? "No se hace otro: abajo podés hacerlo de nuevo o editarlo." : `Ya no se puede editar: sólo hasta ${diasParaEditar(reporteHechoDelDia) - 1} día(s) después de su fecha.`}
                                 </p>
                               </div>
                             </div>
@@ -3536,7 +3536,8 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
                         </div>
 
                         {/* Detail: Coordinator's assigned Area | Turno */}
-                        <div className="pl-11 space-y-1.5">
+                        {/* Durante el asistente, sólo el nombre del proyecto: las áreas no dejaban lugar (07/12/2026, pedido del usuario). */}
+                        <div className={`pl-11 space-y-1.5 ${wizardIndex >= 0 ? "hidden" : ""}`}>
                           {selectedAreaId ? (
                             /* User manually selected a specific area */
                             <div className="flex flex-wrap items-center gap-1.5">
@@ -4436,7 +4437,7 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
                             </button>
                             <button onClick={() => ir("persona")} disabled={isLoadingRoster} className="flex-1 py-3 rounded bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-100 font-bold hover:bg-slate-300 dark:hover:bg-slate-600 transition-colors text-sm disabled:opacity-50">
                               <FontAwesomeIcon icon={faPen} className="mr-2" />
-                              Editar una persona
+                              Editar
                             </button>
                           </>
                         );
