@@ -933,6 +933,16 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
 
   const [wizardIndex, setWizardIndex] = useState<number>(-1); // -1: Not started, 0+: Employee Index
   const [wizardData, setWizardData] = useState<Record<string, WizardEntry>>({});
+  /*
+    EDITAR UN REPORTE YA ENVIADO (07/12/2026, pedido del usuario): en vez de «Comenzar Reporte», «Hacerlo de nuevo»
+    (persona por persona, con lo ya cargado) o «Editar una persona» (se elige una, se cambia sólo su fila y se guarda).
+    `soloPersonaId`: el asistente está editando sólo a esa persona. `accionAlAbrir`: lo que se eligió en un reporte
+    nuevo de un día ya reportado, que se hace cuando el formulario ya pasó a editar el existente.
+  */
+  const [soloPersonaId, setSoloPersonaId] = useState<string | null>(null);
+  const [eligiendoPersona, setEligiendoPersona] = useState(false);
+  const [busquedaPersona, setBusquedaPersona] = useState("");
+  const [accionAlAbrir, setAccionAlAbrir] = useState<"todo" | "persona" | null>(null);
 
   // Additional Staff State
   const [showAdditionalStaffModal, setShowAdditionalStaffModal] = useState(false);
@@ -2327,12 +2337,9 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
   };
 
   // ===================== WIZARD LOGIC =====================
-  const startWizard = () => {
-    // Ya hice el de ese día: se pregunta si editarlo (07/12/2026), nunca uno segundo.
-    if (reporteHechoDelDia) {
-      void preguntarSiEditar(reporteHechoDelDia);
-      return;
-    }
+  const startWizard = (opc: { personaId?: string } = {}) => {
+    // Ya hice el de ese día: no se arranca otro (07/12/2026); los botones del pie llevan a editar ése.
+    if (reporteHechoDelDia) return;
     // «Todavía no llegó» no es «no tiene»: decir «Sin Personal» mientras el directorio está en vuelo
     // manda a buscar un problema de datos que no existe.
     if (isLoadingRoster && !projectEmployees.length) {
@@ -2390,6 +2397,15 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
       }
     });
 
+    // Una sola persona: arranca en ella, con su respuesta actual (si no figuraba en el parte, estuvo presente).
+    if (opc.personaId) {
+      const idx = projectEmployees.findIndex((e) => e.id === opc.personaId);
+      if (initData[opc.personaId] && initData[opc.personaId].status === undefined) initData[opc.personaId] = { status: "present" };
+      setSoloPersonaId(opc.personaId);
+      setWizardIndex(Math.max(0, idx));
+    } else {
+      setSoloPersonaId(null);
+    }
     setWizardData(initData);
   };
 
@@ -2471,6 +2487,10 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
   };
 
   const handleWizardNext = () => {
+    if (soloPersonaId) {
+      finalizarUnaPersona();
+      return;
+    }
     if (wizardIndex >= projectEmployees.length - 1) {
       // Si a alguien se le quitó el reemplazo después de pasar por su paso, quedó sin respuesta: se vuelve ahí.
       const sinResponder = projectEmployees.findIndex((e) => wizardData[e.id]?.status === undefined && !reemplazoDe(e.id));
@@ -2499,6 +2519,47 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
         }
       }, 50);
     }
+  };
+
+  /** La fila del parte que sale de la respuesta del asistente para una persona; null = presente sin horas extra. */
+  const filaDelWizard = (emp: EmployeeOption, data: WizardEntry | undefined): LocalAttendanceRecord | null => {
+    if (!data) return null;
+    if (data.status === "absent" && data.typeId) {
+      const type = logTypes.find((t) => t._id === data.typeId);
+      return {
+        tempId: `wiz-${emp.id}-${Date.now()}`,
+        employeeId: emp.id,
+        employeeName: emp.name,
+        typeId: data.typeId,
+        typeName: type?.name || "Ausente",
+        replacementId: data.replacementId,
+        replacementName: employees.find((e) => e.id === data.replacementId)?.name,
+        replacementOvertimeHours: data.replacementOvertimeHours,
+        replacementInTime: data.replacementInTime,
+        replacementOutTime: data.replacementOutTime,
+        notes: data.notes,
+      };
+    }
+    if (data.status === "present" && (data.overtimeHours || 0) > 0) {
+      const otType = logTypes.find((t) => t.name.toLowerCase().includes("horas extra"));
+      if (!otType) return null;
+      return { tempId: `wiz-${emp.id}-${Date.now()}`, employeeId: emp.id, employeeName: emp.name, typeId: otType._id, typeName: otType.name, overtimeHours: data.overtimeHours, outTime: data.outTime, inTime: data.inTime, notes: data.notes };
+    }
+    return null;
+  };
+
+  /**
+   * Editar UNA persona: el resto del parte queda como estaba (incluido el personal adicional), sólo se
+   * cambia su fila, y se va directo al resumen para guardar sobre el mismo reporte.
+   */
+  const finalizarUnaPersona = () => {
+    const emp = projectEmployees.find((e) => e.id === soloPersonaId);
+    if (!emp) return;
+    const nueva = filaDelWizard(emp, wizardData[emp.id]);
+    const nuevas = [...entries.filter((e) => e.employeeId !== emp.id), ...(nueva ? [nueva] : [])];
+    setEntries(nuevas);
+    setHasActivity(nuevas.length > 0);
+    setShowSummaryModal(true);
   };
 
   const finalizeWizard = () => {
@@ -2742,6 +2803,8 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
   // When opening form
   const handleEditReport = (report: ActivityReport) => {
     setSelectedReportId(report._id);
+    setWizardIndex(-1);
+    setSoloPersonaId(null);
     setReportDate(report.date);
 
     // Set Project ID safely
@@ -2916,19 +2979,18 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
   };
 
   /*
-    ¿LO QUERÉS EDITAR? (07/12/2026). Primero se ofrecían «Editarlo» y «Hacerlo de nuevo», pero el usuario aclaró que
-    «editarlo y hacerlo de nuevo es lo mismo»: editar ya recorre el parte entero. Una sola opción, y sólo mientras
-    dure la ventana de edición.
+    Lo elegido en un reporte nuevo de un día ya reportado («Hacerlo de nuevo» / «Editar una persona») se hace cuando
+    el formulario ya pasó a editar el existente y el proyecto de ese reporte está cargado.
   */
-  const preguntarSiEditar = async (r: ActivityReport) => {
-    const fecha = `${String(r.date).slice(8, 10)}/${String(r.date).slice(5, 7)}`;
-    if (!sePuedeEditar(r)) {
-      await sweetAlert.error("Ya hiciste este reporte", `El del ${fecha} ya está enviado y quedó fuera de la ventana de edición (hasta ${diasParaEditar(r) - 1} día(s) después de su fecha): ya no se puede editar.`);
-      return;
-    }
-    const editar = await sweetAlert.confirm("Ya hiciste este reporte", `El del ${fecha} ya está enviado: no se hace otro. ¿Lo querés editar?`, "Editar", "Cancelar");
-    if (editar.isConfirmed) await editarElQueYaHice(r);
-  };
+  useEffect(() => {
+    if (!accionAlAbrir || !selectedReportId || isLoadingRoster || !projectEmployees.length) return;
+    if (selectedProject && String(selectedProject._id) !== String(selectedProjectId)) return;
+    const accion = accionAlAbrir;
+    setAccionAlAbrir(null);
+    if (accion === "todo") startWizard();
+    else setEligiendoPersona(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [accionAlAbrir, selectedReportId, isLoadingRoster, projectEmployees.length, selectedProject, selectedProjectId]);
 
   const handleEditFromDetail = () => {
     if (viewingReport) {
@@ -2964,6 +3026,8 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
     // Wizard Reset
     setWizardIndex(-1);
     setWizardData({});
+    setSoloPersonaId(null);
+    setAccionAlAbrir(null);
     // Additional Staff Reset
     setSelectedAdditionalStaff([]);
     setAdditionalStaffSearchTerm("");
@@ -3270,14 +3334,8 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
                               <div className="min-w-0 flex-1">
                                 <p className="text-sm font-bold text-blue-800 dark:text-blue-200">Ya hiciste el reporte de este día.</p>
                                 <p className="text-xs text-blue-700 dark:text-blue-300 mt-1">
-                                  {sePuedeEditar(reporteHechoDelDia) ? "No se hace otro: si querés cambiar algo, editá el que ya enviaste." : `Ya no se puede editar: sólo hasta ${diasParaEditar(reporteHechoDelDia) - 1} día(s) después de su fecha.`}
+                                  {sePuedeEditar(reporteHechoDelDia) ? "No se hace otro: abajo podés hacerlo de nuevo o editar una persona." : `Ya no se puede editar: sólo hasta ${diasParaEditar(reporteHechoDelDia) - 1} día(s) después de su fecha.`}
                                 </p>
-                                {sePuedeEditar(reporteHechoDelDia) && (
-                                  <button type="button" onClick={() => void editarElQueYaHice(reporteHechoDelDia)} className="mt-3 w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded font-bold text-sm transition-colors">
-                                    <FontAwesomeIcon icon={faPen} className="mr-2" />
-                                    Editarlo
-                                  </button>
-                                )}
                               </div>
                             </div>
                           )}
@@ -4340,7 +4398,30 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
                 {/* Wizard Navigation Footer */}
                 {!isFastEntryEnabled && wizardIndex >= -1 ? (
                   <div className="flex gap-3 items-center w-full">
-                    {wizardIndex === -1 ? (
+                    {wizardIndex === -1 && (reporteHechoDelDia || selectedReportId) ? (
+                      // Un reporte ya enviado no se «comienza»: se hace de nuevo o se edita una persona (07/12/2026).
+                      (() => {
+                        const hecho = reporteHechoDelDia;
+                        if (hecho && !sePuedeEditar(hecho)) return <p className="w-full text-center text-sm text-slate-500 dark:text-slate-400 py-2">Ese reporte quedó fuera de la ventana de edición.</p>;
+                        const ir = (accion: "todo" | "persona") => {
+                          if (hecho) {
+                            void editarElQueYaHice(hecho).then(() => setAccionAlAbrir(accion));
+                          } else if (accion === "todo") startWizard();
+                          else setEligiendoPersona(true);
+                        };
+                        return (
+                          <>
+                            <button onClick={() => ir("todo")} disabled={isLoadingRoster} className="flex-1 py-3 rounded bg-blue-600 hover:bg-blue-700 text-white font-bold shadow-md transition-colors text-sm disabled:opacity-50">
+                              Hacerlo de nuevo
+                            </button>
+                            <button onClick={() => ir("persona")} disabled={isLoadingRoster} className="flex-1 py-3 rounded bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-100 font-bold hover:bg-slate-300 dark:hover:bg-slate-600 transition-colors text-sm disabled:opacity-50">
+                              <FontAwesomeIcon icon={faPen} className="mr-2" />
+                              Editar una persona
+                            </button>
+                          </>
+                        );
+                      })()
+                    ) : wizardIndex === -1 ? (
                       // El botón espera al roster, no el formulario entero: mientras llega la lista de
                       // personas se puede elegir proyecto, área, turno y fecha.
                       <button
@@ -4353,7 +4434,7 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
                       </button>
                     ) : (
                       <>
-                        {wizardIndex > 0 && (
+                        {wizardIndex > 0 && !soloPersonaId && (
                           <button onClick={handleWizardPrev} className="flex-1 py-3 rounded bg-gray-200 dark:bg-gray-700 text-gray-700 dark:text-gray-200 font-medium hover:bg-gray-300 dark:hover:bg-gray-600 transition-colors flex items-center justify-center gap-2 text-sm">
                             <FontAwesomeIcon icon={faChevronLeft} />
                             Anterior
@@ -4378,8 +4459,8 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
                           })()}
                           className="flex-1 py-3 rounded bg-blue-600 hover:bg-blue-700 text-white font-bold shadow-lg shadow-blue-500/30 transition-colors flex items-center justify-center gap-2 text-sm disabled:opacity-50 disabled:cursor-not-allowed disabled:bg-gray-400 disabled:shadow-none"
                         >
-                          Siguiente
-                          <FontAwesomeIcon icon={faChevronRight} />
+                          {soloPersonaId ? "Listo" : "Siguiente"}
+                          <FontAwesomeIcon icon={soloPersonaId ? faCheck : faChevronRight} />
                         </button>
                       </>
                     )}
@@ -5643,6 +5724,40 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
           <div className="pt-2 border-t border-gray-100 dark:border-gray-700">
             <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Comentarios Generales</label>
             <textarea rows={3} className="w-full p-3 border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-slate-700 dark:text-white text-sm focus:ring-2 focus:ring-blue-500 transition-shadow resize-none" placeholder="Ingrese comentarios finales para el reporte..." value={comments} onChange={(e) => setComments(e.target.value)} />
+          </div>
+        </div>
+      </Modal>
+
+      {/* Editar una persona (07/12/2026): se elige a quién; el asistente abre sólo en ella. */}
+      <Modal isOpen={eligiendoPersona} onClose={() => setEligiendoPersona(false)} title="Editar una persona" subtitle="Elegí a quién cambiarle la novedad" size="md" zIndex={70}>
+        <div className="space-y-3">
+          <input type="search" value={busquedaPersona} onChange={(e) => setBusquedaPersona(e.target.value)} placeholder="Buscar por nombre…" className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded dark:bg-gray-700 dark:text-white text-sm" />
+          <div className="max-h-[60vh] overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
+            {projectEmployees
+              .filter((emp) => !busquedaPersona.trim() || emp.name.toLowerCase().includes(busquedaPersona.trim().toLowerCase()))
+              .map((emp) => {
+                const fila = entries.find((e) => e.employeeId === emp.id);
+                const cubre = entries.find((e) => e.replacementId === emp.id);
+                const estado = fila ? (fila.overtimeHours ? `Presente · +${fila.overtimeHours}h extra` : fila.typeName) : cubre ? `Reemplaza a ${cubre.employeeName}` : "Presente";
+                const ausente = !!fila && !fila.overtimeHours;
+                return (
+                  <button
+                    key={emp.id}
+                    type="button"
+                    disabled={!!cubre && !fila}
+                    title={cubre && !fila ? "Es el reemplazo de otra persona: editá a la persona que reemplaza." : undefined}
+                    onClick={() => {
+                      setEligiendoPersona(false);
+                      setBusquedaPersona("");
+                      startWizard({ personaId: emp.id });
+                    }}
+                    className="w-full text-left py-3 px-1 flex items-center justify-between gap-3 hover:bg-slate-50 dark:hover:bg-slate-800/60 disabled:opacity-50"
+                  >
+                    <span className="font-semibold text-sm text-slate-900 dark:text-white uppercase">{emp.name}</span>
+                    <span className={`text-xs whitespace-nowrap ${ausente ? "text-red-500" : "text-green-600 dark:text-green-400"}`}>{estado}</span>
+                  </button>
+                );
+              })}
           </div>
         </div>
       </Modal>
