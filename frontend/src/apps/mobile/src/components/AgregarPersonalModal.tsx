@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faArrowLeft, faBriefcase, faCircle, faCircleCheck, faFileContract, faLayerGroup, faPlus, faLocationDot, faSearch, faSpinner, faUserTie, faXmark } from "@fortawesome/free-solid-svg-icons";
+import { faArrowLeft, faBriefcase, faFilter, faCircle, faCircleCheck, faFileContract, faLayerGroup, faPlus, faLocationDot, faSearch, faSpinner, faUserTie, faXmark } from "@fortawesome/free-solid-svg-icons";
 import { Modal } from "./Modal";
 import { sweetAlert } from "../utils/sweetAlert";
 import { usersAPI, type User } from "../../../../api/users";
+import { roleFrameAPI } from "../../../../api/roleFrames";
 import { projectsAPI, type Project } from "../../../../api/projects";
 import { esContratoVigente } from "../../../../utils/contratoVigencia";
 import { copiaParaOtroProyecto } from "../../../../utils/copiaContratoVigente";
@@ -65,12 +66,34 @@ export default function AgregarPersonalModal({ isOpen, onClose, proyecto, areas,
   const [abiertas, setAbiertas] = useState<Set<string>>(new Set());
   const [guardando, setGuardando] = useState(false);
   const pedido = useRef(0);
+  /*
+    FILTROS (06/12/2026, pedido del usuario: «para encontrar más rápido a una persona por rol»). El rol empresa lo
+    filtra el server (`rolFrame`, el mismo filtro del listado de usuarios: vínculo, contratos y ficha), así la
+    paginación sigue siendo correlativa. El contrato (vigente / no vigente / sin contrato) y su tipo se filtran sobre
+    lo ya cargado: el server sólo los resuelve dentro del equipo de un proyecto. Si no aparece nadie, «Ver más».
+  */
+  const [verFiltros, setVerFiltros] = useState(false);
+  const [roles, setRoles] = useState<string[] | null>(null);
+  const [rolFiltro, setRolFiltro] = useState("");
+  const [contratoFiltro, setContratoFiltro] = useState<"" | "vigente" | "novigente" | "sin">("");
+  const [tipoFiltro, setTipoFiltro] = useState("");
+  useEffect(() => {
+    if (!isOpen || !verFiltros || roles !== null) return;
+    roleFrameAPI
+      .list()
+      .then((r) => setRoles([...new Set((r || []).map((x) => String(x.name || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, "es"))))
+      .catch(() => setRoles([]));
+  }, [isOpen, verFiltros, roles]);
 
   useEffect(() => {
     if (isOpen) return;
     setBusca("");
     setLista(null);
     setPagina(1);
+    setVerFiltros(false);
+    setRolFiltro("");
+    setContratoFiltro("");
+    setTipoFiltro("");
     setConContrato(null);
     setElegido(null);
     setAbiertas(new Set());
@@ -89,7 +112,7 @@ export default function AgregarPersonalModal({ isOpen, onClose, proyecto, areas,
       () => {
         setCargando(true);
         usersAPI
-          .list({ picker: true, conContrato: true, metadataActivo: "true", email: texto || undefined, page: pagina, limit: 25 })
+          .list({ picker: true, conContrato: true, metadataActivo: "true", email: texto || undefined, rolFrame: rolFiltro || undefined, page: pagina, limit: 25 })
           .then((r) => {
             if (id !== pedido.current) return;
             setLista((prev) => (pagina === 1 ? r.users || [] : [...(prev || []), ...(r.users || [])]));
@@ -101,13 +124,29 @@ export default function AgregarPersonalModal({ isOpen, onClose, proyecto, areas,
       pagina === 1 ? 250 : 0,
     );
     return () => clearTimeout(t);
-  }, [isOpen, texto, pagina]);
+  }, [isOpen, texto, rolFiltro, pagina]);
   const buscar = (v: string) => {
     setBusca(v);
     setPagina(1);
   };
   /** Quien ya está en el equipo no se ofrece (como en el escritorio). */
-  const disponibles = (lista || []).filter((u) => !enElEquipo.has(String(u._id)));
+  const sinEquipo = (lista || []).filter((u) => !enElEquipo.has(String(u._id)));
+  const tiposCargados = [...new Set(sinEquipo.map((u) => String((u.contratoQueRige as any)?.nombre_contrato || "")).filter(Boolean))].sort((a, b) => a.localeCompare(b, "es"));
+  const disponibles = sinEquipo.filter((u) => {
+    const c: any = u.contratoQueRige;
+    if (contratoFiltro === "sin" && c) return false;
+    if (contratoFiltro === "vigente" && !(c && esContratoVigente(c))) return false;
+    if (contratoFiltro === "novigente" && !(c && !esContratoVigente(c))) return false;
+    if (tipoFiltro && String(c?.nombre_contrato || "") !== tipoFiltro) return false;
+    return true;
+  });
+  const filtrosActivos = [rolFiltro, contratoFiltro, tipoFiltro].filter(Boolean).length;
+  const limpiarFiltros = () => {
+    setRolFiltro("");
+    setContratoFiltro("");
+    setTipoFiltro("");
+    setPagina(1);
+  };
 
   const areasOrdenadas = useMemo(() => areas.filter((a) => a.turnos.some((t) => !t.yaNoVale)), [areas]);
   /** El turno del «+», resuelto a su área y turno (null si no vino o ya no está entre los del proyecto). */
@@ -269,7 +308,8 @@ export default function AgregarPersonalModal({ isOpen, onClose, proyecto, areas,
       }
     >
       <div className="space-y-3">
-        <div className="relative">
+        <div className="flex gap-2">
+        <div className="relative min-w-0 flex-1">
           <FontAwesomeIcon icon={faSearch} className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
           <input
             type="text"
@@ -287,6 +327,81 @@ export default function AgregarPersonalModal({ isOpen, onClose, proyecto, areas,
             </button>
           )}
         </div>
+          <button
+            type="button"
+            onClick={() => setVerFiltros((v) => !v)}
+            aria-expanded={verFiltros}
+            aria-label="Filtros"
+            title="Filtros"
+            className={`relative flex h-[38px] w-[42px] shrink-0 items-center justify-center rounded-lg border ${verFiltros || filtrosActivos ? "border-blue-500 bg-blue-50 text-blue-700 dark:border-blue-500 dark:bg-blue-900/30 dark:text-blue-300" : "border-slate-300 bg-white text-slate-500 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300"}`}
+          >
+            <FontAwesomeIcon icon={faFilter} className="h-3.5 w-3.5" />
+            {filtrosActivos > 0 && <span className="absolute -right-1.5 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-blue-600 px-1 text-[10px] font-bold text-white">{filtrosActivos}</span>}
+          </button>
+        </div>
+
+        {verFiltros && (
+          <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-3 dark:border-slate-700 dark:bg-slate-800/60">
+            <label className="block">
+              <span className="mb-1 block text-[11px] font-bold text-slate-500 dark:text-slate-400">Rol empresa</span>
+              <select
+                value={rolFiltro}
+                onChange={(e) => {
+                  setRolFiltro(e.target.value);
+                  setPagina(1);
+                }}
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-600 dark:bg-slate-800 dark:text-white"
+              >
+                <option value="">{roles === null ? "Cargando roles…" : "Todos los roles"}</option>
+                {(roles || []).map((r) => (
+                  <option key={r} value={r}>
+                    {r}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div>
+              <span className="mb-1 block text-[11px] font-bold text-slate-500 dark:text-slate-400">Contrato</span>
+              <div className="grid grid-cols-2 gap-1.5">
+                {([
+                  ["", "Todos"],
+                  ["vigente", "Vigente"],
+                  ["novigente", "No vigente"],
+                  ["sin", "Sin contrato"],
+                ] as const).map(([v, l]) => (
+                  <button
+                    key={v || "todos"}
+                    type="button"
+                    onClick={() => setContratoFiltro(v)}
+                    aria-pressed={contratoFiltro === v}
+                    className={`rounded-lg border px-2 py-1.5 text-xs font-semibold ${contratoFiltro === v ? "border-blue-500 bg-blue-600 text-white" : "border-slate-300 bg-white text-slate-600 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300"}`}
+                  >
+                    {l}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <label className="block">
+              <span className="mb-1 block text-[11px] font-bold text-slate-500 dark:text-slate-400">Tipo de contrato</span>
+              <select value={tipoFiltro} onChange={(e) => setTipoFiltro(e.target.value)} disabled={contratoFiltro === "sin"} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 disabled:opacity-50 dark:border-slate-600 dark:bg-slate-800 dark:text-white">
+                <option value="">Todos los tipos</option>
+                {[...new Set([...tiposCargados, ...(tipoFiltro ? [tipoFiltro] : [])])].map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="flex items-center justify-between">
+              <button type="button" onClick={limpiarFiltros} disabled={!filtrosActivos} className="text-xs font-semibold text-slate-500 disabled:opacity-40 dark:text-slate-400">
+                Limpiar filtros
+              </button>
+              <button type="button" onClick={() => setVerFiltros(false)} className="rounded-lg bg-blue-600 px-4 py-1.5 text-xs font-bold text-white active:bg-blue-700">
+                Listo
+              </button>
+            </div>
+          </div>
+        )}
 
         {lista === null || (cargando && pagina === 1) ? (
           <p className="py-6 text-center text-xs text-slate-500 dark:text-slate-400">
@@ -294,9 +409,10 @@ export default function AgregarPersonalModal({ isOpen, onClose, proyecto, areas,
             Buscando candidatos…
           </p>
         ) : disponibles.length === 0 && pagina >= paginas ? (
-          <p className="py-6 text-center text-xs text-slate-500 dark:text-slate-400">{texto ? `No se encontraron usuarios para «${texto}».` : "No hay usuarios disponibles para asignar."}</p>
+          <p className="py-6 text-center text-xs text-slate-500 dark:text-slate-400">{texto || filtrosActivos ? `No se encontraron usuarios${texto ? ` para «${texto}»` : ""}${filtrosActivos ? " con esos filtros" : ""}.` : "No hay usuarios disponibles para asignar."}</p>
         ) : (
           <div className="space-y-2">
+            {disponibles.length === 0 && <p className="py-3 text-center text-xs text-slate-500 dark:text-slate-400">Nadie con esos filtros entre los cargados: tocá «Ver más».</p>}
             {disponibles.map((u) => {
               const c: any = u.contratoQueRige;
               const vigente = !!c && esContratoVigente(c);
@@ -334,7 +450,7 @@ export default function AgregarPersonalModal({ isOpen, onClose, proyecto, areas,
                     <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">Sin contrato</p>
                   )}
                   {/* Los botones del escritorio: con contrato, «Agregar con …» y «Nuevo contrato»; sin contrato, «Agregar» (contrato nuevo). */}
-                  <div className="mt-2.5 flex flex-wrap justify-end gap-2">
+                  <div className={`mt-2.5 grid gap-2 ${c ? "grid-cols-2" : "grid-cols-1"}`}>
                     {c && (
                       <button
                         type="button"
@@ -342,13 +458,13 @@ export default function AgregarPersonalModal({ isOpen, onClose, proyecto, areas,
                           setConContrato(u);
                           setElegido(fijo);
                         }}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-bold text-white active:bg-blue-700"
+                        className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-blue-600 px-2 py-2 text-xs font-bold leading-tight text-white active:bg-blue-700"
                       >
                         <FontAwesomeIcon icon={faFileContract} className="h-3 w-3" />
                         {vigente ? "Agregar con contrato vigente" : "Agregar con su contrato"}
                       </button>
                     )}
-                    <button type="button" onClick={nuevo} className="inline-flex items-center gap-1.5 rounded-lg bg-slate-600 px-3 py-1.5 text-xs font-bold text-white active:bg-slate-700 dark:bg-slate-600">
+                    <button type="button" onClick={nuevo} className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-slate-600 px-2 py-2 text-xs font-bold leading-tight text-white active:bg-slate-700 dark:bg-slate-600">
                       <FontAwesomeIcon icon={faPlus} className="h-3 w-3" />
                       {c ? "Nuevo contrato" : "Agregar"}
                     </button>
