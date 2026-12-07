@@ -20,7 +20,9 @@
  */
 import { diasEntre, diasHasta, esISO, fechaCorta, sePisan, sumarDias } from "../planVacaciones/fechas.js";
 import { rangoPermitido, temporadaConVentana, textoDeVentana } from "../ventanaGoce.js";
-export const CONFIG_CAMPANIA_POR_DEFECTO = { activa: false, plazoParaDefinirDias: 14, avisoMinimoDias: 30, minDiasPorTramo: 7, tiposContratoInvitar: [], diasDeInicio: [] };
+export const CONFIG_CAMPANIA_POR_DEFECTO = { activa: false, plazoParaDefinirDias: 14, avisoMinimoDias: 30, minDiasPorTramo: 7, tiposContratoInvitar: [], diasDeInicio: [], anticipacionPersona: false, anticipacionPersonaDias: 30 };
+/** Los días de anticipación que rigen hoy para lo que elige la persona (0 = apagado: desde mañana). */
+export const anticipacionDeLaPersona = (cfg) => (cfg?.anticipacionPersona ? Math.max(1, Number(cfg.anticipacionPersonaDias) || 0) : 0);
 /** El día de la semana de una fecha YYYY-MM-DD (0 = domingo), sin depender del huso del equipo. */
 const diaDeSemanaDe = (iso) => new Date(`${iso}T12:00:00Z`).getUTCDay();
 /** Los días de la semana, como los da `getUTCDay` (0 = domingo). */
@@ -116,6 +118,8 @@ export function normalizarConfigCampania(v) {
         minDiasPorTramo: entero(v?.minDiasPorTramo, d.minDiasPorTramo, 1, 60),
         tiposContratoInvitar: normalizarTiposContrato(v?.tiposContratoInvitar),
         diasDeInicio: normalizarDiasDeInicio(v?.diasDeInicio),
+        anticipacionPersona: v?.anticipacionPersona === true,
+        anticipacionPersonaDias: entero(v?.anticipacionPersonaDias, d.anticipacionPersonaDias, 1, 180),
     };
 }
 /**
@@ -224,8 +228,9 @@ export const primerInicioPosible = (hoy, avisoDias) => sumarDias(hoy, avisoDias)
  * EL PRIMER DÍA QUE PUEDE PROPONER LA PERSONA (23/11/2026, regla del usuario): mañana. El aviso de `avisoMinimoDias`
  * no corre para lo que elige ella —«la aprobación no tiene que ser 30 días antes»—: corre sólo cuando vence el plazo
  * y la empresa le asigna las fechas (`validarOtorgamiento` con `porLaEmpresa`).
+ * Con la anticipación de la persona prendida (06/12/2026, `anticipacionDeLaPersona`), `hoy` + esos días.
  */
-export const primerInicioPropuesto = (hoy) => sumarDias(hoy, 1);
+export const primerInicioPropuesto = (hoy, anticipacionDias = 0) => sumarDias(hoy, Math.max(1, Math.round(Number(anticipacionDias) || 0)));
 /**
  * LO QUE CONVIENE SABER ANTES DE LANZAR. La cuenta que importa es la del peor caso: alguien que no elige
  * hasta la fecha límite, la empresa le asigna ese día y recién ahí corre el aviso. Si ese inicio (más los
@@ -269,7 +274,8 @@ export function erroresDePropuesta(o) {
     const tramos = o.tramos || [];
     if (tramos.length === 0)
         return [{ codigo: "sin_tramos", mensaje: "Elegí al menos un tramo." }];
-    const desdeMinimo = primerInicioPropuesto(o.hoy);
+    const anticipacion = Math.max(0, Math.round(Number(o.anticipacionDias) || 0));
+    const desdeMinimo = primerInicioPropuesto(o.hoy, anticipacion);
     const diasDeInicio = normalizarDiasDeInicio(o.diasDeInicio);
     const feriados = comoSet(o.feriados);
     tramos.forEach((t, i) => {
@@ -283,7 +289,9 @@ export function erroresDePropuesta(o) {
         else if (o.ventanaPersona && !rangoPermitido(t.desde, t.hasta, o.ventanaPersona))
             errores.push({ codigo: "ventana_persona", tramo: i, mensaje: `El tramo${n} se sale de tu ventana de goce (${textoDeVentana(o.ventanaPersona)}).` });
         if (t.desde < desdeMinimo)
-            errores.push({ codigo: "ya_empezo", tramo: i, mensaje: `El tramo${n} ya empezó o empieza hoy: puede empezar desde el ${fechaCorta(desdeMinimo)}.` });
+            errores.push(anticipacion > 1 && t.desde > o.hoy
+                ? { codigo: "anticipacion", tramo: i, mensaje: `El tramo${n} empieza el ${fechaCorta(t.desde)}: las vacaciones se piden con al menos ${anticipacion} días de anticipación, así que puede empezar desde el ${fechaCorta(desdeMinimo)}.` }
+                : { codigo: "ya_empezo", tramo: i, mensaje: `El tramo${n} ya empezó o empieza hoy: puede empezar desde el ${fechaCorta(desdeMinimo)}.` });
         if (!puedeEmpezar(t.desde, diasDeInicio, feriados))
             errores.push({
                 codigo: "dia_inicio",

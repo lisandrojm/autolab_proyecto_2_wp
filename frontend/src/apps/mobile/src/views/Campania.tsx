@@ -176,7 +176,7 @@ export default function Campania({ onNavigate }: { onNavigate: (view: ViewType) 
   const erroresDeLaPropuesta = useMemo(
     () =>
       datos && c && inv
-        ? erroresDePropuesta({ tramos: completos, diasDisponibles: datos.diasDisponibles, ventana: { desde: c.ventanaDesde, hasta: c.ventanaHasta }, ventanaPersona: (inv as any).ventanaPersona?.enabled ? (inv as any).ventanaPersona : null, hoy: datos.hoy, avisoDias: c.avisoMinimoDias, minPorTramo: c.minDiasPorTramo, diasCorridos, diasDeInicio: c.diasDeInicio, feriados: c.feriados })
+        ? erroresDePropuesta({ tramos: completos, diasDisponibles: datos.diasDisponibles, ventana: { desde: c.ventanaDesde, hasta: c.ventanaHasta }, ventanaPersona: (inv as any).ventanaPersona?.enabled ? (inv as any).ventanaPersona : null, hoy: datos.hoy, avisoDias: c.avisoMinimoDias, minPorTramo: c.minDiasPorTramo, diasCorridos, diasDeInicio: c.diasDeInicio, feriados: c.feriados, anticipacionDias: c.anticipacionDias })
         : [],
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [datos, JSON.stringify(completos)],
@@ -575,7 +575,7 @@ export default function Campania({ onNavigate }: { onNavigate: (view: ViewType) 
           ocupadas={occupiedDates}
           pendientes={pendingDates || []}
           permitida={(f) => f >= desdeMinimo && f <= c.ventanaHasta && (!ventanaPersona || fechaPermitida(f, ventanaPersona))}
-          textoVentana={`entre el ${fechaCorta(desdeMinimo)} y el ${fechaCorta(c.ventanaHasta)}`}
+          textoVentana={`entre el ${fechaCorta(desdeMinimo)} y el ${fechaCorta(c.ventanaHasta)}${(c.anticipacionDias || 0) > 1 ? ` (con al menos ${c.anticipacionDias} días de anticipación)` : ""}`}
           mesInicial={desdeMinimo}
           diasDeInicio={c.diasDeInicio}
           feriados={c.feriados}

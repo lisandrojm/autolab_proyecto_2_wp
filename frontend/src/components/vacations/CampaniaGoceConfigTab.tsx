@@ -134,6 +134,34 @@ export const CampaniaGoceConfigTab: React.FC = () => {
           <Campo etiqueta="Tramo mínimo al fraccionar" ayuda="En orden de fecha, cada parte; la última puede tener menos si quedan menos. Con menos días en total, van seguidos." value={borrador.minDiasPorTramo} min={1} max={60} onChange={(n) => setBorrador({ ...borrador, minDiasPorTramo: n })} />
         </div>
 
+        {/*
+          ANTICIPACIÓN PARA LO QUE ELIGE LA PERSONA (06/12/2026, pedido del usuario): al lado del aviso de la empresa, que es
+          la otra anticipación. Un interruptor, porque hay campañas en que la empresa se atrasó y no se puede exigir.
+        */}
+        <div className="space-y-2">
+          <p className="text-sm font-medium text-gray-800 dark:text-gray-200">Anticipación para lo que elige la persona</p>
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setBorrador({ ...borrador, anticipacionPersona: !borrador.anticipacionPersona })}
+              disabled={guardando}
+              aria-pressed={borrador.anticipacionPersona}
+              className={`px-3 py-1.5 rounded border text-sm font-medium flex items-center gap-2 transition-colors ${borrador.anticipacionPersona ? "bg-blue-50 border-blue-200 text-blue-700 dark:bg-blue-900/30 dark:border-blue-800 dark:text-blue-300" : "bg-gray-50 border-gray-200 text-gray-600 dark:bg-gray-800 dark:border-gray-700 dark:text-gray-400"}`}
+            >
+              <FontAwesomeIcon icon={borrador.anticipacionPersona ? faToggleOn : faToggleOff} />
+              {borrador.anticipacionPersona ? "Activa" : "Desactivada (pueden empezar desde mañana)"}
+            </button>
+            {borrador.anticipacionPersona && (
+              <label className="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
+                Como mínimo
+                <input type="number" min={1} max={180} value={borrador.anticipacionPersonaDias} onChange={(e) => setBorrador({ ...borrador, anticipacionPersonaDias: Number(e.target.value) })} className="w-20 rounded border border-gray-300 bg-white px-2 py-1 text-sm dark:border-gray-600 dark:bg-gray-800" />
+                días antes del inicio
+              </label>
+            )}
+          </div>
+          <p className="text-xs text-gray-500 dark:text-gray-400">Activa, cada tramo que propone la persona tiene que empezar al menos esos días después del día en que lo pide (30 = un mes). Desactivada, puede empezar desde mañana. Rige en el momento, también en la campaña que ya está corriendo; no cambia lo que ya propusieron.</p>
+        </div>
+
         <div className="space-y-2">
           <p className="text-sm font-medium text-gray-800 dark:text-gray-200">Días en que pueden empezar las vacaciones</p>
           <SelectorDiasDeInicio value={borrador.diasDeInicio} onChange={(diasDeInicio) => setBorrador({ ...borrador, diasDeInicio })} disabled={guardando} />

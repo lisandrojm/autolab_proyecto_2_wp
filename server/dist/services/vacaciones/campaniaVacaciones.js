@@ -13,7 +13,7 @@ import { esContratoVigente, hoyArgentina } from "../../utils/contratoVigencia.js
 import { contratosQueRigenDeLasPersonas } from "../../utils/contratosQueRigen.js";
 import { diasHasta, fechaCorta, sumarDias } from "../../compartido/planVacaciones/fechas.js";
 import { normalizarVentana, rangoPermitido } from "../../compartido/ventanaGoce.js";
-import { ETIQUETA_ESTADO, OTORGADOS, PUEDE_PROPONER, RESUELTOS, TEXTO_MOTIVO_NO_INVITAR, alertasDeInvitacion, alertasDeLanzamiento, contarDiasTramo, estadoVisible, fechaLimite as calcularFechaLimite, motivoDeNoInvitar, normalizarConfigCampania, normalizarDiasDeInicio, normalizarTiposContrato, textoDiasDeInicio, primerInicioPosible, primerInicioPropuesto, sugerirTramoUnico, validarOtorgamiento, validarPropuesta, ventanaDeLaTemporada, } from "../../compartido/vacaciones/campania.js";
+import { ETIQUETA_ESTADO, OTORGADOS, PUEDE_PROPONER, RESUELTOS, TEXTO_MOTIVO_NO_INVITAR, alertasDeInvitacion, alertasDeLanzamiento, contarDiasTramo, estadoVisible, fechaLimite as calcularFechaLimite, motivoDeNoInvitar, normalizarConfigCampania, anticipacionDeLaPersona, normalizarDiasDeInicio, normalizarTiposContrato, textoDiasDeInicio, primerInicioPosible, primerInicioPropuesto, sugerirTramoUnico, validarOtorgamiento, validarPropuesta, ventanaDeLaTemporada, } from "../../compartido/vacaciones/campania.js";
 import { NOVEDAD_CAMPANIA_INVITACION, NOVEDAD_CAMPANIA_RECORDATORIO, NOVEDAD_VACACION_OTORGADA, notificar } from "../novedadesNotificaciones.js";
 import { saldosDeVacaciones } from "./saldos.js";
 import { equipoDeLasPersonas } from "./equipoDeLasPersonas.js";
@@ -27,6 +27,11 @@ import { Holiday } from "../../models/Holiday.js";
  * inicio que cae feriado se corre al día hábil siguiente (06/12/2026, ver `puedeEmpezar`). Un mes de más al final:
  * el día hábil siguiente de un feriado del último día puede caer después.
  */
+/** La anticipación para lo que elige la persona, la de HOY en la configuración (no se copia a la campaña). */
+async function anticipacionVigente(tid) {
+    const config = await VacationConfig.findOne({ tenantId: tid }).select("campania").lean();
+    return anticipacionDeLaPersona(normalizarConfigCampania(config?.campania));
+}
 async function feriadosDeLaCampania(tid, c) {
     const filas = await Holiday.find({ tenantId: tid, date: { $gte: new Date(`${c.ventanaDesde}T00:00:00Z`), $lte: new Date(`${sumarDias(c.ventanaHasta, 31)}T23:59:59Z`) } })
         .select("date")
@@ -803,11 +808,11 @@ export async function miInvitacion(tid, userId) {
     const puedeProponer = enPlazo && (turno?.abierto ?? true);
     const diasDisponibles = enPlazo ? await diasAhora(tid, userId, c.anio) : inv.diasDisponibles;
     const otorgada = OTORGADOS.includes(inv.estado);
-    const feriados = await feriadosDeLaCampania(tid, c);
+    const [feriados, anticipacionDias] = await Promise.all([feriadosDeLaCampania(tid, c), anticipacionVigente(tid)]);
     const { historial: _h, ...resto } = inv.toObject();
     return {
         invitacion: resto,
-        campania: { _id: c._id, nombre: c.nombre, anio: c.anio, ventanaDesde: c.ventanaDesde, ventanaHasta: c.ventanaHasta, avisoMinimoDias: c.avisoMinimoDias, minDiasPorTramo: c.minDiasPorTramo, diasDeInicio: normalizarDiasDeInicio(c.diasDeInicio), feriados, fechaLimite: inv.fechaLimite },
+        campania: { _id: c._id, nombre: c.nombre, anio: c.anio, ventanaDesde: c.ventanaDesde, ventanaHasta: c.ventanaHasta, avisoMinimoDias: c.avisoMinimoDias, minDiasPorTramo: c.minDiasPorTramo, diasDeInicio: normalizarDiasDeInicio(c.diasDeInicio), feriados, anticipacionDias, fechaLimite: inv.fechaLimite },
         estadoVisible: estadoVisible(inv.estado, fechasDe(inv), hoy),
         diasDisponibles,
         diasParaLaFechaLimite: diasHasta(hoy, inv.fechaLimite),
@@ -815,7 +820,7 @@ export async function miInvitacion(tid, userId) {
         /** Su turno para elegir por antigüedad, si tiene: si ya se abrió, desde cuándo y cuántas espera. */
         turno: turno && enPlazo ? turno : null,
         // Lo que elige la persona no espera el aviso (23/11/2026): desde mañana.
-        primerInicioPosible: primerInicioPropuesto(hoy),
+        primerInicioPosible: primerInicioPropuesto(hoy, anticipacionDias),
         vacaciones,
         pendienteDeAccion: enPlazo || inv.estado === "propuso_fechas" || inv.estado === "vencido_sin_definir" || (otorgada && !inv.acuseOtorgamientoAt),
         hoy,
@@ -861,7 +866,7 @@ export async function proponerFechas(tid, userId, tramos) {
     }
     const limpios = (Array.isArray(tramos) ? tramos : []).map((t) => ({ desde: String(t?.desde || "").slice(0, 10), hasta: String(t?.hasta || "").slice(0, 10) }));
     const dias = await diasAhora(tid, userId, c.anio);
-    const errores = validarPropuesta({ tramos: limpios, diasDisponibles: dias, ventana: ventanaDe(c), ventanaPersona: inv.ventanaPersona?.enabled ? inv.ventanaPersona : null, hoy, avisoDias: c.avisoMinimoDias, minPorTramo: c.minDiasPorTramo, diasCorridos: inv.diasCorridos, diasDeInicio: c.diasDeInicio, feriados: await feriadosDeLaCampania(tid, c) });
+    const errores = validarPropuesta({ tramos: limpios, diasDisponibles: dias, ventana: ventanaDe(c), ventanaPersona: inv.ventanaPersona?.enabled ? inv.ventanaPersona : null, hoy, avisoDias: c.avisoMinimoDias, minPorTramo: c.minDiasPorTramo, diasCorridos: inv.diasCorridos, diasDeInicio: c.diasDeInicio, feriados: await feriadosDeLaCampania(tid, c), anticipacionDias: await anticipacionVigente(tid) });
     if (errores.length)
         throw new ErrorVacacion(errores.join(" "));
     const creadas = [];

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { armarTurnos, erroresDePropuesta, erroresDelTramo, estadoDelTurno, minimoDelTramo, normalizarDiasDeInicio, textoDiasDeInicio, motivoDeNoInvitar, normalizarTiposContrato, resumenDeInvitables, alertasDeInvitacion, alertasDeLanzamiento, contarDiasTramo, estadoVisible, hastaParaDias, normalizarConfigCampania, puedeEmpezar, siguienteDiaHabil, sugerirTramoUnico, textoSiCaeFeriado, validarOtorgamiento, validarPropuesta, ventanaDeLaTemporada } from "./campania.js";
+import { armarTurnos, erroresDePropuesta, erroresDelTramo, estadoDelTurno, minimoDelTramo, normalizarDiasDeInicio, textoDiasDeInicio, motivoDeNoInvitar, normalizarTiposContrato, resumenDeInvitables, alertasDeInvitacion, alertasDeLanzamiento, contarDiasTramo, estadoVisible, hastaParaDias, normalizarConfigCampania, anticipacionDeLaPersona, puedeEmpezar, siguienteDiaHabil, sugerirTramoUnico, textoSiCaeFeriado, validarOtorgamiento, validarPropuesta, ventanaDeLaTemporada } from "./campania.js";
 
 /** Dos tipos del catálogo (`contratos`): la campaña elige por su `_id`, no por el número de FRAME. */
 const TI = "6a6a6d75bcadd1748056908d";
@@ -10,8 +10,8 @@ const VENTANA = { desde: "2026-11-01", hasta: "2027-04-30" };
 const base = { ventana: VENTANA, hoy: "2026-11-15", avisoDias: 30, minPorTramo: 7, diasCorridos: true };
 
 test("config: lo que falta o viene mal cae al de por defecto", () => {
-  assert.deepEqual(normalizarConfigCampania(undefined), { activa: false, plazoParaDefinirDias: 14, avisoMinimoDias: 30, minDiasPorTramo: 7, tiposContratoInvitar: [], diasDeInicio: [] });
-  assert.deepEqual(normalizarConfigCampania({ activa: true, plazoParaDefinirDias: "20", avisoMinimoDias: -3, minDiasPorTramo: 0 }), { activa: true, plazoParaDefinirDias: 20, avisoMinimoDias: 30, minDiasPorTramo: 7, tiposContratoInvitar: [], diasDeInicio: [] });
+  assert.deepEqual(normalizarConfigCampania(undefined), { activa: false, plazoParaDefinirDias: 14, avisoMinimoDias: 30, minDiasPorTramo: 7, tiposContratoInvitar: [], diasDeInicio: [], anticipacionPersona: false, anticipacionPersonaDias: 30 });
+  assert.deepEqual(normalizarConfigCampania({ activa: true, plazoParaDefinirDias: "20", avisoMinimoDias: -3, minDiasPorTramo: 0 }), { activa: true, plazoParaDefinirDias: 20, avisoMinimoDias: 30, minDiasPorTramo: 7, tiposContratoInvitar: [], diasDeInicio: [], anticipacionPersona: false, anticipacionPersonaDias: 30 });
   assert.deepEqual(normalizarConfigCampania({ tiposContratoInvitar: [PF, 3, TI, null, "x", PF] }).tiposContratoInvitar, [TI, PF].sort());
 });
 
@@ -224,6 +224,17 @@ test("feriado en el día de inicio: se empieza el día hábil siguiente", () => 
   assert.equal(sugerirTramoUnico({ dias: 7, ventana: VENTANA, desdeMinimo: "2027-02-06", diasCorridos: true, diasDeInicio: [1], feriados: lunes })?.desde, "2027-02-09");
   assert.equal(textoSiCaeFeriado([1]), "Si el lunes es feriado, empiezan el día hábil siguiente: el martes (o el miércoles, si el martes también es feriado).");
   assert.equal(textoSiCaeFeriado([]), "");
+});
+
+test("anticipación de la persona: apagada desde mañana; prendida, desde hoy + los días", () => {
+  assert.equal(anticipacionDeLaPersona(normalizarConfigCampania({})), 0);
+  assert.equal(anticipacionDeLaPersona(normalizarConfigCampania({ anticipacionPersona: true })), 30);
+  assert.equal(anticipacionDeLaPersona(normalizarConfigCampania({ anticipacionPersona: true, anticipacionPersonaDias: 45 })), 45);
+  // hoy = 15/11/2026: con 30 días, desde el 15/12.
+  assert.deepEqual(validarPropuesta({ ...base, tramos: [{ desde: "2026-12-15", hasta: "2026-12-28" }], diasDisponibles: 14, anticipacionDias: 30 }), []);
+  assert.ok(validarPropuesta({ ...base, tramos: [{ desde: "2026-12-01", hasta: "2026-12-14" }], diasDisponibles: 14, anticipacionDias: 30 }).some((m) => /al menos 30 días de anticipación.*15\/12\/2026/.test(m)));
+  // Apagada, el mismo tramo está bien.
+  assert.deepEqual(validarPropuesta({ ...base, tramos: [{ desde: "2026-12-01", hasta: "2026-12-14" }], diasDisponibles: 14 }), []);
 });
 
 test("turnos: la más antigua primero, uno cada N días, recortado a la fecha límite", () => {

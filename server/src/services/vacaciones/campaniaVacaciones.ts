@@ -26,6 +26,7 @@ import {
   fechaLimite as calcularFechaLimite,
   motivoDeNoInvitar,
   normalizarConfigCampania,
+  anticipacionDeLaPersona,
   normalizarDiasDeInicio,
   normalizarTiposContrato,
   textoDiasDeInicio,
@@ -53,6 +54,12 @@ import { Holiday } from "../../models/Holiday.js";
  * inicio que cae feriado se corre al día hábil siguiente (06/12/2026, ver `puedeEmpezar`). Un mes de más al final:
  * el día hábil siguiente de un feriado del último día puede caer después.
  */
+/** La anticipación para lo que elige la persona, la de HOY en la configuración (no se copia a la campaña). */
+async function anticipacionVigente(tid: Types.ObjectId): Promise<number> {
+  const config: any = await VacationConfig.findOne({ tenantId: tid }).select("campania").lean();
+  return anticipacionDeLaPersona(normalizarConfigCampania(config?.campania));
+}
+
 async function feriadosDeLaCampania(tid: Types.ObjectId, c: { ventanaDesde: string; ventanaHasta: string }): Promise<string[]> {
   const filas: any[] = await Holiday.find({ tenantId: tid, date: { $gte: new Date(`${c.ventanaDesde}T00:00:00Z`), $lte: new Date(`${sumarDias(c.ventanaHasta, 31)}T23:59:59Z`) } })
     .select("date")
@@ -844,11 +851,11 @@ export async function miInvitacion(tid: Types.ObjectId, userId: string) {
   const puedeProponer = enPlazo && (turno?.abierto ?? true);
   const diasDisponibles = enPlazo ? await diasAhora(tid, userId, c.anio) : inv.diasDisponibles;
   const otorgada = OTORGADOS.includes(inv.estado);
-  const feriados = await feriadosDeLaCampania(tid, c);
+  const [feriados, anticipacionDias] = await Promise.all([feriadosDeLaCampania(tid, c), anticipacionVigente(tid)]);
   const { historial: _h, ...resto } = inv.toObject();
   return {
     invitacion: resto,
-    campania: { _id: c._id, nombre: c.nombre, anio: c.anio, ventanaDesde: c.ventanaDesde, ventanaHasta: c.ventanaHasta, avisoMinimoDias: c.avisoMinimoDias, minDiasPorTramo: c.minDiasPorTramo, diasDeInicio: normalizarDiasDeInicio(c.diasDeInicio), feriados, fechaLimite: inv.fechaLimite },
+    campania: { _id: c._id, nombre: c.nombre, anio: c.anio, ventanaDesde: c.ventanaDesde, ventanaHasta: c.ventanaHasta, avisoMinimoDias: c.avisoMinimoDias, minDiasPorTramo: c.minDiasPorTramo, diasDeInicio: normalizarDiasDeInicio(c.diasDeInicio), feriados, anticipacionDias, fechaLimite: inv.fechaLimite },
     estadoVisible: estadoVisible(inv.estado, fechasDe(inv), hoy),
     diasDisponibles,
     diasParaLaFechaLimite: diasHasta(hoy, inv.fechaLimite),
@@ -856,7 +863,7 @@ export async function miInvitacion(tid: Types.ObjectId, userId: string) {
     /** Su turno para elegir por antigüedad, si tiene: si ya se abrió, desde cuándo y cuántas espera. */
     turno: turno && enPlazo ? turno : null,
     // Lo que elige la persona no espera el aviso (23/11/2026): desde mañana.
-    primerInicioPosible: primerInicioPropuesto(hoy),
+    primerInicioPosible: primerInicioPropuesto(hoy, anticipacionDias),
     vacaciones,
     pendienteDeAccion: enPlazo || inv.estado === "propuso_fechas" || inv.estado === "vencido_sin_definir" || (otorgada && !inv.acuseOtorgamientoAt),
     hoy,
@@ -899,7 +906,7 @@ export async function proponerFechas(tid: Types.ObjectId, userId: string, tramos
   }
   const limpios = (Array.isArray(tramos) ? tramos : []).map((t) => ({ desde: String(t?.desde || "").slice(0, 10), hasta: String(t?.hasta || "").slice(0, 10) }));
   const dias = await diasAhora(tid, userId, c.anio);
-  const errores = validarPropuesta({ tramos: limpios, diasDisponibles: dias, ventana: ventanaDe(c), ventanaPersona: inv.ventanaPersona?.enabled ? (inv.ventanaPersona as any) : null, hoy, avisoDias: c.avisoMinimoDias, minPorTramo: c.minDiasPorTramo, diasCorridos: inv.diasCorridos, diasDeInicio: c.diasDeInicio, feriados: await feriadosDeLaCampania(tid, c) });
+  const errores = validarPropuesta({ tramos: limpios, diasDisponibles: dias, ventana: ventanaDe(c), ventanaPersona: inv.ventanaPersona?.enabled ? (inv.ventanaPersona as any) : null, hoy, avisoDias: c.avisoMinimoDias, minPorTramo: c.minDiasPorTramo, diasCorridos: inv.diasCorridos, diasDeInicio: c.diasDeInicio, feriados: await feriadosDeLaCampania(tid, c), anticipacionDias: await anticipacionVigente(tid) });
   if (errores.length) throw new ErrorVacacion(errores.join(" "));
 
   const creadas: IVacation[] = [];

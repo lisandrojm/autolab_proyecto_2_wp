@@ -89,6 +89,9 @@ const VacationConfigSchema = new Schema({
         tiposContratoInvitar: { type: [String], default: [] },
         // En qué días de la semana puede empezar un tramo (0 = domingo). Vacío = cualquier día.
         diasDeInicio: { type: [Number], default: [] },
+        // Anticipación mínima para lo que elige la persona (06/12/2026): apagada, desde mañana. Rige en el momento.
+        anticipacionPersona: { type: Boolean, default: false },
+        anticipacionPersonaDias: { type: Number, default: 30, min: 1, max: 180 },
     },
     // Antigüedad por empresa. Con estos defaults, un tenant que nunca lo tocó lee «empresa vigente».
     computoAntiguedad: {

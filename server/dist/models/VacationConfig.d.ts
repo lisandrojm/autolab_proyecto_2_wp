@@ -49,6 +49,8 @@ export interface IVacationConfig extends Document {
         minDiasPorTramo: number;
         tiposContratoInvitar?: string[];
         diasDeInicio?: number[];
+        anticipacionPersona?: boolean;
+        anticipacionPersonaDias?: number;
     };
     /**
      * DE QUÉ EMPLEADORA SE TOMA LA ANTIGÜEDAD (15/11/2026). Ya no se suman los días de todas: cuenta la

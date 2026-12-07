@@ -272,6 +272,7 @@ export declare function miInvitacion(tid: Types.ObjectId, userId: string): Promi
         minDiasPorTramo: number;
         diasDeInicio: number[];
         feriados: string[];
+        anticipacionDias: number;
         fechaLimite: string;
     };
     estadoVisible: import("../../compartido/vacaciones/campania.js").EstadoVisible;
@@ -363,6 +364,7 @@ export declare function acusarInvitacion(tid: Types.ObjectId, userId: string): P
         minDiasPorTramo: number;
         diasDeInicio: number[];
         feriados: string[];
+        anticipacionDias: number;
         fechaLimite: string;
     };
     estadoVisible: import("../../compartido/vacaciones/campania.js").EstadoVisible;
@@ -458,6 +460,7 @@ export declare function proponerFechas(tid: Types.ObjectId, userId: string, tram
         minDiasPorTramo: number;
         diasDeInicio: number[];
         feriados: string[];
+        anticipacionDias: number;
         fechaLimite: string;
     };
     estadoVisible: import("../../compartido/vacaciones/campania.js").EstadoVisible;
@@ -553,6 +556,7 @@ export declare function cancelarPropuesta(tid: Types.ObjectId, userId: string): 
         minDiasPorTramo: number;
         diasDeInicio: number[];
         feriados: string[];
+        anticipacionDias: number;
         fechaLimite: string;
     };
     estadoVisible: import("../../compartido/vacaciones/campania.js").EstadoVisible;
@@ -644,6 +648,7 @@ export declare function acusarOtorgamiento(tid: Types.ObjectId, userId: string):
         minDiasPorTramo: number;
         diasDeInicio: number[];
         feriados: string[];
+        anticipacionDias: number;
         fechaLimite: string;
     };
     estadoVisible: import("../../compartido/vacaciones/campania.js").EstadoVisible;

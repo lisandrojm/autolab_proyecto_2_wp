@@ -61,7 +61,7 @@ export interface VacationConfig {
   /** Ventana anual de goce: el tramo del año en que se pueden tomar vacaciones, sin año ("MM-DD"). Ver `@compartido/ventanaGoce`. */
   ventanaGoce?: { enabled: boolean; inicio: string; fin: string };
   /** Campaña de goce (15/11/2026): plazos. Ver `@compartido/vacaciones/campania`. */
-  campania?: { activa: boolean; plazoParaDefinirDias: number; avisoMinimoDias: number; minDiasPorTramo: number; tiposContratoInvitar?: string[]; diasDeInicio?: number[] };
+  campania?: { activa: boolean; plazoParaDefinirDias: number; avisoMinimoDias: number; minDiasPorTramo: number; tiposContratoInvitar?: string[]; diasDeInicio?: number[]; anticipacionPersona?: boolean; anticipacionPersonaDias?: number };
   /** De qué empleadora se toma la antigüedad (15/11/2026): ya no se suman. Ver `AntiguedadPorEmpresaConfig`. */
   computoAntiguedad?: ComputoAntiguedad;
   requiereFirma: boolean;

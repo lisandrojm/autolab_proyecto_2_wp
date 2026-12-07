@@ -65,7 +65,7 @@ export interface IVacationConfig extends Document {
    * eligen, que la empresa asigne un tramo único. Reglas en `compartido/vacaciones/campania.ts`. No hay
    * opción de pagar en lugar de gozar: no es configurable porque no existe.
    */
-  campania?: { activa: boolean; plazoParaDefinirDias: number; avisoMinimoDias: number; minDiasPorTramo: number; tiposContratoInvitar?: string[]; diasDeInicio?: number[] };
+  campania?: { activa: boolean; plazoParaDefinirDias: number; avisoMinimoDias: number; minDiasPorTramo: number; tiposContratoInvitar?: string[]; diasDeInicio?: number[]; anticipacionPersona?: boolean; anticipacionPersonaDias?: number };
   /**
    * DE QUÉ EMPLEADORA SE TOMA LA ANTIGÜEDAD (15/11/2026). Ya no se suman los días de todas: cuenta la
    * de una sola (ver `empresaDeComputo` en utils/antiguedadArca.ts).
@@ -185,6 +185,9 @@ const VacationConfigSchema = new Schema<IVacationConfig>(
       tiposContratoInvitar: { type: [String], default: [] },
       // En qué días de la semana puede empezar un tramo (0 = domingo). Vacío = cualquier día.
       diasDeInicio: { type: [Number], default: [] },
+      // Anticipación mínima para lo que elige la persona (06/12/2026): apagada, desde mañana. Rige en el momento.
+      anticipacionPersona: { type: Boolean, default: false },
+      anticipacionPersonaDias: { type: Number, default: 30, min: 1, max: 180 },
     },
     // Antigüedad por empresa. Con estos defaults, un tenant que nunca lo tocó lee «empresa vigente».
     computoAntiguedad: {

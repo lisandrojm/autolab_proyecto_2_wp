@@ -19,8 +19,18 @@ export interface ConfigCampania {
      * nueva lo copia; en una lanzada se cambia desde «Editar».
      */
     diasDeInicio: number[];
+    /**
+     * ANTICIPACIÓN MÍNIMA PARA LO QUE ELIGE LA PERSONA (06/12/2026, pedido del usuario: «tienen que avisar como mínimo
+     * 1 mes antes»). Prendida, cada tramo que propone la persona empieza `anticipacionPersonaDias` días después de hoy
+     * o más; apagada, desde mañana (lo de siempre). Es un interruptor porque a veces la que se atrasa es la empresa
+     * («en este caso nos atrasamos nosotros»): NO se copia a la campaña, rige en el momento, también en la que corre.
+     */
+    anticipacionPersona: boolean;
+    anticipacionPersonaDias: number;
 }
 export declare const CONFIG_CAMPANIA_POR_DEFECTO: ConfigCampania;
+/** Los días de anticipación que rigen hoy para lo que elige la persona (0 = apagado: desde mañana). */
+export declare const anticipacionDeLaPersona: (cfg: Pick<ConfigCampania, "anticipacionPersona" | "anticipacionPersonaDias"> | null | undefined) => number;
 /** Los días de la semana, como los da `getUTCDay` (0 = domingo). */
 export declare const DIAS_DE_LA_SEMANA: readonly ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
 /**
@@ -120,8 +130,9 @@ export declare const primerInicioPosible: (hoy: string, avisoDias: number) => st
  * EL PRIMER DÍA QUE PUEDE PROPONER LA PERSONA (23/11/2026, regla del usuario): mañana. El aviso de `avisoMinimoDias`
  * no corre para lo que elige ella —«la aprobación no tiene que ser 30 días antes»—: corre sólo cuando vence el plazo
  * y la empresa le asigna las fechas (`validarOtorgamiento` con `porLaEmpresa`).
+ * Con la anticipación de la persona prendida (06/12/2026, `anticipacionDeLaPersona`), `hoy` + esos días.
  */
-export declare const primerInicioPropuesto: (hoy: string) => string;
+export declare const primerInicioPropuesto: (hoy: string, anticipacionDias?: number) => string;
 export interface Alerta {
     nivel: "error" | "aviso";
     codigo: string;
@@ -156,7 +167,7 @@ export declare function alertasDeLanzamiento(o: {
  *    puede ser una parte, el mínimo por tramo rige también con un solo tramo (es fraccionar igual).
  * `erroresDePropuesta` los devuelve con código y tramo; `validarPropuesta`, sólo los mensajes (vacío = está bien).
  */
-export type CodigoErrorPropuesta = "sin_tramos" | "fechas" | "ventana" | "ventana_persona" | "ya_empezo" | "dia_inicio" | "no_fraccionar" | "minimo" | "resto_junto" | "se_pisan" | "faltan" | "sobran";
+export type CodigoErrorPropuesta = "sin_tramos" | "fechas" | "ventana" | "ventana_persona" | "ya_empezo" | "anticipacion" | "dia_inicio" | "no_fraccionar" | "minimo" | "resto_junto" | "se_pisan" | "faltan" | "sobran";
 /**
  * Un error de la propuesta, con a qué tramo apunta (24/11/2026): el calendario de la app muestra, mientras se
  * elige un tramo, sólo los errores de ese tramo. Los de la propuesta entera (`faltan`, `sobran`, `sin_tramos`)
@@ -183,6 +194,8 @@ export interface PropuestaAValidar {
     diasDeInicio?: number[] | null;
     /** Los feriados (YYYY-MM-DD): un día de inicio feriado corre el inicio al día hábil siguiente (`puedeEmpezar`). */
     feriados?: Iterable<string> | null;
+    /** Días de anticipación para lo que elige la persona (0 o nada = desde mañana): ver `anticipacionDeLaPersona`. */
+    anticipacionDias?: number;
 }
 export declare function erroresDePropuesta(o: PropuestaAValidar): ErrorPropuesta[];
 /** Los mensajes de `erroresDePropuesta`, en castellano; vacío = está bien. Es lo que valida el server. */
