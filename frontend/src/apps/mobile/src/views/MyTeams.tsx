@@ -760,9 +760,10 @@ export default function MyTeams({ onNavigate }: MyTeamsProps) {
                                           onClick={() => setAgregando({ turno: { filaKey: a.filaKey, shiftId: t.shiftId } })}
                                           aria-label={`Agregar personal a ${t.nombre}`}
                                           title={`Agregar personal a ${t.nombre}`}
-                                          className="m-2 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-blue-300 bg-blue-50 text-blue-700 active:bg-blue-100 dark:border-blue-800 dark:bg-blue-900/20 dark:text-blue-300 dark:active:bg-blue-900/40"
+                                          // Redondo, azul y con sombra: el mismo «+» flotante de Solicitud de Contratación, pero dentro del turno.
+                                          className="m-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-blue-600 text-white shadow-xl transition-transform hover:bg-blue-700 hover:scale-105 active:scale-95"
                                         >
-                                          <FontAwesomeIcon icon={faPlus} className="h-4 w-4" />
+                                          <FontAwesomeIcon icon={faPlus} className="h-5 w-5" />
                                         </button>
                                       )}
                                       </div>
