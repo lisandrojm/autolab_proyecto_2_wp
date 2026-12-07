@@ -1,4 +1,5 @@
 // ... imports
+import { soloSeleccionables } from "@compartido/proyectoSeleccionable";
 import React, { useState, useMemo } from "react";
 import { format } from "date-fns";
 import { es } from "date-fns/locale";
@@ -297,7 +298,7 @@ export const RequestsPage: React.FC = () => {
     Atlas, así que la ventana es larga y se ve siempre.
   */
   const [cargandoUsuarios, setCargandoUsuarios] = useState(true);
-  const [allProjects, setAllProjects] = useState<{ id: string; name: string; areasConfig?: any[]; centroCosto?: string }[]>([]);
+  const [allProjects, setAllProjects] = useState<{ id: string; name: string; areasConfig?: any[]; centroCosto?: string; status?: string }[]>([]);
   /** El código del centro de costo por id de proyecto, para la columna del listado. */
   const centroPorProyecto = useMemo(() => new Map(allProjects.filter((p) => p.centroCosto).map((p) => [String(p.id), String(p.centroCosto)])), [allProjects]);
   const [allAreas, setAllAreas] = useState<{ id: string; name: string }[]>([]);
@@ -395,7 +396,7 @@ export const RequestsPage: React.FC = () => {
     try {
       const data = await projectsAPI.listAll();
       // El código del centro de costo delante del nombre («426 LN+»): es como se nombra el proyecto en la oficina.
-      setAllProjects(data.map((p: any) => ({ id: p._id, name: conCodigoDeCentro(p), areasConfig: p.areasConfig, centroCosto: etiquetaCentroCosto(p?.metadataResolutions?.centroCosto) || undefined })));
+      setAllProjects(data.map((p: any) => ({ id: p._id, name: conCodigoDeCentro(p), areasConfig: p.areasConfig, centroCosto: etiquetaCentroCosto(p?.metadataResolutions?.centroCosto) || undefined, status: p.status })));
     } catch (e) {
       console.error("Error loading projects", e);
     }
@@ -1277,7 +1278,7 @@ export const RequestsPage: React.FC = () => {
                   setShiftFilter(r.turnosOk);
                 },
                 placeholder: "Todos los proyectos",
-                options: [...allProjects].sort((a, b) => a.name.localeCompare(b.name, "es")).map((p) => ({ value: p.id, label: p.name })),
+                options: soloSeleccionables(allProjects, projectFilter).sort((a, b) => a.name.localeCompare(b.name, "es")).map((p) => ({ value: p.id, label: p.name })),
               },
               {
                 label: "Áreas",

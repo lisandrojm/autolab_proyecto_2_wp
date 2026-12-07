@@ -1,3 +1,4 @@
+import { soloSeleccionables } from "@compartido/proyectoSeleccionable";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faUserPlus, faChevronLeft, faChevronRight, faTrash, faCheck, faXmark } from "@fortawesome/free-solid-svg-icons";
@@ -142,7 +143,7 @@ export const SolicitudesPage: React.FC = () => {
   const [orden, setOrden] = useState<OrdenSolicitudes>("desde");
 
   const [clientes, setClientes] = useState<{ _id: string; name: string }[]>([]);
-  const [proyectos, setProyectos] = useState<{ _id: string; name: string; clientId: any }[]>([]);
+  const [proyectos, setProyectos] = useState<{ _id: string; name: string; clientId: any; status?: string }[]>([]);
 
   // Catálogos de los selectores. Se piden una vez: no dependen de los filtros.
   useEffect(() => {
@@ -152,7 +153,7 @@ export const SolicitudesPage: React.FC = () => {
       .catch((e) => console.error("Error cargando clientes:", e));
     projectsAPI
       .listAll({ limit: 500 })
-      .then((ps) => setProyectos(ps.map((p: any) => ({ _id: p._id, name: p.name, clientId: p.clientId }))))
+      .then((ps) => setProyectos(ps.map((p: any) => ({ _id: p._id, name: p.name, clientId: p.clientId, status: p.status }))))
       .catch((e) => console.error("Error cargando proyectos:", e));
     usersAPI
       .listSolicitantesDeSolicitudes(ESTADO_LISTADO)
@@ -163,9 +164,11 @@ export const SolicitudesPage: React.FC = () => {
   /** Elegido un cliente, el selector de proyecto solo ofrece los suyos: si no, se puede armar una
    *  combinación cliente + proyecto que no existe y la lista vuelve vacía sin explicar por qué. */
   const proyectosDelFiltro = useMemo(() => {
-    if (!filtroCliente) return proyectos;
-    return proyectos.filter((p) => String(typeof p.clientId === "object" ? p.clientId?._id : p.clientId) === filtroCliente);
-  }, [proyectos, filtroCliente]);
+    // Sólo proyectos activos (07/12/2026, pedido del usuario): ver compartido/proyectoSeleccionable.
+    const activos = soloSeleccionables(proyectos, [filtroProyecto]);
+    if (!filtroCliente) return activos;
+    return activos.filter((p) => String(typeof p.clientId === "object" ? p.clientId?._id : p.clientId) === filtroCliente);
+  }, [proyectos, filtroCliente, filtroProyecto]);
 
   const cargar = useCallback(
     async (pagina: number) => {

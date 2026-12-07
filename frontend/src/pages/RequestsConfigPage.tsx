@@ -1,3 +1,4 @@
+import { soloSeleccionables } from "@compartido/proyectoSeleccionable";
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { PageLayout } from '../components/ui/PageLayout';
 import { getHelp, hasHelp } from '../data/help/helpContent';
@@ -155,16 +156,18 @@ export const RequestsConfigPage: React.FC = () => {
     const r: any = (p as any).metadataResolutions?.responsable;
     return r ? `${r.firstName || ''} ${r.lastName || ''}`.trim() || String(r.name || '') : '';
   };
+  // Sólo proyectos activos (07/12/2026, pedido del usuario): ver compartido/proyectoSeleccionable.
+  const proyectosActivos = useMemo(() => soloSeleccionables(allProjects), [allProjects]);
   const coordinadores = useMemo(() => {
     const porId = new Map<string, string>();
-    for (const p of allProjects) {
+    for (const p of proyectosActivos) {
       const id = p.metadata?.responsableId;
       if (id === undefined || id === null) continue;
       porId.set(String(id), nombreDelCoordinador(p) || `ID: ${id}`);
     }
     return [...porId].map(([id, nombre]) => ({ id, nombre })).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es', { sensitivity: 'base' }));
-  }, [allProjects]);
-  const proyectosListados = useMemo(() => (filtroCoordinador ? allProjects.filter((p) => String(p.metadata?.responsableId ?? '') === filtroCoordinador) : allProjects), [allProjects, filtroCoordinador]);
+  }, [proyectosActivos]);
+  const proyectosListados = useMemo(() => (filtroCoordinador ? proyectosActivos.filter((p) => String(p.metadata?.responsableId ?? '') === filtroCoordinador) : proyectosActivos), [proyectosActivos, filtroCoordinador]);
   const aplicarALosFiltrados = async () => {
     const lista = proyectosListados;
     if (lista.length === 0) return;
@@ -648,11 +651,11 @@ export const RequestsConfigPage: React.FC = () => {
                         <FontAwesomeIcon icon={faBriefcase} />
                         Listado de Proyectos
                       </h4>
-                      <span className="text-xs text-gray-400">Total: {allProjects.length}</span>
+                      <span className="text-xs text-gray-400">Total: {proyectosActivos.length}</span>
                     </div>
 
                     <div className="border border-gray-200 dark:border-gray-700 rounded-lg divide-y divide-gray-200 dark:divide-gray-700 bg-white dark:bg-gray-800">
-                      {allProjects.map((project) => {
+                      {proyectosActivos.map((project) => {
                         // Logic: usage of config on project level.
                         // Default to TRUE (Fast Entry) if no specific config is set (since we removed global fallback from UI)
                         const conf = project.activityLogConfig;
@@ -980,7 +983,7 @@ export const RequestsConfigPage: React.FC = () => {
                         <FontAwesomeIcon icon={faBriefcase} />
                         Listado de Proyectos
                       </h4>
-                      <span className="text-xs text-gray-400">Total: {allProjects.length}</span>
+                      <span className="text-xs text-gray-400">Total: {proyectosActivos.length}</span>
                     </div>
 
                     {/* Filtro por coordinador y acción masiva sobre los proyectos filtrados (30/11/2026). */}
@@ -996,7 +999,7 @@ export const RequestsConfigPage: React.FC = () => {
                             </option>
                           ))}
                         </select>
-                        <span className="text-xs text-gray-400">{filtroCoordinador ? `${proyectosListados.length} de ${allProjects.length} proyectos` : `${allProjects.length} proyectos`}</span>
+                        <span className="text-xs text-gray-400">{filtroCoordinador ? `${proyectosListados.length} de ${proyectosActivos.length} proyectos` : `${proyectosActivos.length} proyectos`}</span>
                       </label>
                       <div className="flex flex-wrap items-center gap-4 text-sm text-gray-700 dark:text-gray-300">
                         <span className="font-semibold">Aplicar a los {proyectosListados.length} proyectos filtrados:</span>
@@ -1300,7 +1303,7 @@ export const RequestsConfigPage: React.FC = () => {
               <div className="border-t border-gray-200 dark:border-gray-600 pt-3">
                 <p className="text-xs text-gray-500 dark:text-gray-400 mb-2">Selecciona los proyectos donde estará disponible:</p>
                 <div className="space-y-2 max-h-40 overflow-y-auto">
-                  {allProjects.map((p) => {
+                  {soloSeleccionables(allProjects, currentType.allowedProjectIds || []).map((p) => {
                     const isEnabled = (currentType.allowedProjectIds || []).includes(p._id);
                     return (
                       <div key={p._id} className="flex justify-between items-center bg-white dark:bg-gray-700 p-2 rounded border border-gray-200 dark:border-gray-600">

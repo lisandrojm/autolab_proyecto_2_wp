@@ -1,3 +1,4 @@
+import { soloSeleccionables } from "@compartido/proyectoSeleccionable";
 import React, { useState, useEffect, useMemo } from "react";
 import { rolDelMiembroHoy } from '@compartido/configDelEquipo';
 import { LoadingSpinner } from "../ui/LoadingSpinner";
@@ -771,7 +772,7 @@ export const UserVacationManagementTab: React.FC = () => {
               value: selectedProject,
               onChange: setSelectedProject,
               placeholder: "Todos los Proyectos",
-              options: projects.map((p) => ({ value: p._id, label: p.name })),
+              options: soloSeleccionables(projects, [selectedProject]).map((p) => ({ value: p._id, label: p.name })),
             },
             {
               label: "Rol Empresa",

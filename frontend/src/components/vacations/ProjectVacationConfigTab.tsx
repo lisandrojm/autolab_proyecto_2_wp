@@ -1,3 +1,4 @@
+import { soloSeleccionables } from "@compartido/proyectoSeleccionable";
 import React, { useState, useEffect } from "react";
 import { LoadingSpinner } from "../ui/LoadingSpinner";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
@@ -29,7 +30,8 @@ export const ProjectVacationConfigTab: React.FC = () => {
     setLoading(true);
     try {
       const [projectsData, clientsData, areasData, globalConfigData] = await Promise.all([projectsAPI.listAll(), clientsAPI.listAll(), areasAPI.listAll(), vacationConfigAPI.getConfig()]);
-      setProjects(projectsData);
+      // Sólo proyectos activos (07/12/2026, pedido del usuario): ver compartido/proyectoSeleccionable.
+      setProjects(soloSeleccionables(projectsData));
       setClients(clientsData);
       setAreas(areasData);
       setGlobalConfig(globalConfigData);

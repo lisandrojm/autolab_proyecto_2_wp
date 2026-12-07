@@ -1,3 +1,4 @@
+import { soloSeleccionables } from "@compartido/proyectoSeleccionable";
 import React, { useEffect, useState, useMemo } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -665,7 +666,7 @@ export const VacationOverlapRules: React.FC = () => {
                 className="w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:border-gray-700 dark:text-white"
               >
                 <option value="">Cualquiera</option>
-                {projects
+                {soloSeleccionables(projects, [wProjectId])
                   .filter((p) => !wClientId || (typeof p.clientId === "string" ? p.clientId === wClientId : p.clientId?._id === wClientId))
                   .map((opt) => (
                     <option key={opt._id} value={opt._id}>

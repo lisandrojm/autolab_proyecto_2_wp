@@ -244,7 +244,8 @@ export async function fotoDeCambioDeTurno(tenantId, pedido) {
 export async function contextoParaPedir(tenantId, userId, reglas) {
     const hoy = hoyArgentina();
     const persona = await User.findById(userId).select("projectIds").lean();
-    const proyectos = persona?.projectIds?.length ? await Project.find({ _id: { $in: persona.projectIds }, tenantId }).select(SELECT_PROYECTO).lean() : [];
+    // Sólo proyectos activos para pedir (07/12/2026, pedido del usuario): En Espera, Completado y Archivado no se ofrecen.
+    const proyectos = persona?.projectIds?.length ? await Project.find({ _id: { $in: persona.projectIds }, tenantId, status: { $in: ["active", null] } }).select(SELECT_PROYECTO).lean() : [];
     const turnos = new Map((await Shift.find({ tenantId }).select("name startTime endTime days sedeIds horariosPorSede").lean()).map((t) => [String(t._id), t]));
     // El horario es el de ESTE proyecto en la sede de la fila (04/12/2026), no el del catálogo.
     const turnoParaPedir = (proyecto, sede) => (id) => {

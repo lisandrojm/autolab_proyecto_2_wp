@@ -15,6 +15,7 @@ import { BadgeCentroCosto, SelectorDeProyecto, etiquetaDeProyecto } from "../com
 import { useAuthStore } from "../../../../stores/authStore";
 import { useProfile } from "../hooks/useProfile";
 import { projectsAPI, Project, AreaShiftMember } from "../../../../api/projects";
+import { soloSeleccionables } from "@compartido/proyectoSeleccionable";
 import { areasAPI, Area } from "../../../../api/areas";
 import { shiftsAPI, Shift } from "../../../../api/shifts";
 import { claveOrdenTurno, etiquetaDeTurno, textoDeDias } from "../../../../utils/jerarquiaTurnos";
@@ -145,7 +146,8 @@ export default function MyTeams({ onNavigate }: MyTeamsProps) {
     Promise.all([projectsAPI.listAll(), areasAPI.listAll(), shiftsAPI.getAll()])
       .then(([ps, as, ss]) => {
         if (cancelado) return;
-        setProyectos(ps);
+        // Sólo proyectos activos (07/12/2026, pedido del usuario): ver compartido/proyectoSeleccionable.
+        setProyectos(soloSeleccionables(ps));
         setAreas(as);
         setTurnos(ss);
       })

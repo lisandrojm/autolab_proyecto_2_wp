@@ -1,3 +1,4 @@
+import { soloSeleccionables } from "@compartido/proyectoSeleccionable";
 import React, { useState, useEffect, useRef } from 'react';
 import { diasComoAniosMesesDias } from "../utils/antiguedadTexto";
 import { AntiguedadEscaleraFicha } from '../components/contratos/AntiguedadEscaleraFicha';
@@ -1045,7 +1046,7 @@ export const UsersPage: React.FC = () => {
                 {
                   value: filterProjectId,
                   onChange: setFilterProjectId,
-                  options: allProjects.map((p) => ({ value: p._id, label: p.name })),
+                  options: soloSeleccionables(allProjects, [filterProjectId]).map((p) => ({ value: p._id, label: p.name })),
                   label: 'Proyecto',
                   placeholder: 'Todos los proyectos',
                 },

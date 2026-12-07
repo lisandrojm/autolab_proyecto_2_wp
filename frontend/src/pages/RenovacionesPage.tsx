@@ -1,3 +1,4 @@
+import { soloSeleccionables } from "@compartido/proyectoSeleccionable";
 import React, { useCallback, useEffect, useState } from "react";
 import { faRotateRight } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
@@ -111,19 +112,20 @@ export const RenovacionesPage: React.FC = () => {
   const [tiposElegidos, setTiposElegidos] = useState<string[]>([]);
 
   const [clientOptions, setClientOptions] = useState<{ id: string; name: string }[]>([]);
-  const [projectOptions, setProjectOptions] = useState<{ id: string; name: string; clientId: string }[]>([]);
+  const [projectOptions, setProjectOptions] = useState<{ id: string; name: string; clientId: string; status?: string }[]>([]);
 
   useEffect(() => {
     // Los mismos catálogos (y la misma caché) que Contratos.
     void Promise.all([cachedFetch("clients:all", () => clientsAPI.listAll({ limit: 500 })), cachedFetch("projects:all", () => projectsAPI.listAll({ limit: 500 }))])
       .then(([clients, projects]) => {
         setClientOptions((clients as any[]).map((c) => ({ id: String(c._id), name: String(c.name || "") })).sort((a, b) => a.name.localeCompare(b.name)));
-        setProjectOptions((projects as any[]).map((p) => ({ id: String(p._id), name: String(p.name || ""), clientId: String(p.clientId?._id || p.clientId || "") })).sort((a, b) => a.name.localeCompare(b.name)));
+        setProjectOptions((projects as any[]).map((p) => ({ id: String(p._id), name: String(p.name || ""), clientId: String(p.clientId?._id || p.clientId || ""), status: p.status })).sort((a, b) => a.name.localeCompare(b.name)));
       })
       .catch(() => {});
   }, []);
   // Con un cliente elegido, el proyecto se elige entre los suyos; si el elegido no es de ese cliente, se suelta.
-  const proyectosOfrecidos = filterClientId ? projectOptions.filter((p) => p.clientId === filterClientId) : projectOptions;
+  // Sólo proyectos activos (07/12/2026, pedido del usuario): ver compartido/proyectoSeleccionable.
+  const proyectosOfrecidos = soloSeleccionables(projectOptions, [filterProjectId]).filter((p) => !filterClientId || p.clientId === filterClientId);
   useEffect(() => {
     if (filterProjectId && filterClientId && !projectOptions.some((p) => p.id === filterProjectId && p.clientId === filterClientId)) setFilterProjectId("");
   }, [filterClientId, filterProjectId, projectOptions]);

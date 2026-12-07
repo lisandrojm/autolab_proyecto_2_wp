@@ -1,3 +1,4 @@
+import { soloSeleccionables } from "@compartido/proyectoSeleccionable";
 import React, { useState, useEffect } from "react";
 import { rolDelMiembroHoy } from '@compartido/configDelEquipo';
 import { LoadingSpinner } from "../ui/LoadingSpinner";
@@ -498,7 +499,7 @@ export const UserOrderManagementTab: React.FC = () => {
             className="w-full pl-10 pr-4 py-2 border border-gray-300 dark:border-gray-600 rounded focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white appearance-none"
           >
             <option value="">Todos los Proyectos</option>
-            {projects.map((p) => (
+            {soloSeleccionables(projects, [selectedProject]).map((p) => (
               <option key={p._id} value={p._id}>
                 {p.name}
               </option>

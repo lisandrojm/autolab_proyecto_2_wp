@@ -367,7 +367,8 @@ export interface ContextoParaPedir {
 export async function contextoParaPedir(tenantId: Types.ObjectId, userId: string, reglas: ReglasCambioTurno): Promise<ContextoParaPedir> {
   const hoy = hoyArgentina();
   const persona: any = await User.findById(userId).select("projectIds").lean();
-  const proyectos: any[] = persona?.projectIds?.length ? await Project.find({ _id: { $in: persona.projectIds }, tenantId }).select(SELECT_PROYECTO).lean() : [];
+  // Sólo proyectos activos para pedir (07/12/2026, pedido del usuario): En Espera, Completado y Archivado no se ofrecen.
+  const proyectos: any[] = persona?.projectIds?.length ? await Project.find({ _id: { $in: persona.projectIds }, tenantId, status: { $in: ["active", null] } }).select(SELECT_PROYECTO).lean() : [];
   const turnos = new Map((await Shift.find({ tenantId }).select("name startTime endTime days sedeIds horariosPorSede").lean()).map((t: any) => [String(t._id), t]));
   // El horario es el de ESTE proyecto en la sede de la fila (04/12/2026), no el del catálogo.
   const turnoParaPedir = (proyecto: any, sede: number | null) => (id: string): TurnoParaPedir | null => {

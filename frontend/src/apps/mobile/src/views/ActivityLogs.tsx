@@ -32,6 +32,7 @@ import { useAuthStore } from "../../../../stores/authStore";
 import { filasPorContrato, idReal, novedadesASuFila, type TurnoDeFila } from "../utils/filasPorContrato";
 import { usePermisoInactivo } from "../../../../stores/permisosInactivosStore";
 import { dentroDeLaVentana, esSinLimite } from "@compartido/diasPermitidos";
+import { esProyectoSeleccionable, soloSeleccionables } from "@compartido/proyectoSeleccionable";
 
 /** De quién son las novedades del historial: las que cargó la persona, o las de su equipo. */
 type AlcanceHistorial = "mias" | "supervisadas";
@@ -1400,6 +1401,13 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
     return myProjects;
   }, [profile, allProjectsCache]);
 
+  /*
+    LOS QUE SE PUEDEN ELEGIR (07/12/2026, pedido del usuario): un proyecto En Espera, Completado o Archivado no se
+    ofrece en «Cliente | Proyecto». `userProjects` sigue entero para resolver nombres; al editar un reporte viejo de
+    un proyecto inactivo se deja el suyo para que el select no cambie solo.
+  */
+  const proyectosElegibles = useMemo(() => soloSeleccionables(userProjects, selectedReportId ? [selectedProjectId] : []), [userProjects, selectedReportId, selectedProjectId]);
+
   const selectedProject = useMemo(() => {
     const summaryProj = userProjects.find((p) => p._id === selectedProjectId);
     return fullProjectData || summaryProj || null;
@@ -1873,10 +1881,14 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
 
   // Effect to auto-select a project once userProjects are loaded to prevent empty selects
   useEffect(() => {
-    if (userProjects.length > 0 && !selectedProjectId) {
-      setSelectedProjectId(userProjects[0]._id);
+    if (proyectosElegibles.length > 0 && !selectedProjectId) {
+      setSelectedProjectId(proyectosElegibles[0]._id);
     }
-  }, [userProjects, selectedProjectId]);
+    // Un reporte nuevo no queda en un proyecto inactivo (venía elegido de antes o se desactivó).
+    if (!selectedReportId && selectedProjectId && userProjects.length > 0 && !proyectosElegibles.some((p) => p._id === selectedProjectId)) {
+      setSelectedProjectId(proyectosElegibles[0]?._id || "");
+    }
+  }, [proyectosElegibles, userProjects, selectedProjectId, selectedReportId]);
 
   useEffect(() => {
     const type = logTypes.find((t) => t._id === draftTypeId);
@@ -2550,6 +2562,12 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
       await sweetAlert.error("Falta Proyecto", "Por favor selecciona un proyecto.");
       return;
     }
+    // Un reporte nuevo sólo en un proyecto activo (07/12/2026).
+    const proyectoDelReporte = userProjects.find((p) => p._id === selectedProjectId);
+    if (!selectedReportId && proyectoDelReporte && !esProyectoSeleccionable(proyectoDelReporte)) {
+      await sweetAlert.error("Proyecto no activo", "Ese proyecto está en espera o cerrado: no se pueden cargar reportes nuevos en él.");
+      return;
+    }
 
     // Auto-save pending draft if valid
     if (hasActivity && selectedEmployee && draftTypeId) {
@@ -2856,8 +2874,8 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
     const d = new Date();
     setReportDate(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`);
 
-    if (userProjects.length > 0) {
-      setSelectedProjectId(userProjects[0]._id);
+    if (proyectosElegibles.length > 0) {
+      setSelectedProjectId(proyectosElegibles[0]._id);
     } else {
       setSelectedProjectId("");
     }
@@ -3079,7 +3097,7 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
                           {/* Project Selector - Moved to Top */}
                           <div>
                             <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Cliente | Proyecto</label>
-                            {userProjects.length > 0 ? (
+                            {proyectosElegibles.length > 0 ? (
                               <select
                                 value={selectedProjectId}
                                 onChange={(e) => {
@@ -3091,14 +3109,14 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
                                 }}
                                 className="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 rounded focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
                               >
-                                {userProjects.map((p) => (
+                                {proyectosElegibles.map((p) => (
                                   <option key={p._id} value={p._id}>
                                     {typeof p.clientId === "object" && p.clientId.name ? `${p.clientId.name} | ${p.name}` : p.name}
                                   </option>
                                 ))}
                               </select>
                             ) : (
-                              <div className="p-3 bg-red-50 dark:bg-red-900/20 text-red-600 dark:text-red-400 rounded text-sm">No hay proyectos asignados.</div>
+                              <div className="p-3 bg-red-50 dark:bg-red-900/20 text-red-600 dark:text-red-400 rounded text-sm">{userProjects.length > 0 ? "No tenés proyectos activos asignados." : "No hay proyectos asignados."}</div>
                             )}
                           </div>
 
