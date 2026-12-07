@@ -277,12 +277,13 @@ export function situacionDe(d: DatosDePantalla): Situacion {
  * `desde` (incluido), el primero que la pantalla permite y en que se puede empezar. `null` si no hay ninguno
  * en `maxDias` días.
  */
-export function primerInicioElegible(desde: string, diasDeInicio: number[] | null | undefined, permitida: (fecha: string) => boolean, maxDias = 400): string | null {
+export function primerInicioElegible(desde: string, diasDeInicio: number[] | null | undefined, permitida: (fecha: string) => boolean, maxDias = 400, feriados?: Iterable<string> | null): string | null {
   if (!esISO(desde)) return null;
   const dias = normalizarDiasDeInicio(diasDeInicio);
+  const fer = new Set(feriados || []);
   for (let i = 0; i < maxDias; i++) {
     const f = sumarDias(desde, i);
-    if (permitida(f) && puedeEmpezar(f, dias)) return f;
+    if (permitida(f) && puedeEmpezar(f, dias, fer)) return f;
   }
   return null;
 }

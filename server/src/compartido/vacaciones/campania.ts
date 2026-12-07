@@ -47,6 +47,9 @@ export interface ConfigCampania {
 
 export const CONFIG_CAMPANIA_POR_DEFECTO: ConfigCampania = { activa: false, plazoParaDefinirDias: 14, avisoMinimoDias: 30, minDiasPorTramo: 7, tiposContratoInvitar: [], diasDeInicio: [] };
 
+/** El día de la semana de una fecha YYYY-MM-DD (0 = domingo), sin depender del huso del equipo. */
+const diaDeSemanaDe = (iso: string): number => new Date(`${iso}T12:00:00Z`).getUTCDay();
+
 /** Los días de la semana, como los da `getUTCDay` (0 = domingo). */
 export const DIAS_DE_LA_SEMANA = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"] as const;
 
@@ -70,11 +73,50 @@ export function textoDiasDeInicio(dias: number[] | null | undefined): string {
   return `los ${nombres.length === 1 ? nombres[0] : `${nombres.slice(0, -1).join(", ")} o ${nombres[nombres.length - 1]}`}`;
 }
 
-/** ¿Puede empezar ese día? Sin días configurados, siempre. */
-export const puedeEmpezar = (desde: string, dias: number[] | null | undefined): boolean => {
+/*
+  SI EL DÍA DE INICIO CAE FERIADO (06/12/2026, pedido del usuario): el tramo empieza el DÍA HÁBIL SIGUIENTE —el
+  primero que no es feriado ni sábado ni domingo—. Con «sólo los lunes» y el lunes feriado se empieza el martes (o el
+  miércoles, si el martes también es feriado); con «sólo los viernes» y el viernes feriado, el lunes. El feriado deja
+  de ser un día de inicio y ese día hábil pasa a serlo. Los feriados son los de Configuración › Feriados del tenant.
+*/
+const esFinDeSemana = (iso: string): boolean => [0, 6].includes(new Date(`${iso}T12:00:00Z`).getUTCDay());
+const comoSet = (feriados: Iterable<string> | null | undefined): ReadonlySet<string> => (feriados instanceof Set ? feriados : new Set(feriados || []));
+
+/** El primer día hábil (ni feriado ni fin de semana) DESPUÉS de `desde`. */
+export function siguienteDiaHabil(desde: string, feriados?: Iterable<string> | null): string {
+  const fer = comoSet(feriados);
+  let d = sumarDias(desde, 1);
+  for (let guarda = 0; guarda < 60 && (fer.has(d) || esFinDeSemana(d)); guarda++) d = sumarDias(d, 1);
+  return d;
+}
+
+/** ¿Puede empezar ese día? Sin días configurados, siempre. Con `feriados`, corre el inicio que cae feriado (ver arriba). */
+export const puedeEmpezar = (desde: string, dias: number[] | null | undefined, feriados?: Iterable<string> | null): boolean => {
   const d = normalizarDiasDeInicio(dias);
-  return d.length === 0 || d.includes(new Date(`${desde}T12:00:00Z`).getUTCDay());
+  if (d.length === 0) return true;
+  const fer = comoSet(feriados);
+  if (fer.has(desde)) return false;
+  if (d.includes(diaDeSemanaDe(desde))) return true;
+  if (fer.size === 0 || esFinDeSemana(desde)) return false;
+  // ¿Es el día hábil siguiente de un día de inicio feriado? Hacia atrás sólo se saltean feriados y fines de semana.
+  for (let i = 1; i <= 30; i++) {
+    const p = sumarDias(desde, -i);
+    if (d.includes(diaDeSemanaDe(p))) return fer.has(p);
+    if (!fer.has(p) && !esFinDeSemana(p)) return false;
+  }
+  return false;
 };
+
+/** La regla del feriado para los avisos: «Si el lunes es feriado, empiezan el día hábil siguiente (…)». Vacío sin días de inicio. */
+export function textoSiCaeFeriado(dias: number[] | null | undefined): string {
+  const d = normalizarDiasDeInicio(dias);
+  if (d.length === 0) return "";
+  if (d.length > 1) return "Si ese día es feriado, empiezan el día hábil siguiente.";
+  const habil = (n: number) => (n === 5 || n === 6 ? 1 : n === 0 ? 1 : n + 1);
+  const primero = habil(d[0]);
+  const segundo = habil(primero);
+  return `Si el ${DIAS_DE_LA_SEMANA[d[0]]} es feriado, empiezan el día hábil siguiente: el ${DIAS_DE_LA_SEMANA[primero]} (o el ${DIAS_DE_LA_SEMANA[segundo]}, si el ${DIAS_DE_LA_SEMANA[primero]} también es feriado).`;
+}
 
 /**
  * Qué pasa si la persona no elige, y cómo asigna la empresa. Son constantes y no configuración: NO hay
@@ -185,7 +227,7 @@ export interface Tramo {
 /** La ventana de una campaña, con año: «del 1/11/2026 al 30/4/2027». */
 export type VentanaDeCampania = Tramo;
 
-const diaDeSemana = (iso: string): number => new Date(`${iso}T12:00:00Z`).getUTCDay();
+const diaDeSemana = (iso: string): number => diaDeSemanaDe(iso);
 
 /**
  * Cuántos días cuenta un tramo: corridos, o de lunes a viernes cuando la configuración no usa días
@@ -338,6 +380,8 @@ export interface PropuestaAValidar {
   minPorTramo: number;
   diasCorridos: boolean;
   diasDeInicio?: number[] | null;
+  /** Los feriados (YYYY-MM-DD): un día de inicio feriado corre el inicio al día hábil siguiente (`puedeEmpezar`). */
+  feriados?: Iterable<string> | null;
 }
 
 export function erroresDePropuesta(o: PropuestaAValidar): ErrorPropuesta[] {
@@ -346,6 +390,7 @@ export function erroresDePropuesta(o: PropuestaAValidar): ErrorPropuesta[] {
   if (tramos.length === 0) return [{ codigo: "sin_tramos", mensaje: "Elegí al menos un tramo." }];
   const desdeMinimo = primerInicioPropuesto(o.hoy);
   const diasDeInicio = normalizarDiasDeInicio(o.diasDeInicio);
+  const feriados = comoSet(o.feriados);
 
   tramos.forEach((t, i) => {
     const n = tramos.length > 1 ? ` ${i + 1}` : "";
@@ -356,7 +401,15 @@ export function erroresDePropuesta(o: PropuestaAValidar): ErrorPropuesta[] {
     if (t.desde < o.ventana.desde || t.hasta > o.ventana.hasta) errores.push({ codigo: "ventana", tramo: i, mensaje: `El tramo${n} se sale de la ventana (${fechaCorta(o.ventana.desde)} al ${fechaCorta(o.ventana.hasta)}).` });
     else if (o.ventanaPersona && !rangoPermitido(t.desde, t.hasta, o.ventanaPersona)) errores.push({ codigo: "ventana_persona", tramo: i, mensaje: `El tramo${n} se sale de tu ventana de goce (${textoDeVentana(o.ventanaPersona)}).` });
     if (t.desde < desdeMinimo) errores.push({ codigo: "ya_empezo", tramo: i, mensaje: `El tramo${n} ya empezó o empieza hoy: puede empezar desde el ${fechaCorta(desdeMinimo)}.` });
-    if (!puedeEmpezar(t.desde, diasDeInicio)) errores.push({ codigo: "dia_inicio", tramo: i, mensaje: `El tramo${n} empieza un ${DIAS_DE_LA_SEMANA[diaDeSemana(t.desde)]}: las vacaciones pueden empezar sólo ${textoDiasDeInicio(diasDeInicio)}.` });
+    if (!puedeEmpezar(t.desde, diasDeInicio, feriados))
+      errores.push({
+        codigo: "dia_inicio",
+        tramo: i,
+        mensaje:
+          feriados.has(t.desde) && diasDeInicio.includes(diaDeSemana(t.desde))
+            ? `El tramo${n} empieza el ${DIAS_DE_LA_SEMANA[diaDeSemana(t.desde)]} ${fechaCorta(t.desde)}, que es feriado: tiene que empezar el día hábil siguiente, el ${DIAS_DE_LA_SEMANA[diaDeSemana(siguienteDiaHabil(t.desde, feriados))]} ${fechaCorta(siguienteDiaHabil(t.desde, feriados))}.`
+            : `El tramo${n} empieza un ${DIAS_DE_LA_SEMANA[diaDeSemana(t.desde)]}: las vacaciones pueden empezar sólo ${textoDiasDeInicio(diasDeInicio)}.${feriados.size ? ` ${textoSiCaeFeriado(diasDeInicio)}` : ""}`,
+      });
   });
 
   // Fraccionar: en orden de fecha, cada tramo con el mínimo o, si quedan menos, con todos los que quedan. Rige
@@ -438,15 +491,16 @@ export function validarOtorgamiento(o: { hoy: string; desde: string; hasta: stri
  * bloqueado (topes de solapamiento del área, otras vacaciones). Continuo siempre: la empresa no
  * fracciona sin acuerdo. `null` si no entra en ningún lado.
  */
-export function sugerirTramoUnico(o: { dias: number; ventana: VentanaDeCampania; desdeMinimo: string; diasCorridos: boolean; ventanaPersona?: VentanaEfectiva | null; bloqueadas?: Iterable<string>; diasDeInicio?: number[] | null }): Tramo | null {
+export function sugerirTramoUnico(o: { dias: number; ventana: VentanaDeCampania; desdeMinimo: string; diasCorridos: boolean; ventanaPersona?: VentanaEfectiva | null; bloqueadas?: Iterable<string>; diasDeInicio?: number[] | null; feriados?: Iterable<string> | null }): Tramo | null {
   if (!(o.dias > 0)) return null;
   const bloqueadas = new Set(o.bloqueadas || []);
+  const feriados = comoSet(o.feriados);
   let desde = o.desdeMinimo > o.ventana.desde ? o.desdeMinimo : o.ventana.desde;
   for (let guarda = 0; guarda < 400 && desde <= o.ventana.hasta; guarda++, desde = sumarDias(desde, 1)) {
     // Con días hábiles, el tramo arranca un día hábil: empezar un sábado «regala» el fin de semana.
     if (!o.diasCorridos && [0, 6].includes(diaDeSemana(desde))) continue;
     // Empieza en uno de los días de inicio de la campaña, como lo que elige la persona.
-    if (!puedeEmpezar(desde, o.diasDeInicio)) continue;
+    if (!puedeEmpezar(desde, o.diasDeInicio, feriados)) continue;
     const hasta = hastaParaDias(desde, o.dias, o.diasCorridos);
     if (hasta > o.ventana.hasta) return null;
     if (o.ventanaPersona && !rangoPermitido(desde, hasta, o.ventanaPersona)) continue;

@@ -152,7 +152,7 @@ export interface Tablero {
 /** Lo que ve la persona en «Elegí tus vacaciones». */
 export interface MiInvitacion {
   invitacion: Omit<Invitacion, "estadoVisible" | "etiquetaEstado" | "alertas" | "historial">;
-  campania: { _id: string; nombre: string; anio: number; ventanaDesde: string; ventanaHasta: string; avisoMinimoDias: number; minDiasPorTramo: number; diasDeInicio?: number[]; fechaLimite: string };
+  campania: { _id: string; nombre: string; anio: number; ventanaDesde: string; ventanaHasta: string; avisoMinimoDias: number; minDiasPorTramo: number; diasDeInicio?: number[]; /** Feriados de la ventana (YYYY-MM-DD): un inicio que cae feriado pasa al día hábil siguiente. */ feriados?: string[]; fechaLimite: string };
   estadoVisible: EstadoVisible;
   diasDisponibles: number;
   diasParaLaFechaLimite: number;

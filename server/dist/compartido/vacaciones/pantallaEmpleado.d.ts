@@ -134,4 +134,4 @@ export declare function situacionDe(d: DatosDePantalla): Situacion;
  * `desde` (incluido), el primero que la pantalla permite y en que se puede empezar. `null` si no hay ninguno
  * en `maxDias` días.
  */
-export declare function primerInicioElegible(desde: string, diasDeInicio: number[] | null | undefined, permitida: (fecha: string) => boolean, maxDias?: number): string | null;
+export declare function primerInicioElegible(desde: string, diasDeInicio: number[] | null | undefined, permitida: (fecha: string) => boolean, maxDias?: number, feriados?: Iterable<string> | null): string | null;

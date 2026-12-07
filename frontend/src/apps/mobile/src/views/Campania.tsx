@@ -176,7 +176,7 @@ export default function Campania({ onNavigate }: { onNavigate: (view: ViewType) 
   const erroresDeLaPropuesta = useMemo(
     () =>
       datos && c && inv
-        ? erroresDePropuesta({ tramos: completos, diasDisponibles: datos.diasDisponibles, ventana: { desde: c.ventanaDesde, hasta: c.ventanaHasta }, ventanaPersona: (inv as any).ventanaPersona?.enabled ? (inv as any).ventanaPersona : null, hoy: datos.hoy, avisoDias: c.avisoMinimoDias, minPorTramo: c.minDiasPorTramo, diasCorridos, diasDeInicio: c.diasDeInicio })
+        ? erroresDePropuesta({ tramos: completos, diasDisponibles: datos.diasDisponibles, ventana: { desde: c.ventanaDesde, hasta: c.ventanaHasta }, ventanaPersona: (inv as any).ventanaPersona?.enabled ? (inv as any).ventanaPersona : null, hoy: datos.hoy, avisoDias: c.avisoMinimoDias, minPorTramo: c.minDiasPorTramo, diasCorridos, diasDeInicio: c.diasDeInicio, feriados: c.feriados })
         : [],
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [datos, JSON.stringify(completos)],
@@ -578,6 +578,7 @@ export default function Campania({ onNavigate }: { onNavigate: (view: ViewType) 
           textoVentana={`entre el ${fechaCorta(desdeMinimo)} y el ${fechaCorta(c.ventanaHasta)}`}
           mesInicial={desdeMinimo}
           diasDeInicio={c.diasDeInicio}
+          feriados={c.feriados}
           minimo={minimoDelCalendario}
           errores={erroresDelCalendario}
           otrosTramos={tramos.map((t, k) => ({ ...t, numero: numeroDelTramo(k) })).filter((_, k) => k !== calendario.tramo)}

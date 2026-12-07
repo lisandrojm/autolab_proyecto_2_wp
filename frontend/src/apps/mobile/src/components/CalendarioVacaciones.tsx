@@ -5,7 +5,7 @@ import { faChevronLeft, faChevronRight, faCircleInfo, faInfoCircle, faTimes } fr
 import { format, startOfMonth, endOfMonth, startOfWeek, endOfWeek, eachDayOfInterval, addMonths, subMonths, isSameMonth, isSameDay, parseISO, isWithinInterval, isBefore, isAfter, addDays, subDays, isMonday, isSunday, isFriday, isSaturday, differenceInDays } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { sweetAlert } from '../utils/sweetAlert';
-import { hastaParaDias, normalizarDiasDeInicio, puedeEmpezar, textoDiasDeInicio } from '@compartido/vacaciones/campania';
+import { hastaParaDias, normalizarDiasDeInicio, puedeEmpezar, siguienteDiaHabil, textoDiasDeInicio, textoSiCaeFeriado } from '@compartido/vacaciones/campania';
 import { primerInicioElegible } from '@compartido/vacaciones/pantallaEmpleado';
 
 /**
@@ -57,6 +57,11 @@ interface Props {
   onInfoPendientes?: () => void;
   /** Días de la semana (0 = domingo) en que puede EMPEZAR el tramo; vacío = cualquier día. Los otros no se eligen como inicio. */
   diasDeInicio?: number[] | null;
+  /**
+   * Los feriados (yyyy-MM-dd) del tenant (06/12/2026): con días de inicio fijados, si el día de inicio cae feriado se
+   * empieza el día hábil siguiente (`puedeEmpezar`): el feriado no se puede elegir como inicio y ese día hábil sí.
+   */
+  feriados?: string[];
   /** Cuántos días tiene que tener este tramo como mínimo (al fraccionar); 0 = nada que avisar. */
   minimo?: number;
   /** Lo que todavía está mal en este tramo con lo elegido: se muestra en rojo y no deja confirmar. */
@@ -76,14 +81,15 @@ export function contarDiasSeleccionados(desde: string, hasta: string, diasCorrid
   return eachDayOfInterval({ start: s, end: e }).filter((d) => !isSaturday(d) && !isSunday(d)).length;
 }
 
-export default function CalendarioVacaciones({ modo, setModo, desde, hasta, onCambiar, disponibles, diasCorridos, ocupadas, pendientes, permitida, textoVentana, mesInicial, onConfirmar, onInfoPendientes, diasDeInicio, minimo = 0, errores = [], otrosTramos = [] }: Props) {
+export default function CalendarioVacaciones({ modo, setModo, desde, hasta, onCambiar, disponibles, diasCorridos, ocupadas, pendientes, permitida, textoVentana, mesInicial, onConfirmar, onInfoPendientes, diasDeInicio, feriados, minimo = 0, errores = [], otrosTramos = [] }: Props) {
+  const feriadosSet = useMemo(() => new Set(feriados || []), [feriados]);
   const [viewDate, setViewDate] = useState(new Date());
 
   // Al abrir, el mes de lo elegido o el del primer día en que se puede EMPEZAR (no el actual, que suele no tener ninguno).
   useEffect(() => {
     if (!modo) return;
     const manana = format(addDays(new Date(), 1), 'yyyy-MM-dd');
-    const base = desde || primerInicioElegible(mesInicial && mesInicial > manana ? mesInicial : manana, diasDeInicio, permitida) || mesInicial;
+    const base = desde || primerInicioElegible(mesInicial && mesInicial > manana ? mesInicial : manana, diasDeInicio, permitida, 400, feriadosSet) || mesInicial;
     const d = base ? parseISO(base) : new Date();
     setViewDate(isBefore(d, new Date()) ? new Date() : d);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -92,12 +98,14 @@ export default function CalendarioVacaciones({ modo, setModo, desde, hasta, onCa
   const limite = Math.max(0, disponibles);
   const diasQueEmpiezan = normalizarDiasDeInicio(diasDeInicio);
   const textoEmpiezan = diasQueEmpiezan.length > 0 ? `Las vacaciones pueden empezar sólo ${textoDiasDeInicio(diasQueEmpiezan)}.` : '';
+  // «Si el lunes es feriado, empiezan el día hábil siguiente: el martes (o el miércoles, …)» (06/12/2026, pedido del usuario).
+  const textoFeriado = textoSiCaeFeriado(diasQueEmpiezan);
   /*
     LAS REGLAS DEL CALENDARIO EN UN SWEETALERT AL ABRIR (29/11/2026, pedido del usuario): «se pueden pedir entre…» y
     «empiezan sólo los lunes» salen apenas se abre para elegir el primer día, y se cierran con «Entendido», la X o
     tocando afuera. Se vuelven a ver con la ⓘ del encabezado.
   */
-  const reglas = [textoVentana ? `Se pueden pedir ${textoVentana}.` : '', textoEmpiezan].filter(Boolean);
+  const reglas = [textoVentana ? `Se pueden pedir ${textoVentana}.` : '', textoEmpiezan, textoFeriado].filter(Boolean);
   const mostrarReglas = () => {
     if (reglas.length === 0) return;
     const escapar = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -210,8 +218,14 @@ export default function CalendarioVacaciones({ modo, setModo, desde, hasta, onCa
     }
     // Este toque fija el INICIO (modo inicio): tiene que ser un día en que se puede empezar.
     const fijaInicio = modo === 'start';
-    if (fijaInicio && !puedeEmpezar(formattedDate, diasQueEmpiezan)) {
-      await Swal.fire({ icon: 'info', title: 'Día de inicio', text: `${textoEmpiezan} Elegí otro día para empezar.`, ...SWAL_INFO });
+    if (fijaInicio && !puedeEmpezar(formattedDate, diasQueEmpiezan, feriadosSet)) {
+      // Un día de inicio que es feriado: se dice cuál es el día hábil en que empiezan.
+      if (feriadosSet.has(formattedDate) && diasQueEmpiezan.includes(day.getDay())) {
+        const siguiente = format(parseISO(siguienteDiaHabil(formattedDate, feriadosSet)), "EEEE d 'de' MMMM", { locale: es });
+        await Swal.fire({ icon: 'info', title: 'Es feriado', text: `El ${format(day, "EEEE d 'de' MMMM", { locale: es })} es feriado: las vacaciones empiezan el día hábil siguiente, el ${siguiente}.`, ...SWAL_INFO });
+        return;
+      }
+      await Swal.fire({ icon: 'info', title: 'Día de inicio', text: `${textoEmpiezan}${textoFeriado ? ` ${textoFeriado}` : ''} Elegí otro día para empezar.`, ...SWAL_INFO });
       return;
     }
     // Este toque fija el FIN: el tramo no puede quedar más corto que el mínimo al fraccionar (contando el fin de
@@ -258,7 +272,7 @@ export default function CalendarioVacaciones({ modo, setModo, desde, hasta, onCa
         if (dias > limite) {
           // Se corre el inicio para que entre el fin de semana sin pasarse.
           newStart = format(addDays(parseISO(newStart), dias - limite), 'yyyy-MM-dd');
-          if (!puedeEmpezar(newStart, diasQueEmpiezan)) {
+          if (!puedeEmpezar(newStart, diasQueEmpiezan, feriadosSet)) {
             await sweetAlert.error('No entra', `Con el fin de semana el tramo se pasa de tus días y el inicio tendría que correrse a un día en que no se puede empezar. ${textoEmpiezan} Elegí otro fin.`);
             return;
           }
@@ -360,7 +374,7 @@ export default function CalendarioVacaciones({ modo, setModo, desde, hasta, onCa
               const fueraDeVentana = !permitida(formattedDay);
               // Un día que fijaría el inicio (modo inicio, o antes del inicio elegido) tiene que poder empezar, y un fin no
               // puede dejar el tramo más corto que el mínimo: se ven normales y, al tocarlos, avisan (no se deshabilitan).
-              const noPuedeEmpezar = modo === 'start' && !puedeEmpezar(formattedDay, diasQueEmpiezan);
+              const noPuedeEmpezar = modo === 'start' && !puedeEmpezar(formattedDay, diasQueEmpiezan, feriadosSet);
               // Con el inicio elegido, los días anteriores no son un «hasta» posible (el inicio se cambia con «Limpiar»).
               const antesDelInicio = modo === 'end' && !!desde && isBefore(day, parseISO(desde));
               const demasiadoCorto = modo === 'end' && !!desde && minimoEfectivo > 0 && !isBefore(day, parseISO(desde)) && contarDiasSeleccionados(desde, formattedDay, diasCorridos) < minimoEfectivo;
@@ -413,14 +427,25 @@ export default function CalendarioVacaciones({ modo, setModo, desde, hasta, onCa
               else if (noPuedeEmpezar) dayTitle = textoEmpiezan;
               else if (antesDelInicio) dayTitle = 'Antes del inicio: para cambiar el primer día, tocá «Limpiar»';
               else if (demasiadoCorto) dayTitle = `Este tramo tiene que tener al menos ${minimoEfectivo} días`;
+              // Los feriados se marcan en el almanaque (06/12/2026, pedido del usuario): un punto rojo debajo del número.
+              const esFeriado = feriadosSet.has(formattedDay);
+              if (esFeriado) dayTitle = dayTitle ? `Feriado · ${dayTitle}` : "Feriado";
 
               return (
-                <button type="button" key={idx} onClick={() => !isDisabled && handleDateSelect(day)} disabled={isDisabled} className={classes} title={dayTitle}>
+                <button type="button" key={idx} onClick={() => !isDisabled && handleDateSelect(day)} disabled={isDisabled} className={`${classes}${esFeriado ? ' !text-red-500 dark:!text-red-400' : ''}`} title={dayTitle} aria-label={esFeriado ? `${format(day, 'd')}, feriado` : undefined}>
                   {format(day, 'd')}
+                  {esFeriado && <span className="pointer-events-none absolute bottom-1 left-1/2 h-1 w-1 -translate-x-1/2 rounded-full bg-red-500" />}
                 </button>
               );
             })}
           </div>
+          {/* La referencia del punto rojo, sólo si este mes tiene algún feriado. */}
+          {diasDelMes.some((d) => isSameMonth(d, viewDate) && feriadosSet.has(format(d, 'yyyy-MM-dd'))) && (
+            <p className="mt-2 flex items-center justify-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+              <span className="h-1.5 w-1.5 rounded-full bg-red-500" />
+              Feriado{textoFeriado ? ': si cae en el día de inicio, se empieza el día hábil siguiente' : ''}
+            </p>
+          )}
         </div>
 
         <div className="p-4 border-t border-slate-200 dark:border-slate-800">

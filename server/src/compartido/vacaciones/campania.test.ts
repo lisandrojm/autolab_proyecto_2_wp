@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { armarTurnos, erroresDePropuesta, erroresDelTramo, estadoDelTurno, minimoDelTramo, normalizarDiasDeInicio, textoDiasDeInicio, motivoDeNoInvitar, normalizarTiposContrato, resumenDeInvitables, alertasDeInvitacion, alertasDeLanzamiento, contarDiasTramo, estadoVisible, hastaParaDias, normalizarConfigCampania, sugerirTramoUnico, validarOtorgamiento, validarPropuesta, ventanaDeLaTemporada } from "./campania.js";
+import { armarTurnos, erroresDePropuesta, erroresDelTramo, estadoDelTurno, minimoDelTramo, normalizarDiasDeInicio, textoDiasDeInicio, motivoDeNoInvitar, normalizarTiposContrato, resumenDeInvitables, alertasDeInvitacion, alertasDeLanzamiento, contarDiasTramo, estadoVisible, hastaParaDias, normalizarConfigCampania, puedeEmpezar, siguienteDiaHabil, sugerirTramoUnico, textoSiCaeFeriado, validarOtorgamiento, validarPropuesta, ventanaDeLaTemporada } from "./campania.js";
 
 /** Dos tipos del catálogo (`contratos`): la campaña elige por su `_id`, no por el número de FRAME. */
 const TI = "6a6a6d75bcadd1748056908d";
@@ -203,6 +203,27 @@ test("días de inicio: la propuesta y la sugerencia empiezan un día permitido",
   assert.ok(validarPropuesta({ ...base, diasDeInicio: [1], tramos: [{ desde: "2027-01-05", hasta: "2027-01-18" }], diasDisponibles: 14 }).some((m) => /empieza un martes.*sólo los lunes/.test(m)));
   // 15/12/2026 es martes: la sugerencia arranca el lunes 21.
   assert.equal(sugerirTramoUnico({ dias: 14, ventana: VENTANA, desdeMinimo: "2026-12-15", diasCorridos: true, diasDeInicio: [1] })?.desde, "2026-12-21");
+});
+
+test("feriado en el día de inicio: se empieza el día hábil siguiente", () => {
+  // 08/02/2027 es lunes. Lunes feriado → el martes 09; lunes y martes feriados → el miércoles 10.
+  const lunes = ["2027-02-08"];
+  assert.equal(puedeEmpezar("2027-02-08", [1], lunes), false);
+  assert.equal(puedeEmpezar("2027-02-09", [1], lunes), true);
+  assert.equal(puedeEmpezar("2027-02-10", [1], lunes), false);
+  assert.equal(puedeEmpezar("2027-02-09", [1], []), false);
+  assert.equal(puedeEmpezar("2027-02-10", [1], ["2027-02-08", "2027-02-09"]), true);
+  // Viernes 12/02 feriado con «sólo los viernes» → el lunes 15 (se saltea el fin de semana).
+  assert.equal(puedeEmpezar("2027-02-15", [5], ["2027-02-12"]), true);
+  assert.equal(siguienteDiaHabil("2027-02-12", ["2027-02-12"]), "2027-02-15");
+  // Sin días de inicio, cualquier día (también el feriado), como siempre.
+  assert.equal(puedeEmpezar("2027-02-08", [], lunes), true);
+  // La propuesta y la sugerencia.
+  assert.deepEqual(validarPropuesta({ ...base, diasDeInicio: [1], feriados: lunes, tramos: [{ desde: "2027-02-09", hasta: "2027-02-22" }], diasDisponibles: 14 }), []);
+  assert.ok(validarPropuesta({ ...base, diasDeInicio: [1], feriados: lunes, tramos: [{ desde: "2027-02-08", hasta: "2027-02-21" }], diasDisponibles: 14 }).some((m) => /que es feriado.*martes/.test(m)));
+  assert.equal(sugerirTramoUnico({ dias: 7, ventana: VENTANA, desdeMinimo: "2027-02-06", diasCorridos: true, diasDeInicio: [1], feriados: lunes })?.desde, "2027-02-09");
+  assert.equal(textoSiCaeFeriado([1]), "Si el lunes es feriado, empiezan el día hábil siguiente: el martes (o el miércoles, si el martes también es feriado).");
+  assert.equal(textoSiCaeFeriado([]), "");
 });
 
 test("turnos: la más antigua primero, uno cada N días, recortado a la fecha límite", () => {

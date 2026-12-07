@@ -21,6 +21,18 @@ import { cargarCatalogoDeTipos, lectorDeTiposDeContrato, tiposSinVacacionesDe } 
 import { ErrorVacacion, adjustBalanceOnRequestChange, configsEfectivasEnLote, crearVacacionParaPersona, preAprobarVacacion } from "./crearVacacion.js";
 import { aprobarComoAdmin, iniciarAprobacion } from "./aprobacionPorEtapas.js";
 import { fechasBloqueadas } from "./solapamiento.js";
+import { Holiday } from "../../models/Holiday.js";
+/**
+ * LOS FERIADOS DE LA VENTANA DE LA CAMPAÑA (YYYY-MM-DD), de Configuración › Feriados. Con días de inicio fijados, un
+ * inicio que cae feriado se corre al día hábil siguiente (06/12/2026, ver `puedeEmpezar`). Un mes de más al final:
+ * el día hábil siguiente de un feriado del último día puede caer después.
+ */
+async function feriadosDeLaCampania(tid, c) {
+    const filas = await Holiday.find({ tenantId: tid, date: { $gte: new Date(`${c.ventanaDesde}T00:00:00Z`), $lte: new Date(`${sumarDias(c.ventanaHasta, 31)}T23:59:59Z`) } })
+        .select("date")
+        .lean();
+    return [...new Set(filas.map((h) => new Date(h.date).toISOString().slice(0, 10)))].sort();
+}
 import { estadoDelTurnoDe, recalcularTurnos } from "./turnosDeEleccion.js";
 /**
  * ═══════════════════════════════════════════════════════════════════════
@@ -564,15 +576,16 @@ export async function sugerirAsignacion(tid, c, inv) {
         await inv.save();
         return inv;
     }
-    const [bloqueos, propias] = await Promise.all([
+    const [bloqueos, propias, feriados] = await Promise.all([
         fechasBloqueadas(tid, String(inv.userId)).catch(() => []),
         Vacation.find({ tenantId: tid, userId: inv.userId, status: { $nin: ["rejected", "cancelled"] } }).select("startDate endDate").lean(),
+        feriadosDeLaCampania(tid, c),
     ]);
     const bloqueadas = new Set(bloqueos.map((b) => b.date));
     for (const v of propias)
         for (let d = iso(v.startDate), guarda = 0; d <= iso(v.endDate) && guarda < 400; d = sumarDias(d, 1), guarda++)
             bloqueadas.add(d);
-    const t = sugerirTramoUnico({ dias, ventana: ventanaDe(c), desdeMinimo: primerInicioPosible(hoy, c.avisoMinimoDias), diasCorridos: inv.diasCorridos, ventanaPersona: inv.ventanaPersona?.enabled ? inv.ventanaPersona : null, bloqueadas, diasDeInicio: c.diasDeInicio });
+    const t = sugerirTramoUnico({ dias, ventana: ventanaDe(c), desdeMinimo: primerInicioPosible(hoy, c.avisoMinimoDias), diasCorridos: inv.diasCorridos, ventanaPersona: inv.ventanaPersona?.enabled ? inv.ventanaPersona : null, bloqueadas, diasDeInicio: c.diasDeInicio, feriados });
     inv.asignacion = t
         ? { desde: t.desde, hasta: t.hasta, dias, sugeridaAt: new Date(), problema: null }
         : { desde: "", hasta: "", dias, sugeridaAt: new Date(), problema: `No entra un tramo continuo de ${dias} días antes del cierre de la ventana (${fechaCorta(c.ventanaHasta)}) respetando el aviso y los topes del área. Elegí las fechas a mano.` };
@@ -790,10 +803,11 @@ export async function miInvitacion(tid, userId) {
     const puedeProponer = enPlazo && (turno?.abierto ?? true);
     const diasDisponibles = enPlazo ? await diasAhora(tid, userId, c.anio) : inv.diasDisponibles;
     const otorgada = OTORGADOS.includes(inv.estado);
+    const feriados = await feriadosDeLaCampania(tid, c);
     const { historial: _h, ...resto } = inv.toObject();
     return {
         invitacion: resto,
-        campania: { _id: c._id, nombre: c.nombre, anio: c.anio, ventanaDesde: c.ventanaDesde, ventanaHasta: c.ventanaHasta, avisoMinimoDias: c.avisoMinimoDias, minDiasPorTramo: c.minDiasPorTramo, diasDeInicio: normalizarDiasDeInicio(c.diasDeInicio), fechaLimite: inv.fechaLimite },
+        campania: { _id: c._id, nombre: c.nombre, anio: c.anio, ventanaDesde: c.ventanaDesde, ventanaHasta: c.ventanaHasta, avisoMinimoDias: c.avisoMinimoDias, minDiasPorTramo: c.minDiasPorTramo, diasDeInicio: normalizarDiasDeInicio(c.diasDeInicio), feriados, fechaLimite: inv.fechaLimite },
         estadoVisible: estadoVisible(inv.estado, fechasDe(inv), hoy),
         diasDisponibles,
         diasParaLaFechaLimite: diasHasta(hoy, inv.fechaLimite),
@@ -847,7 +861,7 @@ export async function proponerFechas(tid, userId, tramos) {
     }
     const limpios = (Array.isArray(tramos) ? tramos : []).map((t) => ({ desde: String(t?.desde || "").slice(0, 10), hasta: String(t?.hasta || "").slice(0, 10) }));
     const dias = await diasAhora(tid, userId, c.anio);
-    const errores = validarPropuesta({ tramos: limpios, diasDisponibles: dias, ventana: ventanaDe(c), ventanaPersona: inv.ventanaPersona?.enabled ? inv.ventanaPersona : null, hoy, avisoDias: c.avisoMinimoDias, minPorTramo: c.minDiasPorTramo, diasCorridos: inv.diasCorridos, diasDeInicio: c.diasDeInicio });
+    const errores = validarPropuesta({ tramos: limpios, diasDisponibles: dias, ventana: ventanaDe(c), ventanaPersona: inv.ventanaPersona?.enabled ? inv.ventanaPersona : null, hoy, avisoDias: c.avisoMinimoDias, minPorTramo: c.minDiasPorTramo, diasCorridos: inv.diasCorridos, diasDeInicio: c.diasDeInicio, feriados: await feriadosDeLaCampania(tid, c) });
     if (errores.length)
         throw new ErrorVacacion(errores.join(" "));
     const creadas = [];

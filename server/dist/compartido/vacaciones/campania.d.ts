@@ -30,8 +30,12 @@ export declare const DIAS_DE_LA_SEMANA: readonly ["domingo", "lunes", "martes", 
 export declare function normalizarDiasDeInicio(v: unknown): number[];
 /** «cualquier día», «los lunes», «los lunes o viernes», «los lunes, miércoles o viernes». */
 export declare function textoDiasDeInicio(dias: number[] | null | undefined): string;
-/** ¿Puede empezar ese día? Sin días configurados, siempre. */
-export declare const puedeEmpezar: (desde: string, dias: number[] | null | undefined) => boolean;
+/** El primer día hábil (ni feriado ni fin de semana) DESPUÉS de `desde`. */
+export declare function siguienteDiaHabil(desde: string, feriados?: Iterable<string> | null): string;
+/** ¿Puede empezar ese día? Sin días configurados, siempre. Con `feriados`, corre el inicio que cae feriado (ver arriba). */
+export declare const puedeEmpezar: (desde: string, dias: number[] | null | undefined, feriados?: Iterable<string> | null) => boolean;
+/** La regla del feriado para los avisos: «Si el lunes es feriado, empiezan el día hábil siguiente (…)». Vacío sin días de inicio. */
+export declare function textoSiCaeFeriado(dias: number[] | null | undefined): string;
 /**
  * Qué pasa si la persona no elige, y cómo asigna la empresa. Son constantes y no configuración: NO hay
  * otra opción. En particular, no existe «pagar en lugar de gozar» (art. 156: sólo al egreso).
@@ -177,6 +181,8 @@ export interface PropuestaAValidar {
     minPorTramo: number;
     diasCorridos: boolean;
     diasDeInicio?: number[] | null;
+    /** Los feriados (YYYY-MM-DD): un día de inicio feriado corre el inicio al día hábil siguiente (`puedeEmpezar`). */
+    feriados?: Iterable<string> | null;
 }
 export declare function erroresDePropuesta(o: PropuestaAValidar): ErrorPropuesta[];
 /** Los mensajes de `erroresDePropuesta`, en castellano; vacío = está bien. Es lo que valida el server. */
@@ -225,6 +231,7 @@ export declare function sugerirTramoUnico(o: {
     ventanaPersona?: VentanaEfectiva | null;
     bloqueadas?: Iterable<string>;
     diasDeInicio?: number[] | null;
+    feriados?: Iterable<string> | null;
 }): Tramo | null;
 export type EstadoInvitacion = "pendiente_de_invitar" | "invitado" | "acuso_recibo" | "propuso_fechas" | "rechazada" | "aprobado_notificado" | "vencido_sin_definir" | "asignado_por_empresa_notificado"
 /** Ya no le quedan días de ese año (los tomó por otra vía): no hay nada que otorgar. */
