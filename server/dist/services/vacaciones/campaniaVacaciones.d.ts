@@ -174,6 +174,14 @@ export declare function cambiarFechaLimite(tid: Types.ObjectId, id: string, nuev
     primeraAsignacion: string;
 }>;
 /**
+ * LA ANTICIPACIÓN DE ESTA CAMPAÑA (07/12/2026): con cuántos días pide la persona; 0 = desde mañana. Borrador o
+ * lanzada; vale para lo que se proponga desde ahora (lo ya propuesto no se toca). No avisa a nadie.
+ */
+export declare function cambiarAnticipacion(tid: Types.ObjectId, id: string, dias: unknown, actorId: string | null): Promise<{
+    anticipacionDias: number;
+    aplicado: boolean;
+}>;
+/**
  * LA VENTANA DE LA CAMPAÑA (07/12/2026, pedido del usuario: «necesito editar la ventana de campaña»), en borrador o
  * lanzada. Rige para lo que se proponga y se asigne desde ahora. En una lanzada no se puede dejar afuera nada ya
  * propuesto, asignado u otorgado (se dice de quién), y el plazo para elegir más el aviso tienen que entrar. No avisa

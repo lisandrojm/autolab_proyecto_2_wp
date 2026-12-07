@@ -19,6 +19,8 @@ export interface Campania {
   minDiasPorTramo: number;
   /** En qué días de la semana puede empezar un tramo (0 = domingo). Vacío = cualquier día. */
   diasDeInicio?: number[];
+  /** Con cuántos días de anticipación pide la persona (0 = desde mañana); null = la de la configuración (campañas viejas). */
+  anticipacionPersonaDias?: number | null;
   fechaLimite?: string | null;
   /** Los tipos del catálogo que invita (vacío = todos los habilitados). Se elige en borrador. */
   tiposContratoInvitar?: string[];
@@ -230,6 +232,12 @@ class CampaniasVacacionesAPI {
     const { data } = await axios.post(`${BASE}/${id}/tipos-contrato`, o);
     return data;
   }
+  /** La anticipación de la campaña (07/12/2026): 0 = desde mañana. */
+  async cambiarAnticipacion(id: string, dias: number): Promise<{ anticipacionDias: number; aplicado: boolean }> {
+    const { data } = await axios.put(`${BASE}/${id}/anticipacion`, { dias });
+    return data;
+  }
+
   /** La ventana de la campaña (07/12/2026), en borrador o lanzada. */
   async cambiarVentana(id: string, ventana: { desde: string; hasta: string }): Promise<{ ventana: { desde: string; hasta: string }; aplicado: boolean }> {
     const { data } = await axios.put(`${BASE}/${id}/ventana`, ventana);

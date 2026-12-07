@@ -3,7 +3,7 @@ import { authenticateToken } from "../middleware/auth.js";
 import { requireTenant } from "../middleware/tenant.js";
 import { requirePermission } from "../middleware/permissions.js";
 import { ErrorVacacion } from "../services/vacaciones/crearVacacion.js";
-import { acusarInvitacion, acusarOtorgamiento, cancelarPropuesta, cargarCampania, cerrarCampania, cambiarFechaLimite, cambiarDiasDeInicio, cambiarVentana, cambiarTiposContrato, rearmarTurnos, confirmarAsignaciones, crearCampania, editarAsignacion, eliminarInvitacion, resetearAcuse, tiposDeContratoDeLaCampania, equipoDeLaCampania, guardarTiposContrato, lanzarCampania, listarCampanias, miInvitacion, proponerFechas, recordar, reporteCsv, sugerirAsignaciones, tablero, vistaPreviaDeInvitacion, } from "../services/vacaciones/campaniaVacaciones.js";
+import { acusarInvitacion, acusarOtorgamiento, cancelarPropuesta, cargarCampania, cerrarCampania, cambiarFechaLimite, cambiarDiasDeInicio, cambiarVentana, cambiarAnticipacion, cambiarTiposContrato, rearmarTurnos, confirmarAsignaciones, crearCampania, editarAsignacion, eliminarInvitacion, resetearAcuse, tiposDeContratoDeLaCampania, equipoDeLaCampania, guardarTiposContrato, lanzarCampania, listarCampanias, miInvitacion, proponerFechas, recordar, reporteCsv, sugerirAsignaciones, tablero, vistaPreviaDeInvitacion, } from "../services/vacaciones/campaniaVacaciones.js";
 const manejar = (fn) => async (req, res) => {
     try {
         const r = await fn(req, res);
@@ -58,6 +58,8 @@ campaniasVacacionesRoutes.put("/:id/fecha-limite", soloAdmin, manejar(async (req
 // Los días de la semana en que puede empezar un tramo (borrador o lanzada). Vacío = cualquier día.
 // La ventana de la campaña (07/12/2026). Body: { desde, hasta } (YYYY-MM-DD).
 campaniasVacacionesRoutes.put("/:id/ventana", soloAdmin, manejar(async (req) => cambiarVentana(tid(req), String(req.params.id), req.body || {}, yo(req))));
+// Con cuántos días de anticipación pide la persona (07/12/2026). Body: { dias } (0 = desde mañana).
+campaniasVacacionesRoutes.put("/:id/anticipacion", soloAdmin, manejar(async (req) => cambiarAnticipacion(tid(req), String(req.params.id), req.body?.dias, yo(req))));
 campaniasVacacionesRoutes.put("/:id/dias-de-inicio", soloAdmin, manejar(async (req) => cambiarDiasDeInicio(tid(req), String(req.params.id), req.body?.diasDeInicio, yo(req))));
 // Rearmar los turnos por antigüedad (se rearman solos al cambiar una regla de solapamiento con orden).
 campaniasVacacionesRoutes.post("/:id/turnos", soloAdmin, manejar(async (req) => rearmarTurnos(tid(req), String(req.params.id))));

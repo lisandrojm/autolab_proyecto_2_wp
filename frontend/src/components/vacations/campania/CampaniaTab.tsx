@@ -8,7 +8,7 @@ import { SelectorTiposContrato } from "./SelectorTiposContrato";
 import { SelectorDiasDeInicio } from "./SelectorDiasDeInicio";
 import { sweetAlert } from "../../../utils/sweetAlert";
 import { fechaCorta, sumarDias } from "@compartido/planVacaciones/fechas";
-import { ETIQUETA_ESTADO, PUEDE_PROPONER, TEXTO_MOTIVO_NO_INVITAR, contarDiasTramo, errorDeVentanaDeCampania, estadoDelTurno, normalizarDiasDeInicio, normalizarTiposContrato, resumenDeInvitables, textoDiasDeInicio } from "@compartido/vacaciones/campania";
+import { ETIQUETA_ESTADO, PUEDE_PROPONER, TEXTO_MOTIVO_NO_INVITAR, anticipacionDeLaPersona, contarDiasTramo, errorDeVentanaDeCampania, normalizarConfigCampania, estadoDelTurno, normalizarDiasDeInicio, normalizarTiposContrato, resumenDeInvitables, textoDiasDeInicio } from "@compartido/vacaciones/campania";
 import { TablaConEncabezadoFijo } from "../../ui/TablaConEncabezadoFijo";
 import { Modal } from "../../ui/Modal";
 import { LoadingSpinner } from "../../ui/LoadingSpinner";
@@ -226,6 +226,24 @@ const ModalEditarCampania: React.FC<{ campania: Campania; onCerrar: () => void; 
   const [ventanaDesde, setVentanaDesde] = useState(c.ventanaDesde);
   const [ventanaHasta, setVentanaHasta] = useState(c.ventanaHasta);
   const cambiaVentana = ventanaDesde !== c.ventanaDesde || ventanaHasta !== c.ventanaHasta;
+  // Con cuántos días de anticipación pide la persona (07/12/2026): la de la campaña o, en una vieja, la de la configuración.
+  const [anticipacionAntes, setAnticipacionAntes] = useState<number | null>(typeof c.anticipacionPersonaDias === "number" ? c.anticipacionPersonaDias : null);
+  const [anticipacion, setAnticipacion] = useState<string>(typeof c.anticipacionPersonaDias === "number" ? String(c.anticipacionPersonaDias) : "");
+  useEffect(() => {
+    if (anticipacionAntes !== null) return;
+    vacationConfigAPI
+      .getConfig()
+      .then((config) => {
+        const n = anticipacionDeLaPersona(normalizarConfigCampania(config?.campania));
+        setAnticipacionAntes(n);
+        setAnticipacion(String(n));
+      })
+      .catch(() => setAnticipacionAntes(0));
+  }, []);
+  const anticipacionNum = Number(anticipacion);
+  const anticipacionValida = anticipacion.trim() !== "" && Number.isInteger(anticipacionNum) && anticipacionNum >= 0 && anticipacionNum <= 180;
+  const cambiaAnticipacion = anticipacionAntes !== null && anticipacionValida && anticipacionNum !== anticipacionAntes;
+  const primerDiaConAnticipacion = anticipacionValida ? sumarDias(hoy, Math.max(1, anticipacionNum)) : "";
   const errorVentana = cambiaVentana ? errorDeVentanaDeCampania({ desde: ventanaDesde, hasta: ventanaHasta }, hoy) : "";
   const valida = /^\d{4}-\d{2}-\d{2}$/.test(fecha) && fecha >= hoy;
   const desde = valida ? sumarDias(fecha, c.avisoMinimoDias) : "";
@@ -289,6 +307,10 @@ const ModalEditarCampania: React.FC<{ campania: Campania; onCerrar: () => void; 
         await campaniasVacacionesAPI.cambiarVentana(c._id, { desde: ventanaDesde, hasta: ventanaHasta });
         hecho.push(`Ventana del ${fechaCorta(ventanaDesde)} al ${fechaCorta(ventanaHasta)}.`);
       }
+      if (cambiaAnticipacion) {
+        await campaniasVacacionesAPI.cambiarAnticipacion(c._id, anticipacionNum);
+        hecho.push(anticipacionNum > 1 ? `Se piden con al menos ${anticipacionNum} días de anticipación.` : "Se pueden pedir desde mañana.");
+      }
       if (cambiaTipos) {
         const r = await campaniasVacacionesAPI.cambiarTiposContrato(c._id, { tiposContratoInvitar: tiposElegidos });
         hecho.push(lanzada ? `Tipos: ${textoTipos(tiposElegidos)}; fuera de la campaña ${r.retirar ?? 0}, vuelven ${r.vuelven ?? 0}, invitadas nuevas ${r.invitar ?? 0}.` : `Tipos: ${textoTipos(tiposElegidos)}.`);
@@ -320,7 +342,7 @@ const ModalEditarCampania: React.FC<{ campania: Campania; onCerrar: () => void; 
       footer={
         <>
           <button type="button" onClick={onCerrar} className="btn-secondary" disabled={guardando}>Cancelar</button>
-          <button type="button" onClick={() => void guardar()} className="btn-primary" disabled={guardando || (!cambiaDias && !cambiaFecha && !cambiaTipos && !cambiaVentana) || (cambiaFecha && !entra) || (cambiaTipos && lanzada && !previaTipos) || !!errorVentana}>{guardando ? "Guardando…" : "Guardar"}</button>
+          <button type="button" onClick={() => void guardar()} className="btn-primary" disabled={guardando || (!cambiaDias && !cambiaFecha && !cambiaTipos && !cambiaVentana && !cambiaAnticipacion) || (cambiaFecha && !entra) || (cambiaTipos && lanzada && !previaTipos) || !!errorVentana}>{guardando ? "Guardando…" : "Guardar"}</button>
         </>
       }
     >
@@ -380,6 +402,21 @@ const ModalEditarCampania: React.FC<{ campania: Campania; onCerrar: () => void; 
           </div>
           <p className="text-xs text-gray-600 dark:text-gray-400">Entre estas fechas se eligen y se asignan las vacaciones de la campaña. {lanzada ? "No se puede dejar afuera nada que ya esté elegido, asignado u otorgado. " : ""}La ventana de goce de cada persona (la de su área o proyecto, si tiene) sigue rigiendo aparte.</p>
           {errorVentana && <p className="text-xs text-red-600">{errorVentana}</p>}
+        </div>
+        <div className="space-y-2">
+          <p className="font-medium text-gray-800 dark:text-gray-200">
+            Anticipación para pedir <span className="font-normal text-gray-500">(hoy: {anticipacionAntes === null ? "…" : anticipacionAntes > 1 ? `${anticipacionAntes} días` : "desde mañana"})</span>
+          </p>
+          <label className="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
+            Como mínimo
+            <input type="number" min={0} max={180} value={anticipacion} onChange={(e) => setAnticipacion(e.target.value)} disabled={guardando || anticipacionAntes === null} className="input-field w-24" />
+            días antes del inicio
+          </label>
+          <p className="text-xs text-gray-600 dark:text-gray-400">
+            Con cuántos días de anticipación tiene que pedir la persona lo que elige. 0 = puede empezar desde mañana (para una campaña que se lanzó tarde).
+            {anticipacionValida && <> Con {anticipacionNum > 1 ? `${anticipacionNum} días` : "esto"}, hoy se puede pedir desde el <strong>{fechaCorta(primerDiaConAnticipacion)}</strong>.</>} Vale para lo que se proponga desde ahora: lo ya propuesto no se toca.
+          </p>
+          {!anticipacionValida && anticipacion !== "" && <p className="text-xs text-red-600">Tiene que ser un número de días entre 0 y 180.</p>}
         </div>
         <div className="space-y-2">
           <p className="font-medium text-gray-800 dark:text-gray-200">Días en que pueden empezar las vacaciones</p>

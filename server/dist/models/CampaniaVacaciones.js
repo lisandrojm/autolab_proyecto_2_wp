@@ -9,6 +9,7 @@ const campaniaSchema = new Schema({
     avisoMinimoDias: { type: Number, required: true },
     minDiasPorTramo: { type: Number, required: true },
     diasDeInicio: { type: [Number], default: [] },
+    anticipacionPersonaDias: { type: Number, default: null, min: 0, max: 180 },
     fechaLimite: { type: String, default: null },
     tiposContratoInvitar: { type: [String], default: [] },
     lanzamiento: {

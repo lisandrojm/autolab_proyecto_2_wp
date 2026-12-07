@@ -169,7 +169,7 @@ export const CampaniaGoceConfigTab: React.FC = () => {
               </label>
             )}
           </div>
-          <p className="text-xs text-gray-500 dark:text-gray-400">Activa, cada tramo que propone la persona tiene que empezar al menos esos días después del día en que lo pide (30 = un mes). Desactivada, puede empezar desde mañana. Rige en el momento, también en la campaña que ya está corriendo; no cambia lo que ya propusieron.</p>
+          <p className="text-xs text-gray-500 dark:text-gray-400">Activa, cada tramo que propone la persona tiene que empezar al menos esos días después del día en que lo pide (30 = un mes). Desactivada, puede empezar desde mañana. Es con lo que arranca cada campaña nueva: en una que ya está corriendo (por ejemplo, si se lanzó tarde) se cambia desde «Editar» en Vacaciones › Campaña.</p>
         </div>
 
         <div className="space-y-2">

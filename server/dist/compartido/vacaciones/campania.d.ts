@@ -23,7 +23,8 @@ export interface ConfigCampania {
      * ANTICIPACIÓN MÍNIMA PARA LO QUE ELIGE LA PERSONA (06/12/2026, pedido del usuario: «tienen que avisar como mínimo
      * 1 mes antes»). Prendida, cada tramo que propone la persona empieza `anticipacionPersonaDias` días después de hoy
      * o más; apagada, desde mañana (lo de siempre). Es un interruptor porque a veces la que se atrasa es la empresa
-     * («en este caso nos atrasamos nosotros»): NO se copia a la campaña, rige en el momento, también en la que corre.
+     * («en este caso nos atrasamos nosotros»). Desde el 07/12/2026 es lo que COPIA cada campaña nueva
+     * (`anticipacionPersonaDias` de la campaña), y en la que corre se cambia desde «Editar».
      */
     anticipacionPersona: boolean;
     anticipacionPersonaDias: number;
