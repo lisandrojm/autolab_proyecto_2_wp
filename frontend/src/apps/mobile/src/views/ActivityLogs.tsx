@@ -2327,10 +2327,10 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
   };
 
   // ===================== WIZARD LOGIC =====================
-  const startWizard = (opc: { rehacer?: boolean } = {}) => {
-    // Ya hice el de ese día: se pregunta si editarlo o hacerlo de nuevo (07/12/2026), nunca uno segundo.
-    if (reporteHechoDelDia && !opc.rehacer) {
-      void preguntarSiEditarORehacer(reporteHechoDelDia);
+  const startWizard = () => {
+    // Ya hice el de ese día: se pregunta si editarlo (07/12/2026), nunca uno segundo.
+    if (reporteHechoDelDia) {
+      void preguntarSiEditar(reporteHechoDelDia);
       return;
     }
     // «Todavía no llegó» no es «no tiene»: decir «Sin Personal» mientras el directorio está en vuelo
@@ -2357,8 +2357,7 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
 
     projectEmployees.forEach((emp) => {
       // Find existing entry
-      // Al rehacer se arranca en blanco, aunque el estado todavía tenga lo anterior.
-      const entry = (opc.rehacer ? [] : entries).find((e) => e.employeeId === emp.id);
+      const entry = entries.find((e) => e.employeeId === emp.id);
 
       if (entry) {
         if (entry.typeName.toLowerCase().includes("horas extra")) {
@@ -2718,7 +2717,7 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
         } catch (err: any) {
           // Ya había uno mío de ese proyecto y día (el server lo frena, 07/12/2026): se ofrece reemplazarlo con éste.
           if (err.response?.status !== 409 || !err.response?.data?.reportId) throw err;
-          const reemplazar = await sweetAlert.confirm("Ya hiciste este reporte", `${err.response.data.error} ¿Lo reemplazás por el que acabás de cargar?`, "Reemplazar", "Cancelar");
+          const reemplazar = await sweetAlert.confirm("Ya hiciste este reporte", `${err.response.data.error} ¿Guardás lo que acabás de cargar sobre el que ya está?`, "Guardar sobre ése", "Cancelar");
           if (!reemplazar.isConfirmed) {
             setShowSummaryModal(false);
             return;
@@ -2917,25 +2916,18 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
   };
 
   /*
-    ¿EDITARLO O HACERLO DE NUEVO? (07/12/2026, pedido del usuario: «Me debe preguntar si lo quiero realizar de vuelta o
-    si lo quiero editar»). Hacerlo de nuevo arranca el parte en blanco pero REEMPLAZA al que ya está (se guarda sobre
-    él): nunca quedan dos. Las dos cosas sólo mientras dure la ventana de edición.
+    ¿LO QUERÉS EDITAR? (07/12/2026). Primero se ofrecían «Editarlo» y «Hacerlo de nuevo», pero el usuario aclaró que
+    «editarlo y hacerlo de nuevo es lo mismo»: editar ya recorre el parte entero. Una sola opción, y sólo mientras
+    dure la ventana de edición.
   */
-  const preguntarSiEditarORehacer = async (r: ActivityReport) => {
+  const preguntarSiEditar = async (r: ActivityReport) => {
     const fecha = `${String(r.date).slice(8, 10)}/${String(r.date).slice(5, 7)}`;
     if (!sePuedeEditar(r)) {
-      await sweetAlert.error("Ya hiciste este reporte", `El del ${fecha} ya está enviado y quedó fuera de la ventana de edición (hasta ${diasParaEditar(r) - 1} día(s) después de su fecha): no se puede editar ni hacer de nuevo.`);
+      await sweetAlert.error("Ya hiciste este reporte", `El del ${fecha} ya está enviado y quedó fuera de la ventana de edición (hasta ${diasParaEditar(r) - 1} día(s) después de su fecha): ya no se puede editar.`);
       return;
     }
-    const eleccion = await sweetAlert.elegirEntre("Ya hiciste este reporte", `El del ${fecha} ya está enviado. ¿Querés editarlo o hacerlo de nuevo? Si lo hacés de nuevo, reemplaza al que ya está.`, "Editarlo", "Hacerlo de nuevo");
-    if (eleccion === "a") return editarElQueYaHice(r);
-    if (eleccion === "b") {
-      setSelectedReportId(r._id);
-      setEntries([]);
-      setHasActivity(null);
-      setComments("");
-      startWizard({ rehacer: true });
-    }
+    const editar = await sweetAlert.confirm("Ya hiciste este reporte", `El del ${fecha} ya está enviado: no se hace otro. ¿Lo querés editar?`, "Editar", "Cancelar");
+    if (editar.isConfirmed) await editarElQueYaHice(r);
   };
 
   const handleEditFromDetail = () => {
@@ -3278,18 +3270,13 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
                               <div className="min-w-0 flex-1">
                                 <p className="text-sm font-bold text-blue-800 dark:text-blue-200">Ya hiciste el reporte de este día.</p>
                                 <p className="text-xs text-blue-700 dark:text-blue-300 mt-1">
-                                  {sePuedeEditar(reporteHechoDelDia) ? "No se hace otro: podés editarlo, o hacerlo de nuevo y que reemplace al que ya está." : `Ya no se puede editar: sólo hasta ${diasParaEditar(reporteHechoDelDia) - 1} día(s) después de su fecha.`}
+                                  {sePuedeEditar(reporteHechoDelDia) ? "No se hace otro: si querés cambiar algo, editá el que ya enviaste." : `Ya no se puede editar: sólo hasta ${diasParaEditar(reporteHechoDelDia) - 1} día(s) después de su fecha.`}
                                 </p>
                                 {sePuedeEditar(reporteHechoDelDia) && (
-                                  <div className="mt-3 grid grid-cols-2 gap-2">
-                                    <button type="button" onClick={() => void editarElQueYaHice(reporteHechoDelDia)} className="py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded font-bold text-sm transition-colors">
-                                      <FontAwesomeIcon icon={faPen} className="mr-2" />
-                                      Editarlo
-                                    </button>
-                                    <button type="button" onClick={() => void preguntarSiEditarORehacer(reporteHechoDelDia)} className="py-2.5 bg-amber-600 hover:bg-amber-700 text-white rounded font-bold text-sm transition-colors">
-                                      Hacerlo de nuevo
-                                    </button>
-                                  </div>
+                                  <button type="button" onClick={() => void editarElQueYaHice(reporteHechoDelDia)} className="mt-3 w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded font-bold text-sm transition-colors">
+                                    <FontAwesomeIcon icon={faPen} className="mr-2" />
+                                    Editarlo
+                                  </button>
                                 )}
                               </div>
                             </div>

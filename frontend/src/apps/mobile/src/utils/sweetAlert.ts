@@ -153,25 +153,6 @@ export const sweetAlert = {
     });
   },
 
-  /** Dos caminos y cancelar (07/12/2026): devuelve "a", "b" o null. */
-  elegirEntre: async (title: string, text: string, opcionA: string, opcionB: string, cancelText = "Cancelar"): Promise<"a" | "b" | null> => {
-    const r = await Swal.fire({
-      title,
-      text,
-      icon: "question",
-      showDenyButton: true,
-      showCancelButton: true,
-      confirmButtonColor: "#2563eb",
-      denyButtonColor: "#d97706",
-      cancelButtonColor: "#6b7280",
-      confirmButtonText: opcionA,
-      denyButtonText: opcionB,
-      cancelButtonText: cancelText,
-      customClass: { popup: "mobile-swal-popup", title: "mobile-swal-title" },
-    });
-    return r.isConfirmed ? "a" : r.isDenied ? "b" : null;
-  },
-
   confirm: (title: string, text: string, confirmText = "Confirmar", cancelText = "Cancelar") => {
     return Swal.fire({
       title,
