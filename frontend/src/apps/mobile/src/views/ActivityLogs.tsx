@@ -5767,10 +5767,14 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
                       setBusquedaPersona("");
                       startWizard({ personaId: emp.id });
                     }}
-                    className="w-full text-left py-3 px-1 flex items-center justify-between gap-3 hover:bg-slate-50 dark:hover:bg-slate-800/60 disabled:opacity-50"
+                    className="w-full min-w-0 text-left py-2.5 px-1 flex items-center justify-between gap-2 hover:bg-slate-50 dark:hover:bg-slate-800/60 disabled:opacity-50"
                   >
-                    <span className="font-semibold text-sm text-slate-900 dark:text-white uppercase">{emp.name}</span>
-                    <span className={`text-xs whitespace-nowrap ${ausente ? "text-red-500" : "text-green-600 dark:text-green-400"}`}>{estado}</span>
+                    {/* Nombre chico y la novedad debajo, para que entre a lo ancho en el celular; el lápiz en cada fila (07/12/2026). */}
+                    <span className="min-w-0 flex-1">
+                      <span className="block font-semibold text-xs text-slate-900 dark:text-white uppercase break-words">{emp.name}</span>
+                      <span className={`block text-[11px] ${ausente ? "text-red-500" : "text-green-600 dark:text-green-400"}`}>{estado}</span>
+                    </span>
+                    {!(cubre && !fila) && <FontAwesomeIcon icon={faPen} className="shrink-0 text-xs text-blue-500 dark:text-blue-400" />}
                   </button>
                 );
               })}
