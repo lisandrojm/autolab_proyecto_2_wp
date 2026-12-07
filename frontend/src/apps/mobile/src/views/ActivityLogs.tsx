@@ -5748,7 +5748,8 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
       <Modal isOpen={eligiendoPersona} onClose={() => setEligiendoPersona(false)} title="Editar una persona" subtitle="Elegí a quién cambiarle la novedad" size="md" zIndex={70}>
         <div className="space-y-3">
           <input type="search" value={busquedaPersona} onChange={(e) => setBusquedaPersona(e.target.value)} placeholder="Buscar por nombre…" className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded dark:bg-gray-700 dark:text-white text-sm" />
-          <div className="max-h-[60vh] overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
+          {/* `pr-3`: la barra de scroll tapaba los lápices (07/12/2026). */}
+          <div className="max-h-[60vh] overflow-y-auto pr-3 divide-y divide-slate-100 dark:divide-slate-800">
             {projectEmployees
               .filter((emp) => !busquedaPersona.trim() || emp.name.toLowerCase().includes(busquedaPersona.trim().toLowerCase()))
               .map((emp) => {
