@@ -32,6 +32,12 @@ export declare const MOBILE_REGISTRO = "mobile_registro:view";
 export declare const MOBILE_APPROVALS = "mobile_approvals:view";
 /** Vencimientos (03/12/2026): los contratos de su gente que vencen o vencieron, para renovarlos o dejarlos vencer. Antes iba con Contratación. */
 export declare const MOBILE_VENCIMIENTOS = "mobile_vencimientos:view";
+/**
+ * Pruebas por vencer (06/12/2026, permiso propio a pedido del usuario: «que esté en Permisos todo lo que existe en
+ * mobile»). Antes la tarjeta la decidía sólo el server (módulo prendido y algo para mostrar, o ser Admin); ahora
+ * además hace falta el permiso. Lo que cada uno ve adentro lo sigue decidiendo el server (`alcancePorVencer`).
+ */
+export declare const MOBILE_PRUEBAS = "mobile_pruebas:view";
 export declare const ALL_MOBILE_PERMISSIONS: string[];
 /** Lo que veía un Colaborador: sus pedidos y sus vacaciones. Es el piso de cualquier alta. */
 export declare const MOBILE_BASE_PERMISSIONS: string[];

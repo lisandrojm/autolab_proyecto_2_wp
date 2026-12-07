@@ -39,7 +39,13 @@ export const MOBILE_REGISTRO = "mobile_registro:view";
 export const MOBILE_APPROVALS = "mobile_approvals:view";
 /** Vencimientos (03/12/2026): los contratos de su gente que vencen o vencieron, para renovarlos o dejarlos vencer. Antes iba con Contratación. */
 export const MOBILE_VENCIMIENTOS = "mobile_vencimientos:view";
-export const ALL_MOBILE_PERMISSIONS = [MOBILE_ACTIVITY_LOGS, MOBILE_ACTIVITY_COMPLIANCE, MOBILE_TEAMS, MOBILE_ORDERS, MOBILE_VACATIONS, MOBILE_USERS, MOBILE_HIRING_TEMPLATES, MOBILE_REGISTRO, MOBILE_APPROVALS, MOBILE_VENCIMIENTOS];
+/**
+ * Pruebas por vencer (06/12/2026, permiso propio a pedido del usuario: «que esté en Permisos todo lo que existe en
+ * mobile»). Antes la tarjeta la decidía sólo el server (módulo prendido y algo para mostrar, o ser Admin); ahora
+ * además hace falta el permiso. Lo que cada uno ve adentro lo sigue decidiendo el server (`alcancePorVencer`).
+ */
+export const MOBILE_PRUEBAS = "mobile_pruebas:view";
+export const ALL_MOBILE_PERMISSIONS = [MOBILE_ACTIVITY_LOGS, MOBILE_ACTIVITY_COMPLIANCE, MOBILE_TEAMS, MOBILE_ORDERS, MOBILE_VACATIONS, MOBILE_USERS, MOBILE_HIRING_TEMPLATES, MOBILE_REGISTRO, MOBILE_APPROVALS, MOBILE_VENCIMIENTOS, MOBILE_PRUEBAS];
 /** Lo que veía un Colaborador: sus pedidos y sus vacaciones. Es el piso de cualquier alta. */
 export const MOBILE_BASE_PERMISSIONS = [MOBILE_ORDERS, MOBILE_VACATIONS];
 /**
@@ -76,8 +82,8 @@ export const ALL_CAPACIDADES = [PROJECT_SUPERVISOR, PROJECT_COORDINATOR];
  *                       capacidad «Coordinador del Proyecto» = `PROJECT_SUPERVISOR`.
  * Las etiquetas de `CAPACIDAD_ITEMS` (frontend) son las que ve la gente y las que mandan.
  */
-export const PERMISOS_ROL_SUPERVISOR = [MOBILE_ACTIVITY_LOGS, MOBILE_TEAMS, MOBILE_USERS, MOBILE_VENCIMIENTOS, MOBILE_HIRING_TEMPLATES, MOBILE_REGISTRO, MOBILE_ORDERS, MOBILE_VACATIONS, MOBILE_APPROVALS, PROJECT_COORDINATOR];
-export const PERMISOS_ROL_COORDINADOR = [MOBILE_ACTIVITY_COMPLIANCE, MOBILE_TEAMS, MOBILE_USERS, MOBILE_VENCIMIENTOS, MOBILE_HIRING_TEMPLATES, MOBILE_REGISTRO, MOBILE_APPROVALS, PROJECT_SUPERVISOR];
+export const PERMISOS_ROL_SUPERVISOR = [MOBILE_ACTIVITY_LOGS, MOBILE_TEAMS, MOBILE_USERS, MOBILE_VENCIMIENTOS, MOBILE_PRUEBAS, MOBILE_HIRING_TEMPLATES, MOBILE_REGISTRO, MOBILE_ORDERS, MOBILE_VACATIONS, MOBILE_APPROVALS, PROJECT_COORDINATOR];
+export const PERMISOS_ROL_COORDINADOR = [MOBILE_ACTIVITY_COMPLIANCE, MOBILE_TEAMS, MOBILE_USERS, MOBILE_VENCIMIENTOS, MOBILE_PRUEBAS, MOBILE_HIRING_TEMPLATES, MOBILE_REGISTRO, MOBILE_APPROVALS, PROJECT_SUPERVISOR];
 export const esCapacidad = (permiso) => permiso.endsWith(":eligible");
 /** Permisos que este cambio retira. Se traducen en `migrateMobileYResponsable`. */
 export const LEGACY_MOBILE_COLLABORATOR = "mobile_collaborator:view";

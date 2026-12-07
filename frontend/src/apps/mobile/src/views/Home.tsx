@@ -18,7 +18,7 @@ import { NOVEDADES_CONTRATACION, NOVEDAD_REGISTRO, ProfileData } from "../../../
 import { contratosPorVencerAPI } from "../../../../api/contratosPorVencer";
 import { pruebasPorVencerAPI } from "../../../../api/pruebasPorVencer";
 // Una tarjeta = un permiso. El porqué y la contraparte del server están en ese módulo.
-import { MOBILE_ACTIVITY_COMPLIANCE, MOBILE_ACTIVITY_LOGS, MOBILE_APPROVALS, MOBILE_ORDERS, MOBILE_REGISTRO, MOBILE_TEAMS, MOBILE_USERS, MOBILE_VACATIONS, MOBILE_VENCIMIENTOS } from "../../../../utils/permisosMobile";
+import { MOBILE_ACTIVITY_COMPLIANCE, MOBILE_ACTIVITY_LOGS, MOBILE_APPROVALS, MOBILE_ORDERS, MOBILE_PRUEBAS, MOBILE_REGISTRO, MOBILE_TEAMS, MOBILE_USERS, MOBILE_VACATIONS, MOBILE_VENCIMIENTOS } from "../../../../utils/permisosMobile";
 import { vacationsAPI } from "../../../../api/vacations";
 import { campaniasVacacionesAPI, type MiInvitacion } from "../../../../api/campaniasVacaciones";
 import { OTORGADOS } from "@compartido/vacaciones/campania";
@@ -302,7 +302,8 @@ export default function Home({ onNavigate }: HomeProps) {
     quickActions.push({ icon: faLink, title: "Registro", view: "registro" as ViewType, disabled: false, nuevos: nuevosRegistros });
   }
 
-  if (pruebas?.visible) {
+  // Con su permiso (06/12/2026) y lo que diga el server (módulo prendido y algo para mostrar, o ser Admin).
+  if (pruebas?.visible && puede(MOBILE_PRUEBAS)) {
     quickActions.push({ icon: faHourglassHalf, title: "Pruebas por vencer", view: "pruebas" as ViewType, disabled: false, nuevos: pruebas.count });
   }
 
@@ -345,6 +346,7 @@ export default function Home({ onNavigate }: HomeProps) {
     approvals: MOBILE_APPROVALS,
     campania: MOBILE_VACATIONS,
     my_teams: MOBILE_TEAMS,
+    pruebas: MOBILE_PRUEBAS,
   };
   const posicion = (vista: ViewType) => {
     const i = ORDEN_DE_TARJETAS.indexOf(vista);

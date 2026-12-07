@@ -42,6 +42,12 @@ export const MOBILE_REGISTRO = "mobile_registro:view"; // Registro: link de regi
 export const MOBILE_APPROVALS = "mobile_approvals:view";
 /** Vencimientos (03/12/2026): tarjeta de Contratos con los contratos de su gente que vencen o vencieron. Antes iba con Contratación. */
 export const MOBILE_VENCIMIENTOS = "mobile_vencimientos:view";
+/**
+ * Pruebas por vencer (06/12/2026, permiso propio a pedido del usuario: «que esté en Permisos todo lo que existe en
+ * mobile»). Antes la tarjeta la decidía sólo el server (módulo prendido y algo para mostrar, o ser Admin); ahora
+ * además hace falta el permiso. Lo que cada uno ve adentro lo sigue decidiendo el server (`alcancePorVencer`).
+ */
+export const MOBILE_PRUEBAS = "mobile_pruebas:view";
 
 /**
  * En el orden en que se muestran, tanto en el editor de roles como en la ficha del usuario.
@@ -66,6 +72,7 @@ export const MOBILE_ITEMS = [
   { permiso: MOBILE_REGISTRO, label: "Registro", grupo: "Registro", ayuda: "La tarjeta Registro del inicio: compartir el link para que la gente se registre (vence según lo configurado en Usuarios → Link y se renueva solo) y ver, sin editar, quiénes se registraron." },
   { permiso: MOBILE_ORDERS, label: "Pedidos", grupo: "Personal", ayuda: "Sus propios pedidos." },
   { permiso: MOBILE_VACATIONS, label: "Vacaciones", grupo: "Personal", ayuda: "Sus propias vacaciones." },
+  { permiso: MOBILE_PRUEBAS, label: "Pruebas por vencer", grupo: "Contratos", ayuda: "La tarjeta Pruebas por vencer del inicio: los contratos a prueba de su gente que terminan la prueba, para decir si sigue o no sigue. El supervisor ve todo su proyecto; el coordinador, sus áreas y turnos; el Admin, además, las tareas de baja. Sólo aparece con el módulo prendido y algo para mostrar." },
   { permiso: MOBILE_APPROVALS, label: "Aprobaciones", grupo: "Aprobaciones", ayuda: "Aprobar las vacaciones de su gente. El supervisor aprueba lo de su área y turno; el coordinador, lo que ya aprobó el supervisor (y ve lo que el supervisor todavía no aprobó, para pedírselo). Después la aprueba el admin." },
 ];
 
@@ -101,8 +108,8 @@ export const CAPACIDAD_PERMISSIONS = CAPACIDAD_ITEMS.map((i) => i.permiso);
  */
 export const PLANTILLAS_ROL = [
   { nombre: "Colaborador", descripcion: "Carga lo suyo: pedidos y vacaciones.", permisos: [MOBILE_ORDERS, MOBILE_VACATIONS] },
-  { nombre: "Supervisor", descripcion: "Supervisa áreas y turnos, carga las novedades de su gente y aprueba sus vacaciones.", permisos: [MOBILE_ACTIVITY_LOGS, MOBILE_TEAMS, MOBILE_USERS, MOBILE_VENCIMIENTOS, MOBILE_HIRING_TEMPLATES, MOBILE_REGISTRO, MOBILE_ORDERS, MOBILE_VACATIONS, MOBILE_APPROVALS, PROJECT_COORDINATOR] },
-  { nombre: "Coordinador", descripcion: "Coordina a los supervisores: sigue su cumplimiento, pide altas y aprueba lo que ellos aprobaron.", permisos: [MOBILE_ACTIVITY_COMPLIANCE, MOBILE_TEAMS, MOBILE_USERS, MOBILE_VENCIMIENTOS, MOBILE_HIRING_TEMPLATES, MOBILE_REGISTRO, MOBILE_APPROVALS, PROJECT_SUPERVISOR] },
+  { nombre: "Supervisor", descripcion: "Supervisa áreas y turnos, carga las novedades de su gente y aprueba sus vacaciones.", permisos: [MOBILE_ACTIVITY_LOGS, MOBILE_TEAMS, MOBILE_USERS, MOBILE_VENCIMIENTOS, MOBILE_PRUEBAS, MOBILE_HIRING_TEMPLATES, MOBILE_REGISTRO, MOBILE_ORDERS, MOBILE_VACATIONS, MOBILE_APPROVALS, PROJECT_COORDINATOR] },
+  { nombre: "Coordinador", descripcion: "Coordina a los supervisores: sigue su cumplimiento, pide altas y aprueba lo que ellos aprobaron.", permisos: [MOBILE_ACTIVITY_COMPLIANCE, MOBILE_TEAMS, MOBILE_USERS, MOBILE_VENCIMIENTOS, MOBILE_PRUEBAS, MOBILE_HIRING_TEMPLATES, MOBILE_REGISTRO, MOBILE_APPROVALS, PROJECT_SUPERVISOR] },
 ];
 
 /**

@@ -27,7 +27,7 @@ import { usePermisoInactivo } from "../../../stores/permisosInactivosStore";
 import { useNotifications } from "./hooks/useNotifications";
 import { useRefrescoEnFoco } from "./hooks/useRefrescoEnFoco";
 // Una tarjeta = un permiso. El porqué y la contraparte del server están en ese módulo.
-import { MOBILE_ACTIVITY_COMPLIANCE, MOBILE_ACTIVITY_LOGS, MOBILE_APPROVALS, MOBILE_HIRING_TEMPLATES, MOBILE_ORDERS, MOBILE_REGISTRO, MOBILE_TEAMS, MOBILE_USERS, MOBILE_VACATIONS, MOBILE_VENCIMIENTOS } from "../../../utils/permisosMobile";
+import { MOBILE_ACTIVITY_COMPLIANCE, MOBILE_ACTIVITY_LOGS, MOBILE_APPROVALS, MOBILE_HIRING_TEMPLATES, MOBILE_ORDERS, MOBILE_REGISTRO, MOBILE_TEAMS, MOBILE_USERS, MOBILE_VACATIONS, MOBILE_VENCIMIENTOS, MOBILE_PRUEBAS } from "../../../utils/permisosMobile";
 
 function App() {
   const [currentView, setCurrentView] = useState<ViewType>("home");
@@ -167,7 +167,7 @@ function App() {
         return puede(MOBILE_VENCIMIENTOS) ? <UserHistory key="vencimientos" onNavigate={setCurrentView} pestanaInicial="por_vencer" /> : inicio;
       // «Pruebas por vencer» (29/11/2026): qué ve cada uno lo decide el server (supervisor, coordinador, Admin).
       case "pruebas":
-        return <PruebasPorVencer onNavigate={setCurrentView} />;
+        return puede(MOBILE_PRUEBAS) ? <PruebasPorVencer onNavigate={setCurrentView} /> : inicio;
       // Las notificaciones son de cualquiera que entre a la app: avisan sobre lo que ya puede ver.
       case "notifications":
         return <Notificaciones onNavigate={setCurrentView} />;
