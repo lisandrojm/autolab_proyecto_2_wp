@@ -4436,7 +4436,6 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
                               Hacerlo de nuevo
                             </button>
                             <button onClick={() => ir("persona")} disabled={isLoadingRoster} className="flex-1 py-3 rounded bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-100 font-bold hover:bg-slate-300 dark:hover:bg-slate-600 transition-colors text-sm disabled:opacity-50">
-                              <FontAwesomeIcon icon={faPen} className="mr-2" />
                               Editar
                             </button>
                           </>
