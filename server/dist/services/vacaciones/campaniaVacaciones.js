@@ -22,6 +22,8 @@ import { ErrorVacacion, adjustBalanceOnRequestChange, configsEfectivasEnLote, cr
 import { aprobarComoAdmin, iniciarAprobacion } from "./aprobacionPorEtapas.js";
 import { fechasBloqueadas } from "./solapamiento.js";
 import { Holiday } from "../../models/Holiday.js";
+import fs from "node:fs";
+import path from "node:path";
 /**
  * LA ANTICIPACIÓN PARA LO QUE ELIGE LA PERSONA, la de ESTA campaña (07/12/2026: se edita en la campaña). Una campaña
  * de antes del campo usa la de la configuración.
@@ -1120,6 +1122,50 @@ async function borrarInvitacion(inv, porque) {
  * sin dueño. Primero se eliminan (o rechazan) esas solicitudes; al eliminar la última desde el admin, el registro
  * se borra solo (ver `alSalirDeLaCampania`).
  */
+/**
+ * ELIMINAR UNA CAMPAÑA ENTERA (07/12/2026, pedido del usuario: «que a todos se les borren las vacaciones que habían
+ * pedido en esta campaña inmediatamente»). En cualquier estado. Borra:
+ *  · TODAS las solicitudes de vacaciones de la campaña (pendientes, preaprobadas, aprobadas u otorgadas), y los días
+ *    que tenían reservados o tomados vuelven al saldo, igual que el tacho de Vacaciones;
+ *  · las invitaciones (acuses, propuestas, historial), así a nadie le queda la tarjeta en la app;
+ *  · la campaña.
+ * No avisa a nadie. Antes de borrar deja una copia de todo en `migraciones-respaldo/` del server, para poder
+ * reconstruirlo si fue un error. `enSeco`: sólo cuenta qué se borraría.
+ */
+export async function eliminarCampania(tid, id, actorId, opciones = {}) {
+    const c = await cargarCampania(tid, id);
+    const invs = await InvitacionVacaciones.find({ tenantId: tid, campaniaId: c._id }).lean();
+    // Las de la campaña, y por las dudas también las que las invitaciones nombran.
+    const idsDeInvitaciones = invs.flatMap((i) => [...(i.tramos || []).map((t) => t.vacationId), i.asignacion?.vacationId]).filter(Boolean);
+    const vacs = await Vacation.find({ tenantId: tid, $or: [{ campaniaId: c._id }, ...(idsDeInvitaciones.length ? [{ _id: { $in: idsDeInvitaciones } }] : [])] }).lean();
+    const porEstado = {};
+    for (const v of vacs)
+        porEstado[v.status] = (porEstado[v.status] || 0) + 1;
+    const resumen = { campania: c.nombre, estado: c.estado, invitaciones: invs.length, vacaciones: vacs.length, personasConVacaciones: new Set(vacs.map((v) => String(v.userId))).size, porEstado };
+    if (opciones.enSeco)
+        return { ...resumen, eliminada: false };
+    let respaldo = "";
+    try {
+        const carpeta = path.resolve(process.cwd(), "migraciones-respaldo");
+        fs.mkdirSync(carpeta, { recursive: true });
+        respaldo = path.join(carpeta, `campania-eliminada-${String(c._id)}-${new Date().toISOString().replace(/[:.]/g, "-")}.json`);
+        fs.writeFileSync(respaldo, JSON.stringify({ eliminadaPor: actorId, eliminadaAt: new Date(), campania: c.toObject(), invitaciones: invs, vacaciones: vacs }, null, 1));
+    }
+    catch (e) {
+        // Sin respaldo no se borra: es lo único que permitiría deshacerlo.
+        throw new ErrorVacacion(`No se pudo guardar la copia de respaldo, así que no se borró nada: ${e?.message || e}`, 500);
+    }
+    for (const v of vacs) {
+        await Vacation.deleteOne({ _id: v._id, tenantId: tid });
+        if (["pending", "pre_approved", "approved", "delivered"].includes(v.status)) {
+            await adjustBalanceOnRequestChange(tid, v.userId, new Date(v.startDate).getFullYear(), v.daysRequested, "cancel").catch((e) => console.error("[CAMPANIA] saldo al eliminar la campaña:", e?.message || e));
+        }
+    }
+    await InvitacionVacaciones.deleteMany({ tenantId: tid, campaniaId: c._id });
+    await CampaniaVacaciones.deleteOne({ _id: c._id, tenantId: tid });
+    console.log(`[campania-vacaciones] ELIMINADA «${c.nombre}» (${String(c._id)}) por ${actorId || "—"}: ${vacs.length} vacaciones de ${resumen.personasConVacaciones} personas, ${invs.length} invitaciones. Respaldo: ${respaldo}`);
+    return { ...resumen, eliminada: true };
+}
 export async function eliminarInvitacion(tid, campaniaId, invId, actorId) {
     const c = await cargarCampania(tid, campaniaId);
     const inv = await cargarInvitacion(tid, campaniaId, invId);

@@ -119,6 +119,37 @@ const ListaCampanias: React.FC<{ onAbrir: (id: string) => void; onCantidad?: (n:
     cargar();
   }, [cargar]);
 
+  /*
+    ELIMINAR LA CAMPAÑA (07/12/2026, pedido del usuario): con todas las vacaciones pedidas en ella. Primero se cuenta
+    qué se borraría (en seco) y hay que escribir el nombre de la campaña para confirmar: no tiene vuelta atrás desde
+    la pantalla (el server deja una copia de respaldo).
+  */
+  const [eliminando, setEliminando] = useState<string | null>(null);
+  const eliminar = async (c: Campania) => {
+    setEliminando(c._id);
+    try {
+      const previa = await campaniasVacacionesAPI.eliminarCampania(c._id, true);
+      const detalle = Object.entries(previa.porEstado)
+        .map(([estado, n]) => `${n} ${({ pending: "pendientes", pre_approved: "preaprobadas", approved: "aprobadas", delivered: "entregadas", rejected: "rechazadas", cancelled: "canceladas" } as Record<string, string>)[estado] || estado}`)
+        .join(", ");
+      const r = await sweetAlert.prompt(`¿Eliminar «${c.nombre}»?`, {
+        text: `Se borran ${previa.vacaciones} solicitud(es) de vacaciones de ${previa.personasConVacaciones} persona(s)${detalle ? ` (${detalle})` : ""} y sus días vuelven al saldo; también las ${previa.invitaciones} invitaciones (acuses, propuestas, historial). No se avisa a nadie. Para confirmar, escribí el nombre de la campaña.`,
+        placeholder: c.nombre,
+        confirmText: "Eliminar todo",
+        mensajeVacio: "Escribí el nombre de la campaña.",
+        validar: (v) => (v.trim() === c.nombre.trim() ? null : "No coincide con el nombre de la campaña."),
+      });
+      if (!r.isConfirmed) return;
+      const hecho = await campaniasVacacionesAPI.eliminarCampania(c._id);
+      sweetAlert.success("Campaña eliminada", `Se borraron ${hecho.vacaciones} solicitud(es) de vacaciones y ${hecho.invitaciones} invitaciones.`);
+      cargar();
+    } catch (e) {
+      sweetAlert.error("No se pudo eliminar", errorDeCampania(e));
+    } finally {
+      setEliminando(null);
+    }
+  };
+
   const nueva = async () => {
     const r = await sweetAlert.confirm("¿Crear la campaña de la temporada?", "Se crea en borrador con la ventana de la temporada y los plazos de Configuración › Vacaciones › Campaña de goce. Antes de lanzarla vas a ver las alertas de plazo.", "Crear");
     if (!r.isConfirmed) return;
@@ -186,6 +217,9 @@ const ListaCampanias: React.FC<{ onAbrir: (id: string) => void; onCantidad?: (n:
                       title={c.estado === "cerrada" ? "La campaña está cerrada" : c.estado === "lanzada" ? "Editar: ventana, días en que pueden empezar y fecha límite para elegir" : "Editar: ventana y días en que pueden empezar"}
                     >
                       <FontAwesomeIcon icon={faEdit} />
+                    </button>
+                    <button type="button" onClick={() => void eliminar(c)} disabled={eliminando === c._id} className="p-1.5 rounded text-red-600 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-900/40 disabled:opacity-40" title="Eliminar la campaña y todas las vacaciones pedidas en ella">
+                      <FontAwesomeIcon icon={eliminando === c._id ? faSpinner : faTrash} spin={eliminando === c._id} />
                     </button>
                   </div>
                 </td>

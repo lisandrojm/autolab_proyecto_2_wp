@@ -708,6 +708,27 @@ export declare function alSalirDeLaCampania(v: IVacation, motivo: string, porLaP
  * sin dueño. Primero se eliminan (o rechazan) esas solicitudes; al eliminar la última desde el admin, el registro
  * se borra solo (ver `alSalirDeLaCampania`).
  */
+/**
+ * ELIMINAR UNA CAMPAÑA ENTERA (07/12/2026, pedido del usuario: «que a todos se les borren las vacaciones que habían
+ * pedido en esta campaña inmediatamente»). En cualquier estado. Borra:
+ *  · TODAS las solicitudes de vacaciones de la campaña (pendientes, preaprobadas, aprobadas u otorgadas), y los días
+ *    que tenían reservados o tomados vuelven al saldo, igual que el tacho de Vacaciones;
+ *  · las invitaciones (acuses, propuestas, historial), así a nadie le queda la tarjeta en la app;
+ *  · la campaña.
+ * No avisa a nadie. Antes de borrar deja una copia de todo en `migraciones-respaldo/` del server, para poder
+ * reconstruirlo si fue un error. `enSeco`: sólo cuenta qué se borraría.
+ */
+export declare function eliminarCampania(tid: Types.ObjectId, id: string, actorId: string | null, opciones?: {
+    enSeco?: boolean;
+}): Promise<{
+    eliminada: boolean;
+    campania: string;
+    estado: import("../../models/CampaniaVacaciones.js").EstadoCampania;
+    invitaciones: number;
+    vacaciones: number;
+    personasConVacaciones: number;
+    porEstado: Record<string, number>;
+}>;
 export declare function eliminarInvitacion(tid: Types.ObjectId, campaniaId: string, invId: string, actorId: string | null): Promise<{
     eliminada: boolean;
     nombre: string;

@@ -232,6 +232,12 @@ class CampaniasVacacionesAPI {
     const { data } = await axios.post(`${BASE}/${id}/tipos-contrato`, o);
     return data;
   }
+  /** Eliminar la campaña con todas sus vacaciones (07/12/2026). `enSeco`: sólo cuenta qué se borraría. */
+  async eliminarCampania(id: string, enSeco = false): Promise<{ campania: string; estado: string; invitaciones: number; vacaciones: number; personasConVacaciones: number; porEstado: Record<string, number>; eliminada: boolean }> {
+    const { data } = await axios.delete(`${BASE}/${id}`, { params: enSeco ? { enSeco: "true" } : {} });
+    return data;
+  }
+
   /** La anticipación de la campaña (07/12/2026): 0 = desde mañana. */
   async cambiarAnticipacion(id: string, dias: number): Promise<{ anticipacionDias: number; aplicado: boolean }> {
     const { data } = await axios.put(`${BASE}/${id}/anticipacion`, { dias });
