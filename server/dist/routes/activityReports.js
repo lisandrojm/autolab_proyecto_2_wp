@@ -331,7 +331,7 @@ async function reporteYaHecho(tenantId, duenio, data, excepto) {
         filtro._id = { $ne: excepto };
     return Request.findOne(filtro).select("_id date").lean();
 }
-const respuestaDeYaHecho = (r) => ({ error: `Ya hiciste el reporte de este proyecto para el ${String(r.date).slice(8, 10)}/${String(r.date).slice(5, 7)}/${String(r.date).slice(0, 4)}. Editá el que ya está.`, codigo: "reporte_existente", reportId: String(r._id) });
+const respuestaDeYaHecho = (r) => ({ error: `Ya hiciste el reporte de este proyecto para el ${String(r.date).slice(8, 10)}/${String(r.date).slice(5, 7)}/${String(r.date).slice(0, 4)}.`, codigo: "reporte_existente", reportId: String(r._id) });
 router.post("/", async (req, res) => {
     try {
         const userId = req.user.userId;

@@ -2327,9 +2327,10 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
   };
 
   // ===================== WIZARD LOGIC =====================
-  const startWizard = () => {
-    if (reporteHechoDelDia) {
-      void editarElQueYaHice(reporteHechoDelDia);
+  const startWizard = (opc: { rehacer?: boolean } = {}) => {
+    // Ya hice el de ese día: se pregunta si editarlo o hacerlo de nuevo (07/12/2026), nunca uno segundo.
+    if (reporteHechoDelDia && !opc.rehacer) {
+      void preguntarSiEditarORehacer(reporteHechoDelDia);
       return;
     }
     // «Todavía no llegó» no es «no tiene»: decir «Sin Personal» mientras el directorio está en vuelo
@@ -2356,7 +2357,8 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
 
     projectEmployees.forEach((emp) => {
       // Find existing entry
-      const entry = entries.find((e) => e.employeeId === emp.id);
+      // Al rehacer se arranca en blanco, aunque el estado todavía tenga lo anterior.
+      const entry = (opc.rehacer ? [] : entries).find((e) => e.employeeId === emp.id);
 
       if (entry) {
         if (entry.typeName.toLowerCase().includes("horas extra")) {
@@ -2711,7 +2713,18 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
         setHasActivity(null);
         fetchReports(); // Refresh list
       } else {
-        await activityReportsAPI.create(payload);
+        try {
+          await activityReportsAPI.create(payload);
+        } catch (err: any) {
+          // Ya había uno mío de ese proyecto y día (el server lo frena, 07/12/2026): se ofrece reemplazarlo con éste.
+          if (err.response?.status !== 409 || !err.response?.data?.reportId) throw err;
+          const reemplazar = await sweetAlert.confirm("Ya hiciste este reporte", `${err.response.data.error} ¿Lo reemplazás por el que acabás de cargar?`, "Reemplazar", "Cancelar");
+          if (!reemplazar.isConfirmed) {
+            setShowSummaryModal(false);
+            return;
+          }
+          await activityReportsAPI.update(err.response.data.reportId, payload);
+        }
         await sweetAlert.success("¡Reporte enviado!", "El reporte diario ha sido registrado.");
         setShowForm(false);
         setShowSummaryModal(false);
@@ -2720,20 +2733,6 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
       }
     } catch (error: any) {
       console.error("Save error", error);
-      // Ya hay un reporte mío de ese proyecto y día (el server lo frena, 07/12/2026): se ofrece editar ése.
-      if (error.response?.status === 409 && error.response?.data?.reportId) {
-        setShowSummaryModal(false);
-        const editar = await sweetAlert.confirm("Ya hiciste este reporte", `${error.response.data.error} Tus cambios de ahora no se guardaron.`, "Editar el que ya hice", "Cerrar");
-        if (editar.isConfirmed) {
-          try {
-            const existente = await activityReportsAPI.getById(error.response.data.reportId);
-            await editarElQueYaHice(existente);
-          } catch {
-            await sweetAlert.error("No se pudo abrir", "No se pudo traer el reporte que ya hiciste. Buscalo en la lista.");
-          }
-        }
-        return;
-      }
       await sweetAlert.error("Error al guardar", error.response?.data?.error || error.message);
       setShowSummaryModal(false); // Close modal on error to allow fix
     } finally {
@@ -2881,18 +2880,21 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
     proyecto, misma fecha y cargado por mí: el calendario ya no deja elegir ese día, pero la fecha de hoy viene
     elegida sola. El server tiene la misma regla y contesta 409 con el id (ver `reporteYaHecho`).
   */
-  const miIdDeUsuario = String((profile as any)?._id || (profile as any)?.userId || "");
+  // OJO: `profile._id` es el de la FICHA de perfil, no el del usuario (con eso el aviso no saltaba nunca). El del
+  // usuario es `profile.userId` o el de la sesión. Y en «Mías» todos los de la lista son propios.
+  const misIdsDeUsuario = useMemo(() => new Set([(profile as any)?.userId, usuarioActual?.id].filter(Boolean).map(String)), [profile, usuarioActual?.id]);
   const reporteHechoDelDia = useMemo(() => {
-    if (selectedReportId || !reportDate || !selectedProjectId || !miIdDeUsuario) return null;
+    if (selectedReportId || !reportDate || !selectedProjectId) return null;
     return (
       reports.find((r) => {
         const fecha = typeof r.date === "string" ? r.date.slice(0, 10) : "";
         const proyecto = typeof r.projectId === "object" && r.projectId ? (r.projectId as any)._id : r.projectId;
         const duenio = typeof r.userId === "object" && r.userId ? (r.userId as any)._id : r.userId;
-        return fecha === reportDate && String(proyecto) === String(selectedProjectId) && String(duenio) === miIdDeUsuario;
+        const esMio = alcanceHistorial !== "supervisadas" || misIdsDeUsuario.has(String(duenio));
+        return fecha === reportDate && String(proyecto) === String(selectedProjectId) && esMio;
       }) || null
     );
-  }, [reports, reportDate, selectedProjectId, selectedReportId, miIdDeUsuario]);
+  }, [reports, reportDate, selectedProjectId, selectedReportId, misIdsDeUsuario, alcanceHistorial]);
 
   /** Pasa el formulario a editar el reporte que ya existe (si todavía está en la ventana de edición). */
   const editarElQueYaHice = async (r: ActivityReport) => {
@@ -2901,7 +2903,39 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
       return;
     }
     setShowSummaryModal(false);
-    handleEditReport(r);
+    // La lista viene sin las asistencias (el server las saca): editar sin ellas vaciaba el parte. Se trae completo.
+    let completo = r;
+    if (!r.attendance) {
+      try {
+        completo = await activityReportsAPI.getById(r._id);
+      } catch {
+        await sweetAlert.error("No se pudo abrir", "No llegó el reporte que ya hiciste. Probá de nuevo en un momento.");
+        return;
+      }
+    }
+    handleEditReport(completo);
+  };
+
+  /*
+    ¿EDITARLO O HACERLO DE NUEVO? (07/12/2026, pedido del usuario: «Me debe preguntar si lo quiero realizar de vuelta o
+    si lo quiero editar»). Hacerlo de nuevo arranca el parte en blanco pero REEMPLAZA al que ya está (se guarda sobre
+    él): nunca quedan dos. Las dos cosas sólo mientras dure la ventana de edición.
+  */
+  const preguntarSiEditarORehacer = async (r: ActivityReport) => {
+    const fecha = `${String(r.date).slice(8, 10)}/${String(r.date).slice(5, 7)}`;
+    if (!sePuedeEditar(r)) {
+      await sweetAlert.error("Ya hiciste este reporte", `El del ${fecha} ya está enviado y quedó fuera de la ventana de edición (hasta ${diasParaEditar(r) - 1} día(s) después de su fecha): no se puede editar ni hacer de nuevo.`);
+      return;
+    }
+    const eleccion = await sweetAlert.elegirEntre("Ya hiciste este reporte", `El del ${fecha} ya está enviado. ¿Querés editarlo o hacerlo de nuevo? Si lo hacés de nuevo, reemplaza al que ya está.`, "Editarlo", "Hacerlo de nuevo");
+    if (eleccion === "a") return editarElQueYaHice(r);
+    if (eleccion === "b") {
+      setSelectedReportId(r._id);
+      setEntries([]);
+      setHasActivity(null);
+      setComments("");
+      startWizard({ rehacer: true });
+    }
   };
 
   const handleEditFromDetail = () => {
@@ -3244,13 +3278,18 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
                               <div className="min-w-0 flex-1">
                                 <p className="text-sm font-bold text-blue-800 dark:text-blue-200">Ya hiciste el reporte de este día.</p>
                                 <p className="text-xs text-blue-700 dark:text-blue-300 mt-1">
-                                  {sePuedeEditar(reporteHechoDelDia) ? "No se hace otro: si querés cambiar algo, editá el que ya enviaste." : `Ya no se puede editar: sólo hasta ${diasParaEditar(reporteHechoDelDia) - 1} día(s) después de su fecha.`}
+                                  {sePuedeEditar(reporteHechoDelDia) ? "No se hace otro: podés editarlo, o hacerlo de nuevo y que reemplace al que ya está." : `Ya no se puede editar: sólo hasta ${diasParaEditar(reporteHechoDelDia) - 1} día(s) después de su fecha.`}
                                 </p>
                                 {sePuedeEditar(reporteHechoDelDia) && (
-                                  <button type="button" onClick={() => void editarElQueYaHice(reporteHechoDelDia)} className="mt-3 w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded font-bold text-sm transition-colors">
-                                    <FontAwesomeIcon icon={faPen} className="mr-2" />
-                                    Editar el reporte que ya hice
-                                  </button>
+                                  <div className="mt-3 grid grid-cols-2 gap-2">
+                                    <button type="button" onClick={() => void editarElQueYaHice(reporteHechoDelDia)} className="py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded font-bold text-sm transition-colors">
+                                      <FontAwesomeIcon icon={faPen} className="mr-2" />
+                                      Editarlo
+                                    </button>
+                                    <button type="button" onClick={() => void preguntarSiEditarORehacer(reporteHechoDelDia)} className="py-2.5 bg-amber-600 hover:bg-amber-700 text-white rounded font-bold text-sm transition-colors">
+                                      Hacerlo de nuevo
+                                    </button>
+                                  </div>
                                 )}
                               </div>
                             </div>
@@ -4318,10 +4357,10 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
                       // El botón espera al roster, no el formulario entero: mientras llega la lista de
                       // personas se puede elegir proyecto, área, turno y fecha.
                       <button
-                        onClick={startWizard}
-                        disabled={!hasCoordinatorAssignments || isLoadingRoster || !!reporteHechoDelDia}
+                        onClick={() => startWizard()}
+                        disabled={!hasCoordinatorAssignments || isLoadingRoster}
                         title={isLoadingRoster ? "Se está trayendo la lista de personas del proyecto." : undefined}
-                        className={`w-full py-3 bg-blue-600 hover:bg-blue-700 text-white rounded font-bold shadow-md transition-all active:scale-95 text-sm md:text-base ${!hasCoordinatorAssignments || isLoadingRoster || reporteHechoDelDia ? "opacity-50 cursor-not-allowed !bg-gray-500 hover:!bg-gray-500 shadow-none" : ""}`}
+                        className={`w-full py-3 bg-blue-600 hover:bg-blue-700 text-white rounded font-bold shadow-md transition-all active:scale-95 text-sm md:text-base ${!hasCoordinatorAssignments || isLoadingRoster ? "opacity-50 cursor-not-allowed !bg-gray-500 hover:!bg-gray-500 shadow-none" : ""}`}
                       >
                         {isLoadingRoster ? "Cargando personal…" : "Comenzar Reporte"}
                       </button>
@@ -4520,6 +4559,28 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
                     </span>
                     <span>{new Date(report.submittedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
                   </div>
+                  {/* «Editar» en la tarjeta mientras dure la ventana de edición (07/12/2026, pedido del usuario), sólo en
+                      las propias. Vencida, no aparece: el detalle dice hasta cuándo se podía. */}
+                  {(() => {
+                    const duenio = typeof report.userId === "object" && report.userId ? (report.userId as any)._id : report.userId;
+                    const esMio = alcanceHistorial !== "supervisadas" || misIdsDeUsuario.has(String(duenio));
+                    if (!esMio || !sePuedeEditar(report)) return null;
+                    const limite = new Date(startOfDay(parseISO(report.date)).getTime() + (diasParaEditar(report) - 1) * 24 * 60 * 60 * 1000);
+                    return (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void editarElQueYaHice(report);
+                        }}
+                        className="mt-3 w-full py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold transition-colors flex items-center justify-center gap-2"
+                      >
+                        <FontAwesomeIcon icon={faPen} className="text-xs" />
+                        Editar
+                        <span className="font-normal text-blue-100 text-xs">· hasta el {String(limite.getDate()).padStart(2, "0")}/{String(limite.getMonth() + 1).padStart(2, "0")}</span>
+                      </button>
+                    );
+                  })()}
                   </div>
                 );
               })}
