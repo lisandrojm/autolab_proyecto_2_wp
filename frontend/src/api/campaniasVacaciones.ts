@@ -230,6 +230,12 @@ class CampaniasVacacionesAPI {
     const { data } = await axios.post(`${BASE}/${id}/tipos-contrato`, o);
     return data;
   }
+  /** La ventana de la campaña (07/12/2026), en borrador o lanzada. */
+  async cambiarVentana(id: string, ventana: { desde: string; hasta: string }): Promise<{ ventana: { desde: string; hasta: string }; aplicado: boolean }> {
+    const { data } = await axios.put(`${BASE}/${id}/ventana`, ventana);
+    return data;
+  }
+
   /** Los días de la semana en que puede empezar un tramo (borrador o lanzada). Vacío = cualquier día. */
   async cambiarDiasDeInicio(id: string, diasDeInicio: number[]): Promise<{ diasDeInicio: number[]; aplicado: boolean }> {
     const { data } = await axios.put(`${BASE}/${id}/dias-de-inicio`, { diasDeInicio });

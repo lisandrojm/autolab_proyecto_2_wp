@@ -174,6 +174,22 @@ export declare function cambiarFechaLimite(tid: Types.ObjectId, id: string, nuev
     primeraAsignacion: string;
 }>;
 /**
+ * LA VENTANA DE LA CAMPAÑA (07/12/2026, pedido del usuario: «necesito editar la ventana de campaña»), en borrador o
+ * lanzada. Rige para lo que se proponga y se asigne desde ahora. En una lanzada no se puede dejar afuera nada ya
+ * propuesto, asignado u otorgado (se dice de quién), y el plazo para elegir más el aviso tienen que entrar. No avisa
+ * a nadie. La ventana de goce de cada persona (la de su área o proyecto, si tiene) sigue rigiendo aparte.
+ */
+export declare function cambiarVentana(tid: Types.ObjectId, id: string, body: {
+    desde?: unknown;
+    hasta?: unknown;
+}, actorId: string | null): Promise<{
+    ventana: {
+        desde: string;
+        hasta: string;
+    };
+    aplicado: boolean;
+}>;
+/**
  * LOS DÍAS DE LA SEMANA EN QUE PUEDE EMPEZAR UN TRAMO (23/11/2026), en borrador o lanzada. Vale para lo que se
  * proponga y se sugiera desde ahora: lo ya propuesto u otorgado no se toca. Vacío = cualquier día.
  */

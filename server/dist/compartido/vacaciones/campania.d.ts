@@ -27,6 +27,13 @@ export interface ConfigCampania {
      */
     anticipacionPersona: boolean;
     anticipacionPersonaDias: number;
+    /**
+     * LA VENTANA QUE PROPONE UNA CAMPAÑA NUEVA (07/12/2026, pedido del usuario: «siempre proponer desde el 1/10 al 30/04
+     * del otro año»), en "MM-DD" sin año: si `inicio` > `fin`, cruza el año. Antes salía de Ventana Anual. Cada campaña
+     * guarda sus fechas y se cambian desde «Editar» (`cambiarVentana`).
+     */
+    ventanaInicio: string;
+    ventanaFin: string;
 }
 export declare const CONFIG_CAMPANIA_POR_DEFECTO: ConfigCampania;
 /** Los días de anticipación que rigen hoy para lo que elige la persona (0 = apagado: desde mañana). */
@@ -54,6 +61,14 @@ export declare const ACCION_SI_NO_DEFINE: "empresaAsigna";
 export declare const ASIGNACION_POR_DEFECTO: "tramoUnico";
 /** Lee la configuración guardada tolerando lo que falte o venga mal: cada dato inválido cae al de por defecto. */
 export declare function normalizarConfigCampania(v: any): ConfigCampania;
+/**
+ * ¿Se puede poner esta ventana a una campaña? (07/12/2026, «Editar»). Fechas YYYY-MM-DD, `desde` antes que `hasta`,
+ * que no haya terminado y de hasta un año. Vacío = está bien.
+ */
+export declare function errorDeVentanaDeCampania(v: {
+    desde: string;
+    hasta: string;
+}, hoy: string): string;
 /**
  * A QUIÉN SE INVITA, POR TIPO DE CONTRATO (16/11/2026). La campaña puede limitarse a ciertos tipos de
  * contrato. Lo que se mira de cada persona es UN contrato: el vigente en su EMPRESA DE CÓMPUTO (la

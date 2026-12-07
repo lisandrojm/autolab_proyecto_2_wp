@@ -8,7 +8,7 @@ import { SelectorTiposContrato } from "./SelectorTiposContrato";
 import { SelectorDiasDeInicio } from "./SelectorDiasDeInicio";
 import { sweetAlert } from "../../../utils/sweetAlert";
 import { fechaCorta, sumarDias } from "@compartido/planVacaciones/fechas";
-import { ETIQUETA_ESTADO, PUEDE_PROPONER, TEXTO_MOTIVO_NO_INVITAR, contarDiasTramo, estadoDelTurno, normalizarDiasDeInicio, normalizarTiposContrato, resumenDeInvitables, textoDiasDeInicio } from "@compartido/vacaciones/campania";
+import { ETIQUETA_ESTADO, PUEDE_PROPONER, TEXTO_MOTIVO_NO_INVITAR, contarDiasTramo, errorDeVentanaDeCampania, estadoDelTurno, normalizarDiasDeInicio, normalizarTiposContrato, resumenDeInvitables, textoDiasDeInicio } from "@compartido/vacaciones/campania";
 import { TablaConEncabezadoFijo } from "../../ui/TablaConEncabezadoFijo";
 import { Modal } from "../../ui/Modal";
 import { LoadingSpinner } from "../../ui/LoadingSpinner";
@@ -183,7 +183,7 @@ const ListaCampanias: React.FC<{ onAbrir: (id: string) => void; onCantidad?: (n:
                       onClick={() => setEditando(c)}
                       disabled={c.estado === "cerrada"}
                       className="p-1.5 rounded text-gray-600 dark:text-gray-300 hover:bg-blue-100 dark:hover:bg-blue-900/40 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent"
-                      title={c.estado === "cerrada" ? "La campaña está cerrada" : c.estado === "lanzada" ? "Editar: días en que pueden empezar y fecha límite para elegir" : "Editar: días en que pueden empezar"}
+                      title={c.estado === "cerrada" ? "La campaña está cerrada" : c.estado === "lanzada" ? "Editar: ventana, días en que pueden empezar y fecha límite para elegir" : "Editar: ventana y días en que pueden empezar"}
                     >
                       <FontAwesomeIcon icon={faEdit} />
                     </button>
@@ -222,9 +222,14 @@ const ModalEditarCampania: React.FC<{ campania: Campania; onCerrar: () => void; 
   const [fecha, setFecha] = useState(c.fechaLimite || "");
   const [guardando, setGuardando] = useState(false);
   const hoy = new Date().toLocaleDateString("en-CA", { timeZone: "America/Argentina/Buenos_Aires" });
+  // La ventana de la campaña (07/12/2026, pedido del usuario): borrador o lanzada. El server no deja afuera lo ya elegido.
+  const [ventanaDesde, setVentanaDesde] = useState(c.ventanaDesde);
+  const [ventanaHasta, setVentanaHasta] = useState(c.ventanaHasta);
+  const cambiaVentana = ventanaDesde !== c.ventanaDesde || ventanaHasta !== c.ventanaHasta;
+  const errorVentana = cambiaVentana ? errorDeVentanaDeCampania({ desde: ventanaDesde, hasta: ventanaHasta }, hoy) : "";
   const valida = /^\d{4}-\d{2}-\d{2}$/.test(fecha) && fecha >= hoy;
   const desde = valida ? sumarDias(fecha, c.avisoMinimoDias) : "";
-  const entra = valida && desde <= c.ventanaHasta;
+  const entra = valida && desde <= ventanaHasta;
   const cambiaDias = normalizarDiasDeInicio(dias).join(",") !== diasAntes.join(",");
   const cambiaFecha = lanzada && fecha !== (c.fechaLimite || "");
 
@@ -279,6 +284,11 @@ const ModalEditarCampania: React.FC<{ campania: Campania; onCerrar: () => void; 
     setGuardando(true);
     const hecho: string[] = [];
     try {
+      // La ventana primero: la fecha límite se controla contra el fin de la ventana nueva.
+      if (cambiaVentana) {
+        await campaniasVacacionesAPI.cambiarVentana(c._id, { desde: ventanaDesde, hasta: ventanaHasta });
+        hecho.push(`Ventana del ${fechaCorta(ventanaDesde)} al ${fechaCorta(ventanaHasta)}.`);
+      }
       if (cambiaTipos) {
         const r = await campaniasVacacionesAPI.cambiarTiposContrato(c._id, { tiposContratoInvitar: tiposElegidos });
         hecho.push(lanzada ? `Tipos: ${textoTipos(tiposElegidos)}; fuera de la campaña ${r.retirar ?? 0}, vuelven ${r.vuelven ?? 0}, invitadas nuevas ${r.invitar ?? 0}.` : `Tipos: ${textoTipos(tiposElegidos)}.`);
@@ -310,7 +320,7 @@ const ModalEditarCampania: React.FC<{ campania: Campania; onCerrar: () => void; 
       footer={
         <>
           <button type="button" onClick={onCerrar} className="btn-secondary" disabled={guardando}>Cancelar</button>
-          <button type="button" onClick={() => void guardar()} className="btn-primary" disabled={guardando || (!cambiaDias && !cambiaFecha && !cambiaTipos) || (cambiaFecha && !entra) || (cambiaTipos && lanzada && !previaTipos)}>{guardando ? "Guardando…" : "Guardar"}</button>
+          <button type="button" onClick={() => void guardar()} className="btn-primary" disabled={guardando || (!cambiaDias && !cambiaFecha && !cambiaTipos && !cambiaVentana) || (cambiaFecha && !entra) || (cambiaTipos && lanzada && !previaTipos) || !!errorVentana}>{guardando ? "Guardando…" : "Guardar"}</button>
         </>
       }
     >
@@ -357,6 +367,21 @@ const ModalEditarCampania: React.FC<{ campania: Campania; onCerrar: () => void; 
           )}
         </div>
         <div className="space-y-2">
+          <p className="font-medium text-gray-800 dark:text-gray-200">Ventana de la campaña <span className="font-normal text-gray-500">(hoy: del {fechaCorta(c.ventanaDesde)} al {fechaCorta(c.ventanaHasta)})</span></p>
+          <div className="grid grid-cols-2 gap-3">
+            <label className="text-xs text-gray-600 dark:text-gray-400">
+              Desde
+              <input type="date" value={ventanaDesde} onChange={(e) => setVentanaDesde(e.target.value)} disabled={guardando} className="input-field mt-1 w-full" />
+            </label>
+            <label className="text-xs text-gray-600 dark:text-gray-400">
+              Hasta
+              <input type="date" value={ventanaHasta} min={ventanaDesde} onChange={(e) => setVentanaHasta(e.target.value)} disabled={guardando} className="input-field mt-1 w-full" />
+            </label>
+          </div>
+          <p className="text-xs text-gray-600 dark:text-gray-400">Entre estas fechas se eligen y se asignan las vacaciones de la campaña. {lanzada ? "No se puede dejar afuera nada que ya esté elegido, asignado u otorgado. " : ""}La ventana de goce de cada persona (la de su área o proyecto, si tiene) sigue rigiendo aparte.</p>
+          {errorVentana && <p className="text-xs text-red-600">{errorVentana}</p>}
+        </div>
+        <div className="space-y-2">
           <p className="font-medium text-gray-800 dark:text-gray-200">Días en que pueden empezar las vacaciones</p>
           <SelectorDiasDeInicio value={dias} onChange={setDias} disabled={guardando} />
           <p className="text-xs text-gray-600 dark:text-gray-400">Vale para lo que se elija y se asigne desde ahora: lo ya propuesto u otorgado no se toca.</p>
@@ -364,10 +389,10 @@ const ModalEditarCampania: React.FC<{ campania: Campania; onCerrar: () => void; 
         {lanzada && (
           <div className="space-y-2">
             <p className="font-medium text-gray-800 dark:text-gray-200">Fecha límite para elegir <span className="font-normal text-gray-500">(hoy: hasta el {c.fechaLimite ? fechaCorta(c.fechaLimite) : "—"})</span></p>
-            <input type="date" value={fecha} min={hoy} max={c.ventanaHasta} onChange={(e) => setFecha(e.target.value)} className="input-field w-full" />
+            <input type="date" value={fecha} min={hoy} max={ventanaHasta} onChange={(e) => setFecha(e.target.value)} className="input-field w-full" />
             <p className="text-xs text-gray-600 dark:text-gray-400">Cambia la de la campaña y la de cada persona a la que todavía le corre el plazo (las que ya tienen sus vacaciones otorgadas no se tocan). Queda en el historial de cada una.</p>
             {valida && entra && <p className="text-xs text-gray-600 dark:text-gray-400">A quien no elija, la empresa le asigna desde el {fechaCorta(desde)} (aviso de {c.avisoMinimoDias} días).</p>}
-            {valida && !entra && <p className="text-xs text-red-600">Con el aviso de {c.avisoMinimoDias} días, a quien no elija se le asignaría desde el {fechaCorta(desde)}, después del fin de la ventana ({fechaCorta(c.ventanaHasta)}).</p>}
+            {valida && !entra && <p className="text-xs text-red-600">Con el aviso de {c.avisoMinimoDias} días, a quien no elija se le asignaría desde el {fechaCorta(desde)}, después del fin de la ventana ({fechaCorta(ventanaHasta)}).</p>}
             {!valida && fecha !== "" && <p className="text-xs text-red-600">Tiene que ser de hoy en adelante.</p>}
           </div>
         )}
@@ -697,7 +722,7 @@ const TableroCampania: React.FC<{ id: string; onVolver: () => void; onCantidad?:
   useEffect(() => {
     onAcciones?.(
       estadoCampania && estadoCampania !== "cerrada" ? (
-        <button type="button" onClick={() => setCambiandoLimite(true)} disabled={!!ocupado} aria-label="Editar campaña" title="Editar campaña: tipos de contrato, días en que pueden empezar y fecha límite para elegir" className="inline-flex items-center gap-2 px-2 py-2 text-sm font-semibold rounded-lg bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50">
+        <button type="button" onClick={() => setCambiandoLimite(true)} disabled={!!ocupado} aria-label="Editar campaña" title="Editar campaña: ventana, tipos de contrato, días en que pueden empezar y fecha límite para elegir" className="inline-flex items-center gap-2 px-2 py-2 text-sm font-semibold rounded-lg bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50">
           <FontAwesomeIcon icon={faEdit} />
         </button>
       ) : null,

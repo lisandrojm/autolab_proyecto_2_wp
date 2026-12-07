@@ -19,7 +19,7 @@
  * (validar, sugerir) y el front (la app arma la propuesta y la valida antes de mandarla).
  */
 import { diasEntre, diasHasta, esISO, fechaCorta, sePisan, sumarDias } from "../planVacaciones/fechas.js";
-import { rangoPermitido, temporadaConVentana, textoDeVentana, type TramoDeVentana, type VentanaEfectiva } from "../ventanaGoce.js";
+import { esMesDia, rangoPermitido, temporadaConVentana, textoDeVentana, type TramoDeVentana, type VentanaEfectiva } from "../ventanaGoce.js";
 
 /* ─────────────────────────── Configuración ─────────────────────────── */
 
@@ -51,9 +51,16 @@ export interface ConfigCampania {
    */
   anticipacionPersona: boolean;
   anticipacionPersonaDias: number;
+  /**
+   * LA VENTANA QUE PROPONE UNA CAMPAÑA NUEVA (07/12/2026, pedido del usuario: «siempre proponer desde el 1/10 al 30/04
+   * del otro año»), en "MM-DD" sin año: si `inicio` > `fin`, cruza el año. Antes salía de Ventana Anual. Cada campaña
+   * guarda sus fechas y se cambian desde «Editar» (`cambiarVentana`).
+   */
+  ventanaInicio: string;
+  ventanaFin: string;
 }
 
-export const CONFIG_CAMPANIA_POR_DEFECTO: ConfigCampania = { activa: false, plazoParaDefinirDias: 14, avisoMinimoDias: 30, minDiasPorTramo: 7, tiposContratoInvitar: [], diasDeInicio: [], anticipacionPersona: false, anticipacionPersonaDias: 30 };
+export const CONFIG_CAMPANIA_POR_DEFECTO: ConfigCampania = { activa: false, plazoParaDefinirDias: 14, avisoMinimoDias: 30, minDiasPorTramo: 7, tiposContratoInvitar: [], diasDeInicio: [], anticipacionPersona: false, anticipacionPersonaDias: 30, ventanaInicio: "10-01", ventanaFin: "04-30" };
 
 /** Los días de anticipación que rigen hoy para lo que elige la persona (0 = apagado: desde mañana). */
 export const anticipacionDeLaPersona = (cfg: Pick<ConfigCampania, "anticipacionPersona" | "anticipacionPersonaDias"> | null | undefined): number => (cfg?.anticipacionPersona ? Math.max(1, Number(cfg.anticipacionPersonaDias) || 0) : 0);
@@ -153,7 +160,21 @@ export function normalizarConfigCampania(v: any): ConfigCampania {
     diasDeInicio: normalizarDiasDeInicio(v?.diasDeInicio),
     anticipacionPersona: v?.anticipacionPersona === true,
     anticipacionPersonaDias: entero(v?.anticipacionPersonaDias, d.anticipacionPersonaDias, 1, 180),
+    ventanaInicio: esMesDia(v?.ventanaInicio) ? v.ventanaInicio : d.ventanaInicio,
+    ventanaFin: esMesDia(v?.ventanaFin) && v.ventanaFin !== (esMesDia(v?.ventanaInicio) ? v.ventanaInicio : d.ventanaInicio) ? v.ventanaFin : d.ventanaFin,
   };
+}
+
+/**
+ * ¿Se puede poner esta ventana a una campaña? (07/12/2026, «Editar»). Fechas YYYY-MM-DD, `desde` antes que `hasta`,
+ * que no haya terminado y de hasta un año. Vacío = está bien.
+ */
+export function errorDeVentanaDeCampania(v: { desde: string; hasta: string }, hoy: string): string {
+  if (!esISO(v.desde) || !esISO(v.hasta)) return "La ventana tiene que tener fecha de inicio y de fin.";
+  if (v.hasta <= v.desde) return "El fin de la ventana tiene que ser después del inicio.";
+  if (v.hasta < hoy) return `La ventana no puede terminar antes de hoy (${fechaCorta(hoy)}).`;
+  if (diasEntre(v.desde, v.hasta) > 366) return "La ventana no puede durar más de un año.";
+  return "";
 }
 
 /* ─────────────────────────── A quién se invita ─────────────────────────── */

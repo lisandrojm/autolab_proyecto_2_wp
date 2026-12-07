@@ -92,6 +92,9 @@ const VacationConfigSchema = new Schema({
         // Anticipación mínima para lo que elige la persona (06/12/2026): apagada, desde mañana. Rige en el momento.
         anticipacionPersona: { type: Boolean, default: false },
         anticipacionPersonaDias: { type: Number, default: 30, min: 1, max: 180 },
+        // La ventana que propone una campaña nueva ("MM-DD"; cruza el año si inicio > fin). 07/12/2026.
+        ventanaInicio: { type: String, default: "10-01" },
+        ventanaFin: { type: String, default: "04-30" },
     },
     // Antigüedad por empresa. Con estos defaults, un tenant que nunca lo tocó lee «empresa vigente».
     computoAntiguedad: {

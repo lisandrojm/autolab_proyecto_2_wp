@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { armarTurnos, erroresDePropuesta, erroresDelTramo, estadoDelTurno, minimoDelTramo, normalizarDiasDeInicio, textoDiasDeInicio, motivoDeNoInvitar, normalizarTiposContrato, resumenDeInvitables, alertasDeInvitacion, alertasDeLanzamiento, contarDiasTramo, estadoVisible, hastaParaDias, normalizarConfigCampania, anticipacionDeLaPersona, puedeEmpezar, siguienteDiaHabil, sugerirTramoUnico, textoSiCaeFeriado, validarOtorgamiento, validarPropuesta, ventanaDeLaTemporada } from "./campania.js";
+import { armarTurnos, erroresDePropuesta, erroresDelTramo, estadoDelTurno, minimoDelTramo, normalizarDiasDeInicio, textoDiasDeInicio, motivoDeNoInvitar, normalizarTiposContrato, resumenDeInvitables, alertasDeInvitacion, alertasDeLanzamiento, contarDiasTramo, estadoVisible, hastaParaDias, normalizarConfigCampania, anticipacionDeLaPersona, errorDeVentanaDeCampania, puedeEmpezar, siguienteDiaHabil, sugerirTramoUnico, textoSiCaeFeriado, validarOtorgamiento, validarPropuesta, ventanaDeLaTemporada } from "./campania.js";
 
 /** Dos tipos del catálogo (`contratos`): la campaña elige por su `_id`, no por el número de FRAME. */
 const TI = "6a6a6d75bcadd1748056908d";
@@ -10,8 +10,8 @@ const VENTANA = { desde: "2026-11-01", hasta: "2027-04-30" };
 const base = { ventana: VENTANA, hoy: "2026-11-15", avisoDias: 30, minPorTramo: 7, diasCorridos: true };
 
 test("config: lo que falta o viene mal cae al de por defecto", () => {
-  assert.deepEqual(normalizarConfigCampania(undefined), { activa: false, plazoParaDefinirDias: 14, avisoMinimoDias: 30, minDiasPorTramo: 7, tiposContratoInvitar: [], diasDeInicio: [], anticipacionPersona: false, anticipacionPersonaDias: 30 });
-  assert.deepEqual(normalizarConfigCampania({ activa: true, plazoParaDefinirDias: "20", avisoMinimoDias: -3, minDiasPorTramo: 0 }), { activa: true, plazoParaDefinirDias: 20, avisoMinimoDias: 30, minDiasPorTramo: 7, tiposContratoInvitar: [], diasDeInicio: [], anticipacionPersona: false, anticipacionPersonaDias: 30 });
+  assert.deepEqual(normalizarConfigCampania(undefined), { activa: false, plazoParaDefinirDias: 14, avisoMinimoDias: 30, minDiasPorTramo: 7, tiposContratoInvitar: [], diasDeInicio: [], anticipacionPersona: false, anticipacionPersonaDias: 30, ventanaInicio: "10-01", ventanaFin: "04-30" });
+  assert.deepEqual(normalizarConfigCampania({ activa: true, plazoParaDefinirDias: "20", avisoMinimoDias: -3, minDiasPorTramo: 0 }), { activa: true, plazoParaDefinirDias: 20, avisoMinimoDias: 30, minDiasPorTramo: 7, tiposContratoInvitar: [], diasDeInicio: [], anticipacionPersona: false, anticipacionPersonaDias: 30, ventanaInicio: "10-01", ventanaFin: "04-30" });
   assert.deepEqual(normalizarConfigCampania({ tiposContratoInvitar: [PF, 3, TI, null, "x", PF] }).tiposContratoInvitar, [TI, PF].sort());
 });
 
@@ -235,6 +235,17 @@ test("anticipación de la persona: apagada desde mañana; prendida, desde hoy + 
   assert.ok(validarPropuesta({ ...base, tramos: [{ desde: "2026-12-01", hasta: "2026-12-14" }], diasDisponibles: 14, anticipacionDias: 30 }).some((m) => /al menos 30 días de anticipación.*15\/12\/2026/.test(m)));
   // Apagada, el mismo tramo está bien.
   assert.deepEqual(validarPropuesta({ ...base, tramos: [{ desde: "2026-12-01", hasta: "2026-12-14" }], diasDisponibles: 14 }), []);
+});
+
+test("ventana de la campaña: por defecto del 1/10 al 30/4 del año siguiente, y se valida al editarla", () => {
+  const cfg = normalizarConfigCampania({});
+  assert.deepEqual(ventanaDeLaTemporada("2026-12-07", { inicio: cfg.ventanaInicio, fin: cfg.ventanaFin }), { desde: "2026-10-01", hasta: "2027-04-30" });
+  assert.deepEqual(ventanaDeLaTemporada("2027-06-01", { inicio: cfg.ventanaInicio, fin: cfg.ventanaFin }), { desde: "2027-10-01", hasta: "2028-04-30" });
+  assert.equal(normalizarConfigCampania({ ventanaInicio: "13-01", ventanaFin: "02-30" }).ventanaInicio, "10-01");
+  assert.equal(errorDeVentanaDeCampania({ desde: "2026-10-01", hasta: "2027-04-30" }, "2026-12-07"), "");
+  assert.match(errorDeVentanaDeCampania({ desde: "2027-04-30", hasta: "2026-10-01" }, "2026-12-07"), /después del inicio/);
+  assert.match(errorDeVentanaDeCampania({ desde: "2026-01-01", hasta: "2026-11-30" }, "2026-12-07"), /antes de hoy/);
+  assert.match(errorDeVentanaDeCampania({ desde: "2026-10-01", hasta: "2028-04-30" }, "2026-12-07"), /más de un año/);
 });
 
 test("turnos: la más antigua primero, uno cada N días, recortado a la fecha límite", () => {

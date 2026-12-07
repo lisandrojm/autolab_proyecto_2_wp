@@ -5,9 +5,9 @@ import { LoadingSpinner } from "../ui/LoadingSpinner";
 import { vacationConfigAPI, VacationConfig, type TipoContratoVacaciones } from "../../api/vacationConfig";
 import { SelectorTiposContrato } from "./campania/SelectorTiposContrato";
 import { SelectorDiasDeInicio } from "./campania/SelectorDiasDeInicio";
+import { SelectorDiaMes } from "./AnnualWindowConfigTab";
 import { sweetAlert } from "../../utils/sweetAlert";
 import { hoyISO } from "../../utils/contratoVigencia";
-import { normalizarVentana } from "@compartido/ventanaGoce";
 import { fechaCorta } from "@compartido/planVacaciones/fechas";
 import { alertasDeLanzamiento, fechaLimite, normalizarConfigCampania, ventanaDeLaTemporada, type ConfigCampania } from "@compartido/vacaciones/campania";
 
@@ -86,8 +86,8 @@ export const CampaniaGoceConfigTab: React.FC = () => {
 
   // La vista previa: si se lanzara hoy, con la ventana de la temporada en curso o la próxima.
   const hoy = hoyISO();
-  const ventanaAnual = normalizarVentana(config?.ventanaGoce);
-  const ventana = useMemo(() => ventanaDeLaTemporada(hoy, ventanaAnual), [hoy, ventanaAnual.inicio, ventanaAnual.fin]);
+  // La de la campaña (07/12/2026): ya no sale de Ventana Anual.
+  const ventana = useMemo(() => ventanaDeLaTemporada(hoy, { inicio: borrador.ventanaInicio, fin: borrador.ventanaFin }), [hoy, borrador.ventanaInicio, borrador.ventanaFin]);
   const alertas = alertasDeLanzamiento({ hoy, plazoDias: borrador.plazoParaDefinirDias, avisoDias: borrador.avisoMinimoDias, ventana, diasMasLargo: 21 });
 
   if (cargando) return <LoadingSpinner message="Cargando configuración..." />;
@@ -124,8 +124,18 @@ export const CampaniaGoceConfigTab: React.FC = () => {
             {guardado.activa ? "Activa" : "Desactivada (no se pueden lanzar campañas)"}
           </button>
           <span className="text-sm text-blue-900 dark:text-blue-100">
-            Ventana de la temporada: <strong>{fechaCorta(ventana.desde)} al {fechaCorta(ventana.hasta)}</strong> <span className="text-xs text-gray-500 dark:text-gray-400">(de Ventana Anual)</span>
+            Ventana de la temporada: <strong>{fechaCorta(ventana.desde)} al {fechaCorta(ventana.hasta)}</strong>
           </span>
+        </div>
+
+        {/* La ventana que propone cada campaña nueva (07/12/2026, pedido del usuario: siempre del 1/10 al 30/4 del año siguiente). */}
+        <div className="space-y-2">
+          <p className="text-sm font-medium text-gray-800 dark:text-gray-200">Ventana que propone una campaña nueva</p>
+          <div className="flex flex-wrap items-center gap-4">
+            <SelectorDiaMes etiqueta="Desde" value={borrador.ventanaInicio} disabled={guardando} onChange={(v) => setBorrador({ ...borrador, ventanaInicio: v })} />
+            <SelectorDiaMes etiqueta="Hasta" value={borrador.ventanaFin} disabled={guardando} onChange={(v) => setBorrador({ ...borrador, ventanaFin: v })} />
+          </div>
+          <p className="text-xs text-gray-500 dark:text-gray-400">Si el «hasta» es antes que el «desde» en el año, termina el año siguiente (del 1/10 al 30/4 = de octubre a abril del otro año). Cada campaña guarda sus fechas: en una ya creada se cambian desde «Editar» en Vacaciones › Campaña. La ventana de goce de cada persona (Ventana Anual, de su área o proyecto) sigue rigiendo aparte.</p>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">

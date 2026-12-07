@@ -12,8 +12,8 @@ import { Notification } from "../../models/Notification.js";
 import { esContratoVigente, hoyArgentina } from "../../utils/contratoVigencia.js";
 import { contratosQueRigenDeLasPersonas } from "../../utils/contratosQueRigen.js";
 import { diasHasta, fechaCorta, sumarDias } from "../../compartido/planVacaciones/fechas.js";
-import { normalizarVentana, rangoPermitido } from "../../compartido/ventanaGoce.js";
-import { ETIQUETA_ESTADO, OTORGADOS, PUEDE_PROPONER, RESUELTOS, TEXTO_MOTIVO_NO_INVITAR, alertasDeInvitacion, alertasDeLanzamiento, contarDiasTramo, estadoVisible, fechaLimite as calcularFechaLimite, motivoDeNoInvitar, normalizarConfigCampania, anticipacionDeLaPersona, normalizarDiasDeInicio, normalizarTiposContrato, textoDiasDeInicio, primerInicioPosible, primerInicioPropuesto, sugerirTramoUnico, validarOtorgamiento, validarPropuesta, ventanaDeLaTemporada, } from "../../compartido/vacaciones/campania.js";
+import { rangoPermitido } from "../../compartido/ventanaGoce.js";
+import { ETIQUETA_ESTADO, OTORGADOS, PUEDE_PROPONER, RESUELTOS, TEXTO_MOTIVO_NO_INVITAR, alertasDeInvitacion, alertasDeLanzamiento, contarDiasTramo, estadoVisible, fechaLimite as calcularFechaLimite, motivoDeNoInvitar, normalizarConfigCampania, anticipacionDeLaPersona, errorDeVentanaDeCampania, normalizarDiasDeInicio, normalizarTiposContrato, textoDiasDeInicio, primerInicioPosible, primerInicioPropuesto, sugerirTramoUnico, validarOtorgamiento, validarPropuesta, ventanaDeLaTemporada, } from "../../compartido/vacaciones/campania.js";
 import { NOVEDAD_CAMPANIA_INVITACION, NOVEDAD_CAMPANIA_RECORDATORIO, NOVEDAD_VACACION_OTORGADA, notificar } from "../novedadesNotificaciones.js";
 import { saldosDeVacaciones } from "./saldos.js";
 import { equipoDeLasPersonas } from "./equipoDeLasPersonas.js";
@@ -96,7 +96,8 @@ export async function crearCampania(tid, actorId, body) {
     if (!cfg.activa)
         throw new ErrorVacacion("La campaña de goce está desactivada: activala en Configuración › Vacaciones › Campaña de goce.");
     const hoy = hoyArgentina();
-    const ventana = ventanaDeLaTemporada(hoy, normalizarVentana(config?.ventanaGoce));
+    // La ventana de la configuración de la campaña (por defecto, del 1/10 al 30/4 del año siguiente), no la de Ventana Anual.
+    const ventana = ventanaDeLaTemporada(hoy, { inicio: cfg.ventanaInicio, fin: cfg.ventanaFin });
     const anio = Number(ventana.desde.slice(0, 4));
     const abierta = await CampaniaVacaciones.findOne({ tenantId: tid, anio, estado: { $ne: "cerrada" } }).select("nombre").lean();
     if (abierta)
@@ -721,6 +722,38 @@ export async function cambiarFechaLimite(tid, id, nueva, actorId, opciones = {})
     await c.save();
     console.log(`[campania-vacaciones] ${String(c._id)}: ${detalle} (${afectadas} invitaciones)`);
     return { ...resumen, aplicado: true };
+}
+/**
+ * LA VENTANA DE LA CAMPAÑA (07/12/2026, pedido del usuario: «necesito editar la ventana de campaña»), en borrador o
+ * lanzada. Rige para lo que se proponga y se asigne desde ahora. En una lanzada no se puede dejar afuera nada ya
+ * propuesto, asignado u otorgado (se dice de quién), y el plazo para elegir más el aviso tienen que entrar. No avisa
+ * a nadie. La ventana de goce de cada persona (la de su área o proyecto, si tiene) sigue rigiendo aparte.
+ */
+export async function cambiarVentana(tid, id, body, actorId) {
+    const c = await cargarCampania(tid, id);
+    if (c.estado === "cerrada")
+        throw new ErrorVacacion("La campaña está cerrada.");
+    const nueva = { desde: String(body?.desde ?? "").trim().slice(0, 10), hasta: String(body?.hasta ?? "").trim().slice(0, 10) };
+    const hoy = hoyArgentina();
+    const error = errorDeVentanaDeCampania(nueva, hoy);
+    if (error)
+        throw new ErrorVacacion(error);
+    const anterior = { desde: c.ventanaDesde, hasta: c.ventanaHasta };
+    if (anterior.desde === nueva.desde && anterior.hasta === nueva.hasta)
+        return { ventana: nueva, aplicado: false };
+    if (c.estado === "lanzada") {
+        if (c.fechaLimite && sumarDias(c.fechaLimite, c.avisoMinimoDias) > nueva.hasta)
+            throw new ErrorVacacion(`Con la fecha límite del ${fechaCorta(c.fechaLimite)} y el aviso de ${c.avisoMinimoDias} días, a quien no elija la empresa le asignaría desde el ${fechaCorta(sumarDias(c.fechaLimite, c.avisoMinimoDias))}: la ventana tiene que llegar por lo menos hasta ahí.`);
+        const invs = await InvitacionVacaciones.find({ tenantId: tid, campaniaId: c._id, estado: { $ne: "retirada" } }).select("nombre tramos asignacion").lean();
+        const afuera = invs.filter((i) => [...(i.tramos || []), ...(i.asignacion?.desde ? [i.asignacion] : [])].some((t) => t?.desde && t?.hasta && (t.desde < nueva.desde || t.hasta > nueva.hasta)));
+        if (afuera.length)
+            throw new ErrorVacacion(`Quedarían fuera de la ventana fechas ya elegidas o asignadas de ${afuera.length} persona(s): ${afuera.slice(0, 5).map((i) => i.nombre || "—").join(", ")}${afuera.length > 5 ? "…" : ""}. Ampliá la ventana o cambiá esas fechas primero.`);
+    }
+    c.ventanaDesde = nueva.desde;
+    c.ventanaHasta = nueva.hasta;
+    await c.save();
+    console.log(`[campania-vacaciones] ${String(c._id)}: ventana del ${anterior.desde} al ${anterior.hasta} → del ${nueva.desde} al ${nueva.hasta} (por ${actorId || "—"})`);
+    return { ventana: nueva, aplicado: true };
 }
 /**
  * LOS DÍAS DE LA SEMANA EN QUE PUEDE EMPEZAR UN TRAMO (23/11/2026), en borrador o lanzada. Vale para lo que se
