@@ -182,6 +182,7 @@ export async function tablero(tid, id) {
             proyectos: proyectosDeUsuario.get(String(i.userId))?.proyectos ?? [],
             clientes: proyectosDeUsuario.get(String(i.userId))?.clientes ?? [],
             roles: proyectosDeUsuario.get(String(i.userId))?.roles ?? [],
+            cuit: proyectosDeUsuario.get(String(i.userId))?.cuit ?? "",
             alertas: alertasDeInvitacion({ estado: i.estado, fechaLimite: i.fechaLimite, acuseInvitacionAt: i.acuseInvitacionAt, invitadoAt: i.invitadoAt, tramos: i.tramos, hoy, avisoDias: c.avisoMinimoDias }),
             tramos: (i.tramos || []).map((t) => ({ ...t, vacacion: t.vacationId ? vacPorId.get(String(t.vacationId)) || null : null })),
             vacacionAsignada: i.asignacion?.vacationId ? vacPorId.get(String(i.asignacion.vacationId)) || null : null,
@@ -210,12 +211,13 @@ export async function tablero(tid, id) {
  * (`projectIds`, como la lista de Usuarios), cada uno con su centro de costo, y los clientes de esos proyectos.
  * En bloque: una consulta de personas, una de proyectos, una de clientes y la del centro de costo.
  * Y sus ROLES EMPRESA (24/11/2026, pedido del usuario): los de la ficha (`metadata.roles_frame`), como en Usuarios.
+ * Y su CUIT (07/12/2026, pedido del usuario): el de la ficha (`metadata.cuit`), para la columna después de Días.
  */
 async function proyectosYClientesDe(tid, userIds) {
     const out = new Map();
     if (userIds.length === 0)
         return out;
-    const usuarios = await User.find({ _id: { $in: userIds }, tenantId: tid }).select("projectIds metadata.roles_frame").lean();
+    const usuarios = await User.find({ _id: { $in: userIds }, tenantId: tid }).select("projectIds metadata.roles_frame metadata.cuit").lean();
     const idsRoles = [...new Set(usuarios.flatMap((u) => (u.metadata?.roles_frame || []).map(String)))].filter((id) => Types.ObjectId.isValid(id));
     const roles = idsRoles.length ? await RoleFrame.find({ _id: { $in: idsRoles } }).select("name").lean() : [];
     const nombreRol = new Map(roles.map((r) => [String(r._id), String(r.name || "")]));
@@ -230,7 +232,7 @@ async function proyectosYClientesDe(tid, userIds) {
         const ps = (u.projectIds || []).map((id) => proyectoPorId.get(String(id))).filter(Boolean);
         ps.sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
         const rs = [...new Set((u.metadata?.roles_frame || []).map((id) => nombreRol.get(String(id)) || "").filter(Boolean))];
-        out.set(String(u._id), { proyectos: ps, clientes: [...new Set(ps.map((p) => p.cliente).filter(Boolean))].sort((a, b) => a.localeCompare(b, "es")), roles: rs.sort((a, b) => a.localeCompare(b, "es")) });
+        out.set(String(u._id), { proyectos: ps, clientes: [...new Set(ps.map((p) => p.cliente).filter(Boolean))].sort((a, b) => a.localeCompare(b, "es")), roles: rs.sort((a, b) => a.localeCompare(b, "es")), cuit: String(u.metadata?.cuit || "") });
     }
     return out;
 }

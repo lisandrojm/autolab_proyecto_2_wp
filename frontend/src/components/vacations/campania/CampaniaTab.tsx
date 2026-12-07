@@ -18,6 +18,7 @@ import { SearchAndFilters, type FilterOption } from "../../ui/SearchAndFilters";
 import { Paginador, POR_PAGINA } from "../../ui/Paginador";
 import { BadgeCentroCosto } from "../../ui/BadgeCentroCosto";
 import { getImageUrl } from "../../../utils/imageHelpers";
+import { formatCuit } from "../../../utils/cuit";
 
 /**
  * «CAMPAÑA» (Vacaciones, 15/11/2026): la campaña de goce. Lista por temporada y, al abrir una, el tablero
@@ -814,7 +815,11 @@ const TableroCampania: React.FC<{ id: string; onVolver: () => void; onCantidad?:
         if (acuse && (acuse === "si") !== !!i.acuseInvitacionAt) return false;
         if (cuenta && i.tipoContrato !== undefined && (cuenta === "si") !== !!i.tipoContrato) return false;
         if (conAlertas && i.alertas.length === 0) return false;
-        return fuzzyMatch(i.nombre, busqueda.trim());
+        // El buscador también encuentra por CUIT (07/12/2026), con o sin guiones.
+        const q = busqueda.trim();
+        const qDigitos = q.replace(/\D/g, "");
+        if (qDigitos.length >= 3 && qDigitos.length === q.replace(/[\s-]/g, "").length && (i.cuit || "").replace(/\D/g, "").includes(qDigitos)) return true;
+        return fuzzyMatch(i.nombre, q);
       }),
     [datos, participacion, estados, tiposFiltro, vigencia, empresasFiltro, proyectosFiltro, clientesFiltro, rolesFiltro, areasFiltro, turnosFiltro, supervisoresFiltro, coordinadoresFiltro, acuse, cuenta, conAlertas, busqueda],
   );
@@ -989,7 +994,7 @@ const TableroCampania: React.FC<{ id: string; onVolver: () => void; onCantidad?:
           <SearchAndFilters
             searchTerm={busqueda}
             onSearchChange={setBusqueda}
-            searchPlaceholder="Buscar colaborador..."
+            searchPlaceholder="Buscar colaborador o CUIT..."
             selectFilters={[
               { label: "Participación", value: participacion, onChange: setParticipacion, placeholder: `Todas (${datos.invitaciones.length})`, options: [{ value: "en", label: `En la campaña (${datos.invitaciones.length - (conteos.retirada || 0)})` }, { value: "fuera", label: `Fuera de la campaña (${conteos.retirada || 0})` }] },
               { label: "Contrato", value: vigencia, onChange: setVigencia, placeholder: "Con o sin contrato", options: [{ value: "vigente", label: "Vigente" }, { value: "no_vigente", label: "No vigente" }, { value: "sin", label: SIN_CONTRATO }] },
@@ -1050,6 +1055,8 @@ const TableroCampania: React.FC<{ id: string; onVolver: () => void; onCantidad?:
               <th className={`${thFija} sticky -left-px z-[15] bg-white dark:bg-gray-800 ${COL_COLABORADOR}`}>Colaborador</th>
               {/* «Días» después de Colaborador y FIJA con él (29/11/2026, pedido del usuario): la sombra de fin de lo fijo pasa a ella. */}
               <th className={`${thFija} sticky z-[15] bg-white dark:bg-gray-800 ${COL_DIAS} ${BORDES_DIAS}`}>Días</th>
+              {/* CUIT entre Días y Cliente/s (07/12/2026, pedido del usuario). */}
+              <th className={th}>CUIT</th>
               <th className={th}>Cliente/s</th>
               <th className={th}>Proyecto/s</th>
               <th className={th}>Área / Turno</th>
@@ -1069,7 +1076,7 @@ const TableroCampania: React.FC<{ id: string; onVolver: () => void; onCantidad?:
           <tbody>
             {filas.length === 0 && (
               <tr>
-                <td colSpan={16} className="py-8 px-4 text-center text-sm text-gray-500 dark:text-gray-400">
+                <td colSpan={17} className="py-8 px-4 text-center text-sm text-gray-500 dark:text-gray-400">
                   Nadie coincide con {busqueda.trim() ? `«${busqueda.trim()}»` : "los filtros"}.
                 </td>
               </tr>
@@ -1082,6 +1089,9 @@ const TableroCampania: React.FC<{ id: string; onVolver: () => void; onCantidad?:
                 <td className={`py-3 px-3 sticky z-[5] bg-white dark:bg-[#1b2637] group-hover:bg-gray-50 dark:group-hover:bg-[#293344] ${COL_DIAS} ${BORDES_DIAS}`}>
                   <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 whitespace-nowrap">{i.asignacion?.dias || i.diasDisponibles} d</span>
                   <ComposicionDeLosDias i={i} />
+                </td>
+                <td className="py-3 px-4">
+                  {i.cuit ? <span className="font-mono text-sm text-gray-700 dark:text-gray-300 whitespace-nowrap">{formatCuit(i.cuit)}</span> : <span className="text-xs text-gray-400">—</span>}
                 </td>
                 {/* Cliente/s y Proyecto/s (con el centro de costo adelante), como en la lista de Usuarios. */}
                 <td className="py-3 px-4">

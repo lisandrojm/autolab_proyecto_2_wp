@@ -107,6 +107,8 @@ export interface Invitacion {
   clientes?: string[];
   /** Sus roles empresa (los de la ficha). */
   roles?: string[];
+  /** Su CUIT (el de la ficha), sin formato; vacío si no está cargado. */
+  cuit?: string;
   /** De qué se componen sus días hoy (llega aparte del tablero, con el tipo de contrato). */
   dias?: ComposicionDeDias;
   /** Área, turno, supervisor/es y coordinador en cada proyecto con contrato vigente (llega aparte del tablero). */
