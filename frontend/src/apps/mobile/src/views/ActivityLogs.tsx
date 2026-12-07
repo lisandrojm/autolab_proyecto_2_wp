@@ -3699,10 +3699,11 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
                                           </div>
                                           <h3 className="text-xl font-bold text-slate-900 dark:text-white flex items-center gap-2 flex-wrap">
                                             <div className="flex flex-col flex-1 w-full min-w-0">
-                                              <h3 className="text-xl sm:text-2xl font-bold text-gray-900 dark:text-white truncate pb-2 flex flex-col items-start gap-1">
-                                                <div className="flex items-center gap-2">
-                                                  <div className="w-8 h-8 rounded bg-blue-100 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 flex items-center justify-center text-sm">{currentEmp.name.charAt(0)}</div>
-                                                  <span>{currentEmp.name}</span>
+                                              {/* Nombre más chico y en varias líneas si hace falta: en el celular se cortaba (07/12/2026, pedido del usuario). */}
+                                              <h3 className="text-base sm:text-xl font-bold text-gray-900 dark:text-white pb-2 flex flex-col items-start gap-1 min-w-0">
+                                                <div className="flex items-start gap-2 min-w-0 w-full">
+                                                  <div className="w-8 h-8 shrink-0 rounded bg-blue-100 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 flex items-center justify-center text-sm">{currentEmp.name.charAt(0)}</div>
+                                                  <span className="min-w-0 break-words leading-tight pt-1">{currentEmp.name}</span>
                                                   {renderVacationBadge(currentEmp.id, currentEmp.name)}
                                                 </div>
                                                 {tipoContratoDe(currentEmp) && <span className="ml-10 text-[10px] font-bold uppercase tracking-wider text-gray-500">{tipoContratoDe(currentEmp)}</span>}
