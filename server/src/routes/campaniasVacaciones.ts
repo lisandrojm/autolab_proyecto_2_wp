@@ -75,7 +75,8 @@ campaniasVacacionesRoutes.post("/mia/acuse-otorgamiento", manejar(async (req) =>
 
 /* ── El admin ── */
 campaniasVacacionesRoutes.get("/", soloAdmin, manejar(async (req) => listarCampanias(tid(req))));
-campaniasVacacionesRoutes.post("/", soloAdmin, manejar(async (req) => crearCampania(tid(req), yo(req), req.body || {})));
+// Body: { nombre?, copiarDe? } (copiarDe: el id de la campaña de la que salen los parámetros; 07/12/2026).
+campaniasVacacionesRoutes.post("/", soloAdmin, manejar(async (req) => crearCampania(tid(req), yo(req), { nombre: req.body?.nombre, copiarDe: req.body?.copiarDe || null })));
 campaniasVacacionesRoutes.get("/:id", soloAdmin, manejar(async (req) => tablero(tid(req), String(req.params.id))));
 // A quién se invita: cuánta gente con días hay por tipo de contrato (la vista previa) y la selección de la campaña.
 // El tipo de contrato de cada invitada, aparte del tablero porque es lo lento (con caché de 10 min; ?refrescar=1 la saltea).
@@ -107,8 +108,9 @@ campaniasVacacionesRoutes.put("/:id/fecha-limite", soloAdmin, manejar(async (req
 campaniasVacacionesRoutes.put("/:id/ventana", soloAdmin, manejar(async (req) => cambiarVentana(tid(req), String(req.params.id), req.body || {}, yo(req))));
 // Con cuántos días de anticipación pide la persona (07/12/2026). Body: { dias } (0 = desde mañana).
 campaniasVacacionesRoutes.put("/:id/anticipacion", soloAdmin, manejar(async (req) => cambiarAnticipacion(tid(req), String(req.params.id), req.body?.dias, yo(req))));
-// Eliminar la campaña con todas sus vacaciones (07/12/2026). ?enSeco=true: sólo cuenta qué se borraría.
-campaniasVacacionesRoutes.delete("/:id", soloAdmin, manejar(async (req) => eliminarCampania(tid(req), String(req.params.id), yo(req), { enSeco: req.query.enSeco === "true" })));
+// Eliminar la campaña con todas sus vacaciones (07/12/2026). ?enSeco=true: sólo cuenta qué se borraría. Una lanzada
+// o cerrada pide { confirmarNombre } en el body; un borrador, no.
+campaniasVacacionesRoutes.delete("/:id", soloAdmin, manejar(async (req) => eliminarCampania(tid(req), String(req.params.id), yo(req), { enSeco: req.query.enSeco === "true", confirmarNombre: req.body?.confirmarNombre ?? null })));
 campaniasVacacionesRoutes.put("/:id/dias-de-inicio", soloAdmin, manejar(async (req) => cambiarDiasDeInicio(tid(req), String(req.params.id), req.body?.diasDeInicio, yo(req))));
 // Rearmar los turnos por antigüedad (se rearman solos al cambiar una regla de solapamiento con orden).
 campaniasVacacionesRoutes.post("/:id/turnos", soloAdmin, manejar(async (req) => rearmarTurnos(tid(req), String(req.params.id))));

@@ -27,6 +27,14 @@ import {
   motivoDeNoInvitar,
   normalizarConfigCampania,
   anticipacionDeLaPersona,
+  errorAlEliminarCampania,
+  errorDeNombreDeCampania,
+  lanzadaQueBloquea,
+  nombreLibre,
+  nombrePorDefecto,
+  ordenarCampanias,
+  parametrosParaCopiar,
+  textoLanzadaQueBloquea,
   errorDeVentanaDeCampania,
   normalizarDiasDeInicio,
   normalizarTiposContrato,
@@ -133,32 +141,39 @@ async function diasAhora(tid: Types.ObjectId, userId: string, anio: number): Pro
 
 /* ─────────────────────────── Admin ─────────────────────────── */
 
-export async function crearCampania(tid: Types.ObjectId, actorId: string, body: { nombre?: string }) {
+/**
+ * UN BORRADOR NUEVO. Desde el 07/12/2026 se pueden crear todos los que se quiera en una temporada, aunque haya una
+ * lanzada (sólo no se repite el nombre entre las no cerradas: sin nombre, «Vacaciones 2026/27», «… (2)», …). Con
+ * `copiarDe`, los parámetros (ventana, plazos, anticipación, días de inicio, tipos) salen de esa campaña y no de
+ * Configuración; nunca se copian invitaciones ni la fecha límite (se calcula al lanzar). No avisa a nadie.
+ */
+export async function crearCampania(tid: Types.ObjectId, actorId: string, body: { nombre?: string; copiarDe?: string | null }) {
   const config: any = await VacationConfig.findOne({ tenantId: tid }).lean();
   const cfg = normalizarConfigCampania(config?.campania);
   if (!cfg.activa) throw new ErrorVacacion("La campaña de goce está desactivada: activala en Configuración › Vacaciones › Campaña de goce.");
   const hoy = hoyArgentina();
-  // La ventana de la configuración de la campaña (por defecto, del 1/10 al 30/4 del año siguiente), no la de Ventana Anual.
-  const ventana = ventanaDeLaTemporada(hoy, { inicio: cfg.ventanaInicio, fin: cfg.ventanaFin });
-  const anio = Number(ventana.desde.slice(0, 4));
-  const abierta = await CampaniaVacaciones.findOne({ tenantId: tid, anio, estado: { $ne: "cerrada" } }).select("nombre").lean();
-  if (abierta) throw new ErrorVacacion(`Ya hay una campaña abierta para la temporada ${anio}: «${abierta.nombre}».`);
-  const campania = await CampaniaVacaciones.create({
-    tenantId: tid,
-    anio,
-    nombre: (body.nombre || "").trim() || `Vacaciones ${anio}/${String(anio + 1).slice(2)}`,
-    ventanaDesde: ventana.desde,
-    ventanaHasta: ventana.hasta,
-    plazoParaDefinirDias: cfg.plazoParaDefinirDias,
-    avisoMinimoDias: cfg.avisoMinimoDias,
-    minDiasPorTramo: cfg.minDiasPorTramo,
-    diasDeInicio: cfg.diasDeInicio,
-    anticipacionPersonaDias: anticipacionDeLaPersona(cfg),
-    tiposContratoInvitar: cfg.tiposContratoInvitar,
-    estado: "borrador",
-    creadaPor: oid(actorId),
-  });
-  return { campania, alertas: alertasDeLanzamiento({ hoy, plazoDias: cfg.plazoParaDefinirDias, avisoDias: cfg.avisoMinimoDias, ventana }) };
+  let parametros: ReturnType<typeof parametrosParaCopiar>;
+  if (body.copiarDe) {
+    parametros = parametrosParaCopiar(await cargarCampania(tid, String(body.copiarDe)));
+  } else {
+    // La ventana de la configuración de la campaña (por defecto, del 1/10 al 30/4 del año siguiente), no la de Ventana Anual.
+    const ventana = ventanaDeLaTemporada(hoy, { inicio: cfg.ventanaInicio, fin: cfg.ventanaFin });
+    parametros = { anio: Number(ventana.desde.slice(0, 4)), ventanaDesde: ventana.desde, ventanaHasta: ventana.hasta, plazoParaDefinirDias: cfg.plazoParaDefinirDias, avisoMinimoDias: cfg.avisoMinimoDias, minDiasPorTramo: cfg.minDiasPorTramo, diasDeInicio: cfg.diasDeInicio, tiposContratoInvitar: cfg.tiposContratoInvitar, anticipacionPersonaDias: anticipacionDeLaPersona(cfg) };
+  }
+  const { anio } = parametros;
+  const existentes: any[] = await CampaniaVacaciones.find({ tenantId: tid, anio }).select("anio nombre estado").lean();
+  const pedido = String(body.nombre || "").trim();
+  const nombre = pedido || nombreLibre(nombrePorDefecto(anio), anio, existentes);
+  const errorNombre = errorDeNombreDeCampania(nombre, anio, existentes);
+  if (errorNombre) throw new ErrorVacacion(errorNombre);
+  const campania = await CampaniaVacaciones.create({ tenantId: tid, ...parametros, nombre, estado: "borrador", creadaPor: oid(actorId) });
+  return { campania, alertas: alertasDeLanzamiento({ hoy, plazoDias: parametros.plazoParaDefinirDias, avisoDias: parametros.avisoMinimoDias, ventana: { desde: parametros.ventanaDesde, hasta: parametros.ventanaHasta } }) };
+}
+
+/** La otra campaña lanzada de la temporada, si hay (una sola lanzada por temporada, 07/12/2026). */
+async function otraLanzadaDe(tid: Types.ObjectId, c: { _id: unknown; anio: number }) {
+  const existentes: any[] = await CampaniaVacaciones.find({ tenantId: tid, anio: c.anio, estado: "lanzada" }).select("anio nombre estado").lean();
+  return lanzadaQueBloquea(c, existentes);
 }
 
 export async function listarCampanias(tid: Types.ObjectId): Promise<any[]> {
@@ -175,14 +190,15 @@ export async function listarCampanias(tid: Types.ObjectId): Promise<any[]> {
     if (RESUELTOS.includes(r._id.e)) acc.resueltas += r.n;
     porCampania.set(k, acc);
   }
-  return campanias.map((c) => ({ ...c, invitaciones: porCampania.get(String(c._id)) || { total: 0, resueltas: 0 } }));
+  // La lanzada primero, después los borradores (el más nuevo primero) y al final las cerradas (07/12/2026).
+  return ordenarCampanias(campanias.map((c) => ({ ...c, invitaciones: porCampania.get(String(c._id)) || { total: 0, resueltas: 0 } })));
 }
 
 /** Las fechas otorgadas (o en camino) de una invitación: lo propuesto, o lo asignado por la empresa. */
 const fechasDe = (inv: Pick<IInvitacionVacaciones, "tramos" | "asignacion">): Tramo[] => (inv.asignacion?.vacationId && inv.asignacion.desde ? [{ desde: inv.asignacion.desde, hasta: inv.asignacion.hasta }] : (inv.tramos || []).map((t) => ({ desde: t.desde, hasta: t.hasta })));
 
 /** El tablero: la campaña, cada invitación con su estado visible y sus alertas, y cuántas hay en cada estado. */
-export async function tablero(tid: Types.ObjectId, id: string): Promise<{ campania: any; invitaciones: any[]; conteos: Record<string, number>; alertas: any[]; hoy: string }> {
+export async function tablero(tid: Types.ObjectId, id: string): Promise<{ campania: any; invitaciones: any[]; conteos: Record<string, number>; alertas: any[]; hoy: string; otraLanzada: { _id: string; nombre: string } | null }> {
   const c = await cargarCampania(tid, id);
   const hoy = hoyArgentina();
   const invitaciones = await InvitacionVacaciones.find({ tenantId: tid, campaniaId: c._id }).sort({ nombre: 1 }).lean();
@@ -228,7 +244,9 @@ export async function tablero(tid: Types.ObjectId, id: string): Promise<{ campan
   const cat = await cargarCatalogoDeTipos();
   const nombreTipo = new Map(cat.tipos.map((t) => [String(t._id), t.name]));
   const tiposInvitados = (c.tiposContratoInvitar || []).map((t: any) => nombreTipo.get(String(t)) || String(t));
-  return { campania: { ...c.toObject(), tiposInvitados }, invitaciones: filas, conteos, alertas, hoy };
+  // Un borrador no se puede lanzar mientras haya otra lanzada en la temporada: el botón lo dice (07/12/2026).
+  const otraLanzada = c.estado === "borrador" ? await otraLanzadaDe(tid, c) : null;
+  return { campania: { ...c.toObject(), tiposInvitados }, invitaciones: filas, conteos, alertas, hoy, otraLanzada: otraLanzada ? { _id: String(otraLanzada._id), nombre: otraLanzada.nombre } : null };
 }
 
 /**
@@ -447,6 +465,9 @@ export async function guardarTiposContrato(tid: Types.ObjectId, id: string, tipo
 export async function lanzarCampania(tid: Types.ObjectId, id: string, actorId: string, tipos?: unknown) {
   const c = await cargarCampania(tid, id);
   if (c.estado !== "borrador") throw new ErrorVacacion("La campaña ya se lanzó.");
+  // Una sola lanzada por temporada (07/12/2026).
+  const otra = await otraLanzadaDe(tid, c);
+  if (otra) throw new ErrorVacacion(textoLanzadaQueBloquea(c.anio, otra));
   if (Array.isArray(tipos)) c.tiposContratoInvitar = normalizarTiposContrato(tipos);
   const hoy = hoyArgentina();
   const limite = calcularFechaLimite(hoy, c.plazoParaDefinirDias);
@@ -1165,8 +1186,11 @@ async function borrarInvitacion(inv: IInvitacionVacaciones, porque: string) {
  * No avisa a nadie. Antes de borrar deja una copia de todo en `migraciones-respaldo/` del server, para poder
  * reconstruirlo si fue un error. `enSeco`: sólo cuenta qué se borraría.
  */
-export async function eliminarCampania(tid: Types.ObjectId, id: string, actorId: string | null, opciones: { enSeco?: boolean } = {}) {
+export async function eliminarCampania(tid: Types.ObjectId, id: string, actorId: string | null, opciones: { enSeco?: boolean; confirmarNombre?: string | null } = {}) {
   const c = await cargarCampania(tid, id);
+  // Un borrador se borra con una confirmación; una lanzada o cerrada, escribiendo su nombre (07/12/2026).
+  const noSePuede = opciones.enSeco ? "" : errorAlEliminarCampania(c, opciones.confirmarNombre);
+  if (noSePuede) throw new ErrorVacacion(noSePuede);
   const invs: any[] = await InvitacionVacaciones.find({ tenantId: tid, campaniaId: c._id }).lean();
   // Las de la campaña, y por las dudas también las que las invitaciones nombran.
   const idsDeInvitaciones = invs.flatMap((i) => [...(i.tramos || []).map((t: any) => t.vacationId), i.asignacion?.vacationId]).filter(Boolean);

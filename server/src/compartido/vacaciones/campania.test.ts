@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { armarTurnos, erroresDePropuesta, erroresDelTramo, estadoDelTurno, minimoDelTramo, normalizarDiasDeInicio, textoDiasDeInicio, motivoDeNoInvitar, normalizarTiposContrato, resumenDeInvitables, alertasDeInvitacion, alertasDeLanzamiento, contarDiasTramo, estadoVisible, hastaParaDias, normalizarConfigCampania, anticipacionDeLaPersona, errorDeVentanaDeCampania, puedeEmpezar, siguienteDiaHabil, sugerirTramoUnico, textoSiCaeFeriado, validarOtorgamiento, validarPropuesta, ventanaDeLaTemporada } from "./campania.js";
+import { armarTurnos, erroresDePropuesta, erroresDelTramo, estadoDelTurno, minimoDelTramo, normalizarDiasDeInicio, textoDiasDeInicio, motivoDeNoInvitar, normalizarTiposContrato, resumenDeInvitables, alertasDeInvitacion, alertasDeLanzamiento, contarDiasTramo, estadoVisible, hastaParaDias, normalizarConfigCampania, anticipacionDeLaPersona, errorAlEliminarCampania, errorDeNombreDeCampania, lanzadaQueBloquea, nombreLibre, nombrePorDefecto, ordenarCampanias, parametrosParaCopiar, errorDeVentanaDeCampania, puedeEmpezar, siguienteDiaHabil, sugerirTramoUnico, textoSiCaeFeriado, validarOtorgamiento, validarPropuesta, ventanaDeLaTemporada } from "./campania.js";
 
 /** Dos tipos del catálogo (`contratos`): la campaña elige por su `_id`, no por el número de FRAME. */
 const TI = "6a6a6d75bcadd1748056908d";
@@ -246,6 +246,43 @@ test("ventana de la campaña: por defecto del 1/10 al 30/4 del año siguiente, y
   assert.match(errorDeVentanaDeCampania({ desde: "2027-04-30", hasta: "2026-10-01" }, "2026-12-07"), /después del inicio/);
   assert.match(errorDeVentanaDeCampania({ desde: "2026-01-01", hasta: "2026-11-30" }, "2026-12-07"), /antes de hoy/);
   assert.match(errorDeVentanaDeCampania({ desde: "2026-10-01", hasta: "2028-04-30" }, "2026-12-07"), /más de un año/);
+});
+
+test("campañas de una temporada: varios borradores, una sola lanzada", () => {
+  const lanzada = { _id: "L", anio: 2026, nombre: "Vacaciones 2026/27", estado: "lanzada" as const };
+  const b1 = { _id: "B1", anio: 2026, nombre: "Vacaciones 2026/27 (2)", estado: "borrador" as const };
+  const cerrada = { _id: "C", anio: 2026, nombre: "Prueba", estado: "cerrada" as const };
+  // Crear dos borradores de la misma temporada: el nombre por defecto se numera; las cerradas no cuentan.
+  assert.equal(nombrePorDefecto(2026), "Vacaciones 2026/27");
+  assert.equal(nombreLibre("Vacaciones 2026/27", 2026, [lanzada]), "Vacaciones 2026/27 (2)");
+  assert.equal(nombreLibre("Vacaciones 2026/27", 2026, [lanzada, b1]), "Vacaciones 2026/27 (3)");
+  assert.equal(nombreLibre("Prueba", 2026, [cerrada]), "Prueba");
+  assert.equal(errorDeNombreDeCampania("vacaciones 2026/27 (2)", 2026, [lanzada, b1]), "Ya hay una campaña «Vacaciones 2026/27 (2)» en la temporada 2026: elegí otro nombre.");
+  assert.equal(errorDeNombreDeCampania("Vacaciones 2026/27 (2)", 2026, [lanzada, b1], { _id: "B1" }), "");
+  assert.equal(errorDeNombreDeCampania("Vacaciones 2026/27", 2027, [lanzada]), "");
+  // Lanzar un segundo con otra lanzada en la temporada: lo bloquea la lanzada; la propia no se bloquea a sí misma.
+  assert.equal(lanzadaQueBloquea(b1, [lanzada, b1])?.nombre, "Vacaciones 2026/27");
+  assert.equal(lanzadaQueBloquea(lanzada, [lanzada, b1]), null);
+  assert.equal(lanzadaQueBloquea({ _id: "X", anio: 2027 }, [lanzada]), null);
+  // Borrar: un borrador sí; una lanzada sólo confirmando con su nombre.
+  assert.equal(errorAlEliminarCampania(b1), "");
+  assert.match(errorAlEliminarCampania(lanzada), /escribí su nombre/);
+  assert.equal(errorAlEliminarCampania(lanzada, " vacaciones 2026/27 "), "");
+  // Orden: lanzada, borradores (el más nuevo primero), cerradas.
+  const orden = ordenarCampanias([
+    { ...cerrada, createdAt: "2026-12-07" },
+    { ...b1, createdAt: "2026-12-01" },
+    { ...lanzada, createdAt: "2026-11-01" },
+    { _id: "B2", anio: 2026, nombre: "B2", estado: "borrador" as const, createdAt: "2026-12-05" },
+  ]).map((c) => c._id);
+  assert.deepEqual(orden, ["L", "B2", "B1", "C"]);
+});
+
+test("copiar de otra campaña: los parámetros, nunca invitaciones ni fecha límite", () => {
+  const origen = { anio: 2026, nombre: "Vacaciones 2026/27", ventanaDesde: "2026-10-01", ventanaHasta: "2027-04-30", plazoParaDefinirDias: 14, avisoMinimoDias: 30, minDiasPorTramo: 7, diasDeInicio: [1], tiposContratoInvitar: [TI], anticipacionPersonaDias: 0, fechaLimite: "2026-12-18", invitaciones: 72 };
+  assert.deepEqual(parametrosParaCopiar(origen), { anio: 2026, ventanaDesde: "2026-10-01", ventanaHasta: "2027-04-30", plazoParaDefinirDias: 14, avisoMinimoDias: 30, minDiasPorTramo: 7, diasDeInicio: [1], tiposContratoInvitar: [TI], anticipacionPersonaDias: 0 });
+  // Una campaña de antes de la anticipación por campaña: queda sin valor propio (rige la configuración).
+  assert.equal(parametrosParaCopiar({ ...origen, anticipacionPersonaDias: undefined }).anticipacionPersonaDias, null);
 });
 
 test("turnos: la más antigua primero, uno cada N días, recortado a la fecha límite", () => {

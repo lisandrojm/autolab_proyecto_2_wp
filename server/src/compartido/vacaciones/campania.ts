@@ -178,6 +178,92 @@ export function errorDeVentanaDeCampania(v: { desde: string; hasta: string }, ho
   return "";
 }
 
+/* ─────────────────────────── Campañas de una temporada ─────────────────────────── */
+
+/*
+  VARIOS BORRADORES, UNA SOLA LANZADA POR TEMPORADA (07/12/2026, pedido del usuario). Antes había una sola campaña no
+  cerrada por temporada; ahora se pueden armar todos los borradores que se quiera (para probar parámetros) aunque haya
+  una lanzada. Lo que no puede haber: dos no cerradas de la misma temporada con el mismo nombre, ni dos lanzadas.
+*/
+export type EstadoCampania = "borrador" | "lanzada" | "cerrada";
+export interface CampaniaDeLaTemporada {
+  _id?: unknown;
+  anio: number;
+  nombre: string;
+  estado: EstadoCampania;
+  createdAt?: string | Date;
+}
+
+const mismoNombre = (a: string, b: string): boolean => a.trim().toLocaleLowerCase("es") === b.trim().toLocaleLowerCase("es");
+const otraQue = (c: { _id?: unknown } | null | undefined) => (x: { _id?: unknown }) => !c?._id || String(x._id) !== String(c._id);
+
+/** El nombre por defecto de la campaña de una temporada: «Vacaciones 2026/27». */
+export const nombrePorDefecto = (anio: number): string => `Vacaciones ${anio}/${String(anio + 1).slice(2)}`;
+
+/** `base` si está libre en la temporada; si no, «base (2)», «base (3)»… Las cerradas no cuentan. */
+export function nombreLibre(base: string, anio: number, existentes: CampaniaDeLaTemporada[]): string {
+  const ocupados = existentes.filter((x) => x.anio === anio && x.estado !== "cerrada").map((x) => x.nombre);
+  if (!ocupados.some((n) => mismoNombre(n, base))) return base;
+  for (let i = 2; i < 1000; i++) if (!ocupados.some((n) => mismoNombre(n, `${base} (${i})`))) return `${base} (${i})`;
+  return `${base} (${Date.now()})`;
+}
+
+/** ¿Se puede usar este nombre en la temporada? Vacío = sí. */
+export function errorDeNombreDeCampania(nombre: string, anio: number, existentes: CampaniaDeLaTemporada[], propia?: { _id?: unknown } | null): string {
+  if (!nombre.trim()) return "La campaña tiene que tener un nombre.";
+  const repetida = existentes.filter(otraQue(propia)).find((x) => x.anio === anio && x.estado !== "cerrada" && mismoNombre(x.nombre, nombre));
+  return repetida ? `Ya hay una campaña «${repetida.nombre}» en la temporada ${anio}: elegí otro nombre.` : "";
+}
+
+/** La OTRA campaña lanzada de la temporada, que no deja lanzar ésta; null si no hay. */
+export function lanzadaQueBloquea(c: { _id?: unknown; anio: number }, existentes: CampaniaDeLaTemporada[]): CampaniaDeLaTemporada | null {
+  return existentes.filter(otraQue(c)).find((x) => x.anio === c.anio && x.estado === "lanzada") || null;
+}
+
+export const textoLanzadaQueBloquea = (anio: number, otra: { nombre: string }): string => `Ya hay una campaña lanzada para la temporada ${anio}: «${otra.nombre}». Cerrala antes de lanzar otra.`;
+
+/**
+ * ¿Se puede eliminar? Un borrador, siempre (no tiene invitaciones ni vacaciones). Una lanzada o cerrada se borra CON
+ * todas sus vacaciones (06/12/2026, pedido del usuario), así que hay que confirmarlo escribiendo su nombre. Vacío = sí.
+ */
+export function errorAlEliminarCampania(c: { nombre: string; estado: EstadoCampania }, confirmarNombre?: string | null): string {
+  if (c.estado === "borrador") return "";
+  if (confirmarNombre && mismoNombre(confirmarNombre, c.nombre)) return "";
+  return `«${c.nombre}» está ${c.estado}: se borra con todas las vacaciones pedidas en ella. Para confirmarlo, escribí su nombre.`;
+}
+
+/** Los parámetros que se copian a un borrador nuevo «a partir de» otra campaña. Nunca invitaciones ni fecha límite. */
+export function parametrosParaCopiar(origen: {
+  anio: number;
+  ventanaDesde: string;
+  ventanaHasta: string;
+  plazoParaDefinirDias: number;
+  avisoMinimoDias: number;
+  minDiasPorTramo: number;
+  diasDeInicio?: number[] | null;
+  tiposContratoInvitar?: unknown;
+  anticipacionPersonaDias?: number | null;
+}) {
+  return {
+    anio: origen.anio,
+    ventanaDesde: origen.ventanaDesde,
+    ventanaHasta: origen.ventanaHasta,
+    plazoParaDefinirDias: origen.plazoParaDefinirDias,
+    avisoMinimoDias: origen.avisoMinimoDias,
+    minDiasPorTramo: origen.minDiasPorTramo,
+    diasDeInicio: normalizarDiasDeInicio(origen.diasDeInicio),
+    tiposContratoInvitar: normalizarTiposContrato(origen.tiposContratoInvitar),
+    anticipacionPersonaDias: typeof origen.anticipacionPersonaDias === "number" ? origen.anticipacionPersonaDias : null,
+  };
+}
+
+/** La lista: la lanzada primero, después los borradores y al final las cerradas; dentro de cada grupo, la más nueva primero. */
+export function ordenarCampanias<T extends { estado: EstadoCampania; createdAt?: string | Date }>(lista: T[]): T[] {
+  const grupo = { lanzada: 0, borrador: 1, cerrada: 2 } as const;
+  const cuando = (x: T) => (x.createdAt ? new Date(x.createdAt).getTime() : 0);
+  return [...lista].sort((a, b) => grupo[a.estado] - grupo[b.estado] || cuando(b) - cuando(a));
+}
+
 /* ─────────────────────────── A quién se invita ─────────────────────────── */
 
 /**

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
+import Swal from "sweetalert2";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faArrowLeft, faBell, faCheck, faCircleCheck, faCircleExclamation, faClockRotateLeft, faDownload, faEdit, faEye, faFilePdf, faLock, faPaperPlane, faPlus, faRotateLeft, faScaleBalanced, faSpinner, faTrash, faTriangleExclamation, faWandMagicSparkles } from "@fortawesome/free-solid-svg-icons";
 import { campaniasVacacionesAPI, errorDeCampania, type Alerta, type Campania, type CambioDeTipos, type EquipoDeLaPersona, type EstadoVisible, type Invitacion, type Tablero, type VistaPreviaDeInvitacion } from "../../../api/campaniasVacaciones";
@@ -8,7 +9,7 @@ import { SelectorTiposContrato } from "./SelectorTiposContrato";
 import { SelectorDiasDeInicio } from "./SelectorDiasDeInicio";
 import { sweetAlert } from "../../../utils/sweetAlert";
 import { fechaCorta, sumarDias } from "@compartido/planVacaciones/fechas";
-import { ETIQUETA_ESTADO, PUEDE_PROPONER, TEXTO_MOTIVO_NO_INVITAR, anticipacionDeLaPersona, contarDiasTramo, errorDeVentanaDeCampania, normalizarConfigCampania, estadoDelTurno, normalizarDiasDeInicio, normalizarTiposContrato, resumenDeInvitables, textoDiasDeInicio } from "@compartido/vacaciones/campania";
+import { ETIQUETA_ESTADO, PUEDE_PROPONER, TEXTO_MOTIVO_NO_INVITAR, anticipacionDeLaPersona, nombreLibre, nombrePorDefecto, textoLanzadaQueBloquea, contarDiasTramo, errorDeVentanaDeCampania, normalizarConfigCampania, estadoDelTurno, normalizarDiasDeInicio, normalizarTiposContrato, resumenDeInvitables, textoDiasDeInicio } from "@compartido/vacaciones/campania";
 import { TablaConEncabezadoFijo } from "../../ui/TablaConEncabezadoFijo";
 import { Modal } from "../../ui/Modal";
 import { LoadingSpinner } from "../../ui/LoadingSpinner";
@@ -126,6 +127,22 @@ const ListaCampanias: React.FC<{ onAbrir: (id: string) => void; onCantidad?: (n:
   */
   const [eliminando, setEliminando] = useState<string | null>(null);
   const eliminar = async (c: Campania) => {
+    // UN BORRADOR (07/12/2026) no tiene invitaciones ni vacaciones: se borra con una confirmación simple.
+    if (c.estado === "borrador") {
+      const r = await sweetAlert.confirm(`¿Eliminar el borrador «${c.nombre}»?`, "Todavía no se lanzó: no tiene invitaciones ni vacaciones. No se avisa a nadie.", "Eliminar");
+      if (!r.isConfirmed) return;
+      setEliminando(c._id);
+      try {
+        await campaniasVacacionesAPI.eliminarCampania(c._id);
+        sweetAlert.success("Borrador eliminado", `«${c.nombre}» ya no está.`);
+        cargar();
+      } catch (e) {
+        sweetAlert.error("No se pudo eliminar", errorDeCampania(e));
+      } finally {
+        setEliminando(null);
+      }
+      return;
+    }
     setEliminando(c._id);
     try {
       const previa = await campaniasVacacionesAPI.eliminarCampania(c._id, true);
@@ -140,7 +157,7 @@ const ListaCampanias: React.FC<{ onAbrir: (id: string) => void; onCantidad?: (n:
         validar: (v) => (v.trim() === c.nombre.trim() ? null : "No coincide con el nombre de la campaña."),
       });
       if (!r.isConfirmed) return;
-      const hecho = await campaniasVacacionesAPI.eliminarCampania(c._id);
+      const hecho = await campaniasVacacionesAPI.eliminarCampania(c._id, false, String(r.value || ""));
       sweetAlert.success("Campaña eliminada", `Se borraron ${hecho.vacaciones} solicitud(es) de vacaciones y ${hecho.invitaciones} invitaciones.`);
       cargar();
     } catch (e) {
@@ -150,12 +167,41 @@ const ListaCampanias: React.FC<{ onAbrir: (id: string) => void; onCantidad?: (n:
     }
   };
 
+  /*
+    NUEVA CAMPAÑA (07/12/2026): siempre un borrador, aunque haya una lanzada (se pueden tener varios). Si hay una lanzada
+    o cerrada, se ofrece copiar sus parámetros (ventana, anticipación, días de inicio, tipos, plazos) en vez de los de
+    Configuración; nunca las invitaciones ni la fecha límite. Después se le pone nombre (sugerido, sin repetir).
+  */
   const nueva = async () => {
-    const r = await sweetAlert.confirm("¿Crear la campaña de la temporada?", "Se crea en borrador con la ventana de la temporada y los plazos de Configuración › Vacaciones › Campaña de goce. Antes de lanzarla vas a ver las alertas de plazo.", "Crear");
-    if (!r.isConfirmed) return;
+    const origen = (campanias || []).find((x) => x.estado === "lanzada") || (campanias || []).find((x) => x.estado === "cerrada") || null;
+    let copiarDe: string | null = null;
+    if (origen) {
+      const r = await Swal.fire({
+        icon: "question",
+        title: "¿Crear un borrador?",
+        text: "Se crea en borrador: no invita a nadie ni avisa nada hasta que se lance (y se lanza una sola por temporada).",
+        showDenyButton: true,
+        showCancelButton: true,
+        confirmButtonText: `Copiar los parámetros de «${origen.nombre}»`,
+        denyButtonText: "Usar la configuración",
+        cancelButtonText: "Cancelar",
+        confirmButtonColor: "#2563eb",
+        denyButtonColor: "#6b7280",
+        reverseButtons: true,
+      });
+      if (r.isDismissed) return;
+      copiarDe = r.isConfirmed ? origen._id : null;
+    } else {
+      const r = await sweetAlert.confirm("¿Crear la campaña de la temporada?", "Se crea en borrador con la ventana de la temporada y los plazos de Configuración › Vacaciones › Campaña de goce. Antes de lanzarla vas a ver las alertas de plazo.", "Crear");
+      if (!r.isConfirmed) return;
+    }
+    const anio = copiarDe && origen ? origen.anio : origen?.anio ?? (campanias || [])[0]?.anio;
+    const sugerido = anio ? nombreLibre(nombrePorDefecto(anio), anio, campanias || []) : "";
+    const n = await sweetAlert.prompt("Nombre del borrador", { valorInicial: sugerido, placeholder: "Vacaciones 2026/27 (prueba)", confirmText: "Crear", mensajeVacio: "Escribí un nombre." });
+    if (!n.isConfirmed) return;
     setCreando(true);
     try {
-      const { campania } = await campaniasVacacionesAPI.crear();
+      const { campania } = await campaniasVacacionesAPI.crear(String(n.value || "").trim(), copiarDe);
       onAbrir(campania._id);
     } catch (e) {
       sweetAlert.error("No se pudo crear", errorDeCampania(e));
@@ -919,7 +965,9 @@ const TableroCampania: React.FC<{ id: string; onVolver: () => void; onCantidad?:
       )}
 
       <div className="flex flex-wrap gap-2">
-        {c.estado === "borrador" && boton("lanzar", faPaperPlane, resumen ? `Lanzar e invitar a ${resumen.invitar}` : "Lanzar e invitar", lanzar, { primario: true, disabled: !!resumen && resumen.invitar === 0, title: resumen && resumen.invitar === 0 ? "Con esta selección no se invitaría a nadie" : undefined })}
+        {c.estado === "borrador" && boton("lanzar", faPaperPlane, resumen ? `Lanzar e invitar a ${resumen.invitar}` : "Lanzar e invitar", lanzar, { primario: true, disabled: !!datos.otraLanzada || (!!resumen && resumen.invitar === 0), title: datos.otraLanzada ? textoLanzadaQueBloquea(c.anio, datos.otraLanzada) : resumen && resumen.invitar === 0 ? "Con esta selección no se invitaría a nadie" : undefined })}
+        {/* Una sola lanzada por temporada (07/12/2026): el motivo, a la vista. */}
+        {c.estado === "borrador" && datos.otraLanzada && <p className="basis-full text-xs text-amber-700 dark:text-amber-300">{textoLanzadaQueBloquea(c.anio, datos.otraLanzada)}</p>}
         {c.estado === "lanzada" && (
           <>
             {boton("recordar", faBell, "Recordatorio", () => accion("recordar", async () => `Se le recordó a ${(await campaniasVacacionesAPI.recordatorio(c._id)).recordadas} persona(s).`), { title: "A quienes todavía no propusieron fechas" })}

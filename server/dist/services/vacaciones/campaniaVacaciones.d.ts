@@ -7,8 +7,15 @@ export declare function cargarCampania(tid: Types.ObjectId, id: string): Promise
 }> & {
     __v: number;
 }>;
+/**
+ * UN BORRADOR NUEVO. Desde el 07/12/2026 se pueden crear todos los que se quiera en una temporada, aunque haya una
+ * lanzada (sólo no se repite el nombre entre las no cerradas: sin nombre, «Vacaciones 2026/27», «… (2)», …). Con
+ * `copiarDe`, los parámetros (ventana, plazos, anticipación, días de inicio, tipos) salen de esa campaña y no de
+ * Configuración; nunca se copian invitaciones ni la fecha límite (se calcula al lanzar). No avisa a nadie.
+ */
 export declare function crearCampania(tid: Types.ObjectId, actorId: string, body: {
     nombre?: string;
+    copiarDe?: string | null;
 }): Promise<{
     campania: import("mongoose").Document<unknown, {}, ICampaniaVacaciones, {}, {}> & ICampaniaVacaciones & Required<{
         _id: Types.ObjectId;
@@ -25,6 +32,10 @@ export declare function tablero(tid: Types.ObjectId, id: string): Promise<{
     conteos: Record<string, number>;
     alertas: any[];
     hoy: string;
+    otraLanzada: {
+        _id: string;
+        nombre: string;
+    } | null;
 }>;
 /**
  * DE QUÉ SE COMPONEN SUS DÍAS, HOY (29/11/2026, pedido del usuario): los de ley y de qué empresa, los Días Extra de la
@@ -720,6 +731,7 @@ export declare function alSalirDeLaCampania(v: IVacation, motivo: string, porLaP
  */
 export declare function eliminarCampania(tid: Types.ObjectId, id: string, actorId: string | null, opciones?: {
     enSeco?: boolean;
+    confirmarNombre?: string | null;
 }): Promise<{
     eliminada: boolean;
     campania: string;

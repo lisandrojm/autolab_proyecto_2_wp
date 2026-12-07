@@ -70,6 +70,65 @@ export declare function errorDeVentanaDeCampania(v: {
     desde: string;
     hasta: string;
 }, hoy: string): string;
+export type EstadoCampania = "borrador" | "lanzada" | "cerrada";
+export interface CampaniaDeLaTemporada {
+    _id?: unknown;
+    anio: number;
+    nombre: string;
+    estado: EstadoCampania;
+    createdAt?: string | Date;
+}
+/** El nombre por defecto de la campaña de una temporada: «Vacaciones 2026/27». */
+export declare const nombrePorDefecto: (anio: number) => string;
+/** `base` si está libre en la temporada; si no, «base (2)», «base (3)»… Las cerradas no cuentan. */
+export declare function nombreLibre(base: string, anio: number, existentes: CampaniaDeLaTemporada[]): string;
+/** ¿Se puede usar este nombre en la temporada? Vacío = sí. */
+export declare function errorDeNombreDeCampania(nombre: string, anio: number, existentes: CampaniaDeLaTemporada[], propia?: {
+    _id?: unknown;
+} | null): string;
+/** La OTRA campaña lanzada de la temporada, que no deja lanzar ésta; null si no hay. */
+export declare function lanzadaQueBloquea(c: {
+    _id?: unknown;
+    anio: number;
+}, existentes: CampaniaDeLaTemporada[]): CampaniaDeLaTemporada | null;
+export declare const textoLanzadaQueBloquea: (anio: number, otra: {
+    nombre: string;
+}) => string;
+/**
+ * ¿Se puede eliminar? Un borrador, siempre (no tiene invitaciones ni vacaciones). Una lanzada o cerrada se borra CON
+ * todas sus vacaciones (06/12/2026, pedido del usuario), así que hay que confirmarlo escribiendo su nombre. Vacío = sí.
+ */
+export declare function errorAlEliminarCampania(c: {
+    nombre: string;
+    estado: EstadoCampania;
+}, confirmarNombre?: string | null): string;
+/** Los parámetros que se copian a un borrador nuevo «a partir de» otra campaña. Nunca invitaciones ni fecha límite. */
+export declare function parametrosParaCopiar(origen: {
+    anio: number;
+    ventanaDesde: string;
+    ventanaHasta: string;
+    plazoParaDefinirDias: number;
+    avisoMinimoDias: number;
+    minDiasPorTramo: number;
+    diasDeInicio?: number[] | null;
+    tiposContratoInvitar?: unknown;
+    anticipacionPersonaDias?: number | null;
+}): {
+    anio: number;
+    ventanaDesde: string;
+    ventanaHasta: string;
+    plazoParaDefinirDias: number;
+    avisoMinimoDias: number;
+    minDiasPorTramo: number;
+    diasDeInicio: number[];
+    tiposContratoInvitar: string[];
+    anticipacionPersonaDias: number;
+};
+/** La lista: la lanzada primero, después los borradores y al final las cerradas; dentro de cada grupo, la más nueva primero. */
+export declare function ordenarCampanias<T extends {
+    estado: EstadoCampania;
+    createdAt?: string | Date;
+}>(lista: T[]): T[];
 /**
  * A QUIÉN SE INVITA, POR TIPO DE CONTRATO (16/11/2026). La campaña puede limitarse a ciertos tipos de
  * contrato. Lo que se mira de cada persona es UN contrato: el vigente en su EMPRESA DE CÓMPUTO (la

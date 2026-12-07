@@ -149,6 +149,8 @@ export interface Tablero {
   conteos: Partial<Record<EstadoVisible, number>>;
   alertas: Alerta[];
   hoy: string;
+  /** Otra campaña ya lanzada en la temporada: un borrador no se puede lanzar mientras tanto (07/12/2026). */
+  otraLanzada?: { _id: string; nombre: string } | null;
 }
 
 /** Lo que ve la persona en «Elegí tus vacaciones». */
@@ -174,8 +176,9 @@ class CampaniasVacacionesAPI {
     const { data } = await axios.get(BASE);
     return data;
   }
-  async crear(nombre?: string): Promise<{ campania: Campania; alertas: Alerta[] }> {
-    const { data } = await axios.post(BASE, { nombre });
+  /** Un borrador nuevo; con `copiarDe`, con los parámetros de esa campaña en vez de los de la configuración (07/12/2026). */
+  async crear(nombre?: string, copiarDe?: string | null): Promise<{ campania: Campania; alertas: Alerta[] }> {
+    const { data } = await axios.post(BASE, { nombre, copiarDe: copiarDe || undefined });
     return data;
   }
   /** El tipo de contrato que cuenta para la campaña de cada invitada (aparte del tablero: es lo lento; el server lo guarda 10 min). */
@@ -233,8 +236,9 @@ class CampaniasVacacionesAPI {
     return data;
   }
   /** Eliminar la campaña con todas sus vacaciones (07/12/2026). `enSeco`: sólo cuenta qué se borraría. */
-  async eliminarCampania(id: string, enSeco = false): Promise<{ campania: string; estado: string; invitaciones: number; vacaciones: number; personasConVacaciones: number; porEstado: Record<string, number>; eliminada: boolean }> {
-    const { data } = await axios.delete(`${BASE}/${id}`, { params: enSeco ? { enSeco: "true" } : {} });
+  async eliminarCampania(id: string, enSeco = false, confirmarNombre?: string): Promise<{ campania: string; estado: string; invitaciones: number; vacaciones: number; personasConVacaciones: number; porEstado: Record<string, number>; eliminada: boolean }> {
+    // Una lanzada o cerrada se confirma con su nombre; un borrador, no (07/12/2026).
+    const { data } = await axios.delete(`${BASE}/${id}`, { params: enSeco ? { enSeco: "true" } : {}, data: confirmarNombre ? { confirmarNombre } : undefined });
     return data;
   }
 

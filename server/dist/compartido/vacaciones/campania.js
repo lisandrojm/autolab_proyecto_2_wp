@@ -139,6 +139,63 @@ export function errorDeVentanaDeCampania(v, hoy) {
         return "La ventana no puede durar más de un año.";
     return "";
 }
+const mismoNombre = (a, b) => a.trim().toLocaleLowerCase("es") === b.trim().toLocaleLowerCase("es");
+const otraQue = (c) => (x) => !c?._id || String(x._id) !== String(c._id);
+/** El nombre por defecto de la campaña de una temporada: «Vacaciones 2026/27». */
+export const nombrePorDefecto = (anio) => `Vacaciones ${anio}/${String(anio + 1).slice(2)}`;
+/** `base` si está libre en la temporada; si no, «base (2)», «base (3)»… Las cerradas no cuentan. */
+export function nombreLibre(base, anio, existentes) {
+    const ocupados = existentes.filter((x) => x.anio === anio && x.estado !== "cerrada").map((x) => x.nombre);
+    if (!ocupados.some((n) => mismoNombre(n, base)))
+        return base;
+    for (let i = 2; i < 1000; i++)
+        if (!ocupados.some((n) => mismoNombre(n, `${base} (${i})`)))
+            return `${base} (${i})`;
+    return `${base} (${Date.now()})`;
+}
+/** ¿Se puede usar este nombre en la temporada? Vacío = sí. */
+export function errorDeNombreDeCampania(nombre, anio, existentes, propia) {
+    if (!nombre.trim())
+        return "La campaña tiene que tener un nombre.";
+    const repetida = existentes.filter(otraQue(propia)).find((x) => x.anio === anio && x.estado !== "cerrada" && mismoNombre(x.nombre, nombre));
+    return repetida ? `Ya hay una campaña «${repetida.nombre}» en la temporada ${anio}: elegí otro nombre.` : "";
+}
+/** La OTRA campaña lanzada de la temporada, que no deja lanzar ésta; null si no hay. */
+export function lanzadaQueBloquea(c, existentes) {
+    return existentes.filter(otraQue(c)).find((x) => x.anio === c.anio && x.estado === "lanzada") || null;
+}
+export const textoLanzadaQueBloquea = (anio, otra) => `Ya hay una campaña lanzada para la temporada ${anio}: «${otra.nombre}». Cerrala antes de lanzar otra.`;
+/**
+ * ¿Se puede eliminar? Un borrador, siempre (no tiene invitaciones ni vacaciones). Una lanzada o cerrada se borra CON
+ * todas sus vacaciones (06/12/2026, pedido del usuario), así que hay que confirmarlo escribiendo su nombre. Vacío = sí.
+ */
+export function errorAlEliminarCampania(c, confirmarNombre) {
+    if (c.estado === "borrador")
+        return "";
+    if (confirmarNombre && mismoNombre(confirmarNombre, c.nombre))
+        return "";
+    return `«${c.nombre}» está ${c.estado}: se borra con todas las vacaciones pedidas en ella. Para confirmarlo, escribí su nombre.`;
+}
+/** Los parámetros que se copian a un borrador nuevo «a partir de» otra campaña. Nunca invitaciones ni fecha límite. */
+export function parametrosParaCopiar(origen) {
+    return {
+        anio: origen.anio,
+        ventanaDesde: origen.ventanaDesde,
+        ventanaHasta: origen.ventanaHasta,
+        plazoParaDefinirDias: origen.plazoParaDefinirDias,
+        avisoMinimoDias: origen.avisoMinimoDias,
+        minDiasPorTramo: origen.minDiasPorTramo,
+        diasDeInicio: normalizarDiasDeInicio(origen.diasDeInicio),
+        tiposContratoInvitar: normalizarTiposContrato(origen.tiposContratoInvitar),
+        anticipacionPersonaDias: typeof origen.anticipacionPersonaDias === "number" ? origen.anticipacionPersonaDias : null,
+    };
+}
+/** La lista: la lanzada primero, después los borradores y al final las cerradas; dentro de cada grupo, la más nueva primero. */
+export function ordenarCampanias(lista) {
+    const grupo = { lanzada: 0, borrador: 1, cerrada: 2 };
+    const cuando = (x) => (x.createdAt ? new Date(x.createdAt).getTime() : 0);
+    return [...lista].sort((a, b) => grupo[a.estado] - grupo[b.estado] || cuando(b) - cuando(a));
+}
 /**
  * La lista de tipos tal como se guarda: ids del catálogo (24 hex), sin repetir, ordenados. Lo que no es una lista
  * queda vacío. Un número es la clave vieja (el de FRAME, 23/11/2026): se descarta, no se adivina a qué tipo era.
