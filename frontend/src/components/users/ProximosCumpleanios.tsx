@@ -21,6 +21,8 @@ import { CLASE_BADGE_CENTRO_COSTO } from '../../utils/centroCosto';
 const fechaDMA = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
 /** Las mismas 25 por página que la lista de usuarios. */
 const POR_PAGINA = 25;
+const SIN_CONTRATO = '__sin_contrato__';
+const SIN_TIPO = '__sin_tipo__';
 const th = 'px-4 py-3 text-xs font-bold text-gray-500 uppercase tracking-wider whitespace-nowrap bg-gray-50 dark:bg-gray-900';
 
 export const ProximosCumpleanios: React.FC = () => {
@@ -33,11 +35,15 @@ export const ProximosCumpleanios: React.FC = () => {
   const [filtroProximos, setFiltroProximos] = useState('');
   const [desde, setDesde] = useState('');
   const [hasta, setHasta] = useState('');
+  // TIPO DE CONTRATO (07/12/2026, pedido del usuario): los tipos del catálogo, como en «Tipo de contrato» al contratar.
+  // Cuenta el contrato que rige en cada proyecto; con «Contrato: Vigente» sólo los vigentes.
+  const [tiposFiltro, setTiposFiltro] = useState<string[]>([]);
+  const [vigencia, setVigencia] = useState('');
   // Paginado en memoria (pedido del usuario, 30/11/2026), con la misma paginación que la lista de usuarios.
   const [pagina, setPagina] = useState(1);
   useEffect(() => {
     setPagina(1);
-  }, [busqueda, filtroEstado, filtroProximos, desde, hasta]);
+  }, [busqueda, filtroEstado, filtroProximos, desde, hasta, tiposFiltro, vigencia]);
 
   useEffect(() => {
     let cancelado = false;
@@ -65,9 +71,36 @@ export const ProximosCumpleanios: React.FC = () => {
       if (desde && p.fecha < desde) return false;
       if (hasta && p.fecha > hasta) return false;
       if (q && !p.nombre.toLowerCase().includes(q) && !p.email.toLowerCase().includes(q)) return false;
+      const contratos = (p.proyectos || []).filter((pr) => pr.contrato);
+      if (vigencia === 'vigente' && !contratos.some((pr) => pr.vigente)) return false;
+      if (vigencia === 'no_vigente' && (contratos.length === 0 || contratos.some((pr) => pr.vigente))) return false;
+      if (vigencia === 'sin' && contratos.length > 0) return false;
+      if (tiposFiltro.length) {
+        const queCuentan = vigencia === 'vigente' ? contratos.filter((pr) => pr.vigente) : contratos;
+        const tipos = queCuentan.map((pr) => pr.tipoId || SIN_TIPO);
+        if (!(tipos.length ? tipos : [SIN_CONTRATO]).some((t) => tiposFiltro.includes(t))) return false;
+      }
       return true;
     });
-  }, [personas, busqueda, filtroEstado, filtroProximos, desde, hasta]);
+  }, [personas, busqueda, filtroEstado, filtroProximos, desde, hasta, tiposFiltro, vigencia]);
+
+  // Las opciones: los tipos que aparecen en la lista, con cuántas personas tienen cada uno.
+  const opcionesTipo = useMemo(() => {
+    const cuenta = new Map<string, { label: string; n: number }>();
+    for (const p of personas || []) {
+      const contratos = (p.proyectos || []).filter((pr) => pr.contrato);
+      const ids = contratos.length ? [...new Set(contratos.map((pr) => pr.tipoId || SIN_TIPO))] : [SIN_CONTRATO];
+      for (const id of ids) {
+        const label = id === SIN_CONTRATO ? 'Sin contrato' : id === SIN_TIPO ? 'Tipo sin identificar' : contratos.find((pr) => pr.tipoId === id)?.tipo || id;
+        const x = cuenta.get(id) || { label, n: 0 };
+        x.n += 1;
+        cuenta.set(id, x);
+      }
+    }
+    return [...cuenta.entries()]
+      .sort(([a, x], [b, y]) => (a === SIN_CONTRATO || a === SIN_TIPO ? 1 : 0) - (b === SIN_CONTRATO || b === SIN_TIPO ? 1 : 0) || x.label.localeCompare(y.label, 'es'))
+      .map(([value, x]) => ({ value, label: `${x.label} (${x.n})` }));
+  }, [personas]);
 
   const totalPaginas = Math.max(1, Math.ceil(filtradas.length / POR_PAGINA));
   const paginaActual = Math.min(pagina, totalPaginas);
@@ -122,7 +155,19 @@ export const ProximosCumpleanios: React.FC = () => {
               { label: 'Próximos 30 días', value: 'mes' },
             ],
           },
+          {
+            label: 'Contrato',
+            value: vigencia,
+            onChange: setVigencia,
+            options: [
+              { label: 'Con o sin contrato', value: '' },
+              { label: 'Vigente', value: 'vigente' },
+              { label: 'No vigente', value: 'no_vigente' },
+              { label: 'Sin contrato', value: 'sin' },
+            ],
+          },
         ]}
+        multiSelectFilters={[{ label: 'Tipo de contrato', values: tiposFiltro, onChange: setTiposFiltro, options: opcionesTipo, placeholder: 'Todos los tipos' }]}
         extraActions={
           personas ? (
             <span className="whitespace-nowrap text-xs text-gray-500 dark:text-gray-400" title={hoy ? `Contado desde el ${fechaDMA(hoy)}` : undefined}>
@@ -141,7 +186,7 @@ export const ProximosCumpleanios: React.FC = () => {
       ) : filtradas.length === 0 ? (
         <div className="flex flex-col items-center rounded-xl border border-gray-100 bg-white p-10 text-center dark:border-gray-800 dark:bg-gray-800/50">
           <FontAwesomeIcon icon={faCakeCandles} className="mb-3 h-8 w-8 text-gray-300" />
-          <p className="text-sm text-gray-500 dark:text-gray-400">{busqueda || filtroProximos || desde || hasta || filtroEstado !== 'active' ? 'Nadie coincide con los filtros.' : 'No hay personas con fecha de nacimiento cargada.'}</p>
+          <p className="text-sm text-gray-500 dark:text-gray-400">{busqueda || filtroProximos || desde || hasta || tiposFiltro.length || vigencia || filtroEstado !== 'active' ? 'Nadie coincide con los filtros.' : 'No hay personas con fecha de nacimiento cargada.'}</p>
         </div>
       ) : (
         <>

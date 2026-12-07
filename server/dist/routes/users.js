@@ -57,6 +57,8 @@ import { createFuzzySearchRegex } from "../utils/searchHelpers.js";
 import { esContratoVigente, fechaISO, getContratoActivo, hoyArgentina } from "../utils/contratoVigencia.js";
 import { compararPorCumple, proximoCumple } from "../compartido/cumpleanios.js";
 import { contratosQueRigenDeLasPersonas, contratosQueRigenDelProyecto, fechaISOExpr } from "../utils/contratosQueRigen.js";
+import { cargarCatalogoDeTipos } from "../services/vacaciones/tiposDeContrato.js";
+import { tipoDelCatalogo } from "../compartido/vacaciones/tipoDeContrato.js";
 import { momentoDeCarga } from "../utils/archivoDeContrato.js";
 import { claveEstado } from "../utils/estadoClave.js";
 import { contarBandejasDeLaBase, noPoseeCuit } from "../utils/contadoresContratacion.js";
@@ -244,7 +246,16 @@ router.get("/cumpleanios", requireTenant, authenticateToken, requirePermission("
               por vínculo eran 1,4 MB y 16 s desde Atlas; así viaja una fila chica por persona y proyecto.
             */
             const proyectos = await Project.find({ tenantId: req.tenantObjectId }).select("name metadata.centroCostoId metadata.centroCostoEmpresaTangoId").lean();
-            const [, queRigen] = await Promise.all([resolverCentroCostoDeProyectos(proyectos), Promise.all(proyectos.map((p) => contratosQueRigenDelProyecto(String(p._id), hoy, ["nombre_contrato"])))]);
+            /*
+              Y EL TIPO DEL CATÁLOGO de cada contrato (07/12/2026, pedido del usuario: filtro «Tipo de contrato»): el mismo
+              de «Tipo de contrato» al contratar (`tipoDelCatalogo`), no el nombre del contrato, que trae la empresa pegada.
+            */
+            const [, queRigen, cat] = await Promise.all([
+                resolverCentroCostoDeProyectos(proyectos),
+                Promise.all(proyectos.map((p) => contratosQueRigenDelProyecto(String(p._id), hoy, ["nombre_contrato", "contrato_id", "tipo_contrato_id"]))),
+                cargarCatalogoDeTipos(),
+            ]);
+            const nombreTipo = new Map(cat.tipos.map((t) => [t._id, t.name]));
             const proyectosDe = new Map();
             proyectos.forEach((p, i) => {
                 const base = { nombre: String(p.name || ""), centroCosto: etiquetaCentroCostoDe(p) };
@@ -252,7 +263,8 @@ router.get("/cumpleanios", requireTenant, authenticateToken, requirePermission("
                     if (!c)
                         continue;
                     const lista = proyectosDe.get(userId) || [];
-                    lista.push({ ...base, contrato: String(c.nombre_contrato || ""), vigente: esContratoVigente(c, hoy) });
+                    const tipoId = tipoDelCatalogo(c, cat.tipos, cat.plantillas) || "";
+                    lista.push({ ...base, contrato: String(c.nombre_contrato || ""), vigente: esContratoVigente(c, hoy), tipoId, tipo: nombreTipo.get(tipoId) || "" });
                     proyectosDe.set(userId, lista);
                 }
             });
