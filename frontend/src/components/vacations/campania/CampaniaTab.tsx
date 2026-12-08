@@ -354,10 +354,14 @@ const ModalEditarCampania: React.FC<{ campania: Campania; onCerrar: () => void; 
   const cambiaTipos = modoTipos !== null && tiposElegidos.join(",") !== tiposAntes.join(",");
   const nombreTipo = (id: string) => catalogo.find((t) => t.id === id)?.name || "(tipo sin nombre)";
   const textoTipos = (ids: string[]) => (ids.length ? ids.map(nombreTipo).join(", ") : "todos los habilitados");
-  // Lanzada: qué haría el cambio (en seco), cada vez que cambia la selección.
+  /*
+    Lanzada: qué haría el cambio (en seco), cada vez que cambia la selección. SIN CAMBIAR LOS TIPOS TAMBIÉN
+    (08/12/2026): con la misma selección dice quiénes cumplen y no están en la campaña (entraron después, o los
+    sacó un borrado viejo) y se los puede sumar con «Invitar a los que faltan».
+  */
   useEffect(() => {
     setPreviaTipos(null);
-    if (!lanzada || !cambiaTipos) return;
+    if (!lanzada || modoTipos === null) return;
     let vigente = true;
     const t = setTimeout(() => {
       campaniasVacacionesAPI
@@ -369,7 +373,25 @@ const ModalEditarCampania: React.FC<{ campania: Campania; onCerrar: () => void; 
       vigente = false;
       clearTimeout(t);
     };
-  }, [tiposElegidos.join(","), lanzada, cambiaTipos]);
+  }, [tiposElegidos.join(","), lanzada, modoTipos === null]);
+  const faltan = !cambiaTipos && previaTipos ? (previaTipos.vuelven || 0) + (previaTipos.invitar || 0) : 0;
+  const invitarFaltantes = async () => {
+    // Es el mismo recálculo que cambiar los tipos: quien ya no cumple (y todavía no eligió) sale. Se avisa antes.
+    if (previaTipos?.retirar) {
+      const r = await sweetAlert.confirm(`Además salen ${previaTipos.retirar} persona(s)`, `Ya no cumplen con la selección y todavía no eligieron: se les retira la invitación (sin aviso). Quedan ${previaTipos.quedan} invitadas.`, "Invitar igual");
+      if (!r.isConfirmed) return;
+    }
+    setGuardando(true);
+    try {
+      const r = await campaniasVacacionesAPI.cambiarTiposContrato(c._id, { tiposContratoInvitar: tiposElegidos });
+      sweetAlert.success("Listo", `Vuelven ${r.vuelven ?? 0} e invitadas nuevas ${r.invitar ?? 0}: reciben la invitación en la app.`);
+      onGuardado();
+    } catch (e) {
+      sweetAlert.error("No se pudo invitar", errorDeCampania(e));
+    } finally {
+      setGuardando(false);
+    }
+  };
 
   const guardar = async () => {
     if (cambiaTipos && lanzada && previaTipos?.retirar) {
@@ -450,6 +472,16 @@ const ModalEditarCampania: React.FC<{ campania: Campania; onCerrar: () => void; 
                 <SelectorTiposContrato tipos={catalogo} deshabilitados={catalogo.filter((t) => !t.vacationsEnabled).map((t) => t.id)} seleccion={tiposPropios} onChange={setTiposPropios} personas={Object.fromEntries(catalogo.map((t) => [t.id, t.vigentes]))} queCuenta="personas con un contrato vigente de este tipo" disabled={guardando} />
               )}
               <p className="text-xs text-gray-600 dark:text-gray-400">Se mira el contrato vigente de cada persona en su empresa de cómputo. Quien no tiene contrato vigente en WeProdu no se invita nunca.</p>
+              {lanzada && !cambiaTipos && faltan > 0 && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-sky-300 bg-sky-50 p-3 text-xs text-sky-900 dark:border-sky-800 dark:bg-sky-900/20 dark:text-sky-200">
+                  <span>
+                    <strong>{faltan}</strong> persona(s) cumplen con esta selección y no están en la campaña.
+                  </span>
+                  <button type="button" onClick={invitarFaltantes} disabled={guardando} className="rounded bg-sky-600 px-3 py-1.5 font-semibold text-white hover:bg-sky-700 disabled:opacity-50">
+                    Invitar a los que faltan
+                  </button>
+                </div>
+              )}
               {lanzada && cambiaTipos && (
                 <div className="rounded border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-900/20 dark:text-amber-200 space-y-1">
                   {!previaTipos ? (
