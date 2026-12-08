@@ -57,6 +57,10 @@ const VacationConfigSchema = new Schema({
         required: false,
         min: 0,
     },
+    anticipacionEscalones: {
+        type: [{ _id: false, hasta: { type: String, required: true }, dias: { type: Number, required: true, min: 0 } }],
+        default: [],
+    },
     permiteFraccionadas: {
         type: Boolean,
         required: true,

@@ -7,6 +7,7 @@ import { Project } from "../../models/Project.js";
 import { Area } from "../../models/Area.js";
 import { normalizarVentana, rangoPermitido, textoDeVentana, ventanaEfectiva, type VentanaEfectiva } from "../../compartido/ventanaGoce.js";
 import { diasHasta, fechaCorta, sumarDias } from "../../compartido/planVacaciones/fechas.js";
+import { anticipacionPara, errorDeAnticipacion } from "../../compartido/vacaciones/anticipacion.js";
 import { hoyArgentina } from "../../utils/contratoVigencia.js";
 import { Pdf } from "../../models/Pdf.js";
 import { Tenant } from "../../models/Tenant.js";
@@ -215,12 +216,15 @@ export async function crearVacacionParaPersona(o: PedidoDeVacacion): Promise<IVa
     primer día de vacaciones tienen que mediar al menos esos días. Un bloque del plan no pasa por acá:
     lo arma RR.HH. y lo aprueba el coordinador, que son quienes fijan esa regla.
   */
-  const anticipacion = Math.floor(Number(globalConfig.anticipacionMinimaDias) || 0);
-  if (o.origen === "solicitud" && anticipacion > 0) {
-    const hoy = hoyArgentina();
-    if (diasHasta(hoy, desdeISO) < anticipacion) {
-      throw new ErrorVacacion(`Las vacaciones se piden con al menos ${anticipacion} ${anticipacion === 1 ? "día" : "días"} de anticipación: hoy, la primera fecha que se puede pedir es el ${fechaCorta(sumarDias(hoy, anticipacion))}.`);
-    }
+  /*
+    POR FECHAS (08/12/2026): con `anticipacionEscalones`, los días dependen de cuándo EMPIEZAN las vacaciones
+    (p. ej. hasta el 31/12 7 días, hasta el 30/1 15, después la anticipación mínima de siempre). La regla y el
+    texto del rechazo están en `compartido/vacaciones/anticipacion.ts`.
+  */
+  const anticipacion = anticipacionPara(desdeISO, globalConfig.anticipacionEscalones, globalConfig.anticipacionMinimaDias);
+  if (o.origen === "solicitud") {
+    const problema = errorDeAnticipacion(hoyArgentina(), desdeISO, globalConfig.anticipacionEscalones, globalConfig.anticipacionMinimaDias);
+    if (problema) throw new ErrorVacacion(problema);
   }
   // Ventana anual de goce: el rango ENTERO tiene que caer adentro, venga de la app o de un bloque del plan.
   if (!rangoPermitido(desdeISO, diaISO(o.endDate, end), efectiva.ventanaGoce)) {
@@ -290,7 +294,8 @@ export async function crearVacacionParaPersona(o: PedidoDeVacacion): Promise<IVa
       maxDiasArrastre: globalConfig.maxDiasArrastre,
       vencimientoArrastreDias: globalConfig.vencimientoArrastreDias,
       maxDiasHabiles: globalConfig.maxDiasHabiles,
-      anticipacionMinimaDias: globalConfig.anticipacionMinimaDias,
+      // La que rigió para esta fecha de inicio (con escalones por fecha puede no ser la base).
+      anticipacionMinimaDias: anticipacion,
       permiteFraccionadas: efectiva.permiteFraccionadas,
       minDiasFraccion: efectiva.minDiasFraccion,
       diasCorridos: efectiva.diasCorridos,

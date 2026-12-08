@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { LoadingSpinner } from "../ui/LoadingSpinner";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faSpinner, faCircleInfo, faSave, faEye, faExclamationTriangle } from "@fortawesome/free-solid-svg-icons";
+import { faSpinner, faCircleInfo, faSave, faEye, faExclamationTriangle, faPlus, faTrash } from "@fortawesome/free-solid-svg-icons";
 import Swal from "sweetalert2";
 import { sweetAlert } from "../../utils/sweetAlert";
 import { InfoModal } from "../ui/InfoModal";
@@ -10,6 +10,7 @@ import { pdfPreviewAPI } from "../../api/pdfPreview";
 import { vacationConfigAPI, VacationConfig } from "../../api/vacationConfig";
 import { LinkSiPuede } from "../LinkSiPuede";
 import { TablaConEncabezadoFijo } from "../ui/TablaConEncabezadoFijo";
+import { errorDeEscalones, resumenDeAnticipacion } from "@compartido/vacaciones/anticipacion";
 
 export const VacationConfigTab: React.FC = () => {
   const [config, setConfig] = useState<VacationConfig | null>(null);
@@ -82,6 +83,11 @@ export const VacationConfigTab: React.FC = () => {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!config) return;
+    const problema = errorDeEscalones(config.anticipacionEscalones || []);
+    if (problema) {
+      sweetAlert.error("Anticipación por fechas", problema);
+      return;
+    }
 
     setSubmitting(true);
     try {
@@ -184,12 +190,79 @@ export const VacationConfigTab: React.FC = () => {
 
               <div>
                 <div className="flex items-center gap-2 mb-1">
-                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">Anticipación mínima (días)</label>
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">{(config.anticipacionEscalones || []).length ? "Anticipación mínima después de la última fecha (días)" : "Anticipación mínima (días)"}</label>
                   <button type="button" onClick={() => setShowAnticipacionInfo(true)} className="text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-300">
                     <FontAwesomeIcon icon={faCircleInfo} className="h-4 w-4" />
                   </button>
                 </div>
                 <input type="number" value={config.anticipacionMinimaDias || ""} onChange={(e) => updateConfig("anticipacionMinimaDias", e.target.value ? parseInt(e.target.value) : undefined)} className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white" min="0" placeholder="Opcional" />
+              </div>
+            </div>
+
+            {/* ANTICIPACIÓN POR FECHAS (08/12/2026): escalones según la fecha de inicio de las vacaciones. */}
+            <div className="mt-5">
+              <div className="flex items-center justify-between gap-3 mb-2">
+                <div>
+                  <h4 className="text-sm font-semibold text-gray-800 dark:text-gray-200">Anticipación por fecha de inicio</h4>
+                  <p className="text-xs text-gray-500 dark:text-gray-400">Para las vacaciones que empiezan hasta cada fecha, cuántos días antes hay que pedirlas. Después de la última fecha rige la anticipación mínima de arriba.</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const filas = config.anticipacionEscalones || [];
+                    updateConfig("anticipacionEscalones", [...filas, { hasta: "", dias: "" }]);
+                  }}
+                  className="shrink-0 inline-flex items-center gap-2 px-3 py-1.5 text-sm rounded border border-blue-600 text-blue-700 hover:bg-blue-50 dark:text-blue-300 dark:border-blue-400 dark:hover:bg-blue-900/30"
+                >
+                  <FontAwesomeIcon icon={faPlus} className="h-3 w-3" />
+                  Agregar fecha
+                </button>
+              </div>
+              {(config.anticipacionEscalones || []).length > 0 && (
+                <div className="space-y-2">
+                  {(config.anticipacionEscalones || []).map((e, i) => (
+                    <div key={i} className="flex flex-wrap items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
+                      <span>Vacaciones que empiezan hasta el</span>
+                      <input
+                        type="date"
+                        value={e.hasta}
+                        onChange={(ev) => updateConfig("anticipacionEscalones", (config.anticipacionEscalones || []).map((x, j) => (j === i ? { ...x, hasta: ev.target.value } : x)))}
+                        className="px-2 py-1.5 border border-gray-300 dark:border-gray-600 rounded focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+                        aria-label={`Fecha hasta, fila ${i + 1}`}
+                      />
+                      <span>→</span>
+                      <input
+                        type="number"
+                        min="0"
+                        value={e.dias}
+                        onChange={(ev) => updateConfig("anticipacionEscalones", (config.anticipacionEscalones || []).map((x, j) => (j === i ? { ...x, dias: ev.target.value === "" ? "" : parseInt(ev.target.value) } : x)))}
+                        className="w-20 px-2 py-1.5 border border-gray-300 dark:border-gray-600 rounded focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+                        aria-label={`Días de anticipación, fila ${i + 1}`}
+                      />
+                      <span>días antes</span>
+                      <button
+                        type="button"
+                        onClick={() => updateConfig("anticipacionEscalones", (config.anticipacionEscalones || []).filter((_, j) => j !== i))}
+                        className="ml-1 text-red-600 hover:text-red-700 dark:text-red-400"
+                        title="Quitar esta fecha"
+                        aria-label={`Quitar fila ${i + 1}`}
+                      >
+                        <FontAwesomeIcon icon={faTrash} className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <div className="mt-3 rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 px-3 py-2">
+                <p className="text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Cómo queda</p>
+                <ul className="text-xs text-slate-600 dark:text-slate-300 space-y-0.5">
+                  {resumenDeAnticipacion(
+                    (config.anticipacionEscalones || []).filter((x) => x.hasta && x.dias !== "").map((x) => ({ hasta: x.hasta, dias: Number(x.dias) })),
+                    config.anticipacionMinimaDias,
+                  ).map((l) => (
+                    <li key={l}>{l}</li>
+                  ))}
+                </ul>
               </div>
             </div>
           </div>
@@ -379,7 +452,7 @@ export const VacationConfigTab: React.FC = () => {
       </InfoModal>
 
       <InfoModal isOpen={showAnticipacionInfo} onClose={() => setShowAnticipacionInfo(false)} title="Anticipación mínima">
-        Cantidad mínima de días de anticipación con los que el empleado debe solicitar sus vacaciones antes de la fecha de inicio.
+        Cantidad mínima de días de anticipación con los que el empleado debe solicitar sus vacaciones antes de la fecha de inicio. Con «Anticipación por fecha de inicio» se puede pedir menos (o más) para las vacaciones que empiezan hasta ciertas fechas; este número rige después de la última.
       </InfoModal>
 
       <InfoModal isOpen={showPdfTemplateInfo} onClose={() => setShowPdfTemplateInfo(false)} title="Plantilla PDF">

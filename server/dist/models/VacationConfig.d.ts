@@ -25,6 +25,11 @@ export interface IVacationConfig extends Document {
     vencimientoArrastreDias?: number;
     maxDiasHabiles?: number;
     anticipacionMinimaDias?: number;
+    /** Anticipación por fecha de inicio (08/12/2026); `anticipacionMinimaDias` rige después del último. Ver `compartido/vacaciones/anticipacion.ts`. */
+    anticipacionEscalones?: {
+        hasta: string;
+        dias: number;
+    }[];
     permiteFraccionadas: boolean;
     minDiasFraccion?: number;
     diasCorridos: boolean;

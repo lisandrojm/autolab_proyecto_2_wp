@@ -4,6 +4,7 @@ import UserProject from "../models/UserProject.js";
 import { authenticateToken } from "../middleware/auth.js";
 import { errorDeVentana, normalizarVentana } from "../compartido/ventanaGoce.js";
 import { normalizarConfigCampania } from "../compartido/vacaciones/campania.js";
+import { errorDeEscalones, normalizarEscalones } from "../compartido/vacaciones/anticipacion.js";
 import { cargarCatalogoDeTipos, reglasParaGuardar, tiposParaVacaciones } from "../services/vacaciones/tiposDeContrato.js";
 import { Types } from "mongoose";
 import { llevarVentanaGlobalALosPlanes } from "../services/vacaciones/ventanaYPlanes.js";
@@ -94,6 +95,13 @@ router.put("/", async (req, res) => {
       if (problema) return res.status(400).json({ error: problema });
       const { enabled, inicio, fin } = req.body.ventanaGoce;
       req.body.ventanaGoce = { enabled, inicio, fin };
+    }
+
+    // Anticipación por fechas: una fila mal (sin fecha, días vacíos, fecha repetida) frena el guardado; lo demás, ordenado.
+    if (req.body?.anticipacionEscalones !== undefined) {
+      const problema = errorDeEscalones(req.body.anticipacionEscalones);
+      if (problema) return res.status(400).json({ error: problema });
+      req.body.anticipacionEscalones = normalizarEscalones(req.body.anticipacionEscalones);
     }
 
     // La campaña de goce: números en rango (lo que venga mal cae al de por defecto) y nada más que esos cuatro campos.
