@@ -199,12 +199,12 @@ export const VacationConfigTab: React.FC = () => {
               </div>
             </div>
 
-            {/* ANTICIPACIÓN POR FECHAS (08/12/2026): escalones según la fecha de inicio de las vacaciones. */}
+            {/* ANTICIPACIÓN POR FECHAS (08/12/2026): escalones según el día en que se hace el pedido (ver compartido/vacaciones/anticipacion.ts). */}
             <div className="mt-5">
               <div className="flex items-center justify-between gap-3 mb-2">
                 <div>
-                  <h4 className="text-sm font-semibold text-gray-800 dark:text-gray-200">Anticipación por fecha de inicio</h4>
-                  <p className="text-xs text-gray-500 dark:text-gray-400">Para las vacaciones que empiezan hasta cada fecha, cuántos días antes hay que pedirlas. Después de la última fecha rige la anticipación mínima de arriba.</p>
+                  <h4 className="text-sm font-semibold text-gray-800 dark:text-gray-200">Anticipación según la fecha del pedido</h4>
+                  <p className="text-xs text-gray-500 dark:text-gray-400">Para los pedidos que se hacen hasta cada fecha, cuántos días antes del inicio hay que pedir las vacaciones. Después de la última fecha rige la anticipación mínima de arriba. Sirve para arrancar una temporada tarde con menos anticipación e ir subiéndola.</p>
                 </div>
                 <button
                   type="button"
@@ -222,7 +222,7 @@ export const VacationConfigTab: React.FC = () => {
                 <div className="space-y-2">
                   {(config.anticipacionEscalones || []).map((e, i) => (
                     <div key={i} className="flex flex-wrap items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
-                      <span>Vacaciones que empiezan hasta el</span>
+                      <span>Pedidos hechos hasta el</span>
                       <input
                         type="date"
                         value={e.hasta}
@@ -452,7 +452,7 @@ export const VacationConfigTab: React.FC = () => {
       </InfoModal>
 
       <InfoModal isOpen={showAnticipacionInfo} onClose={() => setShowAnticipacionInfo(false)} title="Anticipación mínima">
-        Cantidad mínima de días de anticipación con los que el empleado debe solicitar sus vacaciones antes de la fecha de inicio. Con «Anticipación por fecha de inicio» se puede pedir menos (o más) para las vacaciones que empiezan hasta ciertas fechas; este número rige después de la última.
+        Cantidad mínima de días de anticipación con los que el empleado debe solicitar sus vacaciones antes de la fecha de inicio. Con «Anticipación según la fecha del pedido» se puede exigir menos (o más) a los pedidos que se hacen hasta ciertas fechas; este número rige después de la última.
       </InfoModal>
 
       <InfoModal isOpen={showPdfTemplateInfo} onClose={() => setShowPdfTemplateInfo(false)} title="Plantilla PDF">

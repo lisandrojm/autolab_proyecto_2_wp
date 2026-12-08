@@ -1,21 +1,25 @@
 /**
  * ANTICIPACIÓN MÍNIMA POR FECHAS (08/12/2026, pedido del usuario): con cuántos días de anticipación se piden las
- * vacaciones, en escalones según la FECHA DE INICIO de las vacaciones. Por ejemplo:
+ * vacaciones, en escalones según el DÍA EN QUE SE HACE EL PEDIDO. Pensado para una temporada que arranca tarde:
  *
- *   · las que empiezan hasta el 31/12/2026 → 7 días antes;
- *   · las que empiezan hasta el 30/01/2027 → 15 días antes;
+ *   · pedidos hechos hasta el 31/12/2026 → 7 días antes;
+ *   · pedidos hechos hasta el 30/01/2027 → 15 días antes;
  *   · de ahí en adelante → 30 días antes (la «Anticipación mínima» de siempre, `anticipacionMinimaDias`).
  *
- * Rige el PRIMER escalón (ordenados por fecha) cuya fecha «hasta» es igual o posterior al inicio; si ninguno, la
- * base. Sin escalones es exactamente la regla de antes. Fechas completas (con año), en "YYYY-MM-DD": es una regla
- * de temporada, no se repite sola cada año.
+ * POR QUÉ EL DÍA DEL PEDIDO Y NO EL DE INICIO (08/12/2026): la primera versión miraba la fecha de inicio de las
+ * vacaciones, y así cada escalón que sube abre un HUECO: el 10/01, con «inicio hasta el 30/1 → 15 días, después
+ * 30», se podía empezar del 25/1 al 30/1, NO del 31/1 al 8/2, y sí desde el 9/2. Mirando el día del pedido, hoy rige
+ * un solo número para cualquier fecha de inicio: todo lo que está a esa distancia o más se puede pedir.
+ *
+ * Rige el PRIMER escalón (ordenados por fecha) cuya fecha «hasta» es igual o posterior a hoy; si ninguno, la base.
+ * Sin escalones es exactamente la regla de antes. Fechas completas (con año): es una regla de temporada.
  *
  * Reglas puras, compartidas por el server (que frena el pedido) y la pantalla de Configuración (que la explica).
  */
 export interface EscalonAnticipacion {
-    /** "YYYY-MM-DD": las vacaciones que empiezan hasta este día, incluido. */
+    /** "YYYY-MM-DD": los pedidos hechos hasta este día, incluido. */
     hasta: string;
-    /** Días de anticipación entre hoy y el primer día de vacaciones. */
+    /** Días de anticipación entre el día del pedido y el primer día de vacaciones. */
     dias: number;
 }
 export declare const MAX_DIAS_ANTICIPACION = 365;
@@ -23,9 +27,9 @@ export declare const MAX_DIAS_ANTICIPACION = 365;
 export declare function normalizarEscalones(x: unknown): EscalonAnticipacion[];
 /** Qué fila está mal, para que la pantalla no guarde en silencio menos de lo que se ve. null si están todas bien. */
 export declare function errorDeEscalones(x: unknown): string | null;
-/** Los días de anticipación que rigen para unas vacaciones que empiezan el `inicioISO`. */
-export declare function anticipacionPara(inicioISO: string, escalones: EscalonAnticipacion[] | undefined, base: number | undefined): number;
-/** El primer día que hoy se puede pedir como inicio (mira hasta dos años; con la regla razonable aparece enseguida). */
+/** Los días de anticipación que rigen para un pedido hecho el `hoy` (para cualquier fecha de inicio). */
+export declare function anticipacionPara(hoy: string, escalones: EscalonAnticipacion[] | undefined, base: number | undefined): number;
+/** El primer día que hoy se puede pedir como inicio. */
 export declare function primerInicioPosible(hoy: string, escalones: EscalonAnticipacion[] | undefined, base: number | undefined): string;
 /** El texto del rechazo, o null si se puede pedir. Sólo para lo que la persona pide desde la app. */
 export declare function errorDeAnticipacion(hoy: string, inicioISO: string, escalones: EscalonAnticipacion[] | undefined, base: number | undefined): string | null;

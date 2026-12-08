@@ -174,11 +174,11 @@ export async function crearVacacionParaPersona(o) {
       lo arma RR.HH. y lo aprueba el coordinador, que son quienes fijan esa regla.
     */
     /*
-      POR FECHAS (08/12/2026): con `anticipacionEscalones`, los días dependen de cuándo EMPIEZAN las vacaciones
-      (p. ej. hasta el 31/12 7 días, hasta el 30/1 15, después la anticipación mínima de siempre). La regla y el
-      texto del rechazo están en `compartido/vacaciones/anticipacion.ts`.
+      POR FECHAS (08/12/2026): con `anticipacionEscalones`, los días dependen del DÍA EN QUE SE PIDE (p. ej. hasta
+      el 31/12 7 días, hasta el 30/1 15, después la anticipación mínima de siempre). La regla, por qué no se mira la
+      fecha de inicio y el texto del rechazo están en `compartido/vacaciones/anticipacion.ts`.
     */
-    const anticipacion = anticipacionPara(desdeISO, globalConfig.anticipacionEscalones, globalConfig.anticipacionMinimaDias);
+    const anticipacion = anticipacionPara(hoyArgentina(), globalConfig.anticipacionEscalones, globalConfig.anticipacionMinimaDias);
     if (o.origen === "solicitud") {
         const problema = errorDeAnticipacion(hoyArgentina(), desdeISO, globalConfig.anticipacionEscalones, globalConfig.anticipacionMinimaDias);
         if (problema)
@@ -254,7 +254,7 @@ export async function crearVacacionParaPersona(o) {
             maxDiasArrastre: globalConfig.maxDiasArrastre,
             vencimientoArrastreDias: globalConfig.vencimientoArrastreDias,
             maxDiasHabiles: globalConfig.maxDiasHabiles,
-            // La que rigió para esta fecha de inicio (con escalones por fecha puede no ser la base).
+            // La que rigió el día del pedido (con escalones por fecha puede no ser la base).
             anticipacionMinimaDias: anticipacion,
             permiteFraccionadas: efectiva.permiteFraccionadas,
             minDiasFraccion: efectiva.minDiasFraccion,

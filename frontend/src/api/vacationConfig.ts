@@ -55,7 +55,7 @@ export interface VacationConfig {
 
   maxDiasHabiles?: number;
   anticipacionMinimaDias?: number;
-  /** Anticipación por fecha de inicio: «hasta» YYYY-MM-DD → días. Después del último rige `anticipacionMinimaDias`. */
+  /** Anticipación según el día del pedido: pedidos hechos «hasta» YYYY-MM-DD → días. Después del último rige `anticipacionMinimaDias`. */
   anticipacionEscalones?: { hasta: string; dias: number | "" }[];
   permiteFraccionadas: boolean;
   minDiasFraccion?: number;

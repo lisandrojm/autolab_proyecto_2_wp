@@ -2,23 +2,27 @@ import { diasHasta, esISO, fechaCorta, sumarDias } from "../planVacaciones/fecha
 
 /**
  * ANTICIPACIÓN MÍNIMA POR FECHAS (08/12/2026, pedido del usuario): con cuántos días de anticipación se piden las
- * vacaciones, en escalones según la FECHA DE INICIO de las vacaciones. Por ejemplo:
+ * vacaciones, en escalones según el DÍA EN QUE SE HACE EL PEDIDO. Pensado para una temporada que arranca tarde:
  *
- *   · las que empiezan hasta el 31/12/2026 → 7 días antes;
- *   · las que empiezan hasta el 30/01/2027 → 15 días antes;
+ *   · pedidos hechos hasta el 31/12/2026 → 7 días antes;
+ *   · pedidos hechos hasta el 30/01/2027 → 15 días antes;
  *   · de ahí en adelante → 30 días antes (la «Anticipación mínima» de siempre, `anticipacionMinimaDias`).
  *
- * Rige el PRIMER escalón (ordenados por fecha) cuya fecha «hasta» es igual o posterior al inicio; si ninguno, la
- * base. Sin escalones es exactamente la regla de antes. Fechas completas (con año), en "YYYY-MM-DD": es una regla
- * de temporada, no se repite sola cada año.
+ * POR QUÉ EL DÍA DEL PEDIDO Y NO EL DE INICIO (08/12/2026): la primera versión miraba la fecha de inicio de las
+ * vacaciones, y así cada escalón que sube abre un HUECO: el 10/01, con «inicio hasta el 30/1 → 15 días, después
+ * 30», se podía empezar del 25/1 al 30/1, NO del 31/1 al 8/2, y sí desde el 9/2. Mirando el día del pedido, hoy rige
+ * un solo número para cualquier fecha de inicio: todo lo que está a esa distancia o más se puede pedir.
+ *
+ * Rige el PRIMER escalón (ordenados por fecha) cuya fecha «hasta» es igual o posterior a hoy; si ninguno, la base.
+ * Sin escalones es exactamente la regla de antes. Fechas completas (con año): es una regla de temporada.
  *
  * Reglas puras, compartidas por el server (que frena el pedido) y la pantalla de Configuración (que la explica).
  */
 
 export interface EscalonAnticipacion {
-  /** "YYYY-MM-DD": las vacaciones que empiezan hasta este día, incluido. */
+  /** "YYYY-MM-DD": los pedidos hechos hasta este día, incluido. */
   hasta: string;
-  /** Días de anticipación entre hoy y el primer día de vacaciones. */
+  /** Días de anticipación entre el día del pedido y el primer día de vacaciones. */
   dias: number;
 }
 
@@ -63,41 +67,39 @@ export function errorDeEscalones(x: unknown): string | null {
   return null;
 }
 
-/** Los días de anticipación que rigen para unas vacaciones que empiezan el `inicioISO`. */
-export function anticipacionPara(inicioISO: string, escalones: EscalonAnticipacion[] | undefined, base: number | undefined): number {
-  const e = normalizarEscalones(escalones).find((x) => inicioISO <= x.hasta);
+/** El escalón que rige para un pedido hecho el `hoy`, o null si rige la base. */
+const escalonDe = (hoy: string, escalones: EscalonAnticipacion[] | undefined) => normalizarEscalones(escalones).find((x) => hoy <= x.hasta) || null;
+
+/** Los días de anticipación que rigen para un pedido hecho el `hoy` (para cualquier fecha de inicio). */
+export function anticipacionPara(hoy: string, escalones: EscalonAnticipacion[] | undefined, base: number | undefined): number {
+  const e = escalonDe(hoy, escalones);
   return e ? e.dias : Math.max(0, Math.floor(Number(base) || 0));
 }
 
-/** El primer día que hoy se puede pedir como inicio (mira hasta dos años; con la regla razonable aparece enseguida). */
+/** El primer día que hoy se puede pedir como inicio. */
 export function primerInicioPosible(hoy: string, escalones: EscalonAnticipacion[] | undefined, base: number | undefined): string {
-  for (let i = 0; i <= 2 * MAX_DIAS_ANTICIPACION; i++) {
-    const d = sumarDias(hoy, i);
-    if (i >= anticipacionPara(d, escalones, base)) return d;
-  }
-  return sumarDias(hoy, MAX_DIAS_ANTICIPACION);
+  return sumarDias(hoy, anticipacionPara(hoy, escalones, base));
 }
 
 const dias = (n: number) => `${n} ${n === 1 ? "día" : "días"}`;
 
 /** El texto del rechazo, o null si se puede pedir. Sólo para lo que la persona pide desde la app. */
 export function errorDeAnticipacion(hoy: string, inicioISO: string, escalones: EscalonAnticipacion[] | undefined, base: number | undefined): string | null {
-  const n = anticipacionPara(inicioISO, escalones, base);
+  const n = anticipacionPara(hoy, escalones, base);
   if (n <= 0 || diasHasta(hoy, inicioISO) >= n) return null;
-  const esc = normalizarEscalones(escalones);
-  const tramo = esc.find((x) => inicioISO <= x.hasta);
-  const cual = esc.length === 0 ? "Las vacaciones se piden" : tramo ? `Las vacaciones que empiezan hasta el ${fechaCorta(tramo.hasta)} se piden` : `Las vacaciones que empiezan después del ${fechaCorta(esc[esc.length - 1].hasta)} se piden`;
-  return `${cual} con al menos ${dias(n)} de anticipación: hoy, la primera fecha que se puede pedir es el ${fechaCorta(primerInicioPosible(hoy, escalones, base))}.`;
+  const e = escalonDe(hoy, escalones);
+  const cuando = e ? `Hasta el ${fechaCorta(e.hasta)} las vacaciones se piden` : "Las vacaciones se piden";
+  return `${cuando} con al menos ${dias(n)} de anticipación: hoy, la primera fecha que se puede pedir es el ${fechaCorta(primerInicioPosible(hoy, escalones, base))}.`;
 }
 
 /** La regla entera en palabras, una línea por escalón, para la pantalla de Configuración. */
 export function resumenDeAnticipacion(escalones: EscalonAnticipacion[] | undefined, base: number | undefined): string[] {
   const esc = normalizarEscalones(escalones);
   const b = Math.max(0, Math.floor(Number(base) || 0));
-  const txt = (n: number) => (n > 0 ? `con ${dias(n)} de anticipación` : "sin anticipación mínima");
-  if (esc.length === 0) return [b > 0 ? `Las vacaciones se piden ${txt(b)}.` : "Sin anticipación mínima: se pueden pedir para cualquier fecha desde hoy."];
+  const txt = (n: number) => (n > 0 ? `${dias(n)} de anticipación` : "sin anticipación mínima");
+  if (esc.length === 0) return [b > 0 ? `Las vacaciones se piden con ${txt(b)}.` : "Sin anticipación mínima: se pueden pedir para cualquier fecha desde hoy."];
   return [
-    ...esc.map((e, i) => `${i === 0 ? "Hasta" : `Del ${fechaCorta(sumarDias(esc[i - 1].hasta, 1))} al`} ${i === 0 ? `el ${fechaCorta(e.hasta)}` : fechaCorta(e.hasta)}: ${txt(e.dias)}.`),
-    `Desde el ${fechaCorta(sumarDias(esc[esc.length - 1].hasta, 1))} en adelante: ${txt(b)}.`,
+    ...esc.map((e, i) => `Pedidos hechos ${i === 0 ? `hasta el ${fechaCorta(e.hasta)}` : `del ${fechaCorta(sumarDias(esc[i - 1].hasta, 1))} al ${fechaCorta(e.hasta)}`}: ${txt(e.dias)}.`),
+    `Pedidos hechos desde el ${fechaCorta(sumarDias(esc[esc.length - 1].hasta, 1))}: ${txt(b)}.`,
   ];
 }
