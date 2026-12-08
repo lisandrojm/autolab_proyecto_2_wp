@@ -317,6 +317,8 @@ export declare function miInvitacion(tid: Types.ObjectId, userId: string): Promi
     /** Su turno para elegir por antigüedad, si tiene: si ya se abrió, desde cuándo y cuántas espera. */
     turno: import("../../compartido/vacaciones/campania.js").EstadoDelTurno;
     primerInicioPosible: string;
+    /** Los niveles que revisan su propuesta antes de RR.HH. («supervisor», «coordinador»); null si no se pudo saber. */
+    revisan: any;
     vacaciones: (import("mongoose").FlattenMaps<IVacation> & Required<{
         _id: Types.ObjectId;
     }> & {
@@ -409,6 +411,8 @@ export declare function acusarInvitacion(tid: Types.ObjectId, userId: string): P
     /** Su turno para elegir por antigüedad, si tiene: si ya se abrió, desde cuándo y cuántas espera. */
     turno: import("../../compartido/vacaciones/campania.js").EstadoDelTurno;
     primerInicioPosible: string;
+    /** Los niveles que revisan su propuesta antes de RR.HH. («supervisor», «coordinador»); null si no se pudo saber. */
+    revisan: any;
     vacaciones: (import("mongoose").FlattenMaps<IVacation> & Required<{
         _id: Types.ObjectId;
     }> & {
@@ -505,6 +509,8 @@ export declare function proponerFechas(tid: Types.ObjectId, userId: string, tram
     /** Su turno para elegir por antigüedad, si tiene: si ya se abrió, desde cuándo y cuántas espera. */
     turno: import("../../compartido/vacaciones/campania.js").EstadoDelTurno;
     primerInicioPosible: string;
+    /** Los niveles que revisan su propuesta antes de RR.HH. («supervisor», «coordinador»); null si no se pudo saber. */
+    revisan: any;
     vacaciones: (import("mongoose").FlattenMaps<IVacation> & Required<{
         _id: Types.ObjectId;
     }> & {
@@ -601,6 +607,8 @@ export declare function cancelarPropuesta(tid: Types.ObjectId, userId: string): 
     /** Su turno para elegir por antigüedad, si tiene: si ya se abrió, desde cuándo y cuántas espera. */
     turno: import("../../compartido/vacaciones/campania.js").EstadoDelTurno;
     primerInicioPosible: string;
+    /** Los niveles que revisan su propuesta antes de RR.HH. («supervisor», «coordinador»); null si no se pudo saber. */
+    revisan: any;
     vacaciones: (import("mongoose").FlattenMaps<IVacation> & Required<{
         _id: Types.ObjectId;
     }> & {
@@ -693,6 +701,8 @@ export declare function acusarOtorgamiento(tid: Types.ObjectId, userId: string):
     /** Su turno para elegir por antigüedad, si tiene: si ya se abrió, desde cuándo y cuántas espera. */
     turno: import("../../compartido/vacaciones/campania.js").EstadoDelTurno;
     primerInicioPosible: string;
+    /** Los niveles que revisan su propuesta antes de RR.HH. («supervisor», «coordinador»); null si no se pudo saber. */
+    revisan: any;
     vacaciones: (import("mongoose").FlattenMaps<IVacation> & Required<{
         _id: Types.ObjectId;
     }> & {
