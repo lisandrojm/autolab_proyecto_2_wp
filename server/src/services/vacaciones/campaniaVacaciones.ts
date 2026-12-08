@@ -13,6 +13,8 @@ import { esContratoVigente, hoyArgentina } from "../../utils/contratoVigencia.js
 import { contratosQueRigenDeLasPersonas } from "../../utils/contratosQueRigen.js";
 import { diasHasta, fechaCorta, sumarDias } from "../../compartido/planVacaciones/fechas.js";
 import { anticipacionPara } from "../../compartido/vacaciones/anticipacion.js";
+import { quienesRevisan } from "../../compartido/vacaciones/etapaDeAprobacion.js";
+import { cadenaDeAprobacion } from "./cadenaDeAprobacion.js";
 import { normalizarVentana, rangoPermitido } from "../../compartido/ventanaGoce.js";
 import {
   ETIQUETA_ESTADO,
@@ -939,7 +941,12 @@ export async function miInvitacion(tid: Types.ObjectId, userId: string) {
   const puedeProponer = enPlazo && (turno?.abierto ?? true);
   const diasDisponibles = enPlazo ? await diasAhora(tid, userId, c.anio) : inv.diasDisponibles;
   const otorgada = OTORGADOS.includes(inv.estado);
-  const [feriados, anticipacionDias] = await Promise.all([feriadosDeLaCampania(tid, c), anticipacionQueRige(tid, c)]);
+  // Quiénes van a revisar lo que proponga (08/12/2026): la misma cadena que se arma al crear la solicitud. Sólo si puede proponer.
+  const [feriados, anticipacionDias, revisan] = await Promise.all([
+    feriadosDeLaCampania(tid, c),
+    anticipacionQueRige(tid, c),
+    puedeProponer ? cadenaDeAprobacion(tid, userId).then(quienesRevisan).catch(() => null) : Promise.resolve(null),
+  ]);
   const { historial: _h, ...resto } = inv.toObject();
   return {
     invitacion: resto,
@@ -952,6 +959,8 @@ export async function miInvitacion(tid: Types.ObjectId, userId: string) {
     turno: turno && enPlazo ? turno : null,
     // Lo que elige la persona no espera el aviso (23/11/2026): desde mañana.
     primerInicioPosible: primerInicioPropuesto(hoy, anticipacionDias),
+    /** Los niveles que revisan su propuesta antes de RR.HH. («supervisor», «coordinador»); null si no se pudo saber. */
+    revisan,
     vacaciones,
     pendienteDeAccion: enPlazo || inv.estado === "propuso_fechas" || inv.estado === "vencido_sin_definir" || (otorgada && !inv.acuseOtorgamientoAt),
     hoy,

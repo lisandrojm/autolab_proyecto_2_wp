@@ -5,6 +5,7 @@ import { LoadingSpinner } from "../../../../components/ui/LoadingSpinner";
 import { campaniasVacacionesAPI, errorDeCampania, type MiInvitacion, type Tramo } from "../../../../api/campaniasVacaciones";
 import { fechaCorta } from "@compartido/planVacaciones/fechas";
 import { contarDiasTramo, erroresDePropuesta, erroresDelTramo, minimoDelTramo } from "@compartido/vacaciones/campania";
+import { textoDeQuienesRevisan } from "@compartido/vacaciones/etapaDeAprobacion";
 import { TEXTO_ESTADO_VACACION, avisoDelPlazo, diaDeRegreso, fechaSinAnio, nombreDelPeriodo, erroresDelTramoEnPantalla, motivoDelBoton, parrafoDeInvitacion, pasoDe, progreso, puedeAgregarTramo, reglaDelPaso, situacionDe, textoDeFechas, textoDeRegreso, type DatosDePantalla } from "@compartido/vacaciones/pantallaEmpleado";
 import { getImageUrl } from "../../../../utils/imageHelpers";
 import SectionHeader from "../components/SectionHeader";
@@ -218,7 +219,11 @@ export default function Campania({ onNavigate }: { onNavigate: (view: ViewType) 
   };
 
   const proponer = async () => {
-    const r = await sweetAlert.confirm("¿Enviar tu propuesta?", `${completos.map((t) => `${fechaCorta(t.desde)} al ${fechaCorta(t.hasta)}`).join(" y ")} (${avance?.repartidos ?? 0} días). La revisan tu supervisor, tu coordinador y RR.HH.`, "Enviar");
+    // Quién la revisa depende de su lugar en la jerarquía (08/12/2026): colaborador → supervisor, coordinador y RR.HH.;
+    // supervisor → coordinador y RR.HH.; coordinador → sólo RR.HH. Lo manda el server con la cadena real.
+    const revisan = datos?.revisan;
+    const quienes = revisan ? `La revisa${revisan.length ? "n" : ""} ${textoDeQuienesRevisan(revisan)}` : "La revisan tus responsables y RR.HH.";
+    const r = await sweetAlert.confirm("¿Enviar tu propuesta?", `${completos.map((t) => `${fechaCorta(t.desde)} al ${fechaCorta(t.hasta)}`).join(" y ")} (${avance?.repartidos ?? 0} días). ${quienes}`, "Enviar");
     if (!r.isConfirmed) return;
     if (await accion(() => campaniasVacacionesAPI.proponer(completos), "Tu propuesta quedó enviada. Te avisamos cuando se apruebe.")) {
       borrarBorrador();

@@ -166,6 +166,8 @@ export interface MiInvitacion {
   /** Si tiene que esperar su turno (eligen primero las más antiguas de su rol): desde cuándo y cuántas tiene adelante. */
   turno?: EstadoDelTurno | null;
   primerInicioPosible: string;
+  /** Los niveles que revisan su propuesta antes de RR.HH., según su lugar en la jerarquía; null si el server no lo sabe. */
+  revisan?: ("supervisor" | "coordinador")[] | null;
   vacaciones: VacacionDeTramo[];
   pendienteDeAccion: boolean;
   hoy: string;

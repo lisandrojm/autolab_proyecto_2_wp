@@ -102,4 +102,16 @@ export declare const esCoordinadorDeLaCadena: (v: Pick<VacacionConCadena, "caden
 export type EstadoDeNivel = "aprobado" | "pendiente" | "esperando" | "sin_nadie" | "no_intervino" | "no_corresponde";
 /** `no_corresponde` (08/12/2026): quien pide está por encima de ese nivel (un supervisor no pasa por otro supervisor). */
 export declare function estadoDeNivel(v: VacacionConCadena, nivel: Nivel): EstadoDeNivel;
+/**
+ * QUIÉNES VAN A REVISAR LO QUE PIDE LA PERSONA (08/12/2026, pedido del usuario: el cartel «¿Enviar tu propuesta?»
+ * decía siempre «tu supervisor, tu coordinador y RR.HH.»). Sale de la MISMA cadena que se arma al crear la
+ * solicitud (`cadenaDeAprobacion`, ya recortada según quién pide y sin los niveles vacíos):
+ *   · Colaborador: supervisor, coordinador y RR.HH.
+ *   · Supervisor: coordinador y RR.HH.
+ *   · Coordinador: sólo RR.HH.
+ * Un nivel sin nadie asignado en ningún proyecto no se nombra, porque se saltea. RR.HH. (el admin) aprueba siempre.
+ */
+export declare function quienesRevisan(cadena: Pick<CadenaDeAprobacion, "proyectos"> | null | undefined): Nivel[];
+/** «tu supervisor, tu coordinador y RR.HH.» / «tu coordinador y RR.HH.» / «RR.HH.» */
+export declare function textoDeQuienesRevisan(niveles: readonly Nivel[] | null | undefined): string;
 export {};

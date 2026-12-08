@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { aprobadoresDe, estadoDeNivel, etapaDe, esCoordinadorDeLaCadena, nivelDeQuienPide, nivelQueFalta, puedeAprobarEtapa, recortarSegunQuienPide } from "./etapaDeAprobacion.js";
+import { aprobadoresDe, estadoDeNivel, etapaDe, esCoordinadorDeLaCadena, nivelDeQuienPide, nivelQueFalta, puedeAprobarEtapa, quienesRevisan, recortarSegunQuienPide, textoDeQuienesRevisan } from "./etapaDeAprobacion.js";
 const cadena = (...proyectos) => ({ proyectos: proyectos.map((p, i) => ({ projectId: `p${i}`, supervisores: p.s || [], coordinadores: p.c || [] })) });
 const ok = (userId) => ({ userId, at: "2026-11-15" });
 test("sin cadena: va directo al admin", () => {
@@ -92,4 +92,17 @@ test("lo de un colaborador sigue Supervisor → Coordinador", () => {
     const v = { status: "pending", cadena: { proyectos: recortarSegunQuienPide(c.proyectos, "colaborador"), nivelDeQuienPide: "colaborador" } };
     assert.equal(etapaDe(v), "supervisor");
     assert.equal(estadoDeNivel(v, "coordinador"), "esperando");
+});
+test("quiénes revisan: sale de la cadena ya recortada según quién pide", () => {
+    const p = (supervisores, coordinadores) => ({ projectId: "p", supervisores, coordinadores });
+    const completa = [p(["s"], ["c"])];
+    assert.deepEqual(quienesRevisan({ proyectos: recortarSegunQuienPide(completa, "colaborador") }), ["supervisor", "coordinador"]);
+    assert.deepEqual(quienesRevisan({ proyectos: recortarSegunQuienPide(completa, "supervisor") }), ["coordinador"]);
+    assert.deepEqual(quienesRevisan({ proyectos: recortarSegunQuienPide(completa, "coordinador") }), []);
+    // Un nivel vacío se saltea; con varios proyectos alcanza con que uno lo tenga.
+    assert.deepEqual(quienesRevisan({ proyectos: [p([], ["c"]), p(["s"], [])] }), ["supervisor", "coordinador"]);
+    assert.deepEqual(quienesRevisan(null), []);
+    assert.equal(textoDeQuienesRevisan(["supervisor", "coordinador"]), "tu supervisor, tu coordinador y RR.HH.");
+    assert.equal(textoDeQuienesRevisan(["coordinador"]), "tu coordinador y RR.HH.");
+    assert.equal(textoDeQuienesRevisan([]), "RR.HH.");
 });

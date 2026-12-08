@@ -107,3 +107,26 @@ export function estadoDeNivel(v, nivel) {
         return "esperando";
     return "no_intervino";
 }
+/**
+ * QUIÉNES VAN A REVISAR LO QUE PIDE LA PERSONA (08/12/2026, pedido del usuario: el cartel «¿Enviar tu propuesta?»
+ * decía siempre «tu supervisor, tu coordinador y RR.HH.»). Sale de la MISMA cadena que se arma al crear la
+ * solicitud (`cadenaDeAprobacion`, ya recortada según quién pide y sin los niveles vacíos):
+ *   · Colaborador: supervisor, coordinador y RR.HH.
+ *   · Supervisor: coordinador y RR.HH.
+ *   · Coordinador: sólo RR.HH.
+ * Un nivel sin nadie asignado en ningún proyecto no se nombra, porque se saltea. RR.HH. (el admin) aprueba siempre.
+ */
+export function quienesRevisan(cadena) {
+    const proyectos = cadena?.proyectos || [];
+    const niveles = [];
+    if (proyectos.some((p) => (p.supervisores || []).length > 0))
+        niveles.push("supervisor");
+    if (proyectos.some((p) => (p.coordinadores || []).length > 0))
+        niveles.push("coordinador");
+    return niveles;
+}
+/** «tu supervisor, tu coordinador y RR.HH.» / «tu coordinador y RR.HH.» / «RR.HH.» */
+export function textoDeQuienesRevisan(niveles) {
+    const partes = [...(niveles || []).map((n) => `tu ${n}`), "RR.HH."];
+    return partes.length === 1 ? partes[0] : `${partes.slice(0, -1).join(", ")} y ${partes[partes.length - 1]}`;
+}
