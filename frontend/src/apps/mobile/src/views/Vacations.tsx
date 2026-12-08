@@ -791,7 +791,7 @@ export default function Vacations({ onNavigate }: VacationsProps) {
                           <div className="flex items-center gap-2 flex-wrap">
                             <span className="inline-block px-2 py-0.5 text-[12px] text-gray-400 dark:text-gray-400 bg-blue-50 dark:bg-gray-600/20 rounded">{vacation.vacationNumber || vacation._id.slice(-6).toUpperCase()}</span>
                             <StatusBadge type={mapVacationStatusToStatusTypeForMobile(vacation.status)} size="sm" />
-                            <StatusBadge type={mapVacationSignatureStateToStatusType(vacation)} size="sm" overrideStyle={isVacationInFinalState(vacation.status)} firma={{ entidad: "vacacion" }} />
+                            <StatusBadge type={mapVacationSignatureStateToStatusType(vacation)} size="sm" overrideStyle={isVacationInFinalState(vacation.status)} firma={{ entidad: "vacacion", estadoFirmaId: (vacation as any).estadoFirmaId }} />
                           </div>
                         </div>
 

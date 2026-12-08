@@ -182,7 +182,7 @@ export default function VacationDetailModal({ vacation, profile, isOpen, onClose
             </span>
             <div className="flex flex-wrap gap-2">
               <StatusBadge type={mapVacationStatusToStatusTypeForMobile(vacation.status)} size="sm" />
-              <StatusBadge type={mapVacationSignatureStateToStatusType(vacation)} size="sm" overrideStyle={isFinalState} firma={{ entidad: "vacacion" }} />
+              <StatusBadge type={mapVacationSignatureStateToStatusType(vacation)} size="sm" overrideStyle={isFinalState} firma={{ entidad: "vacacion", estadoFirmaId: (vacation as any).estadoFirmaId }} />
             </div>
           </div>
 

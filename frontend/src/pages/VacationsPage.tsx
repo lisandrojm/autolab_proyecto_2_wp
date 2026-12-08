@@ -14,6 +14,8 @@ import { PlanesPorProyectoTab } from '../components/vacations/plan/PlanesPorProy
 import { CampaniaTab } from '../components/vacations/campania/CampaniaTab';
 import { Modal } from '../components/ui/Modal';
 import { StatusBadge } from '../components/ui/StatusBadge';
+import { SelectorEstadoFirma } from '../components/firmas/SelectorEstadoFirma';
+import { BASE_DE_BADGE } from '@compartido/firmaDocumentos';
 import { CardItemGeneric } from '../components/ui/CardItemGeneric';
 import { LoadingSpinner } from '../components/ui/LoadingSpinner';
 import { sweetAlert } from '../utils/sweetAlert';
@@ -53,6 +55,8 @@ interface VacationRequestMock {
   };
   estado: 'pending' | 'pre_approved' | 'approved' | 'rejected' | 'cancelled' | 'delivered';
   firmaEstado: 'not_required' | 'pending' | 'sent' | 'signed';
+  /** Estado de firma elegido dentro de su etapa (Estados de firma). */
+  estadoFirmaId?: string | null;
   fechaSolicitud: string;
   startDate: string;
   endDate: string;
@@ -93,6 +97,7 @@ const aSolicitud = (item: any): VacationRequestMock => ({
   },
   estado: item.status || 'pending',
   firmaEstado: item.signatureStatus || 'not_required',
+  estadoFirmaId: (item as any).estadoFirmaId ? String((item as any).estadoFirmaId) : null,
   fechaSolicitud: item.createdAt,
   startDate: item.startDate,
   endDate: item.endDate,
@@ -381,7 +386,7 @@ export const VacationsPage: React.FC = () => {
     return (
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5">
-          <StatusBadge type={statusType} size="sm" overrideStyle={isInFinalState} firma={{ entidad: "vacacion" }} />
+          <StatusBadge type={statusType} size="sm" overrideStyle={isInFinalState} firma={{ entidad: "vacacion", estadoFirmaId: vacation.estadoFirmaId }} />
         </div>
         <div className="flex gap-3">
           {isWaitingVerification && <FontAwesomeIcon icon={faClock} className={`${isFinalStatus ? 'text-gray-600 dark:text-gray-400' : 'text-amber-500 dark:text-amber-400'} text-sm`} title="Usuario notificó que completó la firma - Esperando verificación" />}
@@ -810,7 +815,7 @@ export const VacationsPage: React.FC = () => {
               })}
               size="sm"
               overrideStyle={isInFinalState}
-              firma={{ entidad: "vacacion" }}
+              firma={{ entidad: "vacacion", estadoFirmaId: vacation.estadoFirmaId }}
             />,
             vacation.firmaEstado === 'sent' && vacation.signatureNotifiedAt ? <FontAwesomeIcon key="clock-icon" icon={faClock} className={`${['delivered', 'rejected', 'cancelled'].includes(vacation.estado) ? 'text-gray-600 dark:text-gray-400' : 'text-amber-500 dark:text-amber-400'} text-sm`} title="Esperando verificación de firma" /> : null,
             vacation.pdfPreAprobacionUrl ? <FontAwesomeIcon key="pdf-icon" icon={faFilePdf} className={`${['delivered', 'rejected', 'cancelled'].includes(vacation.estado) ? 'text-gray-600 dark:text-gray-400' : 'text-violet-600 dark:text-violet-600'} text-sm`} title="PDF disponible" /> : null,
@@ -1230,7 +1235,17 @@ export const VacationsPage: React.FC = () => {
                       }
                       size="sm"
                       overrideStyle={isVacationInFinalState(selectedVacation.estado)}
-                      firma={{ entidad: "vacacion" }}
+                      firma={{ entidad: "vacacion", estadoFirmaId: selectedVacation.estadoFirmaId }}
+                    />
+                  )}
+                  {/* Mover el estado dentro de su etapa (Estados de firma, 08/12/2026). */}
+                  {selectedVacation.firmaEstado !== 'not_required' && (
+                    <SelectorEstadoFirma
+                      entidad="vacacion"
+                      id={selectedVacation.id}
+                      base={BASE_DE_BADGE[mapVacationSignatureStateToStatusType({ status: selectedVacation.estado, requiresSignature: true, signatureStatus: selectedVacation.firmaEstado }) || '']}
+                      estadoFirmaId={selectedVacation.estadoFirmaId}
+                      onCambio={(estadoFirmaId) => { setSelectedVacation((prev) => (prev ? { ...prev, estadoFirmaId } : prev)); loadRecords(); }}
                     />
                   )}
                   {selectedVacation.firmaEstado === 'sent' && selectedVacation.signatureNotifiedAt && <FontAwesomeIcon icon={faClock} className={`${['delivered', 'rejected', 'cancelled'].includes(selectedVacation.estado) ? 'text-gray-600 dark:text-gray-400' : 'text-amber-500 dark:text-amber-400'} text-sm`} title="Esperando verificación de firma" />}

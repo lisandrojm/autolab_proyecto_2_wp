@@ -264,7 +264,7 @@ export default function OrderDetailModal({ order, isOpen, onClose, onStatusUpdat
                 return <StatusBadge type={docStatusType} size="sm" overrideStyle={isInFinalState} />;
               })()}
               {/* Firma */}
-              <StatusBadge type={mapSignatureStateToStatusType(order)} size="sm" overrideStyle={isOrderInFinalState(order.status)} firma={{ entidad: "pedido", categoriaId: categoriaDelPedido(order) }} />
+              <StatusBadge type={mapSignatureStateToStatusType(order)} size="sm" overrideStyle={isOrderInFinalState(order.status)} firma={{ entidad: "pedido", categoriaId: categoriaDelPedido(order), estadoFirmaId: (order as any).estadoFirmaId }} />
             </div>
           </div>
 

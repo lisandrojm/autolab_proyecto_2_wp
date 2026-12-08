@@ -1,44 +1,68 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { estadoFirmaPara, validarEstadoFirma, type EstadoFirma } from "./firmaDocumentos.js";
+import { estadoFirmaPara, opcionesDeEstadoFirma, validarDependencias, validarEstadoFirma, type EstadoFirma } from "./firmaDocumentos.js";
 
 const CAT_A = "a".repeat(24);
 const CAT_B = "b".repeat(24);
 const ESTADOS: EstadoFirma[] = [
-  { _id: "1", entidad: "vacacion", base: "sent", nombre: "Esperando tu firma", color: "#059669", esBase: true },
-  { _id: "2", entidad: "pedido", base: "sent", nombre: "Firma enviada", color: "#059669", esBase: true },
-  { _id: "3", entidad: "pedido", base: "sent", nombre: "Certificado a firmar", color: "#7c3aed", categoriaIds: [CAT_A] },
+  { _id: "1", entidad: "vacacion", base: "sent", nombre: "Firma pendiente", color: "#db2777", esBase: true, paso: 2 },
+  { _id: "1b", entidad: "vacacion", base: "sent", nombre: "Recordado por mail", color: "#7c3aed", paso: 3 },
+  { _id: "2", entidad: "pedido", base: "sent", nombre: "Firma pendiente", color: "#db2777", esBase: true, paso: 2 },
+  { _id: "3", entidad: "pedido", base: "sent", nombre: "Certificado a firmar", color: "#7c3aed", categoriaIds: [CAT_A], paso: 2 },
+  { _id: "4", entidad: "pedido", base: "sent", nombre: "En revisión", color: "#0d9488", paso: 3 },
 ];
 
-test("el de la categoría le gana al general; sin categoría o sin uno propio, el general", () => {
+test("se muestra el guardado si es de la etapa y su categoría; si no, el propio de la categoría; si no, el cargado", () => {
+  assert.equal(estadoFirmaPara(ESTADOS, "vacacion", "sent", null, "1b")?.nombre, "Recordado por mail");
+  assert.equal(estadoFirmaPara(ESTADOS, "vacacion", "sent")?.nombre, "Firma pendiente");
+  assert.equal(estadoFirmaPara(ESTADOS, "vacacion", "signed", null, "1b"), null, "un guardado de otra etapa no vale; sin catálogo de esa etapa, null");
   assert.equal(estadoFirmaPara(ESTADOS, "pedido", "sent", CAT_A)?.nombre, "Certificado a firmar");
-  assert.equal(estadoFirmaPara(ESTADOS, "pedido", "sent", CAT_B)?.nombre, "Firma enviada");
-  assert.equal(estadoFirmaPara(ESTADOS, "pedido", "sent", null)?.nombre, "Firma enviada");
-  assert.equal(estadoFirmaPara(ESTADOS, "vacacion", "sent")?.nombre, "Esperando tu firma");
-  // Una vacación no toma estados de pedidos, aunque se le pase una categoría.
-  assert.equal(estadoFirmaPara(ESTADOS, "vacacion", "sent", CAT_A)?.nombre, "Esperando tu firma");
-  assert.equal(estadoFirmaPara(ESTADOS, "vacacion", "signed"), null, "sin catálogo para esa etapa: la pantalla usa el de siempre");
-  assert.equal(estadoFirmaPara(null, "pedido", "sent"), null);
+  assert.equal(estadoFirmaPara(ESTADOS, "pedido", "sent", CAT_B)?.nombre, "Firma pendiente");
+  assert.equal(estadoFirmaPara(ESTADOS, "pedido", "sent", CAT_B, "3")?.nombre, "Firma pendiente", "el guardado no se ofrece para esa categoría");
+  assert.equal(estadoFirmaPara(ESTADOS, "pedido", "sent", CAT_B, "4")?.nombre, "En revisión");
 });
 
-test("validar: limpia el nombre y el color; los generales no llevan categorías", () => {
-  const r = validarEstadoFirma({ entidad: "vacacion", base: "sent", nombre: "  Esperando   tu firma ", color: "#05966A", categoriaIds: [CAT_A] }, { existentes: ESTADOS, esBase: true, editandoId: "1" });
-  assert.deepEqual(r, { ok: true, estado: { entidad: "vacacion", base: "sent", nombre: "Esperando tu firma", color: "#05966a", categoriaIds: [] } });
+test("opciones del selector: los de la etapa que se ofrecen para la categoría, por paso", () => {
+  assert.deepEqual(opcionesDeEstadoFirma(ESTADOS, "pedido", "sent", CAT_A).map((e) => e._id), ["2", "3", "4"]);
+  assert.deepEqual(opcionesDeEstadoFirma(ESTADOS, "pedido", "sent", CAT_B).map((e) => e._id), ["2", "4"]);
 });
 
-test("validar: errores en palabras", () => {
-  const err = (b: any, o: any = { existentes: ESTADOS }) => {
-    const r = validarEstadoFirma(b, o);
-    return "error" in r ? r.error : null;
+test("validar un estado: limpia; los cargados no cambian de etapa ni llevan categorías; vacaciones no llevan categorías", () => {
+  assert.deepEqual(validarEstadoFirma({ entidad: "vacacion", base: "signed", nombre: "  Esperando   tu firma ", color: "#05966A", categoriaIds: [CAT_A] }, { esBase: true, baseActual: "sent" }), {
+    ok: true,
+    estado: { entidad: "vacacion", base: "sent", nombre: "Esperando tu firma", color: "#05966a", categoriaIds: [] },
+  });
+  const r = validarEstadoFirma({ entidad: "pedido", base: "pending", nombre: "x", color: "#000000", categoriaIds: [CAT_A, CAT_A] }, {});
+  assert.deepEqual("estado" in r && r.estado.categoriaIds, [CAT_A]);
+  const err = (b: any) => {
+    const x = validarEstadoFirma(b, {});
+    return "error" in x ? x.error : null;
   };
   assert.match(err({ entidad: "otro", base: "sent", nombre: "x", color: "#000000" })!, /Entidad/);
   assert.match(err({ entidad: "pedido", base: "x", nombre: "x", color: "#000000" })!, /Etapa/);
   assert.match(err({ entidad: "pedido", base: "sent", nombre: " ", color: "#000000" })!, /nombre/);
   assert.match(err({ entidad: "pedido", base: "sent", nombre: "x", color: "rojo" })!, /color/);
-  assert.match(err({ entidad: "vacacion", base: "sent", nombre: "x", color: "#000000", categoriaIds: [CAT_A] })!, /sólo están las tres etapas/);
-  assert.match(err({ entidad: "pedido", base: "sent", nombre: "x", color: "#000000", categoriaIds: [] })!, /al menos una categoría/);
-  assert.match(err({ entidad: "pedido", base: "sent", nombre: "x", color: "#000000", categoriaIds: [CAT_A, CAT_B] })!, /Certificado a firmar/);
-  // Editándose a sí mismo no choca; en otra etapa, tampoco.
-  assert.equal(err({ entidad: "pedido", base: "sent", nombre: "x", color: "#000000", categoriaIds: [CAT_A] }, { existentes: ESTADOS, editandoId: "3" }), null);
-  assert.equal(err({ entidad: "pedido", base: "signed", nombre: "x", color: "#000000", categoriaIds: [CAT_A] }), null);
+});
+
+test("dependencias: un paso es de una sola etapa, los pasos respetan el orden y las etapas cargadas no salen", () => {
+  const vac: EstadoFirma[] = [
+    { _id: "p", entidad: "vacacion", base: "pending", nombre: "Pendiente", color: "#000000", esBase: true },
+    { _id: "s", entidad: "vacacion", base: "sent", nombre: "Enviada", color: "#000000", esBase: true },
+    { _id: "s2", entidad: "vacacion", base: "sent", nombre: "Recordada", color: "#000000" },
+    { _id: "f", entidad: "vacacion", base: "signed", nombre: "Firmada", color: "#000000", esBase: true },
+    { _id: "x", entidad: "vacacion", base: "sent", nombre: "Suelto", color: "#000000" },
+  ];
+  const ok = validarDependencias(vac, [["p"], ["s"], ["s2"], ["f"]]);
+  assert.ok("pasoDe" in ok);
+  assert.deepEqual([...ok.pasoDe.entries()], [["p", 1], ["s", 2], ["s2", 3], ["f", 4], ["x", null]]);
+  const err = (p: any) => {
+    const r = validarDependencias(vac, p);
+    return "error" in r ? r.error : null;
+  };
+  assert.match(err([["p", "s"], ["f"]])!, /mezcla etapas/);
+  assert.match(err([["s"], ["p"], ["f"]])!, /orden es pendiente/);
+  assert.match(err([["p"], ["s", "s2"], ["f"], ["s"]])!, /orden|dos pasos/);
+  assert.match(err([["p"], ["f"]])!, /«Enviada» es una etapa del circuito/);
+  assert.match(err([["p"], ["s"], ["zz"], ["f"]])!, /no existe/);
+  assert.equal(err([[], ["p"], ["s", "s2", "x"], ["f"]]), null, "los pasos vacíos se descartan; alternativas de la misma etapa, sí");
 });

@@ -37,6 +37,7 @@ const vacationSchema = new Schema({
         enum: ["not_required", "pending", "sent", "signed"],
         default: "not_required",
     },
+    estadoFirmaId: { type: Schema.Types.ObjectId, ref: "EstadoFirma", default: null },
     signatureSentAt: { type: Date },
     signatureNotifiedAt: { type: Date },
     signedAt: { type: Date },

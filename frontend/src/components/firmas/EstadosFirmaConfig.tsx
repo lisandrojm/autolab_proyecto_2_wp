@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faPlus, faEdit, faTrash, faPenToSquare, faPaperPlane, faCheck, faSignature, faCircleInfo, faLayerGroup, faClipboardList } from "@fortawesome/free-solid-svg-icons";
+import { faPlus, faEdit, faTrash, faPenToSquare, faPaperPlane, faCheck, faSignature, faCircleInfo, faClipboardList } from "@fortawesome/free-solid-svg-icons";
 import { estadosFirmaAPI } from "../../api/estadosFirma";
 import { orderConfigAPI } from "../../api/orderConfig";
 import { useEstadoFirmaStore } from "../../stores/estadoFirmaStore";
@@ -10,6 +10,7 @@ import { InfoModal } from "../ui/InfoModal";
 import { LoadingSpinner } from "../ui/LoadingSpinner";
 import { SelectorBadges } from "../ui/SelectorBadges";
 import { BadgePreview, CardFooterAction, ChipPaso, ChipSistema, SelectorColorTipografia } from "../estados/piezasDeEstado";
+import { DependenciasFirma } from "./DependenciasFirma";
 import { BASES_FIRMA, ESTADO_FIRMA_POR_DEFECTO, ETIQUETA_ENTIDAD, type BaseFirma, type EntidadFirma, type EstadoFirma } from "@compartido/firmaDocumentos";
 
 /**
@@ -122,8 +123,8 @@ export const EstadosFirmaConfig: React.FC<{ entidad: EntidadFirma }> = ({ entida
             Dependencias
           </button>
         </div>
-        {tab === "estados" && esPedido && (
-          <button type="button" onClick={abrirNuevo} title="Nuevo estado para algunas categorías" aria-label="Nuevo estado" className="mb-1.5 inline-flex h-9 w-9 items-center justify-center rounded-lg bg-blue-600 text-white hover:bg-blue-700">
+        {tab === "estados" && (
+          <button type="button" onClick={abrirNuevo} title="Nuevo estado" aria-label="Nuevo estado" className="mb-1.5 inline-flex h-9 w-9 items-center justify-center rounded-lg bg-blue-600 text-white hover:bg-blue-700">
             <FontAwesomeIcon icon={faPlus} />
           </button>
         )}
@@ -155,7 +156,7 @@ export const EstadosFirmaConfig: React.FC<{ entidad: EntidadFirma }> = ({ entida
                       <span className="text-sm font-bold text-gray-900 dark:text-gray-100 truncate">{e.nombre}</span>
                       {esPedido && <span className="text-xs font-semibold text-gray-500 dark:text-gray-400 shrink-0">({e.esBase ? "Todas" : cats.length})</span>}
                       {e.esBase && <ChipSistema title="Etapa del circuito de firma: se le cambia el nombre y el color, pero no se elimina" />}
-                      <ChipPaso n={pasoDe(e.base)} />
+                      {typeof e.paso === "number" ? <ChipPaso n={e.paso} /> : <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold border border-dashed border-gray-300 dark:border-gray-600 text-gray-500">Fuera del flujo</span>}
                     </div>
                     <p className="text-[11px] text-gray-500 dark:text-gray-400">
                       {TITULO_ETAPA[e.base]}: {ESTADO_FIRMA_POR_DEFECTO[e.base].queEs}
@@ -187,44 +188,7 @@ export const EstadosFirmaConfig: React.FC<{ entidad: EntidadFirma }> = ({ entida
           </div>
         </section>
       ) : (
-        /* DEPENDENCIAS, como Contratos › Dependencias: los pasos y, en cada uno, sus estados. Acá el orden es fijo. */
-        <section>
-          <div className="mb-4">
-            <h3 className="text-base font-bold text-gray-800 dark:text-gray-100 flex items-center gap-2">
-              Orden de dependencias
-              <button type="button" onClick={() => setInfo(true)} className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300" aria-label="Información">
-                <FontAwesomeIcon icon={faCircleInfo} className="h-3.5 w-3.5" />
-              </button>
-            </h3>
-            <p className="text-sm text-gray-500 dark:text-gray-400">El orden es fijo: lo marca el circuito de firma {queDescribe}. {esPedido ? "Los estados en el mismo paso son alternativas (cada uno para sus categorías)." : "Hay un estado por paso."}</p>
-          </div>
-          <div className="space-y-3">
-            {BASES_FIRMA.map((base, i) => {
-              const delPaso = ordenados.filter((e) => e.base === base);
-              return (
-                <div key={base} className="rounded-xl border border-blue-200 dark:border-blue-800/60 bg-blue-50/40 dark:bg-blue-900/10 p-3">
-                  <div className="mb-2">
-                    <span className="inline-flex items-center gap-2 text-xs font-bold text-blue-700 dark:text-blue-300 uppercase tracking-widest">
-                      <FontAwesomeIcon icon={faLayerGroup} className="h-3.5 w-3.5" />
-                      Paso {i + 1} · {TITULO_ETAPA[base]}
-                      {delPaso.length > 1 && <span className="normal-case tracking-normal text-[10px] text-gray-500 dark:text-gray-400">({delPaso.length} alternativas)</span>}
-                    </span>
-                  </div>
-                  <div className="flex flex-wrap gap-2 min-h-[40px]">
-                    {delPaso.map((e) => (
-                      <div key={e._id} className="inline-flex items-center gap-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 px-2 py-1.5">
-                        <BadgePreview texto={e.nombre} color={e.color} icono={ICONO_ETAPA[e.base]} />
-                        {esPedido && (
-                          <span className="text-[10px] text-gray-500 dark:text-gray-400">{e.esBase ? "General" : (e.categoriaIds || []).map((c) => nombreCategoria.get(c) || "—").join(", ")}</span>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </section>
+        <DependenciasFirma entidad={entidad} estados={estados} nombreCategoria={nombreCategoria} onInfo={() => setInfo(true)} onGuardado={async (nuevos) => { setEstados(nuevos); setCatalogo(await estadosFirmaAPI.listar()); }} />
       )}
 
       {/* EDITAR / NUEVO ESTADO, como el modal de Contratos › Estados. */}
@@ -232,7 +196,7 @@ export const EstadosFirmaConfig: React.FC<{ entidad: EntidadFirma }> = ({ entida
         isOpen={modal.abierto}
         onClose={() => setModal({ abierto: false, editando: null })}
         title={modal.editando ? "Editar Estado" : "Nuevo Estado"}
-        subtitle={modal.editando ? modal.editando.nombre : "Para algunas categorías de pedido: les gana al estado general de su etapa"}
+        subtitle={modal.editando ? modal.editando.nombre : "Nace fuera del flujo: ubicalo desde Dependencias"}
         size="md"
         footer={
           <div className="flex items-center justify-end gap-3 w-full">
@@ -254,10 +218,10 @@ export const EstadosFirmaConfig: React.FC<{ entidad: EntidadFirma }> = ({ entida
           <SelectorColorTipografia color={form.color} onChange={(hex) => setForm((p) => ({ ...p, color: hex }))} texto={form.nombre} icono={ICONO_ETAPA[form.base]} />
 
           <div className="space-y-2">
-            <label className="block text-xs font-bold text-gray-400 uppercase tracking-widest ml-1">Etapa de la firma *</label>
+            <label className="block text-xs font-bold text-gray-400 uppercase tracking-widest ml-1">Etapa del circuito *</label>
             {modal.editando?.esBase ? (
               <p className="ml-1 text-sm text-gray-700 dark:text-gray-200">
-                Paso {pasoDe(form.base)} · {TITULO_ETAPA[form.base]} <span className="text-xs text-gray-400">— {ESTADO_FIRMA_POR_DEFECTO[form.base].queEs}</span>
+                {TITULO_ETAPA[form.base]} <span className="text-xs text-gray-400">— {ESTADO_FIRMA_POR_DEFECTO[form.base].queEs}</span>
               </p>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
@@ -265,7 +229,7 @@ export const EstadosFirmaConfig: React.FC<{ entidad: EntidadFirma }> = ({ entida
                   <label key={b} className={`flex items-center gap-2 p-3 rounded-lg border cursor-pointer transition-colors ${form.base === b ? "border-purple-500 bg-purple-50 dark:bg-purple-900/20" : "border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700/40"}`}>
                     <input type="radio" name="etapa-firma" checked={form.base === b} onChange={() => setForm((p) => ({ ...p, base: b }))} />
                     <span className="text-sm font-medium text-gray-800 dark:text-gray-100">
-                      Paso {pasoDe(b)} · {TITULO_ETAPA[b]}
+                      {TITULO_ETAPA[b]}
                     </span>
                   </label>
                 ))}
@@ -287,7 +251,7 @@ export const EstadosFirmaConfig: React.FC<{ entidad: EntidadFirma }> = ({ entida
                 items={categorias.map((c) => ({ id: c.id, nombre: c.nombre }))}
                 value={form.categoriaIds}
                 onChange={(ids) => setForm((p) => ({ ...p, categoriaIds: ids }))}
-                textoVacio={categorias.length === 0 ? "No hay categorías cargadas." : "Elegir categorías…"}
+                textoVacio={categorias.length === 0 ? "No hay categorías cargadas." : "Sin elegir: se ofrece en todas las categorías"}
               />
             ))}
         </div>
@@ -295,7 +259,7 @@ export const EstadosFirmaConfig: React.FC<{ entidad: EntidadFirma }> = ({ entida
 
       <InfoModal isOpen={info} onClose={() => setInfo(false)} title="Estados de firma">
         Cómo se ve cada etapa de la firma {queDescribe}, en la administración y en la app ({ETIQUETA_ENTIDAD[entidad]}). El circuito no cambia: al aprobar queda <b>enviada</b>, la persona avisa que firmó y RR.HH. la marca <b>firmada</b>. Por eso las tres etapas no se eliminan ni cambian de orden: se les cambia el nombre y el color.
-        {esPedido && " Con el + se agrega un estado para algunas categorías: para ellas reemplaza al general de su etapa."}
+        {" Con el + se agregan estados propios, cada uno atado a una etapa; se ubican en el flujo desde Dependencias y se eligen en el detalle de cada "}{esPedido ? "pedido (los de algunas categorías, sólo en esas)." : "solicitud."}
       </InfoModal>
     </div>
   );

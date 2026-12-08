@@ -53,6 +53,8 @@ export interface IVacation extends Document {
     preApprovedAt?: Date;
     requiresSignature?: boolean;
     signatureStatus?: "not_required" | "pending" | "sent" | "signed";
+    /** Estado de firma elegido dentro de su etapa (Estados de firma, 08/12/2026). Si no es de la etapa actual, no vale. */
+    estadoFirmaId?: Types.ObjectId | null;
     signatureSentAt?: Date;
     signatureNotifiedAt?: Date;
     signedAt?: Date;

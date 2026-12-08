@@ -12,6 +12,8 @@ export interface IEstadoFirma extends Document {
     color: string;
     categoriaIds: Types.ObjectId[];
     esBase: boolean;
+    /** Paso del flujo (Dependencias); null = fuera del flujo. */
+    paso: number | null;
 }
 export declare const EstadoFirma: mongoose.Model<IEstadoFirma, {}, {}, {}, mongoose.Document<unknown, {}, IEstadoFirma, {}, {}> & IEstadoFirma & Required<{
     _id: Types.ObjectId;

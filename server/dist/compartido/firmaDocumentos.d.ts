@@ -3,20 +3,21 @@
  * ESTADOS DE FIRMA DE VACACIONES Y PEDIDOS (08/12/2026, pedido del usuario)
  * ═══════════════════════════════════════════════════════════════════════
  *
- * «Esta firma también tiene que tener estados como los contratos» (y Pedidos también). Decisión del usuario: paso 1,
- * NOMBRES Y COLORES. La firma de vacaciones y pedidos sigue siendo la de siempre —manual: al aprobar queda «enviada»,
- * la persona avisa «ya firmé», el admin marca «Firmado»— y su estado interno (`signatureStatus`) NO cambia, porque de
- * él dependen el saldo de días, el cambio de turno y las reglas de cancelación. Lo configurable es cómo se ve:
+ * «Esta firma también tiene que tener estados como los contratos» (y Pedidos también), y después: «son estados y
+ * dependencias, que sea igual que en contratos». Plan aprobado en dos partes:
  *
- *   · Cada entidad (vacación, pedido) tiene un estado por cada etapa interna (`base`): pendiente, enviada, firmada.
- *     Esos tres vienen cargados (`esBase`) y no se borran: se les cambia el nombre y el color.
- *   · En pedidos, además, un estado puede ser sólo para algunas categorías (como los estados de contratos son para
- *     algunos tipos de contrato): para esas categorías le gana al general de su etapa.
+ *   A) ESTADOS Y DEPENDENCIAS (esto): estados propios con nombre y color, pasos configurables (Dependencias) y cada
+ *      solicitud/pedido guarda su estado (`estadoFirmaId`) y se puede mover. La firma sigue siendo la de siempre
+ *      —manual: al aprobar queda «enviada», la persona avisa, el admin marca «Firmado»— y su estado interno
+ *      (`signatureStatus`) sigue mandando, porque de él dependen el saldo, el cambio de turno y las cancelaciones.
+ *      Por eso CADA ESTADO ESTÁ ATADO A UNA ETAPA (`base`): pendiente, enviada o firmada. Las tres que vienen
+ *      cargadas (`esBase`) no se borran ni salen del flujo.
+ *   B) Después: transiciones automáticas por carpetas de Dropbox, como contratos.
  *
  * No es el catálogo de estados de contratos (`infos` type «estado-empleado»): ése es global de la base, sin tenant,
  * y lo leen ~37 partes del circuito de contratación. Éste es aparte y por tenant (`estados_firma`).
  *
- * Reglas puras, compartidas por el server (que valida) y las pantallas (que dibujan los badges).
+ * Reglas puras, compartidas por el server (que valida) y las pantallas (que dibujan los badges y los selectores).
  */
 export type EntidadFirma = "vacacion" | "pedido";
 export type BaseFirma = "pending" | "sent" | "signed";
@@ -36,19 +37,32 @@ export interface EstadoFirma {
     nombre: string;
     /** "#rrggbb" */
     color: string;
-    /** Sólo pedidos: las categorías (OrderConfig) para las que rige. Vacío = todas (el general de la etapa). */
+    /** Sólo pedidos: las categorías (OrderConfig) en las que se ofrece. Vacío = todas. */
     categoriaIds?: string[];
-    /** Los tres generales que vienen cargados: no se borran ni se les cambian las categorías. */
+    /** Las tres etapas que vienen cargadas: no se borran, no cambian de etapa y no salen del flujo. */
     esBase?: boolean;
+    /**
+     * PASO DEL FLUJO (Dependencias, como `ordenDependencia` de los estados de contratos). Los del mismo paso son
+     * alternativas. null/ausente = fuera del flujo («Sin asignar»).
+     */
+    paso?: number | null;
 }
 /** El tipo de badge que ya usan las pantallas → la etapa interna. */
 export declare const BASE_DE_BADGE: Record<string, BaseFirma>;
 export declare const esColor: (v: unknown) => v is string;
+/** ¿Se ofrece ese estado para un registro de esa categoría? (vacaciones: siempre; pedidos: sin categorías = todas). */
+export declare const aplicaA: (e: EstadoFirma, categoriaId?: string | null) => boolean;
+/** Los estados que se pueden elegir para un registro que está en esa etapa (el selector del detalle), por paso. */
+export declare function opcionesDeEstadoFirma(estados: readonly EstadoFirma[] | null | undefined, entidad: EntidadFirma, base: BaseFirma, categoriaId?: string | null): EstadoFirma[];
 /**
- * El estado que se muestra: para un pedido, el de su categoría si hay uno; si no, el general de la etapa. null si el
- * catálogo todavía no lo tiene (la pantalla usa el de siempre).
+ * EL ESTADO QUE SE MUESTRA para un registro en esa etapa:
+ *   1. el que tiene guardado (`estadoFirmaId`), si es de esa etapa y se ofrece para su categoría;
+ *   2. si no, uno propio de su categoría (pedidos);
+ *   3. si no, el de la etapa que viene cargado (`esBase`).
+ * Así, cuando el circuito cambia la etapa (aprobar → enviada, marcar firmado), el guardado de la etapa vieja deja de
+ * valer solo, sin tocar las rutas que la cambian. null si el catálogo todavía no lo tiene.
  */
-export declare function estadoFirmaPara(estados: readonly EstadoFirma[] | null | undefined, entidad: EntidadFirma, base: BaseFirma, categoriaId?: string | null): EstadoFirma | null;
+export declare function estadoFirmaPara(estados: readonly EstadoFirma[] | null | undefined, entidad: EntidadFirma, base: BaseFirma, categoriaId?: string | null, estadoFirmaId?: string | null): EstadoFirma | null;
 /** Lo que mandó la pantalla al crear o editar, ya limpio; o el error en palabras. */
 export declare function validarEstadoFirma(body: {
     entidad?: unknown;
@@ -57,12 +71,28 @@ export declare function validarEstadoFirma(body: {
     color?: unknown;
     categoriaIds?: unknown;
 }, o: {
-    existentes: readonly EstadoFirma[];
-    editandoId?: string | null;
     esBase?: boolean;
+    baseActual?: BaseFirma;
 }): {
     ok: true;
-    estado: Omit<EstadoFirma, "_id" | "esBase">;
+    estado: Omit<EstadoFirma, "_id" | "esBase" | "paso">;
+} | {
+    ok: false;
+    error: string;
+};
+/** El paso por defecto de cada etapa (los tres que vienen cargados): 1, 2, 3. */
+export declare const PASO_POR_DEFECTO: Record<BaseFirma, number>;
+/**
+ * VALIDAR LAS DEPENDENCIAS (el «Guardar flujo» de la pestaña Dependencias). `pasos`: los ids de cada paso, en orden;
+ * lo que no aparece queda «Sin asignar». Reglas, porque cada estado sigue atado a una etapa del circuito:
+ *   · un paso agrupa estados de UNA sola etapa (las alternativas son de la misma etapa);
+ *   · los pasos respetan el orden de las etapas: pendiente antes que enviada, enviada antes que firmada;
+ *   · las tres etapas que vienen cargadas no salen del flujo.
+ * Devuelve el paso de cada estado (1, 2, …; null = fuera del flujo) o el error en palabras.
+ */
+export declare function validarDependencias(estados: readonly EstadoFirma[], pasos: unknown): {
+    ok: true;
+    pasoDe: Map<string, number | null>;
 } | {
     ok: false;
     error: string;

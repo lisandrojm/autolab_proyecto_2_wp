@@ -1,13 +1,13 @@
 import api from "./axiosConfig";
 import type { BaseFirma, EntidadFirma, EstadoFirma } from "@compartido/firmaDocumentos";
 
-/** Estados de firma de vacaciones y pedidos (08/12/2026): nombres y colores por etapa. Ver `compartido/firmaDocumentos.ts`. */
+/** Estados y dependencias de la firma de vacaciones y pedidos (08/12/2026). Ver `compartido/firmaDocumentos.ts`. */
 export const estadosFirmaAPI = {
   async listar(entidad?: EntidadFirma): Promise<EstadoFirma[]> {
     const r = await api.get("/estados-firma", { params: entidad ? { entidad } : {} });
     return r.data;
   },
-  async crear(datos: { entidad: "pedido"; base: BaseFirma; nombre: string; color: string; categoriaIds: string[] }): Promise<EstadoFirma> {
+  async crear(datos: { entidad: EntidadFirma; base: BaseFirma; nombre: string; color: string; categoriaIds: string[] }): Promise<EstadoFirma> {
     const r = await api.post("/estados-firma", datos);
     return r.data;
   },
@@ -17,5 +17,15 @@ export const estadosFirmaAPI = {
   },
   async borrar(id: string): Promise<void> {
     await api.delete(`/estados-firma/${id}`);
+  },
+  /** «Guardar flujo»: los ids de cada paso, en orden; lo que no aparece queda Sin asignar. */
+  async guardarDependencias(entidad: EntidadFirma, pasos: string[][]): Promise<EstadoFirma[]> {
+    const r = await api.put("/estados-firma/dependencias", { entidad, pasos });
+    return r.data;
+  },
+  /** El estado de una solicitud o un pedido, dentro de su etapa (null = el de la etapa). */
+  async asignar(entidad: EntidadFirma, id: string, estadoFirmaId: string | null): Promise<{ _id: string; estadoFirmaId: string | null }> {
+    const r = await api.put("/estados-firma/asignar", { entidad, id, estadoFirmaId });
+    return r.data;
   },
 };

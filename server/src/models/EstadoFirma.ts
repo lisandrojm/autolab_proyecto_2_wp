@@ -13,6 +13,8 @@ export interface IEstadoFirma extends Document {
   color: string;
   categoriaIds: Types.ObjectId[];
   esBase: boolean;
+  /** Paso del flujo (Dependencias); null = fuera del flujo. */
+  paso: number | null;
 }
 
 const estadoFirmaSchema = new Schema<IEstadoFirma>(
@@ -24,6 +26,7 @@ const estadoFirmaSchema = new Schema<IEstadoFirma>(
     color: { type: String, required: true },
     categoriaIds: [{ type: Schema.Types.ObjectId, ref: "OrderConfig" }],
     esBase: { type: Boolean, default: false },
+    paso: { type: Number, default: null },
   },
   { timestamps: true, collection: "estados_firma" },
 );

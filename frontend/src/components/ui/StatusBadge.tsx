@@ -18,7 +18,7 @@ interface StatusBadgeProps {
    * `firma_firmado`) toma el nombre y el color que se configuraron para esa entidad (y la categoría del pedido). Sin
    * catálogo cargado, se ve como siempre.
    */
-  firma?: { entidad: EntidadFirma; categoriaId?: string | null };
+  firma?: { entidad: EntidadFirma; categoriaId?: string | null; estadoFirmaId?: string | null };
 }
 
 export function StatusBadge({ type, hideIcon = false, hidePrefix = false, className = "", size = "md", overrideStyle = false, firma }: StatusBadgeProps) {
@@ -33,7 +33,7 @@ export function StatusBadge({ type, hideIcon = false, hidePrefix = false, classN
 
   const cfg = STATUS_CONFIG[type];
   const base = BASE_DE_BADGE[type];
-  const propio = firma && base ? estadoFirmaPara(estadosFirma, firma.entidad, base, firma.categoriaId) : null;
+  const propio = firma && base ? estadoFirmaPara(estadosFirma, firma.entidad, base, firma.categoriaId, firma.estadoFirmaId) : null;
 
   const finalBgClass = overrideStyle ? "bg-gray-50 dark:bg-gray-600/20" : propio ? "" : cfg.bgClass;
   const finalTextClass = overrideStyle ? "text-gray-600 dark:text-gray-400" : propio ? "" : cfg.textClass;

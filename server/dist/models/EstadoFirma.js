@@ -7,6 +7,7 @@ const estadoFirmaSchema = new Schema({
     color: { type: String, required: true },
     categoriaIds: [{ type: Schema.Types.ObjectId, ref: "OrderConfig" }],
     esBase: { type: Boolean, default: false },
+    paso: { type: Number, default: null },
 }, { timestamps: true, collection: "estados_firma" });
 estadoFirmaSchema.index({ tenantId: 1, entidad: 1, base: 1 });
 export const EstadoFirma = mongoose.model("EstadoFirma", estadoFirmaSchema);

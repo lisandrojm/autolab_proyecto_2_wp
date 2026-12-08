@@ -939,7 +939,7 @@ export default function Orders({ onNavigate, initialCategoryType, onIntentConsum
                             return null;
                           })()}
 
-                          <StatusBadge type={mapSignatureStateToStatusType(order as any)} size="sm" overrideStyle={isOrderInFinalState(order.status)} firma={{ entidad: "pedido", categoriaId: categoriaDelPedido(order as any) }} />
+                          <StatusBadge type={mapSignatureStateToStatusType(order as any)} size="sm" overrideStyle={isOrderInFinalState(order.status)} firma={{ entidad: "pedido", categoriaId: categoriaDelPedido(order as any), estadoFirmaId: (order as any).estadoFirmaId }} />
                         </div>
                       </div>
 
