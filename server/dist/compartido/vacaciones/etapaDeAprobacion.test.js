@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { aprobadoresDe, estadoDeNivel, etapaDe, esCoordinadorDeLaCadena, nivelQueFalta, puedeAprobarEtapa } from "./etapaDeAprobacion.js";
+import { aprobadoresDe, estadoDeNivel, etapaDe, esCoordinadorDeLaCadena, nivelDeQuienPide, nivelQueFalta, puedeAprobarEtapa, recortarSegunQuienPide } from "./etapaDeAprobacion.js";
 const cadena = (...proyectos) => ({ proyectos: proyectos.map((p, i) => ({ projectId: `p${i}`, supervisores: p.s || [], coordinadores: p.c || [] })) });
 const ok = (userId) => ({ userId, at: "2026-11-15" });
 test("sin cadena: va directo al admin", () => {
@@ -63,4 +63,33 @@ test("del plan: aprobó el coordinador directo, el supervisor no intervino", () 
     assert.equal(estadoDeNivel(v, "supervisor"), "no_intervino");
     assert.equal(estadoDeNivel(v, "coordinador"), "aprobado");
     assert.equal(estadoDeNivel({ ...v, status: "rejected", aprobaciones: {} }, "coordinador"), "no_intervino");
+});
+// La jerarquía de quien pide (08/12/2026): Coordinador ⇒ Supervisor ⇒ Colaborador.
+test("qué es quien pide: gana el nivel más alto", () => {
+    assert.equal(nivelDeQuienPide({ esCoordinador: true, esSupervisor: true }), "coordinador");
+    assert.equal(nivelDeQuienPide({ esCoordinador: false, esSupervisor: true }), "supervisor");
+    assert.equal(nivelDeQuienPide({ esCoordinador: false, esSupervisor: false }), "colaborador");
+});
+test("lo de un coordinador va sólo al admin", () => {
+    const c = cadena({ s: ["sup"], c: ["coord"] });
+    const v = { status: "pending", cadena: { proyectos: recortarSegunQuienPide(c.proyectos, "coordinador"), nivelDeQuienPide: "coordinador" } };
+    assert.equal(etapaDe(v), "admin");
+    assert.equal(puedeAprobarEtapa(v, "sup"), null);
+    assert.equal(estadoDeNivel(v, "supervisor"), "no_corresponde");
+    assert.equal(estadoDeNivel(v, "coordinador"), "no_corresponde");
+});
+test("lo de un supervisor lo aprueba sólo el coordinador", () => {
+    const c = cadena({ s: ["sup"], c: ["coord"] });
+    const v = { status: "pending", cadena: { proyectos: recortarSegunQuienPide(c.proyectos, "supervisor"), nivelDeQuienPide: "supervisor" } };
+    assert.equal(etapaDe(v), "coordinador");
+    assert.equal(puedeAprobarEtapa(v, "coord"), "coordinador");
+    assert.equal(puedeAprobarEtapa(v, "sup"), null);
+    assert.equal(estadoDeNivel(v, "supervisor"), "no_corresponde");
+    assert.equal(estadoDeNivel(v, "coordinador"), "pendiente");
+});
+test("lo de un colaborador sigue Supervisor → Coordinador", () => {
+    const c = cadena({ s: ["sup"], c: ["coord"] });
+    const v = { status: "pending", cadena: { proyectos: recortarSegunQuienPide(c.proyectos, "colaborador"), nivelDeQuienPide: "colaborador" } };
+    assert.equal(etapaDe(v), "supervisor");
+    assert.equal(estadoDeNivel(v, "coordinador"), "esperando");
 });

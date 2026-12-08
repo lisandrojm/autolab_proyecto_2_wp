@@ -27,8 +27,15 @@ import { nombreDePersona } from "../services/novedadesNotificaciones.js";
  *   npm run vacaciones:cadena               → en seco
  *   npm run vacaciones:cadena -- --aplicar  → escribe
  *   (TENANT_SLUG=<slug> para uno solo)
+ *
+ * `--recalcular` (08/12/2026): también las `pending` que YA tienen cadena, con las reglas nuevas —la
+ * jerarquía de quien pide (un coordinador va sólo al admin, un supervisor sólo al coordinador) y sin los
+ * proyectos inactivos—. Lo ya aprobado se conserva; sólo se avisa o se pre-aprueba si cambia el paso.
+ *   npm run vacaciones:cadena -- --recalcular             → en seco
+ *   npm run vacaciones:cadena -- --recalcular --aplicar   → escribe
  */
 const APLICAR = process.argv.includes("--aplicar");
+const RECALCULAR = process.argv.includes("--recalcular");
 async function main() {
     await mongoose.connect(process.env.MONGO_URI, { dbName: process.env.MONGO_DB_NAME });
     console.log(APLICAR ? "APLICANDO.\n" : "En seco (con --aplicar escribe).\n");
@@ -49,14 +56,15 @@ async function main() {
     };
     const totales = { supervisor: 0, coordinador: 0, admin: 0, errores: 0 };
     for (const t of tenants) {
-        const pendientes = await Vacation.find({ tenantId: t._id, status: "pending", "cadena.calculadaAt": { $exists: false } }).sort({ createdAt: 1 });
+        const pendientes = await Vacation.find({ tenantId: t._id, status: "pending", ...(RECALCULAR ? {} : { "cadena.calculadaAt": { $exists: false } }) }).sort({ createdAt: 1 });
         if (!pendientes.length)
             continue;
-        console.log(`== ${t.slug}: ${pendientes.length} pendientes sin cadena`);
+        console.log(`== ${t.slug}: ${pendientes.length} pendientes${RECALCULAR ? "" : " sin cadena"}`);
         for (const v of pendientes) {
             try {
                 const cadena = await cadenaDeAprobacion(t._id, String(v.userId));
                 const va = nivelQueFalta({ cadena, aprobaciones: v.aprobaciones });
+                const antes = v.cadena?.calculadaAt ? nivelQueFalta({ cadena: v.cadena, aprobaciones: v.aprobaciones }) : null;
                 totales[va]++;
                 const detalle = [];
                 for (const p of cadena.proyectos) {
@@ -65,7 +73,7 @@ async function main() {
                     detalle.push(`${await nombreProyecto(p.projectId)}: supervisor ${s.join(", ") || "—"} · coordinador ${c.join(", ") || "—"}`);
                 }
                 const inicio = v.startDate.toISOString().slice(0, 10);
-                console.log(`  ${v.vacationNumber} ${v.userName} (${inicio}, ${v.daysRequested} d) → ${va.toUpperCase()}${inicio < new Date().toISOString().slice(0, 10) ? "  ⚠ ya empezó" : ""}`);
+                console.log(`  ${v.vacationNumber} ${v.userName} [${cadena.nivelDeQuienPide}] (${inicio}, ${v.daysRequested} d) → ${antes && antes !== va ? `${antes.toUpperCase()} pasa a ` : ""}${va.toUpperCase()}${inicio < new Date().toISOString().slice(0, 10) ? "  ⚠ ya empezó" : ""}`);
                 for (const d of detalle)
                     console.log(`      ${d}`);
                 if (!detalle.length)
@@ -73,7 +81,9 @@ async function main() {
                 if (APLICAR) {
                     v.cadena = cadena;
                     await v.save();
-                    await avanzar(v, t._id, null);
+                    // Recalculada sin cambio de paso: ya se le avisó a quien le toca.
+                    if (antes !== va)
+                        await avanzar(v, t._id, null);
                 }
             }
             catch (e) {

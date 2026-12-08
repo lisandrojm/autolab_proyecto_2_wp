@@ -1,3 +1,4 @@
+import { esProyectoSeleccionable } from "../compartido/proyectoSeleccionable.js";
 import express from "express";
 import { Types } from "mongoose";
 import { Vacation } from "../models/Vacation.js";
@@ -263,7 +264,7 @@ router.get("/", async (req, res) => {
           path: "userId",
           select: "firstName lastName email metadata projectIds clientIds",
           populate: [
-            { path: "projectIds", select: "name" },
+            { path: "projectIds", select: "name status" },
             { path: "clientIds", select: "name" },
             {
               path: "metadata.projects",
@@ -271,7 +272,7 @@ router.get("/", async (req, res) => {
               select: "projectId nombre_proyecto nombre_rol_frame contracts.fecha_baja_contrato contracts.nombre_sede contracts.nombre_rol_frame",
               populate: {
                 path: "projectId",
-                select: "name",
+                select: "name status",
               },
             },
           ],
@@ -339,6 +340,12 @@ router.get("/", async (req, res) => {
         }
 
         // 1. Metadata extraction (Sedes, Rol Frames, Legacy ProjectsInfo, Deep Linked Clients)
+        /*
+          PROYECTOS INACTIVOS (08/12/2026, pedido del usuario): En Espera, Completado o Archivado no se muestran
+          en la solicitud —ni el proyecto ni su cliente—: «no debe ser relevante si no está activo».
+        */
+        if (Array.isArray(userObj.metadata?.projects)) userObj.metadata.projects = userObj.metadata.projects.filter((p: any) => !p?.projectId || esProyectoSeleccionable(p.projectId));
+        if (Array.isArray(userObj.projectIds)) userObj.projectIds = userObj.projectIds.filter((p: any) => esProyectoSeleccionable(p));
         if (userObj.metadata && Array.isArray(userObj.metadata.projects)) {
           projectsInfo = userObj.metadata.projects.map((p: any) => ({
             name: p.nombre_proyecto || "-",

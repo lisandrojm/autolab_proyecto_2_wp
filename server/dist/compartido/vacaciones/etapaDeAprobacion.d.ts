@@ -32,10 +32,28 @@ export interface ProyectoDeLaCadena {
     /** El coordinador del proyecto (sin la persona misma). */
     coordinadores: Id[];
 }
+/**
+ * QUÉ ES EN LA JERARQUÍA QUIEN PIDE (08/12/2026, pedido del usuario). Coordinador ⇒ Supervisor ⇒ Colaborador:
+ *   · Colaborador: lo aprueban el supervisor y el coordinador.
+ *   · Supervisor: sólo el coordinador.
+ *   · Coordinador: sólo la administración.
+ * Sin dato (solicitudes de antes), cuenta como colaborador: la cadena de siempre.
+ */
+export type NivelDeQuienPide = "coordinador" | "supervisor" | "colaborador";
 export interface CadenaDeAprobacion {
     proyectos: ProyectoDeLaCadena[];
     calculadaAt?: Date | string;
+    nivelDeQuienPide?: NivelDeQuienPide | null;
 }
+/** El nivel más alto que alcanza a la persona: por su rol o por lo que es en algún proyecto activo. */
+export declare function nivelDeQuienPide(o: {
+    esCoordinador: boolean;
+    esSupervisor: boolean;
+}): NivelDeQuienPide;
+/** ¿Ese nivel de la jerarquía interviene en lo que pide alguien de este nivel? */
+export declare function nivelCorresponde(quienPide: NivelDeQuienPide | null | undefined, nivel: Nivel): boolean;
+/** Vacía los niveles que no le corresponden a quien pide: el coordinador va directo al admin, el supervisor saltea el suyo. */
+export declare function recortarSegunQuienPide(proyectos: ProyectoDeLaCadena[], quienPide: NivelDeQuienPide): ProyectoDeLaCadena[];
 export interface AprobacionDeNivel {
     userId: Id;
     projectId?: Id | null;
@@ -81,6 +99,7 @@ export declare const esCoordinadorDeLaCadena: (v: Pick<VacacionConCadena, "caden
  *   · `no_intervino`: la solicitud siguió sin pasar por él (rechazada antes, o vino del plan, que aprueba
  *     el coordinador directamente).
  */
-export type EstadoDeNivel = "aprobado" | "pendiente" | "esperando" | "sin_nadie" | "no_intervino";
+export type EstadoDeNivel = "aprobado" | "pendiente" | "esperando" | "sin_nadie" | "no_intervino" | "no_corresponde";
+/** `no_corresponde` (08/12/2026): quien pide está por encima de ese nivel (un supervisor no pasa por otro supervisor). */
 export declare function estadoDeNivel(v: VacacionConCadena, nivel: Nivel): EstadoDeNivel;
 export {};

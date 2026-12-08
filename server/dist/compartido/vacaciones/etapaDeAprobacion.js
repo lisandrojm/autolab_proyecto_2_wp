@@ -22,6 +22,30 @@
  *
  * Funciones puras: las usan el server (para decidir) y la bandeja del admin (para mostrar).
  */
+/** El nivel más alto que alcanza a la persona: por su rol o por lo que es en algún proyecto activo. */
+export function nivelDeQuienPide(o) {
+    if (o.esCoordinador)
+        return "coordinador";
+    if (o.esSupervisor)
+        return "supervisor";
+    return "colaborador";
+}
+/** ¿Ese nivel de la jerarquía interviene en lo que pide alguien de este nivel? */
+export function nivelCorresponde(quienPide, nivel) {
+    if (quienPide === "coordinador")
+        return false;
+    if (quienPide === "supervisor")
+        return nivel === "coordinador";
+    return true;
+}
+/** Vacía los niveles que no le corresponden a quien pide: el coordinador va directo al admin, el supervisor saltea el suyo. */
+export function recortarSegunQuienPide(proyectos, quienPide) {
+    return proyectos.map((p) => ({
+        ...p,
+        supervisores: nivelCorresponde(quienPide, "supervisor") ? p.supervisores : [],
+        coordinadores: nivelCorresponde(quienPide, "coordinador") ? p.coordinadores : [],
+    }));
+}
 const str = (x) => (x == null ? "" : String(x));
 /** Todos los que pueden aprobar un nivel, sumando los proyectos, sin repetir. */
 export function aprobadoresDe(cadena, nivel) {
@@ -68,9 +92,12 @@ export function puedeAprobarEtapa(v, userId) {
 }
 /** ¿Es coordinador de alguno de los proyectos de la cadena? (para ver lo que espera al supervisor y recordárselo). */
 export const esCoordinadorDeLaCadena = (v, userId) => aprobadoresDe(v.cadena, "coordinador").includes(str(userId));
+/** `no_corresponde` (08/12/2026): quien pide está por encima de ese nivel (un supervisor no pasa por otro supervisor). */
 export function estadoDeNivel(v, nivel) {
     if (v.aprobaciones?.[nivel])
         return "aprobado";
+    if (!nivelCorresponde(v.cadena?.nivelDeQuienPide, nivel))
+        return "no_corresponde";
     if (aprobadoresDe(v.cadena, nivel).length === 0)
         return "sin_nadie";
     const etapa = etapaDe(v);

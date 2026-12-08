@@ -62,6 +62,8 @@ const vacationSchema = new Schema({
                 default: [],
             },
             calculadaAt: { type: Date },
+            // Qué es en la jerarquía quien pide (08/12/2026): el coordinador sólo pasa por el admin; el supervisor, por el coordinador.
+            nivelDeQuienPide: { type: String, enum: ["coordinador", "supervisor", "colaborador"] },
         }, { _id: false }),
         required: false,
     },

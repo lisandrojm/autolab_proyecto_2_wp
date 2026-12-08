@@ -87,7 +87,7 @@ export interface IVacation extends Document {
    * proyecto) y quién aprobó cada uno. Ver `compartido/vacaciones/etapaDeAprobacion.ts`. Las anteriores
    * a la jerarquía no tienen `cadena`: si siguen `pending`, son del admin.
    */
-  cadena?: { proyectos: { projectId: Types.ObjectId; supervisores: Types.ObjectId[]; coordinadores: Types.ObjectId[] }[]; calculadaAt?: Date };
+  cadena?: { proyectos: { projectId: Types.ObjectId; supervisores: Types.ObjectId[]; coordinadores: Types.ObjectId[] }[]; calculadaAt?: Date; nivelDeQuienPide?: "coordinador" | "supervisor" | "colaborador" };
   aprobaciones?: {
     supervisor?: { userId: Types.ObjectId; projectId?: Types.ObjectId; at: Date };
     coordinador?: { userId: Types.ObjectId; projectId?: Types.ObjectId; at: Date };
@@ -164,6 +164,8 @@ const vacationSchema = new Schema<IVacation>(
             default: [],
           },
           calculadaAt: { type: Date },
+          // Qué es en la jerarquía quien pide (08/12/2026): el coordinador sólo pasa por el admin; el supervisor, por el coordinador.
+          nivelDeQuienPide: { type: String, enum: ["coordinador", "supervisor", "colaborador"] },
         },
         { _id: false },
       ),

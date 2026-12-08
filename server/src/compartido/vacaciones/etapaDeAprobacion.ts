@@ -33,9 +33,42 @@ export interface ProyectoDeLaCadena {
   coordinadores: Id[];
 }
 
+/**
+ * QUÉ ES EN LA JERARQUÍA QUIEN PIDE (08/12/2026, pedido del usuario). Coordinador ⇒ Supervisor ⇒ Colaborador:
+ *   · Colaborador: lo aprueban el supervisor y el coordinador.
+ *   · Supervisor: sólo el coordinador.
+ *   · Coordinador: sólo la administración.
+ * Sin dato (solicitudes de antes), cuenta como colaborador: la cadena de siempre.
+ */
+export type NivelDeQuienPide = "coordinador" | "supervisor" | "colaborador";
+
 export interface CadenaDeAprobacion {
   proyectos: ProyectoDeLaCadena[];
   calculadaAt?: Date | string;
+  nivelDeQuienPide?: NivelDeQuienPide | null;
+}
+
+/** El nivel más alto que alcanza a la persona: por su rol o por lo que es en algún proyecto activo. */
+export function nivelDeQuienPide(o: { esCoordinador: boolean; esSupervisor: boolean }): NivelDeQuienPide {
+  if (o.esCoordinador) return "coordinador";
+  if (o.esSupervisor) return "supervisor";
+  return "colaborador";
+}
+
+/** ¿Ese nivel de la jerarquía interviene en lo que pide alguien de este nivel? */
+export function nivelCorresponde(quienPide: NivelDeQuienPide | null | undefined, nivel: Nivel): boolean {
+  if (quienPide === "coordinador") return false;
+  if (quienPide === "supervisor") return nivel === "coordinador";
+  return true;
+}
+
+/** Vacía los niveles que no le corresponden a quien pide: el coordinador va directo al admin, el supervisor saltea el suyo. */
+export function recortarSegunQuienPide(proyectos: ProyectoDeLaCadena[], quienPide: NivelDeQuienPide): ProyectoDeLaCadena[] {
+  return proyectos.map((p) => ({
+    ...p,
+    supervisores: nivelCorresponde(quienPide, "supervisor") ? p.supervisores : [],
+    coordinadores: nivelCorresponde(quienPide, "coordinador") ? p.coordinadores : [],
+  }));
 }
 
 export interface AprobacionDeNivel {
@@ -107,10 +140,12 @@ export const esCoordinadorDeLaCadena = (v: Pick<VacacionConCadena, "cadena">, us
  *   · `no_intervino`: la solicitud siguió sin pasar por él (rechazada antes, o vino del plan, que aprueba
  *     el coordinador directamente).
  */
-export type EstadoDeNivel = "aprobado" | "pendiente" | "esperando" | "sin_nadie" | "no_intervino";
+export type EstadoDeNivel = "aprobado" | "pendiente" | "esperando" | "sin_nadie" | "no_intervino" | "no_corresponde";
 
+/** `no_corresponde` (08/12/2026): quien pide está por encima de ese nivel (un supervisor no pasa por otro supervisor). */
 export function estadoDeNivel(v: VacacionConCadena, nivel: Nivel): EstadoDeNivel {
   if (v.aprobaciones?.[nivel]) return "aprobado";
+  if (!nivelCorresponde(v.cadena?.nivelDeQuienPide, nivel)) return "no_corresponde";
   if (aprobadoresDe(v.cadena, nivel).length === 0) return "sin_nadie";
   const etapa = etapaDe(v);
   if (etapa === nivel) return "pendiente";

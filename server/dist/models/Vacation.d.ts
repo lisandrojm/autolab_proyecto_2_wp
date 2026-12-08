@@ -89,6 +89,7 @@ export interface IVacation extends Document {
             coordinadores: Types.ObjectId[];
         }[];
         calculadaAt?: Date;
+        nivelDeQuienPide?: "coordinador" | "supervisor" | "colaborador";
     };
     aprobaciones?: {
         supervisor?: {
