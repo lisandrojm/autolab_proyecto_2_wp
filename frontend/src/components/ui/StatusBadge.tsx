@@ -3,6 +3,8 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { STATUS_CONFIG, StatusType } from "../../config/statusConfig";
 import { useEstadoFirmaStore } from "../../stores/estadoFirmaStore";
 import { BASE_DE_BADGE, estadoFirmaPara, type EntidadFirma } from "@compartido/firmaDocumentos";
+import { useThemeStore } from "../../stores/themeStore";
+import { estiloBadgeDeEstado } from "../estados/piezasDeEstado";
 
 interface StatusBadgeProps {
   type: StatusType | null | undefined;
@@ -22,6 +24,7 @@ interface StatusBadgeProps {
 export function StatusBadge({ type, hideIcon = false, hidePrefix = false, className = "", size = "md", overrideStyle = false, firma }: StatusBadgeProps) {
   const estadosFirma = useEstadoFirmaStore((s) => s.estados);
   const ensureLoaded = useEstadoFirmaStore((s) => s.ensureLoaded);
+  const temaOscuro = useThemeStore((s) => s.theme) === "dark";
   useEffect(() => {
     if (firma) ensureLoaded();
   }, [!!firma, ensureLoaded]);
@@ -34,8 +37,8 @@ export function StatusBadge({ type, hideIcon = false, hidePrefix = false, classN
 
   const finalBgClass = overrideStyle ? "bg-gray-50 dark:bg-gray-600/20" : propio ? "" : cfg.bgClass;
   const finalTextClass = overrideStyle ? "text-gray-600 dark:text-gray-400" : propio ? "" : cfg.textClass;
-  // El color configurado: texto en ese color sobre un fondo suave del mismo (como los badges de estados de contratos).
-  const estilo = propio && !overrideStyle ? { color: propio.color, backgroundColor: `${propio.color}1f` } : undefined;
+  // El color configurado, con el mismo estilo que los badges de estados de contratos (texto legible, fondo y borde suaves).
+  const estilo = propio && !overrideStyle ? estiloBadgeDeEstado(propio.color, temaOscuro) : undefined;
 
   const sizeClasses = {
     sm: "px-2 py-0.5 text-xs gap-1",

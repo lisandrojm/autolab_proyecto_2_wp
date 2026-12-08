@@ -8,7 +8,7 @@ import { InfoModal } from '../ui/InfoModal';
 import { SelectorBadges } from '../ui/SelectorBadges';
 import { sweetAlert } from '../../utils/sweetAlert';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faPlus, faEdit, faTrash, faTags, faFileContract, faGrip, faTable, faFileInvoiceDollar, faGripVertical, faCheck, faMultiply, faCircleInfo, faSitemap, faTriangleExclamation, faLock, faSignature } from '@fortawesome/free-solid-svg-icons';
+import { faPlus, faEdit, faTrash, faTags, faFileContract, faGrip, faTable, faFileInvoiceDollar, faGripVertical, faCheck, faMultiply, faCircleInfo, faSitemap, faTriangleExclamation, faSignature } from '@fortawesome/free-solid-svg-icons';
 import { DndContext, closestCenter, KeyboardSensor, PointerSensor, useSensor, useSensors, DragEndEvent } from '@dnd-kit/core';
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, verticalListSortingStrategy, useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
@@ -19,33 +19,15 @@ import { estadoColorPorDefecto, colorTextoBadge, EstadoSecundarioBadge } from '.
 import { useThemeStore } from '../../stores/themeStore';
 import { TipoImpositivo, TRAMITES_IMPOSITIVOS } from '../../utils/tramiteImpositivo';
 import { TablaConEncabezadoFijo } from '../ui/TablaConEncabezadoFijo';
+// Las piezas visuales de los estados, compartidas con los Estados de firma (08/12/2026).
+import { BadgePreview, CardFooterAction, ChipPaso, ChipSistema, COLORES_ESTADO, conAlpha } from '../estados/piezasDeEstado';
 
-/** Paleta sugerida: solo se elige el color de la tipografía; el fondo es ese color con transparencia. */
-const COLORES = [
-  { hex: '#16a34a', label: 'Verde' },
-  { hex: '#0ea5e9', label: 'Celeste' },
-  { hex: '#2563eb', label: 'Azul' },
-  { hex: '#7c3aed', label: 'Violeta' },
-  { hex: '#db2777', label: 'Rosa' },
-  { hex: '#dc2626', label: 'Rojo' },
-  { hex: '#ea580c', label: 'Naranja' },
-  { hex: '#d97706', label: 'Ámbar' },
-  { hex: '#0d9488', label: 'Verde azulado' },
-  { hex: '#64748b', label: 'Gris' },
-];
 
 /** Color que muestra un estado que todavía no tiene uno propio: el histórico de la app. */
 const colorEfectivo = (estado: InfoItem): string => estado.data?.color || estadoColorPorDefecto(estado.name);
 
 const COLOR_POR_DEFECTO = '#64748b';
 
-/** #rrggbb → rgba, para el fondo translúcido del badge. */
-const conAlpha = (hex: string, alpha: number): string => {
-  const m = /^#([0-9a-f]{6})$/i.exec((hex || '').trim());
-  if (!m) return 'transparent';
-  const n = parseInt(m[1], 16);
-  return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
-};
 
 const normalizar = (s: string): string =>
   (s || '')
@@ -54,19 +36,6 @@ const normalizar = (s: string): string =>
     .replace(/[\u0300-\u036f]/g, '')
     .trim();
 
-/** Vista previa del badge tal cual se va a ver en Agregar/Configurar miembro. */
-const BadgePreview: React.FC<{ texto: string; color: string; esImpositivo?: boolean; className?: string }> = ({ texto, color, esImpositivo, className = '' }) => {
-  const theme = useThemeStore((s) => s.theme);
-  return (
-    <span
-      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-bold uppercase tracking-wide whitespace-nowrap ${className}`}
-      style={{ color: colorTextoBadge(color, theme === 'dark'), backgroundColor: conAlpha(color, 0.14), border: `1px solid ${conAlpha(color, 0.35)}` }}
-    >
-      {esImpositivo && <FontAwesomeIcon icon={faFileInvoiceDollar} className="h-2.5 w-2.5" title="Estado impositivo" />}
-      {texto || 'Estado'}
-    </span>
-  );
-};
 
 /** Marca visual de los estados de índole impositiva. */
 const ChipImpositivo: React.FC = () => (
@@ -88,23 +57,12 @@ const ChipImpositivo: React.FC = () => (
  * no son una preferencia de cada productora sino cómo se declara el vínculo ante el organismo. El
  * chip está para que quien mira el ABM entienda por qué a ese estado le falta el botón de borrar.
  */
-const ChipSistema: React.FC = () => (
-  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-slate-800 text-slate-100 dark:bg-slate-200 dark:text-slate-800 border border-slate-800 dark:border-slate-200 whitespace-nowrap" title="Estado del sistema: se puede editar, pero no eliminar">
-    <FontAwesomeIcon icon={faLock} className="h-2.5 w-2.5" />
-    Sistema
-  </span>
-);
 
 /** Badge del paso del flujo de dependencias ("Paso N"). No muestra nada si el estado no está en el flujo. */
 const ChipPasoDependencia: React.FC<{ estado: InfoItem }> = ({ estado }) => {
   const n = estado.data?.ordenDependencia;
   if (typeof n !== 'number') return null;
-  return (
-    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-slate-100 text-slate-700 dark:bg-slate-700/40 dark:text-slate-300 border border-slate-200 dark:border-slate-700 whitespace-nowrap">
-      <FontAwesomeIcon icon={faSitemap} className="h-2.5 w-2.5" />
-      Paso {n}
-    </span>
-  );
+  return <ChipPaso n={n} />;
 };
 
 const ChipTipoImpositivo: React.FC<{ estado: InfoItem }> = ({ estado }) => {
@@ -627,7 +585,7 @@ export const ContractStatesTab: React.FC = () => {
           <div className="space-y-2">
             <label className="block text-xs font-bold text-gray-400 uppercase tracking-widest ml-1">Color de la tipografía</label>
             <div className="flex flex-wrap gap-2">
-              {COLORES.map((c) => (
+              {COLORES_ESTADO.map((c) => (
                 <button
                   key={c.hex}
                   type="button"
@@ -770,7 +728,7 @@ export const ContractStatesTab: React.FC = () => {
               <div className="space-y-2">
                 <label className="block text-xs font-bold text-gray-400 uppercase tracking-widest ml-1">Color del badge secundario</label>
                 <div className="flex flex-wrap gap-2">
-                  {COLORES.map((c) => (
+                  {COLORES_ESTADO.map((c) => (
                     <button
                       key={c.hex}
                       type="button"
@@ -1002,16 +960,6 @@ const SortableEstadoRow: React.FC<SortableEstadoProps & { index: number; onEnabl
 };
 
 /** Botón de acción del footer de una tarjeta: mismo color/hover/tooltip que usa Clientes (Card.tsx, variant "default"). */
-const CardFooterAction: React.FC<{ icon: typeof faEdit; title: string; onClick: () => void }> = ({ icon, title, onClick }) => (
-  <div className="relative group/action flex items-center">
-    <button onClick={onClick} className="p-1 rounded transition-colors hover:text-gray-800 dark:hover:text-gray-300 text-gray-600 dark:text-gray-400">
-      <FontAwesomeIcon icon={icon} className="h-4 w-4" />
-    </button>
-    <span className="pointer-events-none absolute bottom-full left-1/2 z-20 mb-1.5 -translate-x-1/2 whitespace-nowrap rounded-md bg-gray-900 px-2 py-1 text-[11px] font-medium text-white opacity-0 shadow-lg transition-opacity duration-150 group-hover/action:opacity-100 dark:bg-gray-700">
-      {title}
-    </span>
-  </div>
-);
 
 const SortableEstadoCard: React.FC<SortableEstadoProps> = ({ estado, isReorderMode, tiposVigentes, abrirEditar, eliminar }) => {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: estado._id, disabled: !isReorderMode });
