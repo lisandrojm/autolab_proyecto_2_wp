@@ -186,6 +186,40 @@ export const EstadosFirmaConfig: React.FC<{ entidad: EntidadFirma }> = ({ entida
           Agregar estado para algunas categorías
         </button>
       )}
+
+      {/*
+        EL ORDEN DE LA FIRMA (08/12/2026, decisión del usuario: «mostrar el flujo fijo», como Dependencias de contratos).
+        No se configura: lo marca el circuito (aprobar → enviada; RR.HH. marca firmada). Los estados por categoría son
+        alternativas dentro de su paso, como los estados del mismo paso en contratos.
+      */}
+      {!cargando && (
+        <div className="space-y-3">
+          <div>
+            <h4 className="text-sm font-semibold text-gray-800 dark:text-gray-200">Orden de la firma</h4>
+            <p className="text-xs text-gray-500 dark:text-gray-400">El orden es fijo: lo marca el circuito. {entidad === "pedido" ? "Los estados de un mismo paso son alternativas (cada uno para sus categorías)." : "Hay un estado por paso."}</p>
+          </div>
+          {BASES_FIRMA.map((base, k) => {
+            const delPaso = filas.filter((f) => f.base === base && !f._nuevo).sort((a, b) => Number(!!b.esBase) - Number(!!a.esBase));
+            return (
+              <div key={base} className="rounded-lg border border-blue-200/60 dark:border-blue-900/50 bg-blue-50/30 dark:bg-blue-950/20 p-3">
+                <p className="mb-2 flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-blue-700 dark:text-blue-300">
+                  Paso {k + 1} · {ETAPA[base].titulo}
+                  {delPaso.length > 1 && <span className="font-medium normal-case tracking-normal text-gray-400">({delPaso.length} alternativas)</span>}
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {delPaso.map((f) => (
+                    <div key={f._id} className="inline-flex items-center gap-2 rounded border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 px-2 py-1">
+                      <Vista fila={f} />
+                      <span className="text-[11px] text-gray-400">{f.esBase ? (entidad === "pedido" ? "General" : "") : (f.categoriaIds || []).map((c) => nombreCategoria.get(c) || "—").join(", ")}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
     </div>
   );
 };
