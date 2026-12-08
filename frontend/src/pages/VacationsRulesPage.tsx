@@ -14,6 +14,7 @@ import { AntiguedadPorEmpresaTab } from '../components/vacations/AntiguedadPorEm
 
 import { ContractConfigTab } from '../components/vacations/ContractConfigTab';
 import { CampaniaGoceConfigTab } from '../components/vacations/CampaniaGoceConfigTab';
+import { EstadosFirmaConfig } from '../components/firmas/EstadosFirmaConfig';
 import { usePuedeAbrir } from '../hooks/usePuedeAbrir';
 import { RUTA_REGLAS_VACACIONES, seccionDeRuta, seccionDeTabViejo, type ClaveSeccionVacaciones } from '../config/seccionesReglasVacaciones';
 
@@ -28,6 +29,7 @@ const CONTENIDO: Record<ClaveSeccionVacaciones, ComponentType> = {
   solapamiento: VacationOverlapRules,
   'visibilidad-por-contrato': ContractConfigTab,
   campania: CampaniaGoceConfigTab,
+  "estados-firma": () => <EstadosFirmaConfig entidad="vacacion" />,
 };
 
 /*

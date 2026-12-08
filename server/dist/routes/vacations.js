@@ -738,6 +738,12 @@ router.put("/:id/send-signature", soloAdminVacaciones, async (req, res) => {
         if (vacation.status !== "approved") {
             return res.status(400).json({ error: "Solo las solicitudes aprobadas pueden ser enviadas para firma" });
         }
+        // Reenviar (08/12/2026): sirve mientras la persona no firmó; firmada o sin firma requerida, no hay nada que mandar.
+        if (vacation.signatureStatus === "signed")
+            return res.status(400).json({ error: "La solicitud ya está firmada." });
+        if (!vacation.requiresSignature && !vacation.rules?.requiereFirma)
+            return res.status(400).json({ error: "Esta solicitud no requiere firma." });
+        vacation.requiresSignature = true;
         vacation.signatureStatus = "sent";
         vacation.signatureSentAt = new Date();
         await vacation.save();

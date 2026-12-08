@@ -63,6 +63,13 @@ export function mapDocumentStateToStatusType(futureAction: OrderFutureAction | n
   return null;
 }
 
+/** El id de la categoría (OrderConfig) del pedido, venga poblada o como id: los estados de firma pueden ser por categoría. */
+export function categoriaDelPedido(order: OrderWithCategory | null | undefined): string | null {
+  const c: any = order?.categoryId;
+  if (!c) return null;
+  return typeof c === "object" ? (c._id ? String(c._id) : null) : String(c);
+}
+
 export function mapSignatureStateToStatusType(order: OrderWithCategory | null | undefined): StatusType | null {
   if (!order) return null;
 

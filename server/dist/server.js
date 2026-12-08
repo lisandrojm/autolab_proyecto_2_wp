@@ -117,6 +117,7 @@ import { vacationConfigRoutes } from "./routes/vacationConfig.js";
 import { vacationsRoutes } from "./routes/vacations.js";
 import { planVacacionesRoutes } from "./routes/planVacaciones.js";
 import { campaniasVacacionesRoutes } from "./routes/campaniasVacaciones.js";
+import estadosFirmaRoutes from "./routes/estadosFirma.js";
 import { vacationOverlapRoutes } from "./routes/vacationOverlaps.js";
 import { RequestConfigRoutes } from "./routes/requestConfig.js";
 import { RequestRoutes } from "./routes/activityReports.js";
@@ -347,6 +348,8 @@ app.use("/api/v1/vacations", vacationsRoutes);
 app.use("/api/v1/planes-vacaciones", planVacacionesRoutes);
 // Campaña de goce de vacaciones (15/11/2026): ver routes/campaniasVacaciones.ts.
 app.use("/api/v1/campanias-vacaciones", campaniasVacacionesRoutes);
+// Estados de firma de vacaciones y pedidos (08/12/2026): nombres y colores por etapa, ver routes/estadosFirma.ts.
+app.use("/api/v1/estados-firma", estadosFirmaRoutes);
 app.use("/api/v1/request-config", RequestConfigRoutes);
 app.use("/api/v1/activity-reports", RequestRoutes);
 app.use("/api/v1/shifts", shiftRoutes);

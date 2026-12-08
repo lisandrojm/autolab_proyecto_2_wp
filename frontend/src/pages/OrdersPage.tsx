@@ -15,7 +15,7 @@ import { Modal } from "../components/ui/Modal";
 import { CardItemGeneric } from "../components/ui/CardItemGeneric";
 import { StatusBadge } from "../components/ui/StatusBadge";
 import { LoadingSpinner } from "../components/ui/LoadingSpinner";
-import { mapOrderStatusToStatusType, mapDocumentStateToStatusType, mapSignatureStateToStatusType, isOrderInFinalState } from "../utils/statusHelpers";
+import { mapOrderStatusToStatusType, mapDocumentStateToStatusType, mapSignatureStateToStatusType, isOrderInFinalState, categoriaDelPedido } from "../utils/statusHelpers";
 import { getFormattedOrderNumber } from "../utils/orderHelpers";
 import { ProposedPersonalDataDetails } from "../components/orders/ProposedPersonalDataDetails";
 import { CambioTurnoDetails } from "../components/orders/CambioTurnoDetails";
@@ -634,7 +634,7 @@ export const OrdersPage: React.FC = () => {
     return (
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5">
-          <StatusBadge type={signatureStatusType} size="sm" overrideStyle={isInFinalState} />
+          <StatusBadge type={signatureStatusType} size="sm" overrideStyle={isInFinalState} firma={{ entidad: "pedido", categoriaId: categoriaDelPedido(order) }} />
         </div>
         <div className="flex gap-3">
           {isWaitingVerification && <FontAwesomeIcon icon={faClock} className={`${isFinalStatus ? "text-gray-600 dark:text-gray-400" : "text-amber-500 dark:text-amber-400"} text-sm`} title="Usuario notificó que completó la firma - Esperando verificación" />}
@@ -806,7 +806,7 @@ export const OrdersPage: React.FC = () => {
             </span>,
             <StatusBadge key="status" type={mapOrderStatusToStatusType(order.status)} size="sm" />,
             docStatusType ? <StatusBadge key="doc-status" type={docStatusType} size="sm" overrideStyle={isInFinalState} /> : null,
-            <StatusBadge key="signature" type={mapSignatureStateToStatusType(order)} size="sm" overrideStyle={isInFinalState} />,
+            <StatusBadge key="signature" type={mapSignatureStateToStatusType(order)} size="sm" overrideStyle={isInFinalState} firma={{ entidad: "pedido", categoriaId: categoriaDelPedido(order) }} />,
             order.signatureStatus === "sent" && order.signatureNotifiedAt ? <FontAwesomeIcon key="clock-icon" icon={faClock} className={`${["delivered", "rejected", "cancelled"].includes(order.status) ? "text-gray-600 dark:text-gray-400" : "text-amber-500 dark:text-amber-400"} text-sm`} title="Esperando verificación de firma" /> : null,
             order.pdfPreAprobacionUrl ? <FontAwesomeIcon key="pdf-icon" icon={faFilePdf} className={`${["delivered", "rejected", "cancelled"].includes(order.status) ? "text-gray-600 dark:text-gray-400" : "text-violet-600 dark:text-violet-600"} text-sm`} title="PDF disponible" /> : null,
           ].filter(Boolean);
@@ -1203,7 +1203,7 @@ export const OrdersPage: React.FC = () => {
                   return <StatusBadge type={docStatusType} size="sm" overrideStyle={isInFinalState} />;
                 })()}
                 <div className="flex items-center gap-1.5">
-                  <StatusBadge type={mapSignatureStateToStatusType(selectedOrder)} size="sm" overrideStyle={isOrderInFinalState(selectedOrder.status)} />
+                  <StatusBadge type={mapSignatureStateToStatusType(selectedOrder)} size="sm" overrideStyle={isOrderInFinalState(selectedOrder.status)} firma={{ entidad: "pedido", categoriaId: categoriaDelPedido(selectedOrder) }} />
                   {selectedOrder.signatureStatus === "sent" && selectedOrder.signatureNotifiedAt && <FontAwesomeIcon icon={faClock} className={`${["delivered", "rejected", "cancelled"].includes(selectedOrder.status) ? "text-gray-600 dark:text-gray-400" : "text-amber-500 dark:text-amber-400"} text-sm`} title="Esperando verificación de firma" />}
                   {selectedOrder.pdfPreAprobacionUrl && <FontAwesomeIcon icon={faFilePdf} className={`${["delivered", "rejected", "cancelled"].includes(selectedOrder.status) ? "text-gray-600 dark:text-gray-400" : "text-violet-600 dark:text-violet-600"} text-sm`} title="PDF disponible" />}
                 </div>

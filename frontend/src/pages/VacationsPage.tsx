@@ -381,7 +381,7 @@ export const VacationsPage: React.FC = () => {
     return (
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5">
-          <StatusBadge type={statusType} size="sm" overrideStyle={isInFinalState} />
+          <StatusBadge type={statusType} size="sm" overrideStyle={isInFinalState} firma={{ entidad: "vacacion" }} />
         </div>
         <div className="flex gap-3">
           {isWaitingVerification && <FontAwesomeIcon icon={faClock} className={`${isFinalStatus ? 'text-gray-600 dark:text-gray-400' : 'text-amber-500 dark:text-amber-400'} text-sm`} title="Usuario notificó que completó la firma - Esperando verificación" />}
@@ -574,7 +574,8 @@ export const VacationsPage: React.FC = () => {
   const handleSendSignature = async () => {
     if (!selectedVacation || updating) return;
 
-    const result = await sweetAlert.confirm('¿Enviar para Firma?', 'Se enviará una notificación al usuario para firmar el documento', 'Sí, Enviar', 'Cancelar');
+    const reenvio = selectedVacation.firmaEstado === 'sent';
+    const result = await sweetAlert.confirm(reenvio ? '¿Reenviar para firma?' : '¿Enviar para Firma?', reenvio ? 'Le va a volver a llegar a la persona el aviso para firmar el documento.' : 'Se enviará una notificación al usuario para firmar el documento', reenvio ? 'Sí, reenviar' : 'Sí, Enviar', 'Cancelar');
     if (!result.isConfirmed) return;
 
     setUpdating(true);
@@ -748,10 +749,15 @@ export const VacationsPage: React.FC = () => {
 
           {selectedVacation.requiresSignature && (
             <>
-              {selectedVacation.firmaEstado === 'pending' && (
+              {/*
+                ENVIAR / REENVIAR PARA FIRMA (08/12/2026): antes dependía de «pending», que el circuito actual no produce
+                (al aprobar ya queda «enviada»), así que no aparecía nunca. Ahora: sin enviar → «Enviar para Firma»;
+                enviada y sin firmar → «Reenviar» (le vuelve a llegar el aviso a la persona).
+              */}
+              {selectedVacation.firmaEstado !== 'signed' && (
                 <button onClick={handleSendSignature} disabled={updating} className="px-6 py-2.5 rounded bg-gray-500 text-white font-semibold text-sm hover:bg-gray-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2">
                   <FontAwesomeIcon icon={faFileArrowUp} />
-                  Enviar para Firma
+                  {selectedVacation.firmaEstado === 'sent' ? 'Reenviar para firma' : 'Enviar para Firma'}
                 </button>
               )}
               {selectedVacation.firmaEstado === 'sent' && (
@@ -804,6 +810,7 @@ export const VacationsPage: React.FC = () => {
               })}
               size="sm"
               overrideStyle={isInFinalState}
+              firma={{ entidad: "vacacion" }}
             />,
             vacation.firmaEstado === 'sent' && vacation.signatureNotifiedAt ? <FontAwesomeIcon key="clock-icon" icon={faClock} className={`${['delivered', 'rejected', 'cancelled'].includes(vacation.estado) ? 'text-gray-600 dark:text-gray-400' : 'text-amber-500 dark:text-amber-400'} text-sm`} title="Esperando verificación de firma" /> : null,
             vacation.pdfPreAprobacionUrl ? <FontAwesomeIcon key="pdf-icon" icon={faFilePdf} className={`${['delivered', 'rejected', 'cancelled'].includes(vacation.estado) ? 'text-gray-600 dark:text-gray-400' : 'text-violet-600 dark:text-violet-600'} text-sm`} title="PDF disponible" /> : null,
@@ -1223,6 +1230,7 @@ export const VacationsPage: React.FC = () => {
                       }
                       size="sm"
                       overrideStyle={isVacationInFinalState(selectedVacation.estado)}
+                      firma={{ entidad: "vacacion" }}
                     />
                   )}
                   {selectedVacation.firmaEstado === 'sent' && selectedVacation.signatureNotifiedAt && <FontAwesomeIcon icon={faClock} className={`${['delivered', 'rejected', 'cancelled'].includes(selectedVacation.estado) ? 'text-gray-600 dark:text-gray-400' : 'text-amber-500 dark:text-amber-400'} text-sm`} title="Esperando verificación de firma" />}

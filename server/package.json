@@ -257,6 +257,7 @@
     "test:escalera": "tsx --test src/compartido/escaleraContratacion.test.ts src/compartido/pruebasPorVencer.test.ts src/utils/antiguedadEscalera.test.ts",
     "test:anticipacion-vacaciones": "tsx --test src/compartido/vacaciones/anticipacion.test.ts",
     "test:etapa-vacaciones": "tsx --test src/compartido/vacaciones/etapaDeAprobacion.test.ts",
+    "test:firma-documentos": "tsx --test src/compartido/firmaDocumentos.test.ts",
     "test:alta-vigente": "tsx --test src/compartido/altaVigente.test.ts src/utils/superposicionContratos.test.ts src/services/superposicion.bajasArca.test.ts",
     "test:campania-vacaciones": "tsx --test src/compartido/vacaciones/campania.test.ts src/compartido/vacaciones/tipoDeContrato.test.ts src/utils/contratoDeComputo.test.ts",
     "test:tango": "tsx --test src/services/tangoApi.test.ts",

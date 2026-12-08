@@ -2,7 +2,7 @@ import { useState, useRef, useEffect, useCallback } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faCamera, faImage, faTimes, faShoppingCart, faPlus, faInfoCircle } from "@fortawesome/free-solid-svg-icons";
 import { StatusBadge } from "../../../../components/ui/StatusBadge";
-import { mapOrderStatusToStatusTypeForMobile, mapDocumentStateToStatusType, mapSignatureStateToStatusType, isOrderInFinalState } from "../../../../utils/statusHelpers";
+import { mapOrderStatusToStatusTypeForMobile, mapDocumentStateToStatusType, mapSignatureStateToStatusType, isOrderInFinalState, categoriaDelPedido } from "../../../../utils/statusHelpers";
 import { ViewType } from "../types";
 import SectionHeader from "../components/SectionHeader";
 import { useOrders } from "../hooks/useOrders";
@@ -939,7 +939,7 @@ export default function Orders({ onNavigate, initialCategoryType, onIntentConsum
                             return null;
                           })()}
 
-                          <StatusBadge type={mapSignatureStateToStatusType(order as any)} size="sm" overrideStyle={isOrderInFinalState(order.status)} />
+                          <StatusBadge type={mapSignatureStateToStatusType(order as any)} size="sm" overrideStyle={isOrderInFinalState(order.status)} firma={{ entidad: "pedido", categoriaId: categoriaDelPedido(order as any) }} />
                         </div>
                       </div>
 

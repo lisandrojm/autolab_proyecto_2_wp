@@ -7,7 +7,7 @@ import { Modal } from "../../../../components/ui/Modal";
 import { getUserName, getUserAvatar, formatDateShort, getCategoryName, getOrderNumber, getSubcategoriesArray, getUserRoleFrame } from "../utils/orderHelpers";
 import { sweetAlert } from "../utils/sweetAlert";
 import { StatusBadge } from "../../../../components/ui/StatusBadge";
-import { mapOrderStatusToStatusTypeForMobile, mapDocumentStateToStatusType, mapSignatureStateToStatusType, isOrderInFinalState } from "../../../../utils/statusHelpers";
+import { mapOrderStatusToStatusTypeForMobile, mapDocumentStateToStatusType, mapSignatureStateToStatusType, isOrderInFinalState, categoriaDelPedido } from "../../../../utils/statusHelpers";
 import { ProposedPersonalDataDetails } from "../../../../components/orders/ProposedPersonalDataDetails";
 import { CambioTurnoDetails } from "../../../../components/orders/CambioTurnoDetails";
 
@@ -264,7 +264,7 @@ export default function OrderDetailModal({ order, isOpen, onClose, onStatusUpdat
                 return <StatusBadge type={docStatusType} size="sm" overrideStyle={isInFinalState} />;
               })()}
               {/* Firma */}
-              <StatusBadge type={mapSignatureStateToStatusType(order)} size="sm" overrideStyle={isOrderInFinalState(order.status)} />
+              <StatusBadge type={mapSignatureStateToStatusType(order)} size="sm" overrideStyle={isOrderInFinalState(order.status)} firma={{ entidad: "pedido", categoriaId: categoriaDelPedido(order) }} />
             </div>
           </div>
 
