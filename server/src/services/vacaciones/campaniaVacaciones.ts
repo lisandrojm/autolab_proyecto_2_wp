@@ -12,6 +12,7 @@ import { Notification } from "../../models/Notification.js";
 import { esContratoVigente, hoyArgentina } from "../../utils/contratoVigencia.js";
 import { contratosQueRigenDeLasPersonas } from "../../utils/contratosQueRigen.js";
 import { diasHasta, fechaCorta, sumarDias } from "../../compartido/planVacaciones/fechas.js";
+import { anticipacionPara } from "../../compartido/vacaciones/anticipacion.js";
 import { normalizarVentana, rangoPermitido } from "../../compartido/ventanaGoce.js";
 import {
   ETIQUETA_ESTADO,
@@ -68,6 +69,16 @@ async function anticipacionDeLaCampania(tid: Types.ObjectId, c: { anticipacionPe
   if (typeof c.anticipacionPersonaDias === "number") return Math.max(0, c.anticipacionPersonaDias);
   const config: any = await VacationConfig.findOne({ tenantId: tid }).select("campania").lean();
   return anticipacionDeLaPersona(normalizarConfigCampania(config?.campania));
+}
+
+/**
+ * LA QUE RIGE HOY PARA LO QUE ELIGE LA PERSONA (08/12/2026, decisión del usuario: «misma regla + aviso»): la mayor
+ * entre la de la campaña y la anticipación general de Configuración › Vacaciones (con sus escalones según el día del
+ * pedido, `compartido/vacaciones/anticipacion.ts`). Una sola regla para la campaña y para los pedidos sueltos.
+ */
+async function anticipacionQueRige(tid: Types.ObjectId, c: { anticipacionPersonaDias?: number | null }): Promise<number> {
+  const [propia, config] = await Promise.all([anticipacionDeLaCampania(tid, c), VacationConfig.findOne({ tenantId: tid }).select("anticipacionMinimaDias anticipacionEscalones").lean() as Promise<any>]);
+  return Math.max(propia, anticipacionPara(hoyArgentina(), config?.anticipacionEscalones, config?.anticipacionMinimaDias));
 }
 
 /**
@@ -928,7 +939,7 @@ export async function miInvitacion(tid: Types.ObjectId, userId: string) {
   const puedeProponer = enPlazo && (turno?.abierto ?? true);
   const diasDisponibles = enPlazo ? await diasAhora(tid, userId, c.anio) : inv.diasDisponibles;
   const otorgada = OTORGADOS.includes(inv.estado);
-  const [feriados, anticipacionDias] = await Promise.all([feriadosDeLaCampania(tid, c), anticipacionDeLaCampania(tid, c)]);
+  const [feriados, anticipacionDias] = await Promise.all([feriadosDeLaCampania(tid, c), anticipacionQueRige(tid, c)]);
   const { historial: _h, ...resto } = inv.toObject();
   return {
     invitacion: resto,
@@ -983,7 +994,7 @@ export async function proponerFechas(tid: Types.ObjectId, userId: string, tramos
   }
   const limpios = (Array.isArray(tramos) ? tramos : []).map((t) => ({ desde: String(t?.desde || "").slice(0, 10), hasta: String(t?.hasta || "").slice(0, 10) }));
   const dias = await diasAhora(tid, userId, c.anio);
-  const errores = validarPropuesta({ tramos: limpios, diasDisponibles: dias, ventana: ventanaDe(c), ventanaPersona: inv.ventanaPersona?.enabled ? (inv.ventanaPersona as any) : null, hoy, avisoDias: c.avisoMinimoDias, minPorTramo: c.minDiasPorTramo, diasCorridos: inv.diasCorridos, diasDeInicio: c.diasDeInicio, feriados: await feriadosDeLaCampania(tid, c), anticipacionDias: await anticipacionDeLaCampania(tid, c) });
+  const errores = validarPropuesta({ tramos: limpios, diasDisponibles: dias, ventana: ventanaDe(c), ventanaPersona: inv.ventanaPersona?.enabled ? (inv.ventanaPersona as any) : null, hoy, avisoDias: c.avisoMinimoDias, minPorTramo: c.minDiasPorTramo, diasCorridos: inv.diasCorridos, diasDeInicio: c.diasDeInicio, feriados: await feriadosDeLaCampania(tid, c), anticipacionDias: await anticipacionQueRige(tid, c) });
   if (errores.length) throw new ErrorVacacion(errores.join(" "));
 
   const creadas: IVacation[] = [];

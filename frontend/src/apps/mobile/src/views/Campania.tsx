@@ -273,6 +273,39 @@ export default function Campania({ onNavigate }: { onNavigate: (view: ViewType) 
 
   const desdeMinimo = datos.primerInicioPosible > c.ventanaDesde ? datos.primerInicioPosible : c.ventanaDesde;
   const ventanaPersona = (inv as any).ventanaPersona?.enabled ? (inv as any).ventanaPersona : null;
+  /*
+    EL AVISO DE ANTICIPACIÓN (08/12/2026, decisión del usuario: la campaña usa la misma regla que los pedidos sueltos,
+    con el mismo SweetAlert). El server ya manda la que rige hoy en `anticipacionDias` y la primera fecha en
+    `primerInicioPosible`; el aviso sale al tocar «Elegí las fechas», una vez por día (y de nuevo si cambia).
+  */
+  const abrirCalendarioConAviso = async (tramo: number) => {
+    const dias = Number(c.anticipacionDias) || 0;
+    if (dias > 1) {
+      const clave = `aviso-anticipacion-campania:${dias}:${desdeMinimo}`;
+      let visto = false;
+      try {
+        visto = localStorage.getItem(clave) === datos.hoy;
+      } catch {
+        /* sin almacenamiento: se muestra siempre */
+      }
+      if (!visto) {
+        await Swal.fire({
+          icon: "info",
+          title: "Anticipación para pedir vacaciones",
+          html: `<div class="text-sm text-left text-slate-600 dark:text-slate-300"><p>Hoy las vacaciones se piden con al menos <b>${dias} días de anticipación</b>.</p><p class="mt-2">La primera fecha de inicio que podés elegir es el <b>${fechaCorta(desdeMinimo)}</b>.</p><p class="mt-3">La anticipación va subiendo con el tiempo: si ya sabés cuándo querés salir, elegí cuanto antes.</p></div>`,
+          confirmButtonText: "Entendido",
+          confirmButtonColor: "#3b82f6",
+          customClass: { popup: "mobile-swal-popup", title: "mobile-swal-title" },
+        });
+        try {
+          localStorage.setItem(clave, datos.hoy);
+        } catch {
+          /* idem */
+        }
+      }
+    }
+    setCalendario({ tramo, modo: "start" });
+  };
   // Lo que el calendario avisa del tramo que se está eligiendo: su mínimo al fraccionar y lo que está mal con lo elegido hasta ahora.
   const tramoEnEdicion = calendario ? tramos[calendario.tramo] : null;
   const minimoDelCalendario = calendario && tramoEnEdicion ? minimoDelTramo({ desde: tramoEnEdicion.desde, otros: tramos.filter((_, k) => k !== calendario.tramo), diasDisponibles: datos.diasDisponibles, minPorTramo: c.minDiasPorTramo, diasCorridos }) : 0;
@@ -403,7 +436,7 @@ export default function Campania({ onNavigate }: { onNavigate: (view: ViewType) 
             */
             if (tramos.length === 1 && !t.desde)
               return (
-                <button key={i} type="button" onClick={() => setCalendario({ tramo: i, modo: "start" })} className={botonPrimario}>
+                <button key={i} type="button" onClick={() => abrirCalendarioConAviso(i)} className={botonPrimario}>
                   <FontAwesomeIcon icon={faCalendarAlt} />
                   Elegí las fechas
                 </button>
