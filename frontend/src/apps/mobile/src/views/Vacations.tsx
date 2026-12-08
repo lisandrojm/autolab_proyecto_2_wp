@@ -24,6 +24,8 @@ import { ViewType } from '../types';
 import SectionHeader from '../components/SectionHeader';
 import { useVacations } from '../hooks/useVacations';
 import { fechaPermitida, rangoPermitido, textoDeVentana } from '@compartido/ventanaGoce';
+import { avisoDeAnticipacion, errorDeAnticipacion } from '@compartido/vacaciones/anticipacion';
+import { fechaCorta } from '@compartido/planVacaciones/fechas';
 import { useProfile } from '../hooks/useProfile';
 import { sweetAlert } from '../utils/sweetAlert';
 import { format, startOfMonth, endOfMonth, startOfWeek, endOfWeek, eachDayOfInterval, addMonths, subMonths, isSameMonth, isSameDay, parseISO, isWithinInterval, isBefore, isAfter, addDays, subDays, isMonday, isSunday, isFriday, isSaturday, differenceInYears, differenceInDays } from 'date-fns';
@@ -101,6 +103,68 @@ export default function Vacations({ onNavigate }: VacationsProps) {
     };
     fetchConfig();
   }, []);
+
+  /*
+    ANTICIPACIÓN PARA PEDIR (08/12/2026, pedido del usuario: «que sea un aviso con un SweetAlert para la gente»). La
+    regla es la del server (`compartido/vacaciones/anticipacion.ts`): según el día del pedido, con escalones por fecha.
+    · Al abrir el formulario, un aviso con lo que rige hoy, la primera fecha que puede pedir y lo que viene (una vez
+      por día, y de nuevo si la regla cambia).
+    · Si toca un inicio demasiado cercano, otro aviso que dice por qué y desde cuándo. El server frena igual.
+  */
+  const hoyAR = useMemo(() => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(new Date()), []);
+  const avisoAnticipacion = useMemo(() => avisoDeAnticipacion(hoyAR, globalConfig?.anticipacionEscalones as any, globalConfig?.anticipacionMinimaDias), [hoyAR, globalConfig]);
+  const diasTexto = (n: number) => `${n} ${n === 1 ? 'día' : 'días'}`;
+
+  const mostrarAvisoAnticipacion = () => {
+    const a = avisoAnticipacion;
+    if (!a) return Promise.resolve();
+    const hoy =
+      a.dias > 0
+        ? `<p>Hoy las vacaciones se piden con al menos <b>${diasTexto(a.dias)} de anticipación</b>.</p><p class="mt-2">La primera fecha de inicio que podés pedir es el <b>${fechaCorta(a.primera)}</b>.</p>`
+        : `<p>Hoy podés pedir vacaciones para cualquier fecha.</p>`;
+    const proximos = a.proximos.length
+      ? `<p class="mt-3 font-semibold">Más adelante</p><ul class="mt-1 space-y-1">${a.proximos.map((p) => `<li>Desde el ${fechaCorta(p.desde)}: ${p.dias > 0 ? `${diasTexto(p.dias)} de anticipación` : 'sin anticipación mínima'}.</li>`).join('')}</ul><p class="mt-3">Si ya sabés cuándo querés salir, pedilas cuanto antes.</p>`
+      : '';
+    return Swal.fire({
+      icon: 'info',
+      title: 'Anticipación para pedir vacaciones',
+      html: `<div class="text-sm text-left text-slate-600 dark:text-slate-300">${hoy}${proximos}</div>`,
+      confirmButtonText: 'Entendido',
+      confirmButtonColor: '#3b82f6',
+      customClass: { popup: 'mobile-swal-popup', title: 'mobile-swal-title' },
+    });
+  };
+
+  const avisarFaltaAnticipacion = (texto: string) =>
+    Swal.fire({
+      icon: 'warning',
+      title: 'Falta anticipación',
+      text: texto,
+      confirmButtonText: 'Entendido',
+      confirmButtonColor: '#3b82f6',
+      customClass: { popup: 'mobile-swal-popup', title: 'mobile-swal-title' },
+    });
+
+  const abrirFormulario = async () => {
+    if (avisoAnticipacion) {
+      const clave = `aviso-anticipacion-vacaciones:${avisoAnticipacion.firma}`;
+      let visto = false;
+      try {
+        visto = localStorage.getItem(clave) === hoyAR;
+      } catch {
+        /* sin almacenamiento: se muestra siempre */
+      }
+      if (!visto) {
+        await mostrarAvisoAnticipacion();
+        try {
+          localStorage.setItem(clave, hoyAR);
+        } catch {
+          /* idem */
+        }
+      }
+    }
+    setShowForm(true);
+  };
 
   /* Días Corridos Rule calculation */
   const applyConsecutiveDaysRule = useMemo(() => {
@@ -319,6 +383,11 @@ export default function Vacations({ onNavigate }: VacationsProps) {
       sweetAlert.error('Fuera del período', `Las vacaciones solo pueden solicitarse ${textoVentanaGoce}. Elegí un período que termine dentro de esas fechas.`);
       return;
     }
+    const faltaAnticipacion = errorDeAnticipacion(hoyAR, startDate, globalConfig?.anticipacionEscalones as any, globalConfig?.anticipacionMinimaDias);
+    if (faltaAnticipacion) {
+      await avisarFaltaAnticipacion(faltaAnticipacion);
+      return;
+    }
 
     try {
       setSubmitting(true);
@@ -345,7 +414,9 @@ export default function Vacations({ onNavigate }: VacationsProps) {
     } catch (error: any) {
       console.error('Error creating vacation:', error);
       const errorMessage = error.response?.data?.error || 'No se pudo crear la solicitud. Intenta nuevamente.';
-      await sweetAlert.error('Error', errorMessage);
+      // El server frena la anticipación con su propio texto (la regla pudo cambiar con la pantalla abierta).
+      if (/anticipación/i.test(errorMessage)) await avisarFaltaAnticipacion(errorMessage);
+      else await sweetAlert.error('Error', errorMessage);
     } finally {
       setSubmitting(false);
     }
@@ -426,6 +497,15 @@ export default function Vacations({ onNavigate }: VacationsProps) {
     // Fallback check - button should be disabled, but guard anyway
     if (isOccupied(day) || !fechaPermitida(formattedDate, ventanaGoce)) {
       return;
+    }
+    // Un inicio antes de la primera fecha posible: el aviso, no la selección. (Un fin siempre cae después de un
+    // inicio válido, así que esto sólo frena lo que sería un inicio.)
+    if (avisoAnticipacion && formattedDate < avisoAnticipacion.primera) {
+      const texto = errorDeAnticipacion(hoyAR, formattedDate, globalConfig?.anticipacionEscalones as any, globalConfig?.anticipacionMinimaDias);
+      if (texto) {
+        await avisarFaltaAnticipacion(texto);
+        return;
+      }
     }
 
     let newStart = startDate;
@@ -823,6 +903,8 @@ export default function Vacations({ onNavigate }: VacationsProps) {
                   // Fuera de la ventana anual de goce (la validación dura es del server; acá se evita el intento).
                   const fueraDeVentana = !fechaPermitida(format(day, 'yyyy-MM-dd'), ventanaGoce);
                   const isDisabled = isPast || isExceedingLimit || isOccupiedDay || fueraDeVentana;
+                  // Antes de la primera fecha que hoy se puede pedir: se ve apagado pero se puede tocar, y sale el aviso.
+                  const faltaAnticipacionDia = !isDisabled && !!avisoAnticipacion && format(day, 'yyyy-MM-dd') < avisoAnticipacion.primera;
 
                   const isSelected = isStart || isEnd || isInRange;
                   const isSuggested = !isSelected && !isDisabled && !isOccupiedDay && suggestedEndDate && calendarOpen === 'end' && startDate && isAfter(day, parseISO(startDate)) && (isBefore(day, suggestedEndDate) || isSameDay(day, suggestedEndDate));
@@ -864,6 +946,8 @@ export default function Vacations({ onNavigate }: VacationsProps) {
                     else classes += ' border-l-transparent rounded-l-none';
                     if (isEnd || isSun) classes += ' border-r-blue-800 dark:border-r-blue-400 rounded-r-lg';
                     else classes += ' border-r-transparent rounded-r-none';
+                  } else if (faltaAnticipacionDia) {
+                    classes += ' text-slate-400 dark:text-slate-500 bg-amber-50/60 dark:bg-amber-900/10 rounded';
                   } else if (isSuggested) {
                     classes += ' bg-transparent text-sky-600 dark:text-white rounded';
                     classes += ' border border-blue-500 border-dashed';
@@ -882,6 +966,8 @@ export default function Vacations({ onNavigate }: VacationsProps) {
                     dayTitle = `Fuera del período: se pueden pedir ${textoVentanaGoce}`;
                   } else if (isExceedingLimit) {
                     dayTitle = 'Excede límite de días';
+                  } else if (faltaAnticipacionDia && avisoAnticipacion) {
+                    dayTitle = `Falta anticipación: podés empezar desde el ${fechaCorta(avisoAnticipacion.primera)}`;
                   }
 
                   return (
@@ -1216,7 +1302,7 @@ export default function Vacations({ onNavigate }: VacationsProps) {
         </div>
       ) : (
         <div className="fixed bottom-24 z-10 w-full xl:w-1/2 left-1/2 -translate-x-1/2 flex justify-end px-6 pointer-events-none">
-          <button onClick={() => setShowForm(true)} disabled={loading || hasActiveRequest || hasNoDays} className="pointer-events-auto flex items-center justify-center w-12 h-12 bg-blue-600 hover:bg-blue-700 text-white rounded-full shadow-xl transition-transform hover:scale-105 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed disabled:scale-100" title={hasActiveRequest ? 'Ya tenés una solicitud en curso' : hasNoDays ? 'Sin días disponibles' : 'Pedir días sueltos'} aria-label="Pedir días sueltos">
+          <button onClick={abrirFormulario} disabled={loading || hasActiveRequest || hasNoDays} className="pointer-events-auto flex items-center justify-center w-12 h-12 bg-blue-600 hover:bg-blue-700 text-white rounded-full shadow-xl transition-transform hover:scale-105 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed disabled:scale-100" title={hasActiveRequest ? 'Ya tenés una solicitud en curso' : hasNoDays ? 'Sin días disponibles' : 'Pedir días sueltos'} aria-label="Pedir días sueltos">
             <FontAwesomeIcon icon={faPlus} className="w-6 h-6" />
           </button>
         </div>

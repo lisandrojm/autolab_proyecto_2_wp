@@ -33,5 +33,19 @@ export declare function anticipacionPara(hoy: string, escalones: EscalonAnticipa
 export declare function primerInicioPosible(hoy: string, escalones: EscalonAnticipacion[] | undefined, base: number | undefined): string;
 /** El texto del rechazo, o null si se puede pedir. Sólo para lo que la persona pide desde la app. */
 export declare function errorDeAnticipacion(hoy: string, inicioISO: string, escalones: EscalonAnticipacion[] | undefined, base: number | undefined): string | null;
+/**
+ * EL AVISO PARA LA PERSONA (08/12/2026, pedido del usuario: «que sea un aviso con un SweetAlert para la gente»): lo que
+ * rige HOY (días y primera fecha que puede pedir) y los cambios que vienen, en el orden en que llegan. null si hoy no
+ * hay anticipación y tampoco va a haber.
+ */
+export declare function avisoDeAnticipacion(hoy: string, escalones: EscalonAnticipacion[] | undefined, base: number | undefined): {
+    dias: number;
+    primera: string;
+    proximos: {
+        desde: string;
+        dias: number;
+    }[];
+    firma: string;
+} | null;
 /** La regla entera en palabras, una línea por escalón, para la pantalla de Configuración. */
 export declare function resumenDeAnticipacion(escalones: EscalonAnticipacion[] | undefined, base: number | undefined): string[];

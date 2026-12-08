@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { diasHasta, sumarDias } from "../planVacaciones/fechas.js";
-import { anticipacionPara, errorDeAnticipacion, errorDeEscalones, normalizarEscalones, primerInicioPosible, resumenDeAnticipacion } from "./anticipacion.js";
+import { anticipacionPara, avisoDeAnticipacion, errorDeAnticipacion, errorDeEscalones, normalizarEscalones, primerInicioPosible, resumenDeAnticipacion } from "./anticipacion.js";
 // El ejemplo del usuario: pedidos hasta el 31/12 7 días, hasta el 30/1 15 días, de ahí en adelante 30.
 const ESC = [
     { hasta: "2027-01-30", dias: 15 },
@@ -53,6 +53,22 @@ test("errores de la pantalla", () => {
     assert.match(errorDeEscalones([{ hasta: "", dias: 7 }]), /Fila 1.*fecha/);
     assert.match(errorDeEscalones([{ hasta: "2026-12-31", dias: "" }]), /Fila 1.*días/);
     assert.match(errorDeEscalones([ESC[0], { hasta: "2027-01-30", dias: 3 }]), /Fila 2.*repetida/);
+});
+test("aviso para la persona: lo de hoy y lo que viene", () => {
+    assert.deepEqual(avisoDeAnticipacion("2026-12-08", ESC, BASE), {
+        dias: 7,
+        primera: "2026-12-15",
+        proximos: [
+            { desde: "2027-01-01", dias: 15 },
+            { desde: "2027-01-31", dias: 30 },
+        ],
+        firma: "7|2027-01-01:15,2027-01-31:30",
+    });
+    assert.deepEqual(avisoDeAnticipacion("2027-01-10", ESC, BASE)?.proximos, [{ desde: "2027-01-31", dias: 30 }]);
+    assert.deepEqual(avisoDeAnticipacion("2027-02-10", ESC, BASE), { dias: 30, primera: "2027-03-12", proximos: [], firma: "30|" });
+    assert.equal(avisoDeAnticipacion("2026-12-08", [], 0), null);
+    // Un escalón con el mismo número que el siguiente no es un cambio.
+    assert.deepEqual(avisoDeAnticipacion("2026-12-08", [{ hasta: "2026-12-31", dias: 30 }], 30)?.proximos, []);
 });
 test("resumen en palabras", () => {
     assert.deepEqual(resumenDeAnticipacion(ESC, BASE), [

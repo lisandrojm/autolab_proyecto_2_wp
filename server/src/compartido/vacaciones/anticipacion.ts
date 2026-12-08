@@ -92,6 +92,27 @@ export function errorDeAnticipacion(hoy: string, inicioISO: string, escalones: E
   return `${cuando} con al menos ${dias(n)} de anticipación: hoy, la primera fecha que se puede pedir es el ${fechaCorta(primerInicioPosible(hoy, escalones, base))}.`;
 }
 
+/**
+ * EL AVISO PARA LA PERSONA (08/12/2026, pedido del usuario: «que sea un aviso con un SweetAlert para la gente»): lo que
+ * rige HOY (días y primera fecha que puede pedir) y los cambios que vienen, en el orden en que llegan. null si hoy no
+ * hay anticipación y tampoco va a haber.
+ */
+export function avisoDeAnticipacion(hoy: string, escalones: EscalonAnticipacion[] | undefined, base: number | undefined): { dias: number; primera: string; proximos: { desde: string; dias: number }[]; firma: string } | null {
+  const esc = normalizarEscalones(escalones);
+  const b = Math.max(0, Math.floor(Number(base) || 0));
+  const dias = anticipacionPara(hoy, esc, b);
+  const proximos: { desde: string; dias: number }[] = [];
+  let anterior = dias;
+  for (const [i, e] of esc.entries()) {
+    if (e.hasta < hoy) continue;
+    const siguiente = i + 1 < esc.length ? esc[i + 1].dias : b;
+    if (siguiente !== anterior) proximos.push({ desde: sumarDias(e.hasta, 1), dias: siguiente });
+    anterior = siguiente;
+  }
+  if (dias <= 0 && proximos.every((p) => p.dias <= 0)) return null;
+  return { dias, primera: primerInicioPosible(hoy, esc, b), proximos, firma: `${dias}|${proximos.map((p) => `${p.desde}:${p.dias}`).join(",")}` };
+}
+
 /** La regla entera en palabras, una línea por escalón, para la pantalla de Configuración. */
 export function resumenDeAnticipacion(escalones: EscalonAnticipacion[] | undefined, base: number | undefined): string[] {
   const esc = normalizarEscalones(escalones);
