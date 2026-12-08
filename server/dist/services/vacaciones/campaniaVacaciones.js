@@ -1064,12 +1064,17 @@ export async function alSalirDeLaCampania(v, motivo, porLaPersona = false, opcio
       recibo» con el acuse y la fecha a la vista, como si nada hubiera pasado. Si le queda OTRA solicitud de la
       campaña (otro tramo o una asignación), no se borra: se saca este tramo y se anota, porque esas solicitudes
       siguen colgando de la invitación.
+  
+      SIGUE EN LA CAMPAÑA (08/12/2026, pedido del usuario): borrar la invitación lo dejaba fuera de la campaña y sin
+      la tarjeta «Vacaciones» en la app («es como que lo eliminó de la campaña»). Ahora la invitación vuelve a cero
+      —sin acuse, propuesta, asignación ni aviso: nada queda a la vista como si no hubiera pasado— y se le avisa
+      que vuelva a elegir. Sacarlo de la campaña es otra cosa: el tacho del tablero (`eliminarInvitacion`).
     */
     if (opciones.eliminadaPor !== undefined && opciones.porAdmin) {
         const otrosTramos = (inv.tramos || []).filter((t) => t.vacationId && String(t.vacationId) !== String(v._id));
         const otraAsignacion = inv.asignacion?.vacationId && String(inv.asignacion.vacationId) !== String(v._id);
         if (otrosTramos.length === 0 && !otraAsignacion) {
-            await borrarInvitacion(inv, `el administrador eliminó la solicitud ${periodo}`);
+            await reiniciarInvitacion(inv, opciones.eliminadaPor, `El administrador eliminó la solicitud ${periodo}: vuelve a elegir desde cero.`);
             return;
         }
         inv.tramos = otrosTramos;
@@ -1125,6 +1130,27 @@ export async function alSalirDeLaCampania(v, motivo, porLaPersona = false, opcio
  * recordatorios. Queda fuera de la campaña (no «retirada»: desaparece). Si la campaña está lanzada se rearman los
  * turnos por antigüedad, que dependen de quiénes están. Se anota en la consola, porque el registro ya no existe.
  */
+async function reiniciarInvitacion(inv, actorId, detalle) {
+    const c = await CampaniaVacaciones.findById(inv.campaniaId);
+    const hoy = hoyArgentina();
+    inv.estado = "invitado";
+    inv.acuseInvitacionAt = null;
+    inv.propuestaAt = null;
+    inv.tramos = [];
+    inv.rechazo = null;
+    inv.asignacion = null;
+    inv.notificacion = null;
+    inv.acuseOtorgamientoAt = null;
+    // Si el plazo de la campaña ya pasó, uno nuevo desde hoy (como al volver a invitar).
+    if (c)
+        inv.fechaLimite = c.fechaLimite && c.fechaLimite >= hoy ? c.fechaLimite : calcularFechaLimite(hoy, c.plazoParaDefinirDias);
+    inv.historial.push(paso("reiniciada", actorId, detalle));
+    await inv.save();
+    if (c && c.estado === "lanzada") {
+        await recalcularTurnos(c.tenantId, c).catch((e) => console.error("[CAMPANIA] turnos al reiniciar:", e?.message || e));
+        await avisarInvitacion(c.tenantId, c, [{ userId: inv.userId, diasDisponibles: inv.diasDisponibles }], inv.fechaLimite).catch((e) => console.error("[CAMPANIA] aviso al reiniciar:", e?.message || e));
+    }
+}
 async function borrarInvitacion(inv, porque) {
     const c = await CampaniaVacaciones.findById(inv.campaniaId);
     await InvitacionVacaciones.deleteOne({ _id: inv._id });
