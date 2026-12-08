@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { RUTA_VACACIONES, rutaNuevaDeVacaciones, seccionDeVacaciones } from '../config/seccionesVacaciones';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faSpinner, faCalendar, faClock, faCheckCircle, faTimesCircle, faBan, faChartSimple, faTrash, faCheck, faTruck, faFilePdf, faDownload, faFileArrowUp, faTimes, faTable, faGrip, faFileSignature, faBuilding, faIdCard, faBriefcase, faExclamationTriangle, faRotateRight, faCommentDots } from '@fortawesome/free-solid-svg-icons';
+import { faSpinner, faCalendar, faClock, faCheckCircle, faTimesCircle, faBan, faChartSimple, faTrash, faCheck, faTruck, faFilePdf, faFileArrowUp, faTimes, faTable, faGrip, faFileSignature, faBuilding, faIdCard, faBriefcase, faExclamationTriangle, faRotateRight, faCommentDots, faEye } from '@fortawesome/free-solid-svg-icons';
 import { vacationsAPI, type VacationRequest } from '../api/vacations';
 import { projectsAPI, Project } from '../api/projects';
 import { clientsAPI, Client } from '../api/clients';
@@ -1405,28 +1405,32 @@ export const VacationsPage: React.FC = () => {
                             {effectiveEmpresas.length === 0 && <span className="text-[10px] text-gray-400 italic shrink-0">Sin empresa</span>}
                           </span>
                           <div className="flex items-center gap-1 shrink-0">
-                            {multiEmpresa ? (
+                            {/*
+                              VISUALIZAR (08/12/2026, pedido del usuario: «un ojito de visualizar en vez de descargar»): abre el
+                              documento TAL COMO ESTÁ, sin regenerarlo. Antes el botón lo generaba de nuevo en cada clic, aun
+                              después de mandarlo a firmar. La empresa es siempre la del contrato (memoria del usuario).
+                            */}
+                            <a href={`${import.meta.env.VITE_API_URL}${selectedVacation.pdfPreAprobacionUrl}`} target="_blank" rel="noopener noreferrer" title="Ver documento" aria-label="Ver documento" className="p-1.5 rounded text-gray-600 dark:text-gray-300 hover:bg-blue-100 dark:hover:bg-blue-900/40 transition-colors shrink-0">
+                              <FontAwesomeIcon icon={faEye} className="h-4 w-4" />
+                            </a>
+                            {/* Sólo si el contrato no tiene empresa y el proyecto tiene varias: generarlo con otra. */}
+                            {multiEmpresa && (
                               <div className="relative shrink-0">
-                                <button type="button" onClick={() => setDownloadMenuOpen((o) => !o)} disabled={isRegeneratingPdf} title="Elegir empresa para descargar" className="p-1.5 rounded text-gray-600 dark:text-gray-300 hover:bg-blue-100 dark:hover:bg-blue-900/40 transition-colors">
-                                  <FontAwesomeIcon icon={isRegeneratingPdf ? faSpinner : faDownload} spin={isRegeneratingPdf} className="h-4 w-4" />
+                                <button type="button" onClick={() => setDownloadMenuOpen((o) => !o)} disabled={isRegeneratingPdf} title="Generarlo con otra empresa (el contrato no tiene una)" className="p-1.5 rounded text-gray-600 dark:text-gray-300 hover:bg-blue-100 dark:hover:bg-blue-900/40 transition-colors">
+                                  <FontAwesomeIcon icon={isRegeneratingPdf ? faSpinner : faRotateRight} spin={isRegeneratingPdf} className="h-4 w-4" />
                                 </button>
                                 {downloadMenuOpen && !isRegeneratingPdf && (
                                   <div className="absolute right-0 z-50 mt-1 w-56 max-h-60 overflow-auto rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 shadow-lg py-1">
-                                    <p className="px-3 py-1.5 text-xs font-semibold text-gray-400 uppercase tracking-wider">Descargar con:</p>
+                                    <p className="px-3 py-1.5 text-xs font-semibold text-gray-400 uppercase tracking-wider">Generar con:</p>
                                     {effectiveEmpresas.map((e) => (
                                       <button key={e.id} type="button" onClick={() => handleDownloadWithEmpresa(e.id)} className="w-full flex items-center gap-2 px-3 py-2 text-sm text-left text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors">
-                                        <FontAwesomeIcon icon={faDownload} className="h-3.5 w-3.5 text-gray-400 shrink-0" />
+                                        <FontAwesomeIcon icon={faRotateRight} className="h-3.5 w-3.5 text-gray-400 shrink-0" />
                                         <span className="truncate">{e.label}</span>
                                       </button>
                                     ))}
                                   </div>
                                 )}
                               </div>
-                            ) : (
-                              // Un solo (o ningún) valor de empresa: la descarga regenera SIEMPRE el PDF con esa empresa/membrete.
-                              <button type="button" onClick={() => handleDownloadWithEmpresa(effectiveEmpresas[0]?.id)} disabled={isRegeneratingPdf} title="Descargar documento" className="p-1.5 rounded text-gray-600 dark:text-gray-300 hover:bg-blue-100 dark:hover:bg-blue-900/40 transition-colors shrink-0 disabled:opacity-60">
-                                <FontAwesomeIcon icon={isRegeneratingPdf ? faSpinner : faDownload} spin={isRegeneratingPdf} className="h-4 w-4" />
-                              </button>
                             )}
                           </div>
                         </div>
