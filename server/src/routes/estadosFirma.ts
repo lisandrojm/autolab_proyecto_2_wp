@@ -5,7 +5,7 @@ import { Vacation } from "../models/Vacation.js";
 import { Order } from "../models/Order.js";
 import { VacationConfig } from "../models/VacationConfig.js";
 import { OrderGeneralConfig } from "../models/OrderGeneralConfig.js";
-import { empresasDelDocumento, enviarAOutbox, firmaPorDropboxSignActiva, generarDocumento, paraGenerar } from "../services/firmaVacacionesPedidos.js";
+import { empresasDelDocumento, enviarAOutbox, firmaPorDropboxSignActiva, generarDocumento, paraGenerar, quitarDocumento } from "../services/firmaVacacionesPedidos.js";
 import { DocumentoGenerado } from "../models/DocumentoGenerado.js";
 import { CampaniaVacaciones } from "../models/CampaniaVacaciones.js";
 import { authenticateToken } from "../middleware/auth.js";
@@ -183,6 +183,23 @@ router.post("/flujo/generar", async (req: any, res) => {
   } catch (e: any) {
     console.error("[FLUJO-FIRMA] generar documento:", e?.message || e);
     res.status(500).json({ error: "No se pudo generar el documento" });
+  }
+});
+
+/** «Eliminar y volver a generar» (como en contratos): borra el PDF generado para generarlo de nuevo, p. ej. con otra empresa. */
+router.post("/flujo/quitar-documento", async (req: any, res) => {
+  try {
+    const tid = tenantDe(req);
+    const entidad = req.body?.entidad as EntidadFirma;
+    const id = String(req.body?.id || "");
+    if (!ENTIDADES_FIRMA.includes(entidad) || !Types.ObjectId.isValid(id)) return res.status(400).json({ error: "Datos incompletos." });
+    if (!(await tienePermiso(req, PERMISO_ADMIN[entidad]))) return res.status(403).json({ error: "No tenés permiso." });
+    const r: any = entidad === "vacacion" ? await Vacation.findOne({ _id: id, tenantId: tid }) : await Order.findOne({ _id: id, tenantId: tid });
+    if (!r) return res.status(404).json({ error: "No existe." });
+    await quitarDocumento(entidad, r);
+    res.json({ ok: true });
+  } catch (e: any) {
+    res.status(400).json({ error: e?.message || "No se pudo eliminar el documento" });
   }
 });
 

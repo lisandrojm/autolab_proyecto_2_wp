@@ -100,4 +100,6 @@ export declare function generarYEnviarPendientes(tid: Types.ObjectId, log: (l: s
  * Con 15 minutos de gracia desde que se subió, para no confundir un movimiento en curso con una pérdida.
  */
 export declare function liberarPerdidos(tenantId: string, cfg: TenantDropboxConfig): Promise<number>;
+/** «Eliminar y volver a generar», como en contratos: borra el PDF generado (no con el documento ya en Dropbox Sign). */
+export declare function quitarDocumento(entidad: EntidadFirma, registro: any): Promise<void>;
 export {};

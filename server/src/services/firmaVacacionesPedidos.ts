@@ -326,3 +326,12 @@ export async function liberarPerdidos(tenantId: string, cfg: TenantDropboxConfig
   }
   return liberados;
 }
+
+/** «Eliminar y volver a generar», como en contratos: borra el PDF generado (no con el documento ya en Dropbox Sign). */
+export async function quitarDocumento(entidad: EntidadFirma, registro: any): Promise<void> {
+  if (await yaEnDropboxSign(entidad, registro)) throw new Error("ya está en Dropbox Sign: el documento que se firma es el que se mandó");
+  const anterior = registro.pdfPreAprobacionUrl;
+  registro.pdfPreAprobacionUrl = undefined;
+  await registro.save();
+  if (anterior) borrarArchivoStorage(anterior);
+}

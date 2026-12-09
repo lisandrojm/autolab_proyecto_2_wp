@@ -60,6 +60,10 @@ export const estadosFirmaAPI = {
     const r = await api.post("/estados-firma/flujo/generar", { entidad, ids, empresaId: empresaId || null });
     return r.data;
   },
+  /** «Eliminar y volver a generar»: borra el PDF generado (no con el documento ya en Dropbox Sign). */
+  async quitarDocumento(entidad: EntidadFirma, id: string): Promise<void> {
+    await api.post("/estados-firma/flujo/quitar-documento", { entidad, id });
+  },
   async enviarAlOutbox(entidad: EntidadFirma, ids: string[]): Promise<{ enviados: number; resultados: { id: string; numero: string; ok: boolean; error?: string }[] }> {
     const r = await api.post("/estados-firma/flujo/enviar-outbox", { entidad, ids });
     return r.data;

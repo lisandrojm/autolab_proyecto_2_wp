@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, Navigate, useLocation } from "react-router-dom";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faEye, faPaperPlane, faSpinner, faUmbrellaBeach, faShoppingCart, faRotateRight, faBullhorn, faFileSignature } from "@fortawesome/free-solid-svg-icons";
+import { faPaperPlane, faSpinner, faUmbrellaBeach, faShoppingCart, faRotateRight, faBullhorn, faFileSignature, faFilePdf, faTrash } from "@fortawesome/free-solid-svg-icons";
 import { PageLayout } from "../components/ui/PageLayout";
 import { LoadingSpinner } from "../components/ui/LoadingSpinner";
 import { ContractDropboxTab } from "../components/contratos/ContractDropboxTabs";
+import { GenerarMenu } from "../components/contratos/ContractBulkTabs";
 import { PasoDelFlujoFirma } from "../components/firmas/PasoDelFlujoFirma";
 import { StatusBadge } from "../components/ui/StatusBadge";
 import { estadosFirmaAPI, type ItemParaGenerar } from "../api/estadosFirma";
@@ -31,6 +32,35 @@ const GenerarDocumentos: React.FC<{ entidad: EntidadFlujo; onCount: (n: number) 
   const [generando, setGenerando] = useState(false);
   /** La empresa elegida por fila (sin elegir: la del contrato, `empresa.porDefecto`). */
   const [empresaDe, setEmpresaDe] = useState<Record<string, string>>({});
+  const [generandoId, setGenerandoId] = useState<string | null>(null);
+  /** Generar uno con la empresa elegida en el botón (como «Generar Contrato · empresa» de contratos). */
+  const generarCon = async (id: string, empresaId?: string) => {
+    setGenerandoId(id);
+    try {
+      const r = await estadosFirmaAPI.generarDocumento(entidad, [id], empresaId || items.find((x) => x._id === id)?.empresa.porDefecto || null);
+      const falla = r.resultados.find((x) => !x.ok);
+      if (falla) sweetAlert.error("No se generó", falla.error || "");
+      if (empresaId) setEmpresaDe((p) => ({ ...p, [id]: empresaId }));
+      await cargar();
+    } catch (e: any) {
+      sweetAlert.error("No se generó", e?.response?.data?.error || "");
+    } finally {
+      setGenerandoId(null);
+    }
+  };
+  const quitarDoc = async (id: string) => {
+    const ok = await sweetAlert.confirm("Eliminar el documento generado", "Se borra el PDF generado y se puede volver a generar (por ejemplo, para elegir otra empresa).", "Sí, eliminar", "Cancelar");
+    if (!ok.isConfirmed) return;
+    setGenerandoId(id);
+    try {
+      await estadosFirmaAPI.quitarDocumento(entidad, id);
+      await cargar();
+    } catch (e: any) {
+      sweetAlert.error("No se eliminó", e?.response?.data?.error || "");
+    } finally {
+      setGenerandoId(null);
+    }
+  };
   const recargarMenu = useFlujoFirmaStore((s) => s.cargar);
   /** La automatización de contratos, que también genera y manda esto (estado para el aviso de arriba). */
   const [auto, setAuto] = useState<{ activa: boolean; cadaMinutos: number; proximaAt: string | null } | null>(null);
@@ -147,7 +177,7 @@ const GenerarDocumentos: React.FC<{ entidad: EntidadFlujo; onCount: (n: number) 
               <th className="px-4 py-3 text-left">N°</th>
               <th className="px-4 py-3 text-left">Persona</th>
               <th className="px-4 py-3 text-left">{entidad === "vacacion" ? "Período" : "Categoría"}</th>
-              <th className="px-4 py-3 text-left">Empresa</th>
+              <th className="px-4 py-3 text-left">Documento</th>
               <th className="px-4 py-3 text-left">Aprobada</th>
               <th className="px-4 py-3 text-left">Firma</th>
               <th className="col-acciones px-4 py-3 text-left">Acciones</th>
@@ -176,17 +206,27 @@ const GenerarDocumentos: React.FC<{ entidad: EntidadFlujo; onCount: (n: number) 
                   </td>
                   <td className="px-4 py-3 text-gray-600 dark:text-gray-300">{entidad === "vacacion" ? `${fechaCorta(i.detalle.desde)} → ${fechaCorta(i.detalle.hasta)} (${i.detalle.dias ?? "—"} días)` : i.detalle.categoria || "—"}</td>
                   <td className="px-4 py-3">
-                    {/* Por defecto la del contrato; se elige otra de las del proyecto y se genera de nuevo. */}
-                    {i.empresa.opciones.length > 1 ? (
-                      <select value={empresaDe[i._id] || i.empresa.porDefecto || ""} onChange={(e) => setEmpresaDe((p) => ({ ...p, [i._id]: e.target.value }))} className="px-2 py-1 text-xs rounded border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200" aria-label="Empresa del documento">
-                        {i.empresa.opciones.map((o) => (
-                          <option key={o.id} value={o.id}>
-                            {o.label}{o.id === i.empresa.porDefecto ? " (del contrato)" : ""}
-                          </option>
-                        ))}
-                      </select>
+                    {/*
+                      EL DOCUMENTO, COMO «DOC. CONTRATO» EN CONTRATOS (09/12/2026): sin generar, el botón «Generar …» con la
+                      empresa del contrato (y su menú si el proyecto tiene otras); generado, el PDF y «Eliminar y volver a
+                      generar» para cambiar de empresa.
+                    */}
+                    {!i.pdfUrl ? (
+                      <GenerarMenu
+                        empresas={[...i.empresa.opciones].sort((a, b) => Number(b.id === i.empresa.porDefecto) - Number(a.id === i.empresa.porDefecto))}
+                        onGenerar={(empresaId) => void generarCon(i._id, empresaId)}
+                        generando={generandoId === i._id}
+                        label={`Generar ${entidad === "vacacion" ? "Solicitud" : "Pedido"}${i.empresa.opciones.length <= 1 && i.empresa.opciones[0] ? ` · ${i.empresa.opciones[0].label}` : ""}`}
+                      />
                     ) : (
-                      <span className="text-xs text-gray-600 dark:text-gray-300">{i.empresa.opciones[0]?.label || "—"}</span>
+                      <div className="flex items-center gap-3">
+                        <a href={`${import.meta.env.VITE_API_URL}${i.pdfUrl}`} target="_blank" rel="noopener noreferrer" title="Ver documento" className="p-1 rounded hover:bg-blue-100 dark:hover:bg-blue-900/40">
+                          <FontAwesomeIcon icon={faFilePdf} className="h-6 w-6 text-violet-600" />
+                        </a>
+                        <button type="button" onClick={() => void quitarDoc(i._id)} disabled={generandoId === i._id} title="Eliminar y volver a generar (por ejemplo, para elegir otra empresa)" className="p-1 rounded text-gray-600 dark:text-gray-300 hover:bg-red-100 dark:hover:bg-red-900/40 hover:text-red-600">
+                          <FontAwesomeIcon icon={generandoId === i._id ? faSpinner : faTrash} spin={generandoId === i._id} className="h-4 w-4" />
+                        </button>
+                      </div>
                     )}
                   </td>
                   <td className="px-4 py-3 text-gray-600 dark:text-gray-300">{fechaCorta(i.aprobadaAt)}</td>
@@ -195,16 +235,6 @@ const GenerarDocumentos: React.FC<{ entidad: EntidadFlujo; onCount: (n: number) 
                   </td>
                   <td className="col-acciones px-4 py-3">
                     <div className="flex items-center gap-2">
-                      {i.pdfUrl ? (
-                        <a href={`${import.meta.env.VITE_API_URL}${i.pdfUrl}`} target="_blank" rel="noopener noreferrer" title="Ver documento" className="p-1.5 rounded text-gray-600 dark:text-gray-300 hover:bg-blue-100 dark:hover:bg-blue-900/40">
-                          <FontAwesomeIcon icon={faEye} />
-                        </a>
-                      ) : (
-                        <span className="text-[11px] text-amber-600" title="Generalo desde el detalle de la solicitud o el pedido">Sin PDF</span>
-                      )}
-                      <button onClick={() => generar([i._id])} disabled={generando || enviando} title={i.pdfUrl ? "Generar de nuevo con la empresa elegida" : "Generar el documento"} className="p-1.5 rounded text-violet-600 hover:bg-violet-100 dark:hover:bg-violet-900/40 disabled:opacity-40">
-                        <FontAwesomeIcon icon={generando ? faSpinner : faFileSignature} spin={generando} />
-                      </button>
                       <button onClick={() => enviar([i._id])} disabled={enviando || generando || !i.pdfUrl} title="Mandar al Outbox de Dropbox Sign" className="p-1.5 rounded text-blue-600 hover:bg-blue-100 dark:hover:bg-blue-900/40 disabled:opacity-40">
                         <FontAwesomeIcon icon={faPaperPlane} />
                       </button>
