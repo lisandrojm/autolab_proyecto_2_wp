@@ -210,7 +210,7 @@ export default function CalendarioVacaciones({ modo, setModo, desde, hasta, onCa
   const handleDateSelect = async (day: Date, modoForzado?: 'start' | 'end') => {
     // «Seleccionar todos» fija el fin aunque el calendario siga en modo inicio (`modoForzado`).
     const modo = modoForzado ?? modoActual;
-    const formattedDate = format(day, 'yyyy-MM-dd');
+    let formattedDate = format(day, 'yyyy-MM-dd');
     if (isOccupied(day) || !permitida(formattedDate)) return;
     const yaElegido = tramoDelDia(formattedDate);
     if (yaElegido) {
@@ -247,21 +247,24 @@ export default function CalendarioVacaciones({ modo, setModo, desde, hasta, onCa
         return;
       }
     }
+    let ajustadoAlModulo = false;
     // EN MÓDULOS (09/12/2026, pedido del usuario): el tramo es de `modulo` días justos (o varios seguidos: 7, 14, …) o
-    // lleva todos los que quedan. Alargar 7 a 9 dejaría días sueltos que no forman otro tramo. La misma regla valida el server.
+    // lleva todos los que quedan. La misma regla valida el server. Tocar un día después del bloque elegido marca el
+    // bloque SIGUIENTE entero (se redondea hacia arriba: 9 → 14), en vez de avisar.
     if (modo === 'end' && desde && modulo > 0 && limite > modulo) {
       const finEfectivo = diasCorridos && isFriday(day) ? addDays(day, 2) : diasCorridos && isSaturday(day) ? addDays(day, 1) : day;
       const n = contarDiasSeleccionados(desde, format(finEfectivo, 'yyyy-MM-dd'), diasCorridos);
       if (n < limite && n % modulo !== 0) {
-        const largos = [...Array.from({ length: Math.floor(limite / modulo) }, (_, k) => (k + 1) * modulo), limite].filter((x, k, arr) => arr.indexOf(x) === k);
-        const fines = largos.map((x) => `${x} días: hasta el ${format(parseISO(hastaParaDias(desde, x, diasCorridos)), "EEEE d 'de' MMMM", { locale: es })}`);
-        await Swal.fire({
-          icon: 'info',
-          title: `Tramos de ${modulo} días`,
-          html: `<p style="margin:0 0 .5rem">Cada tramo es de ${modulo} días, o de todos los que te quedan. Con ${n} días te quedarían ${limite - n} sueltos.</p><p style="margin:0 0 .25rem">Desde tu primer día podés elegir:</p><ul style="text-align:left;margin:0;padding-left:1.1rem;list-style:disc">${fines.map((f) => `<li>${f}</li>`).join('')}</ul>`,
-          ...SWAL_INFO,
-        });
-        return;
+        const largo = Math.min(limite, Math.ceil(n / modulo) * modulo);
+        const fin = hastaParaDias(desde, largo, diasCorridos);
+        const fuera = eachDayOfInterval({ start: parseISO(desde), end: parseISO(fin) }).map((d) => format(d, 'yyyy-MM-dd')).find((f) => !permitida(f));
+        if (fuera) {
+          await Swal.fire({ icon: 'info', title: `Tramos de ${modulo} días`, text: `Cada tramo es de ${modulo} días o de todos los que te quedan. Con ${largo} días terminaría el ${format(parseISO(fin), "EEEE d 'de' MMMM", { locale: es })}, y el ${format(parseISO(fuera), "d 'de' MMMM", { locale: es })} no se puede pedir.`, ...SWAL_INFO });
+          return;
+        }
+        day = parseISO(fin);
+        formattedDate = fin;
+        ajustadoAlModulo = true;
       }
     }
 
@@ -283,7 +286,7 @@ export default function CalendarioVacaciones({ modo, setModo, desde, hasta, onCa
         }
         newEnd = fin;
       }
-    } else if (diasCorridos && isFriday(day)) {
+    } else if (diasCorridos && isFriday(day) && !ajustadoAlModulo) {
       const saturday = addDays(day, 1);
       const sunday = addDays(day, 2);
       if (isOccupied(saturday) || isOccupied(sunday)) {
@@ -292,7 +295,7 @@ export default function CalendarioVacaciones({ modo, setModo, desde, hasta, onCa
       }
       await Swal.fire({ icon: 'info', title: 'Días Corridos', text: 'Al finalizar las vacaciones un viernes, se computan automáticamente el sábado y domingo como días corridos.', ...SWAL_INFO });
       newEnd = format(sunday, 'yyyy-MM-dd');
-    } else if (diasCorridos && isSaturday(day)) {
+    } else if (diasCorridos && isSaturday(day) && !ajustadoAlModulo) {
       const sunday = addDays(day, 1);
       if (isOccupied(sunday)) {
         await sweetAlert.error('Error', 'No se puede agregar automáticamente el domingo porque está ocupado por otro miembro del equipo.');
@@ -305,7 +308,7 @@ export default function CalendarioVacaciones({ modo, setModo, desde, hasta, onCa
     }
 
     if (newStart && newEnd) {
-      if (modo === 'end' && (isFriday(day) || isSaturday(day))) {
+      if (modo === 'end' && !ajustadoAlModulo && (isFriday(day) || isSaturday(day))) {
         const dias = contarDiasSeleccionados(newStart, newEnd, diasCorridos);
         if (dias > limite) {
           // Se corre el inicio para que entre el fin de semana sin pasarse.
