@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faArrowUp, faArrowDown, faGripVertical, faLock, faSpinner, faTriangleExclamation, faChevronDown, faChevronRight, faRotateLeft, faEye, faCircleCheck, faPaperPlane } from "@fortawesome/free-solid-svg-icons";
+import { faArrowUp, faArrowDown, faGripVertical, faLock, faSpinner, faTriangleExclamation, faChevronDown, faChevronRight, faRotateLeft, faEye, faCircleCheck, faPaperPlane, faTrash } from "@fortawesome/free-solid-svg-icons";
 import { dropboxSignBotAPI, type BotCola, type GrupoTrabados, type ItemDeColaFirma } from "../../api/dropboxSign";
 import { sweetAlert } from "../../utils/sweetAlert";
 import { PrevisualizacionColocacion } from "../dropboxSign/PrevisualizacionColocacion";
@@ -105,6 +105,29 @@ export const ColaDeEnvioFirma: React.FC<{ vista: BotCola; actual: string | null;
       setMoviendo(false);
     }
   };
+  /*
+    QUITAR DE LA COLA (09/12/2026, pedido del usuario: «poder borrar múltiple lo que quede trabado»): lo marcado sale de
+    la cola (el archivo no se toca: sigue donde esté). Y de una, todo lo que ya no está en el Outbox, que nunca se va a
+    enviar (se movió a Pendbox, se borró o se canceló).
+  */
+  const fueraDelOutbox = useMemo(() => items.filter((x) => !x.enOutbox).map((x) => x.codigo), [items]);
+  const quitar = async (codigos: string[], titulo: string) => {
+    if (bloqueada || codigos.length === 0) return;
+    const ok = await sweetAlert.confirm(titulo, `${codigos.length} documento${codigos.length === 1 ? "" : "s"} sale${codigos.length === 1 ? "" : "n"} de la cola de envío. El archivo no se toca: queda donde esté y se puede volver a encolar.`, "Sí, quitar");
+    if (!ok.isConfirmed) return;
+    setMoviendo(true);
+    try {
+      const r = await dropboxSignBotAPI.desencolar(codigos);
+      setMarcados(new Set());
+      sweetAlert.success("Fuera de la cola", `${r.quitados} documento${r.quitados === 1 ? "" : "s"}.`);
+      await onCambio();
+    } catch (e: any) {
+      sweetAlert.error("No se pudo quitar", e?.response?.data?.error || e?.message || "");
+      await onCambio();
+    } finally {
+      setMoviendo(false);
+    }
+  };
   const alternar = (codigo: string) => setMarcados((s) => {
     const n = new Set(s);
     if (n.has(codigo)) n.delete(codigo);
@@ -158,6 +181,14 @@ export const ColaDeEnvioFirma: React.FC<{ vista: BotCola; actual: string | null;
             <button type="button" className={btn} disabled={bloqueada || moviendo || marcados.size === 0} onClick={() => void mover([...marcados], "fondo")}>
               <FontAwesomeIcon icon={faArrowDown} /> Al fondo
             </button>
+            <button type="button" className={btn} disabled={bloqueada || moviendo || marcados.size === 0} onClick={() => void quitar([...marcados], "¿Quitar de la cola?")} title="Los tildados salen de la cola (el archivo no se toca)">
+              <FontAwesomeIcon icon={faTrash} /> Quitar de la cola{marcados.size ? ` (${marcados.size})` : ""}
+            </button>
+            {fueraDelOutbox.length > 0 && (
+              <button type="button" disabled={bloqueada || moviendo} onClick={() => void quitar(fueraDelOutbox, "¿Quitar los que ya no están en el Outbox?")} title="Nunca se van a enviar: su archivo ya no está en el Outbox" className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-semibold border border-amber-400 text-amber-800 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-900/30 disabled:opacity-40">
+                <FontAwesomeIcon icon={faTrash} /> Quitar los que no están en el Outbox ({fueraDelOutbox.length})
+              </button>
+            )}
             {vista.ordenManual && (
               <button type="button" className={btn} disabled={bloqueada || moviendo} onClick={() => void ordenAutomatico()} title="De más reciente a menos reciente, por la fecha del archivo en el Outbox">
                 <FontAwesomeIcon icon={faRotateLeft} /> Volver al orden automático

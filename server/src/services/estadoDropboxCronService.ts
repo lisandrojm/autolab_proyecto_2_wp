@@ -16,7 +16,7 @@ import { DocumentoGenerado } from "../models/DocumentoGenerado.js";
 import { fechaISO } from "../utils/contratoVigencia.js";
 import { marcarReciboFirmado } from "./recibosSueldo.js";
 import { resolverProposito } from "../utils/estadoCarpetas.js";
-import { barrerFirmaVacacionesPedidos } from "./firmaVacacionesPedidos.js";
+import { barrerFirmaVacacionesPedidos, liberarPerdidos } from "./firmaVacacionesPedidos.js";
 import { retirarCanceladosDelOutbox } from "./outboxCanceladosService.js";
 
 /**
@@ -334,6 +334,9 @@ async function scanTenant(tenant: any, estadosConTrigger: IInfo[]): Promise<numb
   try {
     const r = await barrerFirmaVacacionesPedidos(String(tenant._id), cfg);
     if (r.enviados || r.firmados) console.log(`[FIRMA-VAC-PED] tenant ${tenant._id}: ${r.enviados} pasaron a Firma enviada, ${r.firmados} quedaron firmados`);
+    // Lo que se perdió de las carpetas (se borró a mano) vuelve a Generar documentos y sale de la cola del bot.
+    const perdidos = await liberarPerdidos(String(tenant._id), cfg);
+    if (perdidos) console.log(`[FIRMA-VAC-PED] tenant ${tenant._id}: ${perdidos} documento(s) perdidos vuelven a Generar documentos`);
   } catch (e: any) {
     console.warn("[FIRMA-VAC-PED] no se pudo barrer (se reintenta en la próxima pasada):", e?.message || e);
   }

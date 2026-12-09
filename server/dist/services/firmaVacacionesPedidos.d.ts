@@ -92,4 +92,12 @@ export declare function generarYEnviarPendientes(tid: Types.ObjectId, log: (l: s
         motivo: string;
     }[];
 }>;
+/**
+ * LO QUE SE PERDIÓ VUELVE A «GENERAR DOCUMENTOS» (09/12/2026, caso DEM-VAC-000038: el archivo se borró del Outbox y la
+ * solicitud quedó trabada en «Firma pendiente», fuera de Generar documentos y con su lugar en la cola del bot). Un
+ * documento del circuito cuya solicitud o pedido sigue esperando firma, y que no está en Outbox, Pendbox ni Requested
+ * signatures, sale de la cola y su registro se suelta: vuelve a aparecer en Generar documentos para generarlo de nuevo.
+ * Con 15 minutos de gracia desde que se subió, para no confundir un movimiento en curso con una pérdida.
+ */
+export declare function liberarPerdidos(tenantId: string, cfg: TenantDropboxConfig): Promise<number>;
 export {};

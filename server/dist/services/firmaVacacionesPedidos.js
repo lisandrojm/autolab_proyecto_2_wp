@@ -13,6 +13,7 @@ import { resolverCarpetaPorProposito } from "../utils/estadoCarpetas.js";
 import { leerAnclas } from "../utils/anclasNombre.js";
 import { borrarArchivoStorage, leerArchivoStorage } from "./firmaDigital/documentos.js";
 import { Pdf } from "../models/Pdf.js";
+import { DropboxSignEnvio } from "../models/DropboxSignEnvio.js";
 import { User } from "../models/User.js";
 import { generateOrderPDF, generateVacationPDF } from "../utils/pdfGenerator.js";
 import { resolveContractEmpresa } from "../utils/contractEmpresa.js";
@@ -295,4 +296,50 @@ export async function generarYEnviarPendientes(tid, log, escribir = true) {
         }
     }
     return res;
+}
+/**
+ * LO QUE SE PERDIÓ VUELVE A «GENERAR DOCUMENTOS» (09/12/2026, caso DEM-VAC-000038: el archivo se borró del Outbox y la
+ * solicitud quedó trabada en «Firma pendiente», fuera de Generar documentos y con su lugar en la cola del bot). Un
+ * documento del circuito cuya solicitud o pedido sigue esperando firma, y que no está en Outbox, Pendbox ni Requested
+ * signatures, sale de la cola y su registro se suelta: vuelve a aparecer en Generar documentos para generarlo de nuevo.
+ * Con 15 minutos de gracia desde que se subió, para no confundir un movimiento en curso con una pérdida.
+ */
+export async function liberarPerdidos(tenantId, cfg) {
+    const tid = new Types.ObjectId(tenantId);
+    const limite = new Date(Date.now() - 15 * 60_000);
+    const docs = await DocumentoGenerado.find({ tenantId: tid, clase: { $in: ["vacacion", "pedido"] }, updatedAt: { $lt: limite } }).select("codigo clase refId").lean();
+    if (!docs.length)
+        return 0;
+    // Sólo los que siguen esperando firma (los firmados o cancelados ya tienen su camino).
+    const esperando = [];
+    for (const d of docs) {
+        const r = d.refId ? await (d.clase === "vacacion" ? Vacation.findById(d.refId).select("status signatureStatus").lean() : Order.findById(d.refId).select("status signatureStatus").lean()) : null;
+        if (r && VIVO(r) && ["pending", "sent"].includes(String(r.signatureStatus)))
+            esperando.push(d);
+    }
+    if (!esperando.length)
+        return 0;
+    const presentes = new Set();
+    for (const proposito of ["outbox", "pendbox", "firmados"]) {
+        const carpeta = await resolverCarpetaPorProposito(proposito);
+        if (!carpeta)
+            return 0; // sin las tres carpetas no se puede saber qué falta: no se toca nada
+        const { entries } = await listFolder(tenantId, cfg, carpeta);
+        for (const e of entries)
+            if (e.tag === "file") {
+                const c = leerAnclas(e.name).codigo;
+                if (c)
+                    presentes.add(c);
+            }
+    }
+    let liberados = 0;
+    for (const d of esperando) {
+        if (presentes.has(d.codigo))
+            continue;
+        await DropboxSignEnvio.deleteMany({ tenantId: tid, codigo: d.codigo, estado: "en_cola" });
+        await DocumentoGenerado.updateOne({ _id: d._id }, { $unset: { clase: "", refId: "" } });
+        liberados++;
+        console.log(`[FIRMA-VAC-PED] ${d.codigo}: no está en ninguna carpeta de Dropbox Sign; sale de la cola y vuelve a Generar documentos.`);
+    }
+    return liberados;
 }
