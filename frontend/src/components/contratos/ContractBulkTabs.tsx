@@ -4346,9 +4346,14 @@ export const ContractBulkContratadosTab: React.FC<{
   }, [rows, contratoFrames, allEstados]);
   const situacionDe = useMemo(() => {
     const m = new Map<FilaPadron, SituacionArca>();
-    for (const r of rows) m.set(r, situacionArca(r, impositivoDe.get(r)?.data?.tipoImpositivo, { pendiente: !!r.solicitudPendienteId }));
+    // Los tipos de contrato con «Valida el CUIT» apagado (09/12/2026): esas filas no dicen «CUIT sin validar».
+    const noValidan = new Set(tiposContrato.filter((t) => t.data?.validaCuit === false).map((t) => String(t._id)));
+    for (const r of rows) {
+      const tipo = noValidan.size ? tipoDeLaFila(r, findTemplate(r as unknown as Contract, contratoFrames)) : null;
+      m.set(r, situacionArca(r, impositivoDe.get(r)?.data?.tipoImpositivo, { pendiente: !!r.solicitudPendienteId, noValidaCuit: !!tipo?._id && noValidan.has(String(tipo._id)) }));
+    }
     return m;
-  }, [rows, impositivoDe]);
+  }, [rows, impositivoDe, tiposContrato, contratoFrames]);
   // Los estados impositivos del ABM, en su orden (09/11/2026, pedido del usuario: filtrar por AFIP o Servicios).
   const impositivoOptions = useMemo(() => allEstados.filter((e) => e.data?.esImpositivo).map((e) => ({ value: e.name, label: e.name, nombre: e.name })), [allEstados]);
 
