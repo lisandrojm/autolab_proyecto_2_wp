@@ -16,6 +16,7 @@ import { SearchAndFilters } from "../ui/SearchAndFilters";
 import { getContratoActivo, esContratoVigente, fechaISO } from "../../utils/contratoVigencia";
 import { projectsAPI, Project } from "../../api/projects";
 import { roleFrameAPI, RoleFrameItem } from "../../api/roleFrames";
+import { contratosAPI, CLAVE_CACHE_TIPOS_CONTRATO } from "../../api/contratos";
 import { sweetAlert } from "../../utils/sweetAlert";
 import { TablaConEncabezadoFijo } from '../ui/TablaConEncabezadoFijo';
 import { CLASE_BARRA_FIJA, useBarraFija } from '../ui/BarraFija';
@@ -341,6 +342,8 @@ const TablaPorEmpresa: React.FC<{ filas: FilaEmpresa[]; orden: Orden | null; onA
   );
 };
 
+const normalizarTipo = (s: string | null | undefined) => (s || "").trim().toLowerCase();
+
 export const UserVacationManagementTab: React.FC = () => {
   const currentYear = new Date().getFullYear();
   const [selectedYear, setSelectedYear] = useState<number>(currentYear);
@@ -352,6 +355,9 @@ export const UserVacationManagementTab: React.FC = () => {
   const [projects, setProjects] = useState<Project[]>([]);
   const [roleFrames, setRoleFrames] = useState<RoleFrameItem[]>([]);
   const [contractTypes, setContractTypes] = useState<string[]>([]);
+  // Nombres de los tipos de contrato ACTIVOS del catálogo (Configuración → Contratos). El filtro «Contrato» sólo
+  // ofrece esos (09/12/2026, pedido del usuario: aparecían tipos inactivos). null = todavía no se leyó.
+  const [tiposActivos, setTiposActivos] = useState<Set<string> | null>(null);
 
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedProject, setSelectedProject] = useState<string>("");
@@ -426,6 +432,12 @@ export const UserVacationManagementTab: React.FC = () => {
       setRoleFrames(roleFramesData);
     } catch (error) {
       console.error("Error loading filters:", error);
+    }
+    try {
+      const catalogo = await cachedFetch(CLAVE_CACHE_TIPOS_CONTRATO, () => contratosAPI.list());
+      setTiposActivos(new Set(catalogo.filter((c) => c.isActive !== false).map((c) => normalizarTipo(c.name))));
+    } catch (error) {
+      console.error("Error loading contract types:", error);
     }
   };
 
@@ -786,7 +798,10 @@ export const UserVacationManagementTab: React.FC = () => {
               value: selectedContract,
               onChange: setSelectedContract,
               placeholder: "Todos los Contratos",
-              options: contractTypes.map((c) => ({ value: c, label: c })),
+              // Sólo los tipos activos; el elegido se conserva aunque no lo esté, para no cambiarlo por debajo.
+              options: contractTypes
+                .filter((c) => !tiposActivos || tiposActivos.has(normalizarTipo(c)) || c === selectedContract)
+                .map((c) => ({ value: c, label: c })),
             },
           ]}
           radioFilters={[
