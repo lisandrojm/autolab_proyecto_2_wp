@@ -12,7 +12,11 @@ import { getTenantDropboxConfig, listFolder, uploadFile } from "./dropboxService
 type TenantDropboxConfig = NonNullable<ReturnType<typeof getTenantDropboxConfig>>;
 import { resolverCarpetaPorProposito } from "../utils/estadoCarpetas.js";
 import { leerAnclas } from "../utils/anclasNombre.js";
-import { leerArchivoStorage } from "./firmaDigital/documentos.js";
+import { borrarArchivoStorage, leerArchivoStorage } from "./firmaDigital/documentos.js";
+import { Pdf } from "../models/Pdf.js";
+import { User } from "../models/User.js";
+import { generateOrderPDF, generateVacationPDF } from "../utils/pdfGenerator.js";
+import { resolveContractEmpresa } from "../utils/contractEmpresa.js";
 import { adjustBalanceOnRequestChange } from "./vacaciones/crearVacacion.js";
 import { aplicarSiCorresponde } from "./pedidoCambioDeTurno.js";
 import type { EntidadFirma } from "../compartido/firmaDocumentos.js";
@@ -171,6 +175,111 @@ export async function barrerFirmaVacacionesPedidos(tenantId: string, cfg: Tenant
         }
       } catch (e: any) {
         console.warn(`[FIRMA-VAC-PED] ${d.codigo}: no se pudo avanzar (${e?.message || e}); se reintenta en la próxima pasada.`);
+      }
+    }
+  }
+  return res;
+}
+
+/* ═══════════════ GENERAR DOCUMENTOS (paso 2 del flujo, 08/12/2026) ═══════════════
+   «Tengo que poder generar el documento como en contratos, y poder elegir la empresa; por defecto la del contrato, y
+   automático igual que en contratos». La empresa por defecto es la del contrato vigente de la persona (la misma
+   resolución que el PDF de siempre: `resolveContractEmpresa`); se puede elegir otra de las del proyecto. */
+
+/** La empresa por defecto (la del contrato) y las que se pueden elegir (las del proyecto). */
+export async function empresasDelDocumento(userId: any): Promise<{ porDefecto: string | null; opciones: { id: string; label: string }[] }> {
+  const r = await resolveContractEmpresa(String(userId || ""));
+  const opciones = [...r.projectEmpresas];
+  if (r.empresa && !opciones.some((o) => o.id === String((r.empresa as any)._id))) opciones.unshift({ id: String((r.empresa as any)._id), label: (r.empresa as any).razonSocial || "Empresa del contrato" });
+  return { porDefecto: r.empresa ? String((r.empresa as any)._id) : opciones[0]?.id || null, opciones };
+}
+
+/** La plantilla del pedido: la de su categoría o, si no tiene, la del tipo (la misma cuenta que «regenerate-pdf»). */
+async function plantillaDelPedido(tenantId: any, category: any): Promise<any> {
+  if (category?.pdfId) {
+    const t = await Pdf.findOne({ _id: category.pdfId, tenantId, isActive: true });
+    if (t) return t;
+  }
+  const codigo = category?.categoryType === "fecha" ? (category.dateMode === "range" ? "fechaRango" : "fechasMultiples") : category?.categoryType === "dinero" ? "dinero" : category?.categoryType === "objeto" ? "objeto" : category?.categoryType === "cambio_turno" ? "cambioTurno" : "otros";
+  return (await Pdf.findOne({ tenantId, code: codigo, isActive: true })) || (codigo === "fechasMultiples" ? await Pdf.findOne({ tenantId, code: "fechaUnica", isActive: true }) : null);
+}
+
+/**
+ * GENERA (o vuelve a generar) EL PDF con la empresa elegida —sin elegir, la del contrato—. No con el documento ya en
+ * Dropbox Sign: el que se firma es el que se mandó. Deja el anterior borrado del disco.
+ */
+export async function generarDocumento(entidad: EntidadFirma, registro: any, empresaId?: string | null): Promise<string> {
+  if (await yaEnDropboxSign(entidad, registro)) throw new Error("ya está en Dropbox Sign: no se vuelve a generar");
+  const tenant: any = await Tenant.findById(registro.tenantId).lean();
+  const tenantName = tenant?.name || tenant?.slug || "Organización";
+  const user: any = await User.findById(registro.userId);
+  if (!user) throw new Error("la persona ya no está");
+  const empresa = empresaId || (await empresasDelDocumento(registro.userId)).porDefecto || undefined;
+  let r: { success: boolean; pdfUrl?: string; error?: string };
+  if (entidad === "vacacion") {
+    const templateId = registro.rules?.pdfId || (await Pdf.findOne({ tenantId: registro.tenantId, code: { $regex: /^vacaciones$/i }, isActive: true }).select("_id").lean())?._id;
+    const template = templateId ? await Pdf.findOne({ _id: templateId, tenantId: registro.tenantId, isActive: true }) : null;
+    if (!template) throw new Error("no hay plantilla de vacaciones activa");
+    r = await generateVacationPDF(registro, template, user, String(registro.tenantId), tenantName, registro.vacationNumber, empresa);
+  } else {
+    const category = registro.categoryId?._id ? registro.categoryId : await OrderConfig.findById(registro.categoryId);
+    const template = await plantillaDelPedido(registro.tenantId, category);
+    if (!template) throw new Error("no hay plantilla para esta categoría de pedido");
+    r = await generateOrderPDF(registro, category, template, user, String(registro.tenantId), tenantName, empresa);
+  }
+  if (!r.success || !r.pdfUrl) throw new Error(r.error || "no se pudo generar el PDF");
+  const anterior = registro.pdfPreAprobacionUrl;
+  registro.pdfPreAprobacionUrl = r.pdfUrl;
+  await registro.save();
+  if (anterior && anterior !== r.pdfUrl) borrarArchivoStorage(anterior);
+  return r.pdfUrl;
+}
+
+/** Lo aprobado que requiere firma, no está firmado y todavía no entró a Dropbox Sign (la bandeja «Generar documentos»). */
+export async function paraGenerar(tid: Types.ObjectId, entidad: EntidadFirma): Promise<any[]> {
+  const enCircuito = new Set((await DocumentoGenerado.find({ tenantId: tid, clase: entidad }).select("refId").lean()).map((d: any) => String(d.refId)));
+  if (entidad === "vacacion") {
+    const vs: any[] = await Vacation.find({ tenantId: tid, status: "approved", signatureStatus: { $ne: "signed" }, $or: [{ requiresSignature: true }, { "rules.requiereFirma": true }] })
+      .populate("userId", "firstName lastName")
+      .select("vacationNumber userId startDate endDate daysRequested signatureStatus pdfPreAprobacionUrl campaniaId approvedAt")
+      .sort({ approvedAt: -1 })
+      .lean();
+    return vs.filter((v) => !enCircuito.has(String(v._id)));
+  }
+  const os: any[] = await Order.find({ tenantId: tid, status: "approved", signatureStatus: { $ne: "signed" } })
+    .populate("userId", "firstName lastName")
+    .populate("categoryId", "name requiresSignature")
+    .select("orderNumber userId categoryId category signatureStatus pdfPreAprobacionUrl approvedAt")
+    .sort({ approvedAt: -1 })
+    .lean();
+  return os.filter((o) => o.categoryId?.requiresSignature && !enCircuito.has(String(o._id)));
+}
+
+/**
+ * LA AUTOMATIZACIÓN (la misma «Generación y envío automáticos de documentos» de contratos, con su interruptor y su
+ * frecuencia): a lo que está en «Generar documentos» le genera el PDF si no lo tiene (empresa del contrato) y lo
+ * manda al Outbox. Todo va a la misma cola de Dropbox Sign que contratos; cada archivo tiene su código, no se pisan.
+ */
+export async function generarYEnviarPendientes(tid: Types.ObjectId, log: (l: string) => void, escribir = true): Promise<{ revisados: number; generados: number; enviados: number; errores: { persona: string; proyecto: string; motivo: string }[] }> {
+  const res = { revisados: 0, generados: 0, enviados: 0, errores: [] as { persona: string; proyecto: string; motivo: string }[] };
+  for (const entidad of ["vacacion", "pedido"] as EntidadFirma[]) {
+    for (const item of await paraGenerar(tid, entidad)) {
+      res.revisados++;
+      if (!escribir) continue;
+      const persona = `${item.userId?.firstName || ""} ${item.userId?.lastName || ""}`.trim() || "Persona";
+      const numero = entidad === "vacacion" ? item.vacationNumber : item.orderNumber;
+      try {
+        const registro: any = entidad === "vacacion" ? await Vacation.findById(item._id) : await Order.findById(item._id).populate("categoryId");
+        if (!registro.pdfPreAprobacionUrl) {
+          await generarDocumento(entidad, registro);
+          res.generados++;
+        }
+        await enviarAOutbox(entidad, registro);
+        res.enviados++;
+        log(`${persona} (${numero}): al Outbox`);
+      } catch (e: any) {
+        res.errores.push({ persona, proyecto: numero, motivo: e?.message || String(e) });
+        log(`${persona} (${numero}): ${e?.message || e}`);
       }
     }
   }

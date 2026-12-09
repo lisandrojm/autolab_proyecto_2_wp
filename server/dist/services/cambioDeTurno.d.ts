@@ -63,19 +63,19 @@ export declare const pedidoCambioTurnoSchema: z.ZodObject<{
     motivo?: string;
     areaId?: string;
     sedeId?: number;
-    shiftActualId?: string;
-    shiftSolicitadoId?: string;
     fechaDesde?: string;
     fechaHasta?: string;
+    shiftActualId?: string;
+    shiftSolicitadoId?: string;
 }, {
     projectId?: string;
     motivo?: string;
     areaId?: string;
     sedeId?: number;
-    shiftActualId?: string;
-    shiftSolicitadoId?: string;
     fechaDesde?: string;
     fechaHasta?: string;
+    shiftActualId?: string;
+    shiftSolicitadoId?: string;
 }>;
 interface Situacion {
     proyecto: any | null;

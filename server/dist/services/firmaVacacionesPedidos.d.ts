@@ -1,3 +1,4 @@
+import { Types } from "mongoose";
 import { getTenantDropboxConfig } from "./dropboxService.js";
 type TenantDropboxConfig = NonNullable<ReturnType<typeof getTenantDropboxConfig>>;
 import type { EntidadFirma } from "../compartido/firmaDocumentos.js";
@@ -60,5 +61,35 @@ export declare function marcarFirmado(doc: {
 export declare function barrerFirmaVacacionesPedidos(tenantId: string, cfg: TenantDropboxConfig): Promise<{
     enviados: number;
     firmados: number;
+}>;
+/** La empresa por defecto (la del contrato) y las que se pueden elegir (las del proyecto). */
+export declare function empresasDelDocumento(userId: any): Promise<{
+    porDefecto: string | null;
+    opciones: {
+        id: string;
+        label: string;
+    }[];
+}>;
+/**
+ * GENERA (o vuelve a generar) EL PDF con la empresa elegida —sin elegir, la del contrato—. No con el documento ya en
+ * Dropbox Sign: el que se firma es el que se mandó. Deja el anterior borrado del disco.
+ */
+export declare function generarDocumento(entidad: EntidadFirma, registro: any, empresaId?: string | null): Promise<string>;
+/** Lo aprobado que requiere firma, no está firmado y todavía no entró a Dropbox Sign (la bandeja «Generar documentos»). */
+export declare function paraGenerar(tid: Types.ObjectId, entidad: EntidadFirma): Promise<any[]>;
+/**
+ * LA AUTOMATIZACIÓN (la misma «Generación y envío automáticos de documentos» de contratos, con su interruptor y su
+ * frecuencia): a lo que está en «Generar documentos» le genera el PDF si no lo tiene (empresa del contrato) y lo
+ * manda al Outbox. Todo va a la misma cola de Dropbox Sign que contratos; cada archivo tiene su código, no se pisan.
+ */
+export declare function generarYEnviarPendientes(tid: Types.ObjectId, log: (l: string) => void, escribir?: boolean): Promise<{
+    revisados: number;
+    generados: number;
+    enviados: number;
+    errores: {
+        persona: string;
+        proyecto: string;
+        motivo: string;
+    }[];
 }>;
 export {};

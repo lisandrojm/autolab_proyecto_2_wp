@@ -5,8 +5,7 @@ import { Vacation } from "../models/Vacation.js";
 import { Order } from "../models/Order.js";
 import { VacationConfig } from "../models/VacationConfig.js";
 import { OrderGeneralConfig } from "../models/OrderGeneralConfig.js";
-import { enviarAOutbox, firmaPorDropboxSignActiva } from "../services/firmaVacacionesPedidos.js";
-import { DocumentoGenerado } from "../models/DocumentoGenerado.js";
+import { empresasDelDocumento, enviarAOutbox, firmaPorDropboxSignActiva, generarDocumento, paraGenerar } from "../services/firmaVacacionesPedidos.js";
 import { CampaniaVacaciones } from "../models/CampaniaVacaciones.js";
 import { authenticateToken } from "../middleware/auth.js";
 import { requireTenant } from "../middleware/tenant.js";
@@ -114,25 +113,6 @@ router.put("/config", async (req, res) => {
   firma y todavía no está en Dropbox Sign, con la acción de mandarlo al Outbox.
 */
 const POR_APROBAR = { $in: ["pending", "pre_approved"] };
-/** Lo aprobado que requiere firma, no está firmado y todavía no entró a Dropbox Sign. */
-async function paraGenerar(tid, entidad) {
-    const enCircuito = new Set((await DocumentoGenerado.find({ tenantId: tid, clase: entidad }).select("refId").lean()).map((d) => String(d.refId)));
-    if (entidad === "vacacion") {
-        const vs = await Vacation.find({ tenantId: tid, status: "approved", signatureStatus: { $ne: "signed" }, $or: [{ requiresSignature: true }, { "rules.requiereFirma": true }] })
-            .populate("userId", "firstName lastName")
-            .select("vacationNumber userId startDate endDate daysRequested signatureStatus pdfPreAprobacionUrl campaniaId approvedAt")
-            .sort({ approvedAt: -1 })
-            .lean();
-        return vs.filter((v) => !enCircuito.has(String(v._id)));
-    }
-    const os = await Order.find({ tenantId: tid, status: "approved", signatureStatus: { $ne: "signed" } })
-        .populate("userId", "firstName lastName")
-        .populate("categoryId", "name requiresSignature")
-        .select("orderNumber userId categoryId category signatureStatus pdfPreAprobacionUrl approvedAt")
-        .sort({ approvedAt: -1 })
-        .lean();
-    return os.filter((o) => o.categoryId?.requiresSignature && !enCircuito.has(String(o._id)));
-}
 const persona = (u) => `${u?.firstName || ""} ${u?.lastName || ""}`.trim() || "—";
 router.get("/flujo/contadores", async (req, res) => {
     try {
@@ -163,6 +143,8 @@ router.get("/flujo/generar", async (req, res) => {
         const campIds = [...new Set(lista.map((r) => r.campaniaId).filter(Boolean).map(String))];
         const camps = campIds.length ? await CampaniaVacaciones.find({ _id: { $in: campIds.map((i) => new Types.ObjectId(i)) } }).select("nombre").lean() : [];
         const nombreCamp = new Map(camps.map((c) => [String(c._id), c.nombre]));
+        // La empresa del documento: por defecto la del contrato, a elegir entre las del proyecto.
+        const empresas = new Map(await Promise.all(lista.map(async (r) => [String(r._id), await empresasDelDocumento(r.userId?._id || r.userId)])));
         res.json(lista.map((r) => ({
             _id: String(r._id),
             numero: entidad === "vacacion" ? r.vacationNumber : r.orderNumber,
@@ -172,11 +154,45 @@ router.get("/flujo/generar", async (req, res) => {
             pdfUrl: r.pdfPreAprobacionUrl || null,
             aprobadaAt: r.approvedAt || null,
             campania: r.campaniaId ? { _id: String(r.campaniaId), nombre: nombreCamp.get(String(r.campaniaId)) || "Campaña" } : null,
+            empresa: empresas.get(String(r._id)) || { porDefecto: null, opciones: [] },
         })));
     }
     catch (e) {
         console.error("[FLUJO-FIRMA] generar:", e?.message || e);
         res.status(500).json({ error: "No se pudo cargar la bandeja" });
+    }
+});
+/** GENERA (o vuelve a generar) el PDF de lo elegido, con la empresa elegida; sin elegir, la del contrato. */
+router.post("/flujo/generar", async (req, res) => {
+    try {
+        const tid = tenantDe(req);
+        const entidad = req.body?.entidad;
+        const ids = Array.isArray(req.body?.ids) ? req.body.ids.map(String).filter((i) => Types.ObjectId.isValid(i)) : [];
+        const empresaId = req.body?.empresaId && Types.ObjectId.isValid(String(req.body.empresaId)) ? String(req.body.empresaId) : null;
+        if (!ENTIDADES_FIRMA.includes(entidad) || !ids.length)
+            return res.status(400).json({ error: "Datos incompletos." });
+        if (!(await tienePermiso(req, PERMISO_ADMIN[entidad])))
+            return res.status(403).json({ error: "No tenés permiso." });
+        const resultados = [];
+        for (const id of ids) {
+            const r = entidad === "vacacion" ? await Vacation.findOne({ _id: id, tenantId: tid }) : await Order.findOne({ _id: id, tenantId: tid }).populate("categoryId");
+            const numero = r ? (entidad === "vacacion" ? r.vacationNumber : r.orderNumber) : id;
+            if (!r) {
+                resultados.push({ id, numero, ok: false, error: "no existe" });
+                continue;
+            }
+            try {
+                resultados.push({ id, numero, ok: true, pdfUrl: await generarDocumento(entidad, r, empresaId) });
+            }
+            catch (e) {
+                resultados.push({ id, numero, ok: false, error: e?.message || String(e) });
+            }
+        }
+        res.json({ generados: resultados.filter((x) => x.ok).length, resultados });
+    }
+    catch (e) {
+        console.error("[FLUJO-FIRMA] generar documento:", e?.message || e);
+        res.status(500).json({ error: "No se pudo generar el documento" });
     }
 });
 /** Manda al Outbox de Dropbox Sign lo elegido de «Generar documentos» (no depende del interruptor: lo pide el admin). */

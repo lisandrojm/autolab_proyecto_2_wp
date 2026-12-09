@@ -10,6 +10,8 @@ export interface ItemParaGenerar {
   pdfUrl: string | null;
   aprobadaAt: string | null;
   campania: { _id: string; nombre: string } | null;
+  /** La empresa del documento: por defecto la del contrato; se puede elegir entre las del proyecto. */
+  empresa: { porDefecto: string | null; opciones: { id: string; label: string }[] };
 }
 
 /** Estados y dependencias de la firma de vacaciones y pedidos (08/12/2026). Ver `compartido/firmaDocumentos.ts`. */
@@ -51,6 +53,11 @@ export const estadosFirmaAPI = {
   /** «Generar documentos»: lo aprobado que requiere firma y todavía no está en Dropbox Sign. */
   async paraGenerar(entidad: EntidadFirma): Promise<ItemParaGenerar[]> {
     const r = await api.get("/estados-firma/flujo/generar", { params: { entidad } });
+    return r.data;
+  },
+  /** Genera (o vuelve a generar) el PDF con la empresa elegida (sin elegir, la del contrato). */
+  async generarDocumento(entidad: EntidadFirma, ids: string[], empresaId?: string | null): Promise<{ generados: number; resultados: { id: string; numero: string; ok: boolean; pdfUrl?: string; error?: string }[] }> {
+    const r = await api.post("/estados-firma/flujo/generar", { entidad, ids, empresaId: empresaId || null });
     return r.data;
   },
   async enviarAlOutbox(entidad: EntidadFirma, ids: string[]): Promise<{ enviados: number; resultados: { id: string; numero: string; ok: boolean; error?: string }[] }> {

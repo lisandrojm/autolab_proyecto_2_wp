@@ -17,6 +17,7 @@ import { StatusBadge } from "../components/ui/StatusBadge";
 import { SelectorEstadoFirma } from "../components/firmas/SelectorEstadoFirma";
 import { PasoDelFlujoFirma } from "../components/firmas/PasoDelFlujoFirma";
 import { useFlujoFirmaStore } from "../stores/flujoFirmaStore";
+import { MS_SALIDA_FILA } from "../components/solicitudes/SolicitudesTable";
 import { BASE_DE_BADGE } from "@compartido/firmaDocumentos";
 import { LoadingSpinner } from "../components/ui/LoadingSpinner";
 import { mapOrderStatusToStatusType, mapDocumentStateToStatusType, mapSignatureStateToStatusType, isOrderInFinalState, categoriaDelPedido } from "../utils/statusHelpers";
@@ -40,7 +41,10 @@ export const OrdersPage: React.FC = () => {
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [searchTerm, setSearchTerm] = useState("");
-  const [statusFilter, setStatusFilter] = useState<string>("all");
+  /* El paso 1 del flujo muestra lo que espera aprobación (como Solicitudes de Contratación); el filtro deja ver el resto. */
+  const [statusFilter, setStatusFilter] = useState<string>("por_aprobar");
+  /** Los pedidos que se están yendo (aprobados): se deslizan antes de salir de la lista. */
+  const [saliendo, setSaliendo] = useState<Set<string>>(new Set());
   const [projectFilter, setProjectFilter] = useState<string>("all");
   const [stats, setStats] = useState<any>({ pending: 0, pre_approved: 0, approved: 0, rejected: 0, delivered: 0, cancelled: 0 });
   const [docStats, setDocStats] = useState({ total: 0, normal: 0, urgent: 0, overdue: 0, uploaded: 0 });
@@ -312,15 +316,25 @@ export const OrdersPage: React.FC = () => {
       // El menú del flujo cuenta de nuevo (pasa de Solicitudes a Generar documentos o a Para Firmar).
       useFlujoFirmaStore.getState().cargar(true);
 
-      const successMessage = selectedOrder.requiresSignature ? "Se le ha enviado un email con el documento para firmar." : "El pedido ha sido aprobado correctamente";
-
-      const updatedOrders = await loadOrders();
-      const refreshedOrder = updatedOrders.find((o) => o._id === selectedOrder._id);
-      if (refreshedOrder) {
-        setSelectedOrder(refreshedOrder);
-      }
+      /*
+        APROBADO, Y SE VE QUE SE VA (08/12/2026, como Solicitudes de Contratación): el aviso centrado y, al cerrarse, la
+        fila se desliza y sale. Un aprobado ya no es del paso 1: si requiere firma sigue en Generar documentos.
+      */
+      const id = selectedOrder._id;
+      const requiereFirma = !!(selectedOrder.categoryId as any)?.requiresSignature || !!selectedOrder.requiresSignature;
       setUpdatingStatus(false);
-      await sweetAlert.success("Aprobado", successMessage);
+      setShowDetailModal(false);
+      setSelectedOrder(null);
+      await sweetAlert.successBreve("Pedido aprobado", `${getUserName(selectedOrder.userId)} ${requiereFirma ? "pasa a Generar documentos" : "queda aprobado (no requiere firma)"}.`);
+      setSaliendo((prev) => new Set(prev).add(id));
+      window.setTimeout(() => {
+        setSaliendo((prev) => {
+          const n = new Set(prev);
+          n.delete(id);
+          return n;
+        });
+        loadOrders();
+      }, MS_SALIDA_FILA);
     } catch (error: any) {
       setUpdatingStatus(false);
       // Cambio de turno: el server revalida al aprobar y contesta 422 con la lista de motivos.
@@ -453,7 +467,7 @@ export const OrdersPage: React.FC = () => {
 
     const matchesSearch = !searchTerm || orderDisplayName.includes(searchTerm.toLowerCase()) || order.description.toLowerCase().includes(searchTerm.toLowerCase());
 
-    const matchesStatus = statusFilter === "all" || order.status === statusFilter;
+    const matchesStatus = statusFilter === "all" || (statusFilter === "por_aprobar" ? order.status === "pending" || order.status === "pre_approved" || saliendo.has(order._id) : order.status === statusFilter);
 
     // Filter by project
     const user = order.userId as any;
@@ -1017,6 +1031,7 @@ export const OrdersPage: React.FC = () => {
               onChange: (v) => setStatusFilter(v || "all"),
               placeholder: "Todos los estados",
               options: [
+                { value: "por_aprobar", label: "Por aprobar (paso 1)" },
                 { value: "pending", label: "Pendientes" },
                 { value: "pre_approved", label: "Preaprobados" },
                 { value: "approved", label: "Aprobados" },
@@ -1074,7 +1089,8 @@ export const OrdersPage: React.FC = () => {
                       return (
                         <tr
                           key={order._id}
-                          className="border-b border-gray-100 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700/50 cursor-pointer"
+                          style={saliendo.has(order._id) ? { transform: "translateX(-110%)", opacity: 0, transition: `transform ${MS_SALIDA_FILA}ms ease-in, opacity ${MS_SALIDA_FILA}ms ease-in`, pointerEvents: "none" } : undefined}
+                          className={`border-b border-gray-100 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700/50 cursor-pointer ${saliendo.has(order._id) ? "bg-green-50 dark:bg-green-900/20" : ""}`}
                           onClick={() => {
                             setSelectedOrder(order);
                             setShowDetailModal(true);

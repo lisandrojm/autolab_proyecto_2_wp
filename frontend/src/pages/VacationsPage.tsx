@@ -18,6 +18,7 @@ import { StatusBadge } from '../components/ui/StatusBadge';
 import { SelectorEstadoFirma } from '../components/firmas/SelectorEstadoFirma';
 import { PasoDelFlujoFirma } from '../components/firmas/PasoDelFlujoFirma';
 import { useFlujoFirmaStore } from '../stores/flujoFirmaStore';
+import { MS_SALIDA_FILA } from '../components/solicitudes/SolicitudesTable';
 import { BASE_DE_BADGE } from '@compartido/firmaDocumentos';
 import { CardItemGeneric } from '../components/ui/CardItemGeneric';
 import { LoadingSpinner } from '../components/ui/LoadingSpinner';
@@ -175,7 +176,10 @@ export const VacationsPage: React.FC = () => {
   const [page, setPage] = useState(1);
   const [totalPages] = useState(1);
   const [searchTerm, setSearchTerm] = useState('');
-  const [statusFilter, setStatusFilter] = useState<string>('all');
+  /* El paso 1 del flujo muestra lo que espera aprobación (como Solicitudes de Contratación); el filtro deja ver el resto. */
+  const [statusFilter, setStatusFilter] = useState<string>('por_aprobar');
+  /** Las filas que se están yendo (aprobadas): se deslizan antes de salir de la lista. */
+  const [saliendo, setSaliendo] = useState<Set<string>>(new Set());
   const [projectFilter, setProjectFilter] = useState<string>('all');
   const [stats, setStats] = useState({ pending: 0, pre_approved: 0, approved: 0, rejected: 0, delivered: 0, cancelled: 0 });
   const [currentVacationIndex, setCurrentVacationIndex] = useState<number>(0);
@@ -524,20 +528,23 @@ export const VacationsPage: React.FC = () => {
       // El menú del flujo cuenta de nuevo (pasa de Solicitudes a Generar documentos o a Para Firmar).
       useFlujoFirmaStore.getState().cargar(true);
 
-      setSelectedVacation((prev) =>
-        prev && prev.id === v.id
-          ? {
-              ...prev,
-              estado: 'approved',
-              firmaEstado: requiresSignature ? 'sent' : prev.firmaEstado,
-            }
-          : null,
-      );
-
-      await loadRecords();
-
-      const successMessage = requiresSignature ? 'Se ha notificado al usuario que debe firmar el documento por email' : 'La solicitud ha sido aprobada correctamente';
-      await sweetAlert.success('Aprobada', successMessage);
+      /*
+        APROBADA, Y SE VE QUE SE VA (08/12/2026, pedido del usuario: «la misma animación de Solicitudes», como en
+        Contratación): primero el aviso centrado; al cerrarse, la fila se desliza hacia la izquierda y sale de la lista.
+        Una aprobada ya no es del paso 1: si requiere firma sigue en Generar documentos.
+      */
+      setShowDetailModal(false);
+      setSelectedVacation(null);
+      await sweetAlert.successBreve('Solicitud aprobada', `${getUserName(v.solicitante)} ${requiresSignature ? 'pasa a Generar documentos' : 'queda aprobada (no requiere firma)'}.`);
+      setSaliendo((prev) => new Set(prev).add(v.id));
+      window.setTimeout(() => {
+        setSaliendo((prev) => {
+          const n = new Set(prev);
+          n.delete(v.id);
+          return n;
+        });
+        loadRecords();
+      }, MS_SALIDA_FILA);
     } catch (error: any) {
       await sweetAlert.error('Error', error?.response?.data?.error || 'No se pudo aprobar la solicitud');
       await loadRecords();
@@ -688,7 +695,7 @@ export const VacationsPage: React.FC = () => {
     const searchLower = searchTerm.toLowerCase();
     const matchesSearch = !searchTerm || getUserName(vacation.solicitante).toLowerCase().includes(searchLower) || vacation.reglas.some((r) => r.toLowerCase().includes(searchLower)) || vacation.numeroPedido.includes(searchTerm);
 
-    const matchesStatus = statusFilter === 'all' || vacation.estado === statusFilter;
+    const matchesStatus = statusFilter === 'all' || (statusFilter === 'por_aprobar' ? vacation.estado === 'pending' || vacation.estado === 'pre_approved' || saliendo.has(vacation.id) : vacation.estado === statusFilter);
 
     let projectNames: string[] = [];
     if (vacation.userSnapshot?.projects) {
@@ -992,6 +999,7 @@ export const VacationsPage: React.FC = () => {
                   onChange: (v) => setStatusFilter(v || 'all'),
                   placeholder: 'Todos los estados',
                   options: [
+                    { value: 'por_aprobar', label: 'Por aprobar (paso 1)' },
                     { value: 'pending', label: 'Pendientes (en la jerarquía)' },
                     { value: 'pre_approved', label: 'Para aprobar' },
                     { value: 'approved', label: 'Aprobadas' },
@@ -1060,7 +1068,7 @@ export const VacationsPage: React.FC = () => {
 
                     <tbody>
                       {filteredVacations.map((vacation) => (
-                        <tr key={vacation.id} className="group border-b border-gray-100 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700/50 cursor-pointer" onClick={() => handleOpenModal(vacation)}>
+                        <tr key={vacation.id} style={saliendo.has(vacation.id) ? { transform: 'translateX(-110%)', opacity: 0, transition: `transform ${MS_SALIDA_FILA}ms ease-in, opacity ${MS_SALIDA_FILA}ms ease-in`, pointerEvents: 'none' } : undefined} className={`group border-b border-gray-100 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700/50 cursor-pointer ${saliendo.has(vacation.id) ? 'bg-green-50 dark:bg-green-900/20' : ''}`} onClick={() => handleOpenModal(vacation)}>
                           {/* Fondo opaco: la celda fija tapa lo que pasa por debajo al correr la tabla. */}
                           {/*
                             Como el Colaborador de Solicitudes y Contratos: el nombre, el tilde si ya se validó

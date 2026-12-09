@@ -34,6 +34,7 @@ import { lectorDeTramites } from "../superposicion.js";
 import { pendienteDeFirma, releaseRequiereFirma, TramiteImpositivo } from "../../compartido/pendienteDeFirma.js";
 import { eliminarReleasesDeTramite, enviarAFirmar, generarContratoDeTramite, generarReleasesDeTramite } from "../firmaDigital/documentos.js";
 import { ItemDeCorrida } from "./config.js";
+import { generarYEnviarPendientes } from "../firmaVacacionesPedidos.js";
 
 export interface ResumenGeneracion {
   fecha: Date;
@@ -74,7 +75,25 @@ export const enVentana = (c: any, desde: string): boolean => {
  * `escribir: false` = SÓLO MIRAR: decide lo mismo pero no genera ni envía nada; `generados` y
  * `enviados` dicen lo que haría. Para probar contra la base real y para el «¿qué haría?».
  */
+/**
+ * La corrida entera: los contratos y, después, las vacaciones y los pedidos del paso «Generar documentos» de su flujo
+ * (08/12/2026, «automático igual que en contratos»: el mismo interruptor y la misma cola de Dropbox Sign).
+ */
 export async function correrGeneracionDocumentos(tenantObjectId: Types.ObjectId, log: (l: string) => void = () => {}, opciones: { escribir?: boolean } = {}): Promise<ResumenGeneracion> {
+  const resumen = await correrGeneracionDeContratos(tenantObjectId, log, opciones);
+  try {
+    const vp = await generarYEnviarPendientes(tenantObjectId, (l) => log(`vacaciones/pedidos: ${l}`), opciones.escribir !== false);
+    resumen.revisados += vp.revisados;
+    resumen.generados += vp.generados;
+    resumen.enviados += vp.enviados;
+    resumen.errores.push(...vp.errores);
+  } catch (e: any) {
+    log(`vacaciones/pedidos: no se pudo correr (${e?.message || e})`);
+  }
+  return resumen;
+}
+
+async function correrGeneracionDeContratos(tenantObjectId: Types.ObjectId, log: (l: string) => void = () => {}, opciones: { escribir?: boolean } = {}): Promise<ResumenGeneracion> {
   const escribir = opciones.escribir !== false;
   const resumen: ResumenGeneracion = { fecha: new Date(), revisados: 0, generados: 0, enviados: 0, sinNadaQueFirmar: 0, paraResolver: [], errores: [] };
   const tenantId = String(tenantObjectId);

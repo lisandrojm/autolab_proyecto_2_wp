@@ -45,6 +45,10 @@ export declare const enVentana: (c: any, desde: string) => boolean;
  * `escribir: false` = SÓLO MIRAR: decide lo mismo pero no genera ni envía nada; `generados` y
  * `enviados` dicen lo que haría. Para probar contra la base real y para el «¿qué haría?».
  */
+/**
+ * La corrida entera: los contratos y, después, las vacaciones y los pedidos del paso «Generar documentos» de su flujo
+ * (08/12/2026, «automático igual que en contratos»: el mismo interruptor y la misma cola de Dropbox Sign).
+ */
 export declare function correrGeneracionDocumentos(tenantObjectId: Types.ObjectId, log?: (l: string) => void, opciones?: {
     escribir?: boolean;
 }): Promise<ResumenGeneracion>;
