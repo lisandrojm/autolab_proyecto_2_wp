@@ -73,8 +73,8 @@ type VerEnBandeja = "todo" | "solicitudes" | "recibos";
  * VACACIONES Y PEDIDOS POR DROPBOX SIGN (08/12/2026): usan las mismas carpetas que contratos. Se reconocen por su número
  * (-VAC-000123 / -ORD-000123) y, como los recibos, no cuentan en el número de la bandeja ni se ven como solicitudes.
  */
-export const esVacacionDelCircuito = (nombre: string): boolean => /-VAC-d{6}/i.test(nombre);
-export const esPedidoDelCircuito = (nombre: string): boolean => /-ORD-d{6}/i.test(nombre);
+export const esVacacionDelCircuito = (nombre: string): boolean => /-VAC-\d{6}/i.test(nombre);
+export const esPedidoDelCircuito = (nombre: string): boolean => /-ORD-\d{6}/i.test(nombre);
 const esDeContratos = (e: DropboxEntry): boolean => e.tag === "file" && !esReciboDeSueldo(e.name) && !esVacacionDelCircuito(e.name) && !esPedidoDelCircuito(e.name);
 
 /**

@@ -95,3 +95,12 @@ describe("vacaciones y pedidos por Dropbox Sign (08/12/2026): nunca son el docum
     assert.equal(esDocumentoDelContrato(null, "426_LN_PEREZ_Contrato_TI_D-20260101_H-20261231_20111111112_ID-000123.pdf"), true);
   });
 });
+
+describe("vacaciones y pedidos: el número del archivo alcanza (sin _Vacacion_ ni _Pedido_ en el nombre)", () => {
+  it("-VAC-000123 y -ORD-000123", () => {
+    assert.equal(esDocumentoDelContrato(null, "426_LN_PEREZ_DEM-VAC-000036_20111111112_ID-002315.pdf"), false);
+    assert.equal(esDocumentoDelContrato(null, "426_LN_PEREZ_DEM-ORD-000012_20111111112_ID-000999.pdf"), false);
+    // «d» repetida no es un número: no confunde a un contrato.
+    assert.equal(esDocumentoDelContrato(null, "426_LN_PEREZ_Contrato_TI-VAC-dddddd_ID-000123.pdf"), true);
+  });
+});
