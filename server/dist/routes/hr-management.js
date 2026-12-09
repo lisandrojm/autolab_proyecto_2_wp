@@ -22,7 +22,7 @@ import { Types } from "mongoose";
 import { getPlainOrderNumber } from "../utils/orderHelpers.js";
 import { generateOrderPDF } from "../utils/pdfGenerator.js";
 import { aplicarSiCorresponde, revalidarAlAprobar } from "../services/pedidoCambioDeTurno.js";
-import { alAprobarConFirma } from "../services/firmaVacacionesPedidos.js";
+import { alAprobarConFirma, yaEnDropboxSign } from "../services/firmaVacacionesPedidos.js";
 const router = Router();
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -402,7 +402,8 @@ router.put("/orders/:id", uploadOrderImage, async (req, res) => {
         });
         Object.assign(order, data);
         await order.save();
-        if (req.body.customTextBlock !== undefined && order.pdfPreAprobacionUrl) {
+        // Con el documento ya en el circuito de Dropbox Sign no se regenera (le cambiaría el código; 08/12/2026).
+        if (req.body.customTextBlock !== undefined && order.pdfPreAprobacionUrl && !(await yaEnDropboxSign("pedido", order))) {
             // Regenerate the PDF automatically!
             try {
                 console.log("[PDF REGENERATION] Automatically regenerating PDF due to customTextBlock update...");

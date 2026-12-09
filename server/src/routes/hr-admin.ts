@@ -16,7 +16,7 @@ import { getPlainOrderNumber } from "../utils/orderHelpers.js";
 import { generateOrderPDF, generateVacationPDF } from "../utils/pdfGenerator.js";
 import { aplicarSiCorresponde, revalidarAlAprobar } from "../services/pedidoCambioDeTurno.js";
 import { resolveContractEmpresa } from "../utils/contractEmpresa.js";
-import { alAprobarConFirma } from "../services/firmaVacacionesPedidos.js";
+import { alAprobarConFirma, yaEnDropboxSign } from "../services/firmaVacacionesPedidos.js";
 
 const router = Router();
 
@@ -860,6 +860,11 @@ router.post("/orders/:id/regenerate-pdf", async (req: AuthenticatedRequest & Ten
 
     if (!order) {
       res.status(404).json({ error: "Order not found" });
+      return;
+    }
+    // Firma por Dropbox Sign (08/12/2026): con el documento ya en el circuito, regenerarlo le cambiaría el código.
+    if (await yaEnDropboxSign("pedido", order)) {
+      res.status(400).json({ error: "Ya está en el circuito de Dropbox Sign: no se regenera, porque el documento que se firma es el que se mandó." });
       return;
     }
 

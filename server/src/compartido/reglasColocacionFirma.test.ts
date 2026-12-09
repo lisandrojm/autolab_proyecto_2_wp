@@ -364,3 +364,11 @@ describe("la constancia de alta: «AltaArca» desde el 04/11/2026, «AltaAFIP» 
     assert.equal(reglaDe("426_LN+_AQUINO_AltaAFIP_Plazo-fijo-6x6_D-20261001_H-20261031_20442166987_x-ARROBA-gmail.com_Empresa-30717068374.pdf")?.tipo, "AltaAFIP");
   });
 });
+
+describe("vacaciones y pedidos por Dropbox Sign (08/12/2026)", () => {
+  it("un archivo de vacaciones o de pedido tiene su regla; un contrato sigue con la suya", () => {
+    assert.equal(reglaDe("426_LN_PELLEGRINI_Vacacion_DEM-VAC-000036_1796_23283215229_x-ARROBA-y.com_Empresa-30717068374_ID-002315.pdf", REGLAS_BASE)?.tipo, "Vacacion");
+    assert.equal(reglaDe("426_LN_PEREZ_Pedido_DEM-ORD-000012_17967_20111111112_x-ARROBA-y.com_Empresa-30717068374_ID-000999.pdf", REGLAS_BASE)?.tipo, "Pedido");
+    assert.equal(reglaDe("426_LN_PEREZ_Contrato_Jornada_D-20260101_H-20261231_20111111112_ID-000123.pdf", REGLAS_BASE)?.tipo, "Contrato_Jornada");
+  });
+});

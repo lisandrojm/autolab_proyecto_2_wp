@@ -9,6 +9,14 @@ import { PATRON_ALTA_ARCA, REGLAS_BASE, validarReglas, type ReglaColocacion } fr
 const conPatronDeAltaActual = (reglas: ReglaColocacion[]): ReglaColocacion[] => reglas.map((r) => (r.patronNombre === "_AltaAFIP_" ? { ...r, patronNombre: PATRON_ALTA_ARCA } : r));
 
 /**
+ * LAS REGLAS DE FÁBRICA QUE NACIERON DESPUÉS de que el tenant guardara las suyas (08/12/2026: vacaciones y pedidos por
+ * Dropbox Sign). Una copia guardada es la lista entera, así que sin esto una regla nueva de fábrica no regiría nunca.
+ * Sólo se suman las de estos tipos y sólo si faltan: lo que el tenant tiene, aunque sea distinto, se respeta.
+ */
+const TIPOS_NUEVOS_DE_FABRICA = ["Vacacion", "Pedido"];
+export const conReglasNuevasDeFabrica = (reglas: ReglaColocacion[]): ReglaColocacion[] => [...reglas, ...REGLAS_BASE.filter((b) => TIPOS_NUEVOS_DE_FABRICA.includes(b.tipo) && !reglas.some((r) => r.tipo === b.tipo))];
+
+/**
  * LAS REGLAS DE COLOCACIÓN DE CADA TENANT. El catálogo de `compartido/reglasColocacionFirma.ts` es el
  * de fábrica; lo que la UI edita se guarda entero en `integrations.dropboxSign.bot.reglasColocacion`
  * (patrones como texto). Si no hay nada guardado, o lo guardado no pasa la validación, rige el catálogo.
@@ -31,7 +39,7 @@ export async function reglasDelTenant(tenantId: string): Promise<ReglasDelTenant
   const guardadas = bot.reglasColocacion;
   if (Array.isArray(guardadas) && guardadas.length > 0) {
     const v = validarReglas(guardadas);
-    if (v.ok === true) return { reglas: conPatronDeAltaActual(v.reglas), personalizadas: true, actualizadasAt: bot.reglasColocacionAt ? new Date(bot.reglasColocacionAt) : null, cambiadasAt };
+    if (v.ok === true) return { reglas: conReglasNuevasDeFabrica(conPatronDeAltaActual(v.reglas)), personalizadas: true, actualizadasAt: bot.reglasColocacionAt ? new Date(bot.reglasColocacionAt) : null, cambiadasAt };
     console.warn(`[DROPBOX-SIGN-BOT] Las reglas de colocación guardadas del tenant ${tenantId} no pasan la validación (${v.error}): rige el catálogo.`);
   }
   return { reglas: REGLAS_BASE, personalizadas: false, actualizadasAt: null, cambiadasAt };

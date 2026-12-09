@@ -8,7 +8,8 @@ import { OrderGeneralConfig } from "../models/OrderGeneralConfig.js";
 import { DocumentoGenerado } from "../models/DocumentoGenerado.js";
 import { Notification } from "../models/Notification.js";
 import { Tenant } from "../models/Tenant.js";
-import { getTenantDropboxConfig, listFolder, uploadFile } from "./dropboxService.js";
+import { createFolder, getTenantDropboxConfig, listFolder, moveEntry, uploadFile } from "./dropboxService.js";
+import { desencolar } from "./dropboxSignBot/corridaEnvio.js";
 import { resolverCarpetaPorProposito } from "../utils/estadoCarpetas.js";
 import { leerAnclas } from "../utils/anclasNombre.js";
 import { leerArchivoStorage } from "./firmaDigital/documentos.js";
@@ -141,6 +142,41 @@ export async function marcarFirmado(doc) {
     return ` El pedido ${r.orderNumber} quedó firmado.`;
 }
 /**
+ * LO CANCELADO SALE DEL OUTBOX (08/12/2026): una solicitud o un pedido rechazado, cancelado o borrado cuyo documento
+ * todavía no se mandó (sigue en el Outbox) se saca de la cola del bot y se mueve a «Outbox_cancelados», al lado del
+ * Outbox (se crea si no está). Va en el barrido y no en cada ruta de rechazo/cancelación (hay varias, y duplicadas).
+ * Lo que ya está en Pendbox ya se mandó: no se toca (al volver firmado, `marcarFirmado` lo ignora).
+ */
+export async function retirarCanceladosDelOutbox(tenantId, cfg) {
+    const outbox = await resolverCarpetaPorProposito("outbox");
+    if (!outbox)
+        return 0;
+    const { entries } = await listFolder(tenantId, cfg, outbox);
+    const porCodigo = new Map(entries.filter((e) => e.tag === "file").map((e) => [leerAnclas(e.name).codigo, e]).filter(([c]) => !!c));
+    if (!porCodigo.size)
+        return 0;
+    const docs = await DocumentoGenerado.find({ tenantId: new Types.ObjectId(tenantId), codigo: { $in: [...porCodigo.keys()] }, clase: { $in: ["vacacion", "pedido"] } }).select("clase refId codigo").lean();
+    const destino = `${path.posix.dirname(outbox)}/Outbox_cancelados`;
+    let movidos = 0;
+    for (const d of docs) {
+        const r = d.refId ? await (d.clase === "vacacion" ? Vacation.findById(d.refId).select("status") : Order.findById(d.refId).select("status")) : null;
+        if (VIVO(r))
+            continue;
+        const archivo = porCodigo.get(d.codigo);
+        try {
+            await desencolar(tenantId, [d.codigo]);
+            await createFolder(tenantId, cfg, destino).catch(() => undefined); // ya existe: sigue
+            await moveEntry(tenantId, cfg, archivo.path, `${destino}/${archivo.name}`);
+            movidos++;
+            console.log(`[FIRMA-VAC-PED] ${archivo.name}: ${d.clase === "vacacion" ? "la solicitud" : "el pedido"} ya no está vigente, sale del Outbox a ${destino}.`);
+        }
+        catch (e) {
+            console.warn(`[FIRMA-VAC-PED] ${archivo.name}: no se pudo sacar del Outbox (${e?.message || e}).`);
+        }
+    }
+    return movidos;
+}
+/**
  * EL BARRIDO (lo llama el escaneo de Dropbox de cada tenant): mira Pendbox y Requested signatures y, por el código de
  * cada archivo, avanza las solicitudes y pedidos que subió este circuito. Va aparte del escaneo de contratos (que sólo
  * mira archivos con un contrato candidato), así que no depende de que la persona tenga contratos en curso.
@@ -152,6 +188,7 @@ export async function barrerFirmaVacacionesPedidos(tenantId, cfg) {
     if (!vac && !ped)
         return res;
     const clases = [vac && "vacacion", ped && "pedido"].filter(Boolean);
+    await retirarCanceladosDelOutbox(tenantId, cfg).catch((e) => console.warn("[FIRMA-VAC-PED] no se pudo limpiar el Outbox:", e?.message || e));
     for (const [proposito, marcar] of [
         ["pendbox", marcarEnviado],
         ["firmados", marcarFirmado],
