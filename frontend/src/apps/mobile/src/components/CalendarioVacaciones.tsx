@@ -72,7 +72,7 @@ interface Props {
   modulo?: number;
   /** Lo que todavía está mal en este tramo con lo elegido: se muestra en rojo y no deja confirmar. */
   errores?: string[];
-  /** Los OTROS tramos de la misma propuesta (con su número): sus días no se eligen y el tramo no puede pisarlos. */
+  /** Los OTROS tramos de la misma propuesta (con su número; 0 = una solicitud ya enviada): sus días no se eligen y el tramo no puede pisarlos. */
   otrosTramos?: { desde: string; hasta: string; numero: number }[];
 }
 
@@ -214,7 +214,7 @@ export default function CalendarioVacaciones({ modo, setModo, desde, hasta, onCa
     if (isOccupied(day) || !permitida(formattedDate)) return;
     const yaElegido = tramoDelDia(formattedDate);
     if (yaElegido) {
-      await Swal.fire({ icon: 'info', title: 'Día ya elegido', text: `Ese día ya está en el tramo ${yaElegido.numero}. Elegí otro.`, ...SWAL_INFO });
+      await Swal.fire({ icon: 'info', title: 'Día ya elegido', text: `${yaElegido.numero ? `Ese día ya está en el tramo ${yaElegido.numero}` : 'Ese día ya está en una solicitud que enviaste'}. Elegí otro.`, ...SWAL_INFO });
       return;
     }
     /*
@@ -360,7 +360,7 @@ export default function CalendarioVacaciones({ modo, setModo, desde, hasta, onCa
       }
       const pisa = tramoQuePisa(newStart, newEnd);
       if (pisa) {
-        await Swal.fire({ icon: 'info', title: 'Se pisa con otro tramo', text: `Del ${format(parseISO(newStart), 'd/M')} al ${format(parseISO(newEnd), 'd/M')} pasa por encima del tramo ${pisa.numero} (${format(parseISO(pisa.desde), 'd/M')} al ${format(parseISO(pisa.hasta), 'd/M')}). Elegí un tramo que no lo toque.`, ...SWAL_INFO });
+        await Swal.fire({ icon: 'info', title: 'Se pisa con otro tramo', text: `Del ${format(parseISO(newStart), 'd/M')} al ${format(parseISO(newEnd), 'd/M')} pasa por encima ${pisa.numero ? `del tramo ${pisa.numero}` : 'de una solicitud que enviaste'} (${format(parseISO(pisa.desde), 'd/M')} al ${format(parseISO(pisa.hasta), 'd/M')}). Elegí un tramo que no lo toque.`, ...SWAL_INFO });
         return;
       }
       if (checkOverlap(newStart, newEnd)) {
@@ -524,7 +524,7 @@ export default function CalendarioVacaciones({ modo, setModo, desde, hasta, onCa
               let dayTitle = '';
               if (isOccupiedDay) dayTitle = isPendingOcc ? 'Vacación pendiente de otro usuario' : 'Vacación aprobada de otro usuario';
               else if (isPast) dayTitle = 'Fecha pasada';
-              else if (deOtroTramo) dayTitle = `Ya elegido en el tramo ${deOtroTramo.numero}`;
+              else if (deOtroTramo) dayTitle = deOtroTramo.numero ? `Ya elegido en el tramo ${deOtroTramo.numero}` : 'Ya está en una solicitud que enviaste';
               else if (fueraDeVentana) dayTitle = textoVentana ? `Fuera del período: se pueden pedir ${textoVentana}` : 'Fuera del período';
               else if (isExceedingLimit) dayTitle = 'Excede límite de días';
               else if (noPuedeEmpezar) dayTitle = textoEmpiezan;

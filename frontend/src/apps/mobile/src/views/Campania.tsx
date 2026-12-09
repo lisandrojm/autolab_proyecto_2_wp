@@ -626,7 +626,11 @@ export default function Campania({ onNavigate }: { onNavigate: (view: ViewType) 
           minimo={minimoDelCalendario}
           modulo={c.minDiasPorTramo}
           errores={erroresDelCalendario}
-          otrosTramos={tramos.map((t, k) => ({ ...t, numero: numeroDelTramo(k) })).filter((_, k) => k !== calendario.tramo)}
+          otrosTramos={[
+            ...tramos.map((t, k) => ({ ...t, numero: numeroDelTramo(k) })).filter((_, k) => k !== calendario.tramo),
+            // Lo ya propuesto y en juego (otro tramo con la propuesta enviada, 09/12/2026): sus días no se eligen de nuevo.
+            ...datos.vacaciones.filter((v) => !["rejected", "cancelled"].includes(v.status)).map((v) => ({ desde: iso(v.startDate), hasta: iso(v.endDate), numero: 0 })),
+          ]}
           onConfirmar={() => setCalendario(null)}
         />
       )}

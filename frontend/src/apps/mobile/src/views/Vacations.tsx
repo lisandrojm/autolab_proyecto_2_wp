@@ -39,7 +39,6 @@ import { calculateLCTVacationDays, calculateLCTDaysFromSeniority } from '../../.
 import { vacationConfigAPI, VacationConfig } from '../../../../api/vacationConfig';
 import { fechaDeCalendario } from "../../../../utils/fechas";
 import { campaniasVacacionesAPI, type MiInvitacion } from '../../../../api/campaniasVacaciones';
-import CalendarioVacaciones from '../components/CalendarioVacaciones';
 
 // Helper to parse date string as local date (ignoring time/timezone)
 const getLocalDate = (dateString: string) => {
@@ -89,11 +88,11 @@ export default function Vacations({ onNavigate }: VacationsProps) {
   }, []);
   const enCampania = !!campania?.puedeProponer;
   /*
-    OTRO TRAMO CON LAS REGLAS DE LA CAMPAÑA (09/12/2026, pedido del usuario): con la propuesta de la temporada ya
-    enviada y días que sobran, el «+» pide otro tramo con las mismas reglas que la primera (tramos de N días o todos
-    los que quedan, días de inicio, feriados), en el mismo calendario de la campaña.
+    OTRO TRAMO DE LA CAMPAÑA (09/12/2026, pedido del usuario): con la propuesta enviada y días que quedan, el server
+    vuelve a dar `puedeProponer`, y el «+» lleva a la campaña: la misma pantalla y las mismas reglas que la primera,
+    no el formulario de días sueltos.
   */
-  const reglasCampania = !enCampania && campania?.campania ? campania.campania : null;
+  const otroTramoDeCampania = enCampania && campania?.invitacion?.estado === 'propuso_fechas';
   const [showPendingInfoModal, setShowPendingInfoModal] = useState(false);
   const [showSignatureInfoModal, setShowSignatureInfoModal] = useState(false);
   const [showProfileInfoModal, setShowProfileInfoModal] = useState(false);
@@ -824,33 +823,8 @@ export default function Vacations({ onNavigate }: VacationsProps) {
         </div>
       </div>
 
-      {calendarOpen && reglasCampania && (
-        <CalendarioVacaciones
-          modo={calendarOpen}
-          setModo={setCalendarOpen}
-          desde={startDate}
-          hasta={endDate}
-          onCambiar={(d, h) => {
-            setStartDate(d);
-            setEndDate(h);
-          }}
-          disponibles={calculatedAvailable}
-          diasCorridos={applyConsecutiveDaysRule}
-          ocupadas={occupiedDates}
-          pendientes={pendingDates || []}
-          permitida={(f) => fechaPermitida(f, ventanaGoce)}
-          textoVentana={textoVentanaGoce || undefined}
-          diasDeInicio={reglasCampania.diasDeInicio}
-          feriados={reglasCampania.feriados}
-          minimo={reglasCampania.minDiasPorTramo}
-          modulo={reglasCampania.minDiasPorTramo}
-          onInfoPendientes={() => setShowPendingInfoModal(true)}
-          onConfirmar={() => setCalendarOpen(null)}
-        />
-      )}
-
       {/* Calendar Modal (SIN CAMBIOS) */}
-      {calendarOpen && !reglasCampania && (
+      {calendarOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
           <div className="bg-white dark:bg-slate-900 rounded-xl shadow-xl w-full max-w-sm overflow-hidden" onClick={(e) => e.stopPropagation()}>
             <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex justify-between items-center bg-slate-50 dark:bg-slate-800/50">
@@ -1325,7 +1299,7 @@ export default function Vacations({ onNavigate }: VacationsProps) {
       />
 
       {/* PEDIR DÍAS SUELTOS (fuera de la campaña). Mientras la persona elige sus vacaciones de la temporada, no compite con «Solicitar vacaciones»: se la manda ahí. */}
-      {enCampania ? (
+      {enCampania && !otroTramoDeCampania ? (
         <div className="fixed bottom-24 z-10 w-full xl:w-1/2 left-1/2 -translate-x-1/2 px-4 pointer-events-none">
           <button type="button" onClick={() => onNavigate('campania')} className="pointer-events-auto flex w-full items-center justify-between gap-2 rounded-xl border border-primary/40 bg-primary/10 px-4 py-3 text-left text-sm font-semibold text-primary shadow-lg backdrop-blur">
             <span>Tus vacaciones de la temporada se eligen desde Vacaciones</span>
@@ -1334,7 +1308,7 @@ export default function Vacations({ onNavigate }: VacationsProps) {
         </div>
       ) : (
         <div className="fixed bottom-24 z-10 w-full xl:w-1/2 left-1/2 -translate-x-1/2 flex justify-end px-6 pointer-events-none">
-          <button onClick={abrirFormulario} disabled={loading || hasNoDays || (hasActiveRequest && !reglasCampania)} className="pointer-events-auto flex items-center justify-center w-12 h-12 bg-blue-600 hover:bg-blue-700 text-white rounded-full shadow-xl transition-transform hover:scale-105 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed disabled:scale-100" title={hasNoDays ? 'Sin días disponibles' : hasActiveRequest && !reglasCampania ? 'Ya tenés una solicitud en curso' : reglasCampania ? 'Pedir otro tramo' : 'Pedir días sueltos'} aria-label="Pedir días sueltos">
+          <button onClick={otroTramoDeCampania ? () => onNavigate('campania') : abrirFormulario} disabled={!otroTramoDeCampania && (loading || hasActiveRequest || hasNoDays)} className="pointer-events-auto flex items-center justify-center w-12 h-12 bg-blue-600 hover:bg-blue-700 text-white rounded-full shadow-xl transition-transform hover:scale-105 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed disabled:scale-100" title={otroTramoDeCampania ? 'Pedir otro tramo de la campaña' : hasActiveRequest ? 'Ya tenés una solicitud en curso' : hasNoDays ? 'Sin días disponibles' : 'Pedir días sueltos'} aria-label="Pedir días sueltos">
             <FontAwesomeIcon icon={faPlus} className="w-6 h-6" />
           </button>
         </div>
