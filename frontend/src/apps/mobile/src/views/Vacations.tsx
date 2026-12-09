@@ -39,6 +39,7 @@ import { calculateLCTVacationDays, calculateLCTDaysFromSeniority } from '../../.
 import { vacationConfigAPI, VacationConfig } from '../../../../api/vacationConfig';
 import { fechaDeCalendario } from "../../../../utils/fechas";
 import { campaniasVacacionesAPI, type MiInvitacion } from '../../../../api/campaniasVacaciones';
+import CalendarioVacaciones from '../components/CalendarioVacaciones';
 
 // Helper to parse date string as local date (ignoring time/timezone)
 const getLocalDate = (dateString: string) => {
@@ -87,6 +88,12 @@ export default function Vacations({ onNavigate }: VacationsProps) {
       .catch(() => setCampania(null));
   }, []);
   const enCampania = !!campania?.puedeProponer;
+  /*
+    OTRO TRAMO CON LAS REGLAS DE LA CAMPAÑA (09/12/2026, pedido del usuario): con la propuesta de la temporada ya
+    enviada y días que sobran, el «+» pide otro tramo con las mismas reglas que la primera (tramos de N días o todos
+    los que quedan, días de inicio, feriados), en el mismo calendario de la campaña.
+  */
+  const reglasCampania = !enCampania && campania?.campania ? campania.campania : null;
   const [showPendingInfoModal, setShowPendingInfoModal] = useState(false);
   const [showSignatureInfoModal, setShowSignatureInfoModal] = useState(false);
   const [showProfileInfoModal, setShowProfileInfoModal] = useState(false);
@@ -817,8 +824,33 @@ export default function Vacations({ onNavigate }: VacationsProps) {
         </div>
       </div>
 
+      {calendarOpen && reglasCampania && (
+        <CalendarioVacaciones
+          modo={calendarOpen}
+          setModo={setCalendarOpen}
+          desde={startDate}
+          hasta={endDate}
+          onCambiar={(d, h) => {
+            setStartDate(d);
+            setEndDate(h);
+          }}
+          disponibles={calculatedAvailable}
+          diasCorridos={applyConsecutiveDaysRule}
+          ocupadas={occupiedDates}
+          pendientes={pendingDates || []}
+          permitida={(f) => fechaPermitida(f, ventanaGoce)}
+          textoVentana={textoVentanaGoce || undefined}
+          diasDeInicio={reglasCampania.diasDeInicio}
+          feriados={reglasCampania.feriados}
+          minimo={reglasCampania.minDiasPorTramo}
+          modulo={reglasCampania.minDiasPorTramo}
+          onInfoPendientes={() => setShowPendingInfoModal(true)}
+          onConfirmar={() => setCalendarOpen(null)}
+        />
+      )}
+
       {/* Calendar Modal (SIN CAMBIOS) */}
-      {calendarOpen && (
+      {calendarOpen && !reglasCampania && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
           <div className="bg-white dark:bg-slate-900 rounded-xl shadow-xl w-full max-w-sm overflow-hidden" onClick={(e) => e.stopPropagation()}>
             <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex justify-between items-center bg-slate-50 dark:bg-slate-800/50">
@@ -1302,7 +1334,7 @@ export default function Vacations({ onNavigate }: VacationsProps) {
         </div>
       ) : (
         <div className="fixed bottom-24 z-10 w-full xl:w-1/2 left-1/2 -translate-x-1/2 flex justify-end px-6 pointer-events-none">
-          <button onClick={abrirFormulario} disabled={loading || hasActiveRequest || hasNoDays} className="pointer-events-auto flex items-center justify-center w-12 h-12 bg-blue-600 hover:bg-blue-700 text-white rounded-full shadow-xl transition-transform hover:scale-105 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed disabled:scale-100" title={hasActiveRequest ? 'Ya tenés una solicitud en curso' : hasNoDays ? 'Sin días disponibles' : 'Pedir días sueltos'} aria-label="Pedir días sueltos">
+          <button onClick={abrirFormulario} disabled={loading || hasNoDays || (hasActiveRequest && !reglasCampania)} className="pointer-events-auto flex items-center justify-center w-12 h-12 bg-blue-600 hover:bg-blue-700 text-white rounded-full shadow-xl transition-transform hover:scale-105 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed disabled:scale-100" title={hasNoDays ? 'Sin días disponibles' : hasActiveRequest && !reglasCampania ? 'Ya tenés una solicitud en curso' : reglasCampania ? 'Pedir otro tramo' : 'Pedir días sueltos'} aria-label="Pedir días sueltos">
             <FontAwesomeIcon icon={faPlus} className="w-6 h-6" />
           </button>
         </div>
