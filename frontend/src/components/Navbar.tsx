@@ -990,7 +990,13 @@ export const MobileNavbar: React.FC = () => {
       }
 
       // Disabled state (también las funciones en desarrollo: ver `usePermisoInactivo`)
-      const enDesarrollo = inactivo(item.permiso);
+      /*
+        EN DESARROLLO APAGA EL USO, NO LA CONFIGURACIÓN (08/12/2026, pedido del usuario: «que esté desactivado en Admin
+        pero no en Configuración»). Un permiso `config_…` marcado en desarrollo no apaga su ítem: la configuración es
+        justamente lo que se deja listo mientras la función se termina (p. ej. Configuración › Pedidos con Pedidos en
+        desarrollo). El ítem de uso (`admin_…`) sí se apaga.
+      */
+      const enDesarrollo = !String(item.permiso || '').startsWith('config_') && inactivo(item.permiso);
       if (item.disabled || enDesarrollo) {
         const rotulo = enDesarrollo ? 'En desarrollo' : item.badge;
         return (
