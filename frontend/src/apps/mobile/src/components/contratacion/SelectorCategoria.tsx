@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faBriefcase, faChevronRight, faSearch, faTriangleExclamation, faXmark } from "@fortawesome/free-solid-svg-icons";
+import { faBriefcase, faChevronRight, faSearch, faTriangleExclamation, faXmark, faFilter, faCheck } from "@fortawesome/free-solid-svg-icons";
 import { Modal } from "../Modal";
 import { CategoriaSatItem } from "../../../../../api/categoriasSat";
 import { ChipSinValorar, ChipValoracion } from "../../../../../components/proyectos/ChipValoracion";
@@ -119,11 +119,13 @@ export function ModalCategoria({ abierto, onCerrar, subtitulo, oferta, verTodasD
     como badge azul con su X, como en el resto de los filtros.
   */
   const [filtros, setFiltros] = useState<string[]>([]);
+  const [ventanaFiltros, setVentanaFiltros] = useState(false);
   useEffect(() => {
     if (!abierto) {
       setBusqueda("");
       setDetalle(null);
       setFiltros([]);
+      setVentanaFiltros(false);
     }
   }, [abierto]);
   const nivelesDeCat = (c: CategoriaSatItem): Nivel[] => {
@@ -141,9 +143,9 @@ export function ModalCategoria({ abierto, onCerrar, subtitulo, oferta, verTodasD
       for (const x of ns) niveles.set(x.nombre, x);
     }
     return [
-      ...grupos.map((g) => ({ id: `g:${g}`, texto: `Grupo ${g}` })),
-      ...[...niveles.values()].map((x) => ({ id: `v:${x.nombre}`, texto: x.nombre })),
-      ...(sinValorar ? [{ id: "v:", texto: "Sin valorar" }] : []),
+      ...grupos.map((g) => ({ id: `g:${g}`, texto: `Grupo ${g}`, tipo: "Grupo" })),
+      ...[...niveles.values()].map((x) => ({ id: `v:${x.nombre}`, texto: x.nombre, tipo: "Valoración" })),
+      ...(sinValorar ? [{ id: "v:", texto: "Sin valorar", tipo: "Valoración" }] : []),
     ];
   })();
   const alternarFiltro = (id: string) => setFiltros((f) => (f.includes(id) ? f.filter((x) => x !== id) : [...f, id]));
@@ -196,35 +198,35 @@ export function ModalCategoria({ abierto, onCerrar, subtitulo, oferta, verTodasD
             </button>
           )}
 
-          <input type="text" autoFocus value={busqueda} onChange={(e) => setBusqueda(e.target.value)} placeholder="Buscar categoría…" className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 font-medium outline-none dark:border-slate-700 dark:bg-slate-900" />
+          <div className="flex items-stretch gap-2">
+            <input type="text" autoFocus value={busqueda} onChange={(e) => setBusqueda(e.target.value)} placeholder="Buscar categoría…" className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 font-medium outline-none dark:border-slate-700 dark:bg-slate-900" />
+            {opciones.length > 1 && (
+              <button type="button" onClick={() => setVentanaFiltros(true)} title="Filtrar por grupo o valoración" className={`flex shrink-0 items-center gap-2 rounded-xl border px-4 text-sm font-bold transition-colors ${filtros.length ? "border-blue-300 bg-blue-50 text-blue-700 dark:border-blue-700 dark:bg-blue-900/30 dark:text-blue-300" : "border-slate-200 bg-slate-50 text-slate-600 hover:text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"}`}>
+                <FontAwesomeIcon icon={faFilter} className="h-3.5 w-3.5" />
+                Filtros
+                {filtros.length > 0 && <span className="rounded-full bg-blue-600 px-1.5 text-[10px] text-white">{filtros.length}</span>}
+              </button>
+            )}
+          </div>
 
-          {opciones.length > 1 && (
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between px-1">
-                <span className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Filtrar</span>
-                {filtros.length > 0 && (
-                  <button type="button" onClick={() => setFiltros([])} className="text-[11px] font-semibold text-blue-600 hover:underline dark:text-blue-400">
-                    Quitar filtros
-                  </button>
-                )}
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {opciones.map((o) => {
-                  const activo = filtros.includes(o.id);
-                  return activo ? (
-                    <span key={o.id} className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 py-1 pl-2.5 pr-1.5 text-[11px] font-semibold text-blue-700 dark:border-blue-800 dark:bg-blue-900/30 dark:text-blue-300">
+          {/* Los filtros elegidos, como badges con su X; se eligen en su propia ventana («Filtros»). */}
+          {filtros.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {filtros.map((id) => {
+                  const o = opciones.find((x) => x.id === id);
+                  if (!o) return null;
+                  return (
+                    <span key={id} className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 py-1 pl-2.5 pr-1.5 text-[11px] font-semibold text-blue-700 dark:border-blue-800 dark:bg-blue-900/30 dark:text-blue-300">
                       {o.texto}
-                      <button type="button" onClick={() => alternarFiltro(o.id)} title={`Quitar ${o.texto}`} aria-label={`Quitar ${o.texto}`} className="rounded-full p-0.5 hover:bg-blue-200 dark:hover:bg-blue-800/60">
+                      <button type="button" onClick={() => alternarFiltro(id)} title={`Quitar ${o.texto}`} aria-label={`Quitar ${o.texto}`} className="rounded-full p-0.5 hover:bg-blue-200 dark:hover:bg-blue-800/60">
                         <FontAwesomeIcon icon={faXmark} className="h-2.5 w-2.5" />
                       </button>
                     </span>
-                  ) : (
-                    <button key={o.id} type="button" onClick={() => alternarFiltro(o.id)} className="rounded-full border border-slate-200 px-2.5 py-1 text-[11px] font-semibold text-slate-500 transition-colors hover:border-slate-300 hover:text-slate-700 dark:border-slate-700 dark:text-slate-400 dark:hover:text-slate-200">
-                      {o.texto}
-                    </button>
                   );
                 })}
-              </div>
+              <button type="button" onClick={() => setFiltros([])} className="ml-1 text-[11px] font-semibold text-blue-600 hover:underline dark:text-blue-400">
+                Quitar filtros
+              </button>
             </div>
           )}
 
@@ -255,6 +257,49 @@ export function ModalCategoria({ abierto, onCerrar, subtitulo, oferta, verTodasD
               })
             )}
           </div>
+        </div>
+      </Modal>
+
+      {/* La ventana de los filtros: casillas por tipo (Grupo, Valoración), varias a la vez. Se aplican al tocar. */}
+      <Modal
+        isOpen={ventanaFiltros}
+        onClose={() => setVentanaFiltros(false)}
+        title="Filtros"
+        subtitle="Por grupo y valoración. Se pueden elegir varios."
+        size="md"
+        zIndex={zIndex + 10}
+        footer={
+          <div className="flex w-full items-center justify-between gap-3">
+            <button type="button" onClick={() => setFiltros([])} disabled={!filtros.length} className="px-4 py-2.5 text-sm font-bold text-slate-500 transition-colors hover:text-slate-700 disabled:opacity-40 dark:hover:text-slate-300">
+              Quitar filtros
+            </button>
+            <button type="button" onClick={() => setVentanaFiltros(false)} className="rounded-lg bg-blue-500 px-8 py-2.5 text-sm font-bold text-white shadow-lg shadow-blue-500/20 transition-all hover:scale-[1.02] active:scale-[0.98]">
+              {`Ver ${lista.length} categoría${lista.length === 1 ? "" : "s"}`}
+            </button>
+          </div>
+        }
+      >
+        <div className="space-y-4">
+          {(["Grupo", "Valoración"] as const).map((tipo) => {
+            const deTipo = opciones.filter((o) => o.tipo === tipo);
+            if (!deTipo.length) return null;
+            return (
+              <div key={tipo} className="space-y-2">
+                <p className="px-1 text-[10px] font-bold uppercase tracking-widest text-slate-400">{tipo}</p>
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                  {deTipo.map((o) => {
+                    const activo = filtros.includes(o.id);
+                    return (
+                      <button key={o.id} type="button" onClick={() => alternarFiltro(o.id)} aria-pressed={activo} className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-left text-sm font-medium transition-colors ${activo ? "border-blue-300 bg-blue-50 text-blue-700 dark:border-blue-700 dark:bg-blue-900/30 dark:text-blue-300" : "border-slate-200 text-slate-600 dark:border-slate-700 dark:text-slate-300"}`}>
+                        <span className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${activo ? "border-blue-600 bg-blue-600 text-white" : "border-slate-300 dark:border-slate-600"}`}>{activo && <FontAwesomeIcon icon={faCheck} className="h-2.5 w-2.5" />}</span>
+                        {o.texto}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
         </div>
       </Modal>
 
