@@ -20,7 +20,12 @@
  * Reglas puras, compartidas por el server (que valida) y las pantallas (que dibujan los badges y los selectores).
  */
 export type EntidadFirma = "vacacion" | "pedido";
-export type BaseFirma = "pending" | "sent" | "signed";
+/**
+ * Las etapas, en el orden del flujo (09/12/2026: las mismas cinco que la firma de contratos). `solicitud` y
+ * `envio_documentacion` salen del estado de la solicitud/pedido y de si su documento ya entró a Dropbox Sign; las otras
+ * tres, de `signatureStatus` (ver `etapaDeFirma`).
+ */
+export type BaseFirma = "solicitud" | "envio_documentacion" | "pending" | "sent" | "signed";
 export declare const ENTIDADES_FIRMA: EntidadFirma[];
 export declare const BASES_FIRMA: BaseFirma[];
 /** Cómo se llama y se ve cada etapa si nadie la cambió (lo mismo que se veía antes: «Firma Pendiente», etc.). */
@@ -49,6 +54,22 @@ export interface EstadoFirma {
 }
 /** El tipo de badge que ya usan las pantallas → la etapa interna. */
 export declare const BASE_DE_BADGE: Record<string, BaseFirma>;
+/** Al revés: la etapa → el tipo de badge que dibujan las pantallas. */
+export declare const BADGE_DE_BASE: Record<BaseFirma, string>;
+/**
+ * EN QUÉ ETAPA DE LA FIRMA ESTÁ una solicitud o un pedido (09/12/2026). null si no requiere firma o ya no sigue
+ * (rechazada, cancelada).
+ *   · por aprobar (pending / pre_approved)                 → solicitud
+ *   · firmada                                              → signed
+ *   · aprobada y su documento todavía no entró a Dropbox Sign → envio_documentacion (está en Generar documentos)
+ *   · en Dropbox Sign: enviada (Pendbox) → sent; si no, en el Outbox → pending
+ */
+export declare function etapaDeFirma(r: {
+    status?: string | null;
+    requiere?: boolean | null;
+    signatureStatus?: string | null;
+    enCircuito?: boolean | null;
+}): BaseFirma | null;
 export declare const esColor: (v: unknown) => v is string;
 /** ¿Se ofrece ese estado para un registro de esa categoría? (vacaciones: siempre; pedidos: sin categorías = todas). */
 export declare const aplicaA: (e: EstadoFirma, categoriaId?: string | null) => boolean;
@@ -86,7 +107,7 @@ export declare const PASO_POR_DEFECTO: Record<BaseFirma, number>;
  * VALIDAR LAS DEPENDENCIAS (el «Guardar flujo» de la pestaña Dependencias). `pasos`: los ids de cada paso, en orden;
  * lo que no aparece queda «Sin asignar». Reglas, porque cada estado sigue atado a una etapa del circuito:
  *   · un paso agrupa estados de UNA sola etapa (las alternativas son de la misma etapa);
- *   · los pasos respetan el orden de las etapas: pendiente antes que enviada, enviada antes que firmada;
+ *   · los pasos respetan el orden de las etapas (solicitud → envío de documentación → pendiente → enviada → firmada);
  *   · las tres etapas que vienen cargadas no salen del flujo.
  * Devuelve el paso de cada estado (1, 2, …; null = fuera del flujo) o el error en palabras.
  */

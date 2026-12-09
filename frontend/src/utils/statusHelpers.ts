@@ -1,4 +1,5 @@
 import { StatusType } from "../config/statusConfig";
+import { BADGE_DE_BASE, etapaDeFirma } from "@compartido/firmaDocumentos";
 
 export interface OrderFutureAction {
   _id: string;
@@ -75,20 +76,10 @@ export function mapSignatureStateToStatusType(order: OrderWithCategory | null | 
 
   const categoryData = typeof order.categoryId === "object" ? order.categoryId : null;
   const requiresSignature = categoryData?.requiresSignature ?? false;
-
-  if (!requiresSignature) {
-    return null;
-  }
-
-  if (order.signatureStatus === "signed" || order.signatureStatus === "firmado") {
-    return "firma_firmado";
-  }
-
-  if (order.signatureStatus === "sent") {
-    return "firma_enviado_a_firmar";
-  }
-
-  return "firma_pendiente";
+  // La etapa de la firma (09/12/2026, las cinco de contratos): la regla del server, `etapaDeFirma`. "firmado" es un valor viejo.
+  const signatureStatus = order.signatureStatus === "firmado" ? "signed" : order.signatureStatus;
+  const base = etapaDeFirma({ requiere: requiresSignature, status: order.status, signatureStatus, enCircuito: !!(order as any).firmaEnCircuito });
+  return base ? (BADGE_DE_BASE[base] as StatusType) : null;
 }
 
 export function isOrderInFinalState(status: string): boolean {
@@ -131,20 +122,14 @@ export function mapVacationStatusToStatusTypeForMobile(status: string): StatusTy
   return statusMap[status] || "vacaciones_pendiente";
 }
 
-export function mapVacationSignatureStateToStatusType(vacation: VacationRequest | null | undefined): StatusType | null {
-  if (!vacation || !vacation.requiresSignature) {
-    return null;
-  }
-
-  if (vacation.signatureStatus === "signed") {
-    return "firma_firmado";
-  }
-
-  if (vacation.signatureStatus === "sent") {
-    return "firma_enviado_a_firmar";
-  }
-
-  return "firma_pendiente";
+/**
+ * LA ETAPA DE LA FIRMA (09/12/2026, las cinco de contratos: Solicitud pendiente, Envío de documentación, Firma pendiente,
+ * Firma enviada, Disponible). La regla es la del server (`compartido/firmaDocumentos.etapaDeFirma`).
+ */
+export function mapVacationSignatureStateToStatusType(vacation: (Partial<VacationRequest> & { firmaEnCircuito?: boolean }) | null | undefined): StatusType | null {
+  if (!vacation) return null;
+  const base = etapaDeFirma({ requiere: !!vacation.requiresSignature, status: vacation.status ?? "approved", signatureStatus: vacation.signatureStatus, enCircuito: !!vacation.firmaEnCircuito });
+  return base ? (BADGE_DE_BASE[base] as StatusType) : null;
 }
 
 export function isVacationInFinalState(status: string): boolean {

@@ -63,6 +63,8 @@ interface VacationRequestMock {
   estadoFirmaId?: string | null;
   /** La campaña de goce de la que salió (08/12/2026: la solicitud remite a la campaña). */
   campaniaId?: string | null;
+  /** Su documento entró a Dropbox Sign: distingue «Envío de documentación» de «Firma pendiente» (09/12/2026). */
+  firmaEnCircuito?: boolean;
   fechaSolicitud: string;
   startDate: string;
   endDate: string;
@@ -105,6 +107,7 @@ const aSolicitud = (item: any): VacationRequestMock => ({
   firmaEstado: item.signatureStatus || 'not_required',
   estadoFirmaId: (item as any).estadoFirmaId ? String((item as any).estadoFirmaId) : null,
   campaniaId: (item as any).campaniaId ? String((item as any).campaniaId) : null,
+  firmaEnCircuito: !!(item as any).firmaEnCircuito,
   fechaSolicitud: item.createdAt,
   startDate: item.startDate,
   endDate: item.endDate,
@@ -389,6 +392,7 @@ export const VacationsPage: React.FC = () => {
       status: vacation.estado,
       requiresSignature: vacation.requiresSignature || vacation.firmaEstado !== 'not_required',
       signatureStatus: vacation.firmaEstado,
+      firmaEnCircuito: vacation.firmaEnCircuito,
     });
 
     const isInFinalState = isVacationInFinalState(vacation.estado);
@@ -860,6 +864,7 @@ export const VacationsPage: React.FC = () => {
                 status: vacation.estado,
                 requiresSignature: vacation.requiresSignature || vacation.firmaEstado !== 'not_required',
                 signatureStatus: vacation.firmaEstado,
+                firmaEnCircuito: vacation.firmaEnCircuito,
               })}
               size="sm"
               overrideStyle={isInFinalState}
@@ -1286,13 +1291,14 @@ export const VacationsPage: React.FC = () => {
               <div className="flex flex-wrap gap-2">
                 <StatusBadge type={mapVacationStatusToStatusType(selectedVacation.estado, etapaDeSolicitud(selectedVacation))} size="sm" />
                 <div className="flex items-center gap-1.5">
-                  {selectedVacation.firmaEstado !== 'not_required' && (
+                  {(selectedVacation.requiresSignature || selectedVacation.firmaEstado !== 'not_required') && (
                     <StatusBadge
                       type={
                         mapVacationSignatureStateToStatusType({
                           status: selectedVacation.estado,
                           requiresSignature: selectedVacation.requiresSignature || true,
                           signatureStatus: selectedVacation.firmaEstado,
+                          firmaEnCircuito: selectedVacation.firmaEnCircuito,
                         })!
                       }
                       size="sm"
@@ -1301,11 +1307,11 @@ export const VacationsPage: React.FC = () => {
                     />
                   )}
                   {/* Mover el estado dentro de su etapa (Estados de firma, 08/12/2026). */}
-                  {selectedVacation.firmaEstado !== 'not_required' && (
+                  {(selectedVacation.requiresSignature || selectedVacation.firmaEstado !== 'not_required') && (
                     <SelectorEstadoFirma
                       entidad="vacacion"
                       id={selectedVacation.id}
-                      base={BASE_DE_BADGE[mapVacationSignatureStateToStatusType({ status: selectedVacation.estado, requiresSignature: true, signatureStatus: selectedVacation.firmaEstado }) || '']}
+                      base={BASE_DE_BADGE[mapVacationSignatureStateToStatusType({ status: selectedVacation.estado, requiresSignature: true, signatureStatus: selectedVacation.firmaEstado, firmaEnCircuito: selectedVacation.firmaEnCircuito }) || '']}
                       estadoFirmaId={selectedVacation.estadoFirmaId}
                       onCambio={(estadoFirmaId) => { setSelectedVacation((prev) => (prev ? { ...prev, estadoFirmaId } : prev)); loadRecords(); }}
                     />

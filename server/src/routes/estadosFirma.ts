@@ -11,7 +11,7 @@ import { CampaniaVacaciones } from "../models/CampaniaVacaciones.js";
 import { authenticateToken } from "../middleware/auth.js";
 import { requireTenant } from "../middleware/tenant.js";
 import { tienePermiso } from "../middleware/permissions.js";
-import { BASES_FIRMA, ENTIDADES_FIRMA, ESTADO_FIRMA_POR_DEFECTO, PASO_POR_DEFECTO, opcionesDeEstadoFirma, validarDependencias, validarEstadoFirma, type BaseFirma, type EntidadFirma } from "../compartido/firmaDocumentos.js";
+import { etapaDeFirma, BASES_FIRMA, ENTIDADES_FIRMA, ESTADO_FIRMA_POR_DEFECTO, PASO_POR_DEFECTO, opcionesDeEstadoFirma, validarDependencias, validarEstadoFirma, type BaseFirma, type EntidadFirma } from "../compartido/firmaDocumentos.js";
 
 /**
  * ESTADOS Y DEPENDENCIAS DE LA FIRMA DE VACACIONES Y PEDIDOS (08/12/2026). Ver `compartido/firmaDocumentos.ts`.
@@ -34,6 +34,16 @@ const plano = (e: any) => ({ _id: String(e._id), entidad: e.entidad, base: e.bas
 /** Las tres etapas de cada entidad, si faltan (la primera vez que alguien mira), y su paso si no lo tienen. */
 async function asegurarBases(tid: Types.ObjectId) {
   const hay = await EstadoFirma.find({ tenantId: tid, esBase: true }).select("entidad base paso").lean();
+  /*
+    LAS DOS ETAPAS NUEVAS (09/12/2026: Solicitud pendiente y Envío de documentación, como contratos): una entidad que ya
+    tenía las tres de antes las recibe en los pasos 1 y 2, y sus pasos se corren dos lugares, para que el flujo siga
+    válido (solicitud → envío → pendiente → enviada → firmada).
+  */
+  for (const entidad of ENTIDADES_FIRMA) {
+    const tieneViejas = hay.some((h) => h.entidad === entidad && h.base === "pending");
+    const tieneNuevas = hay.some((h) => h.entidad === entidad && (h.base === "solicitud" || h.base === "envio_documentacion"));
+    if (tieneViejas && !tieneNuevas) await EstadoFirma.updateMany({ tenantId: tid, entidad, paso: { $type: "number" } }, { $inc: { paso: 2 } });
+  }
   const falta = ENTIDADES_FIRMA.flatMap((entidad) => BASES_FIRMA.filter((base) => !hay.some((h) => h.entidad === entidad && h.base === base)).map((base) => ({ tenantId: tid, entidad, base, nombre: ESTADO_FIRMA_POR_DEFECTO[base].nombre, color: ESTADO_FIRMA_POR_DEFECTO[base].color, categoriaIds: [], esBase: true, paso: PASO_POR_DEFECTO[base] })));
   if (falta.length) await EstadoFirma.insertMany(falta);
   // Las cargadas antes de las Dependencias no tenían paso: van al de su etapa (nunca quedan fuera del flujo).
@@ -251,7 +261,7 @@ router.put("/dependencias", async (req: any, res) => {
 });
 
 /** La etapa interna de un registro (la misma cuenta que los badges): sin firma requerida, null. */
-const etapaDe = (requiere: boolean, signatureStatus?: string | null): BaseFirma | null => (!requiere ? null : signatureStatus === "signed" ? "signed" : signatureStatus === "sent" ? "sent" : "pending");
+// La etapa: la misma regla que los badges (`etapaDeFirma`).
 
 router.put("/asignar", async (req: any, res) => {
   try {
@@ -265,7 +275,7 @@ router.put("/asignar", async (req: any, res) => {
     const registro: any = entidad === "vacacion" ? await Vacation.findOne({ _id: id, tenantId: tid }) : await Order.findOne({ _id: id, tenantId: tid }).populate("categoryId", "requiresSignature");
     if (!registro) return res.status(404).json({ error: entidad === "vacacion" ? "Solicitud no encontrada." : "Pedido no encontrado." });
     const requiere = entidad === "vacacion" ? !!(registro.requiresSignature || registro.rules?.requiereFirma) : !!registro.categoryId?.requiresSignature;
-    const etapa = etapaDe(requiere, registro.signatureStatus);
+    const etapa = etapaDeFirma({ requiere, status: registro.status, signatureStatus: registro.signatureStatus, enCircuito: !!registro.firmaEnCircuito });
     if (!etapa) return res.status(400).json({ error: "No requiere firma: no tiene estado de firma." });
     const categoriaId = entidad === "pedido" ? String(registro.categoryId?._id || registro.categoryId || "") : null;
 

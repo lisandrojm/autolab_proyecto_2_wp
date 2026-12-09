@@ -77,6 +77,7 @@ export async function enviarAOutbox(entidad, registro) {
     await uploadFile(String(registro.tenantId), cfg, `${carpeta}/${nombre}`, leerArchivoStorage(url));
     await DocumentoGenerado.updateOne({ tenantId: registro.tenantId, codigo }, { $set: { clase: CLASES_FIRMA[entidad], refId: registro._id } });
     registro.requiresSignature = true;
+    registro.firmaEnCircuito = true;
     registro.signatureStatus = "pending";
     registro.estadoFirmaId = null;
     await registro.save();
@@ -338,6 +339,7 @@ export async function liberarPerdidos(tenantId, cfg) {
             continue;
         await DropboxSignEnvio.deleteMany({ tenantId: tid, codigo: d.codigo, estado: "en_cola" });
         await DocumentoGenerado.updateOne({ _id: d._id }, { $unset: { clase: "", refId: "" } });
+        await (d.clase === "vacacion" ? Vacation : Order).updateOne({ _id: d.refId }, { $set: { firmaEnCircuito: false, estadoFirmaId: null } });
         liberados++;
         console.log(`[FIRMA-VAC-PED] ${d.codigo}: no está en ninguna carpeta de Dropbox Sign; sale de la cola y vuelve a Generar documentos.`);
     }

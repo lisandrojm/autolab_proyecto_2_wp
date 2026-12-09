@@ -60,6 +60,8 @@ export interface IVacation extends Document {
   signatureStatus?: "not_required" | "pending" | "sent" | "signed";
   /** Estado de firma elegido dentro de su etapa (Estados de firma, 08/12/2026). Si no es de la etapa actual, no vale. */
   estadoFirmaId?: Types.ObjectId | null;
+  /** Su documento entró a Dropbox Sign (Outbox → Pendbox → Requested signatures). Distingue «Envío de documentación» de «Firma pendiente». */
+  firmaEnCircuito?: boolean;
   signatureSentAt?: Date;
   signatureNotifiedAt?: Date;
   signedAt?: Date;
@@ -141,6 +143,7 @@ const vacationSchema = new Schema<IVacation>(
       default: "not_required",
     },
     estadoFirmaId: { type: Schema.Types.ObjectId, ref: "EstadoFirma", default: null },
+    firmaEnCircuito: { type: Boolean, default: false },
     signatureSentAt: { type: Date },
     signatureNotifiedAt: { type: Date },
     signedAt: { type: Date },

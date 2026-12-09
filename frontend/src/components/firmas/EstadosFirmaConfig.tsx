@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faPlus, faEdit, faTrash, faPenToSquare, faPaperPlane, faCheck, faSignature, faCircleInfo, faClipboardList } from "@fortawesome/free-solid-svg-icons";
+import { faPlus, faEdit, faTrash, faPenToSquare, faPaperPlane, faCheck, faClock, faFileLines, faSignature, faCircleInfo, faClipboardList } from "@fortawesome/free-solid-svg-icons";
 import { estadosFirmaAPI } from "../../api/estadosFirma";
 import { orderConfigAPI } from "../../api/orderConfig";
 import { useEstadoFirmaStore } from "../../stores/estadoFirmaStore";
@@ -24,8 +24,8 @@ import { BASES_FIRMA, ESTADO_FIRMA_POR_DEFECTO, ETIQUETA_ENTIDAD, type BaseFirma
  *    con «Color de la tipografía» y «Así se va a ver». Las piezas son las mismas (`estados/piezasDeEstado.tsx`).
  */
 
-const ICONO_ETAPA: Record<BaseFirma, typeof faCheck> = { pending: faPenToSquare, sent: faPaperPlane, signed: faCheck };
-const TITULO_ETAPA: Record<BaseFirma, string> = { pending: "Pendiente", sent: "Enviada", signed: "Firmada" };
+const ICONO_ETAPA: Record<BaseFirma, typeof faCheck> = { solicitud: faClock, envio_documentacion: faFileLines, pending: faPenToSquare, sent: faPaperPlane, signed: faCheck };
+const TITULO_ETAPA: Record<BaseFirma, string> = { solicitud: "Solicitud", envio_documentacion: "Envío de documentación", pending: "Pendiente", sent: "Enviada", signed: "Firmada" };
 const pasoDe = (base: BaseFirma) => BASES_FIRMA.indexOf(base) + 1;
 const claseTab = (activa: boolean) => `px-4 py-2 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${activa ? "border-blue-600 text-blue-600 dark:text-blue-400 dark:border-blue-400" : "border-transparent text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-300"}`;
 

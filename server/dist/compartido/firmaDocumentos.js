@@ -20,17 +20,43 @@
  * Reglas puras, compartidas por el server (que valida) y las pantallas (que dibujan los badges y los selectores).
  */
 export const ENTIDADES_FIRMA = ["vacacion", "pedido"];
-export const BASES_FIRMA = ["pending", "sent", "signed"];
+export const BASES_FIRMA = ["solicitud", "envio_documentacion", "pending", "sent", "signed"];
 /** Cómo se llama y se ve cada etapa si nadie la cambió (lo mismo que se veía antes: «Firma Pendiente», etc.). */
 export const ESTADO_FIRMA_POR_DEFECTO = {
     // Los mismos nombres y colores que los estados de firma de contratos (Outbox, Pendbox, Requested signatures en Dropbox Sign).
+    solicitud: { nombre: "Solicitud pendiente", color: "#d97706", queEs: "Espera aprobación (supervisor → coordinador → RR.HH., según quién pide)." },
+    envio_documentacion: { nombre: "Envio de documentacion", color: "#1d4ed8", queEs: "Aprobada: falta generar el documento y mandarlo a Dropbox Sign (Generar documentos)." },
     pending: { nombre: "Firma pendiente", color: "#db2777", queEs: "Requiere firma y todavía no se mandó a firmar (en Dropbox Sign, el Outbox)." },
     sent: { nombre: "Firma enviada", color: "#0ea5e9", queEs: "Se mandó a firmar y se espera la firma de la persona (en Dropbox Sign, el Pendbox)." },
     signed: { nombre: "Disponible", color: "#16a34a", queEs: "Volvió firmada (en Dropbox Sign, Requested signatures)." },
 };
 export const ETIQUETA_ENTIDAD = { vacacion: "Vacaciones", pedido: "Pedidos" };
 /** El tipo de badge que ya usan las pantallas → la etapa interna. */
-export const BASE_DE_BADGE = { firma_pendiente: "pending", firma_enviado_a_firmar: "sent", firma_firmado: "signed" };
+export const BASE_DE_BADGE = { firma_solicitud: "solicitud", firma_envio_documentacion: "envio_documentacion", firma_pendiente: "pending", firma_enviado_a_firmar: "sent", firma_firmado: "signed" };
+/** Al revés: la etapa → el tipo de badge que dibujan las pantallas. */
+export const BADGE_DE_BASE = { solicitud: "firma_solicitud", envio_documentacion: "firma_envio_documentacion", pending: "firma_pendiente", sent: "firma_enviado_a_firmar", signed: "firma_firmado" };
+/**
+ * EN QUÉ ETAPA DE LA FIRMA ESTÁ una solicitud o un pedido (09/12/2026). null si no requiere firma o ya no sigue
+ * (rechazada, cancelada).
+ *   · por aprobar (pending / pre_approved)                 → solicitud
+ *   · firmada                                              → signed
+ *   · aprobada y su documento todavía no entró a Dropbox Sign → envio_documentacion (está en Generar documentos)
+ *   · en Dropbox Sign: enviada (Pendbox) → sent; si no, en el Outbox → pending
+ */
+export function etapaDeFirma(r) {
+    if (!r.requiere)
+        return null;
+    if (r.signatureStatus === "signed")
+        return "signed";
+    const st = String(r.status || "");
+    if (st === "pending" || st === "pre_approved")
+        return "solicitud";
+    if (st === "rejected" || st === "cancelled")
+        return null;
+    if (!r.enCircuito)
+        return "envio_documentacion";
+    return r.signatureStatus === "sent" ? "sent" : "pending";
+}
 export const esColor = (v) => typeof v === "string" && /^#[0-9a-fA-F]{6}$/.test(v);
 /** ¿Se ofrece ese estado para un registro de esa categoría? (vacaciones: siempre; pedidos: sin categorías = todas). */
 export const aplicaA = (e, categoriaId) => e.entidad !== "pedido" || (e.categoriaIds || []).length === 0 || (!!categoriaId && (e.categoriaIds || []).map(String).includes(String(categoriaId)));
@@ -80,12 +106,12 @@ export function validarEstadoFirma(body, o) {
     return { ok: true, estado: { entidad, base, nombre, color: body.color.toLowerCase(), categoriaIds } };
 }
 /** El paso por defecto de cada etapa (los tres que vienen cargados): 1, 2, 3. */
-export const PASO_POR_DEFECTO = { pending: 1, sent: 2, signed: 3 };
+export const PASO_POR_DEFECTO = { solicitud: 1, envio_documentacion: 2, pending: 3, sent: 4, signed: 5 };
 /**
  * VALIDAR LAS DEPENDENCIAS (el «Guardar flujo» de la pestaña Dependencias). `pasos`: los ids de cada paso, en orden;
  * lo que no aparece queda «Sin asignar». Reglas, porque cada estado sigue atado a una etapa del circuito:
  *   · un paso agrupa estados de UNA sola etapa (las alternativas son de la misma etapa);
- *   · los pasos respetan el orden de las etapas: pendiente antes que enviada, enviada antes que firmada;
+ *   · los pasos respetan el orden de las etapas (solicitud → envío de documentación → pendiente → enviada → firmada);
  *   · las tres etapas que vienen cargadas no salen del flujo.
  * Devuelve el paso de cada estado (1, 2, …; null = fuera del flujo) o el error en palabras.
  */
@@ -105,7 +131,7 @@ export function validarDependencias(estados, pasos) {
             return { ok: false, error: `El paso ${i + 1} mezcla etapas distintas: los estados de un mismo paso son alternativas de la misma etapa.` };
         const etapa = BASES_FIRMA.indexOf(delPaso[0].base);
         if (etapa < ultima)
-            return { ok: false, error: `El paso ${i + 1} va antes en el circuito que el anterior: el orden es pendiente → enviada → firmada.` };
+            return { ok: false, error: `El paso ${i + 1} va antes en el circuito que el anterior: el orden es solicitud → envío de documentación → pendiente → enviada → firmada.` };
         ultima = etapa;
         for (const id of ids) {
             if (pasoDe.get(id) !== null)

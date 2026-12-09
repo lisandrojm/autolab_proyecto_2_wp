@@ -7,7 +7,7 @@ import mongoose, { Document, Types } from "mongoose";
 export interface IEstadoFirma extends Document {
     tenantId: Types.ObjectId;
     entidad: "vacacion" | "pedido";
-    base: "pending" | "sent" | "signed";
+    base: "solicitud" | "envio_documentacion" | "pending" | "sent" | "signed";
     nombre: string;
     color: string;
     categoriaIds: Types.ObjectId[];

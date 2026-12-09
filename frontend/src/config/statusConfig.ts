@@ -1,7 +1,7 @@
 import { faCheck, faClock, faTimes, faUpload, faFile, faExclamationTriangle, faCheckCircle, faTruck, faBan, faTimesCircle, faPenToSquare, faPaperPlane } from "@fortawesome/free-solid-svg-icons";
 import { IconDefinition } from "@fortawesome/fontawesome-svg-core";
 
-export type StatusType = "pendiente" | "preaprobado" | "aprobado" | "rechazado" | "entregado" | "cancelado" | "doc_pendiente" | "doc_subido" | "doc_vencido" | "firma_pendiente" | "firma_enviado_a_firmar" | "firma_firmado" | "vacaciones_pendiente" | "vacaciones_preaprobada" | "vacaciones_esperando_supervisor" | "vacaciones_esperando_coordinador" | "vacaciones_aprobada" | "vacaciones_rechazada" | "vacaciones_entregada" | "vacaciones_cancelada";
+export type StatusType = "pendiente" | "preaprobado" | "aprobado" | "rechazado" | "entregado" | "cancelado" | "doc_pendiente" | "doc_subido" | "doc_vencido" | "firma_solicitud" | "firma_envio_documentacion" | "firma_pendiente" | "firma_enviado_a_firmar" | "firma_firmado" | "vacaciones_pendiente" | "vacaciones_preaprobada" | "vacaciones_esperando_supervisor" | "vacaciones_esperando_coordinador" | "vacaciones_aprobada" | "vacaciones_rechazada" | "vacaciones_entregada" | "vacaciones_cancelada";
 
 export interface StatusConfig {
   icon: IconDefinition;
@@ -76,6 +76,22 @@ export const STATUS_CONFIG: Record<StatusType, StatusConfig> = {
     label: "Vencido",
     bgClass: "bg-red-50 dark:bg-red-900/20",
     textClass: "text-red-600 dark:text-red-400",
+  },
+  // Las dos primeras etapas de la firma de vacaciones y pedidos (09/12/2026, como contratos). Las pantallas toman el
+  // nombre y el color de Estados de firma; esto es lo que se ve si el catálogo no cargó.
+  firma_solicitud: {
+    icon: faClock,
+    prefix: null,
+    label: "Solicitud pendiente",
+    bgClass: "bg-amber-50 dark:bg-amber-900/20",
+    textClass: "text-amber-600 dark:text-amber-400",
+  },
+  firma_envio_documentacion: {
+    icon: faFile,
+    prefix: null,
+    label: "Envío de documentación",
+    bgClass: "bg-blue-50 dark:bg-blue-900/20",
+    textClass: "text-blue-700 dark:text-blue-300",
   },
   firma_pendiente: {
     icon: faPenToSquare,

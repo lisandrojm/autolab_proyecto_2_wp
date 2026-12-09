@@ -22,7 +22,6 @@ import { pasoDeRuta, type EntidadFlujo } from "../config/flujoFirma";
  *     archivos de este circuito (-VAC- / -ORD-).
  */
 const fechaCorta = (v?: string | null) => (v ? new Date(v).toLocaleDateString("es-AR", { timeZone: "UTC" }) : "—");
-const BADGE_FIRMA: Record<string, any> = { pending: "firma_pendiente", sent: "firma_enviado_a_firmar", not_required: "firma_pendiente" };
 
 const GenerarDocumentos: React.FC<{ entidad: EntidadFlujo; onCount: (n: number) => void }> = ({ entidad, onCount }) => {
   const [items, setItems] = useState<ItemParaGenerar[]>([]);
@@ -231,7 +230,8 @@ const GenerarDocumentos: React.FC<{ entidad: EntidadFlujo; onCount: (n: number) 
                   </td>
                   <td className="px-4 py-3 text-gray-600 dark:text-gray-300">{fechaCorta(i.aprobadaAt)}</td>
                   <td className="px-4 py-3">
-                    <StatusBadge type={BADGE_FIRMA[i.signatureStatus] || "firma_pendiente"} size="sm" firma={{ entidad }} />
+                    {/* Lo que está acá está en «Envío de documentación» (aprobado, fuera de Dropbox Sign). */}
+                    <StatusBadge type="firma_envio_documentacion" size="sm" firma={{ entidad }} />
                   </td>
                   <td className="col-acciones px-4 py-3">
                     <div className="flex items-center gap-2">

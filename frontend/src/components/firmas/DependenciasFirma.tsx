@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faLayerGroup, faArrowUp, faArrowDown, faTrash, faXmark, faCheck, faPlus, faCircleInfo, faGripVertical, faPenToSquare, faPaperPlane, faSitemap, faFileText, faCog, faSpinner } from "@fortawesome/free-solid-svg-icons";
+import { faLayerGroup, faArrowUp, faArrowDown, faTrash, faXmark, faCheck, faClock, faFileLines, faPlus, faCircleInfo, faGripVertical, faPenToSquare, faPaperPlane, faSitemap, faFileText, faCog, faSpinner } from "@fortawesome/free-solid-svg-icons";
 import { DndContext, DragOverlay, pointerWithin, rectIntersection, PointerSensor, KeyboardSensor, useSensor, useSensors, useDroppable, type CollisionDetection, type DragStartEvent, type DragOverEvent, type DragEndEvent } from "@dnd-kit/core";
 import { SortableContext, useSortable, arrayMove, sortableKeyboardCoordinates, rectSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
@@ -20,8 +20,8 @@ import type { BaseFirma, EntidadFirma, EstadoFirma } from "@compartido/firmaDocu
  * pendiente → enviada → firmada, y las tres etapas del circuito no salen del flujo.
  */
 const UNASSIGNED = "unassigned";
-const ICONO_ETAPA: Record<BaseFirma, typeof faCheck> = { pending: faPenToSquare, sent: faPaperPlane, signed: faCheck };
-const TITULO_ETAPA: Record<BaseFirma, string> = { pending: "Pendiente", sent: "Enviada", signed: "Firmada" };
+const ICONO_ETAPA: Record<BaseFirma, typeof faCheck> = { solicitud: faClock, envio_documentacion: faFileLines, pending: faPenToSquare, sent: faPaperPlane, signed: faCheck };
+const TITULO_ETAPA: Record<BaseFirma, string> = { solicitud: "Solicitud", envio_documentacion: "Envío de documentación", pending: "Pendiente", sent: "Enviada", signed: "Firmada" };
 
 /** Como en contratos: el contenedor bajo el puntero aunque esté vacío; si no, por intersección. */
 const collisionDetection: CollisionDetection = (args) => {
@@ -86,7 +86,7 @@ export const DependenciasFirma: React.FC<{ entidad: EntidadFirma; estados: Estad
   const [items, setItems] = useState<Record<string, string[]>>(inicial.items);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [guardando, setGuardando] = useState(false);
-  const [carpetas, setCarpetas] = useState<Record<BaseFirma, string | null>>({ pending: null, sent: null, signed: null });
+  const [carpetas, setCarpetas] = useState<Record<BaseFirma, string | null>>({ solicitud: null, envio_documentacion: null, pending: null, sent: null, signed: null });
   useEffect(() => {
     setPasos(inicial.pasos);
     setItems(inicial.items);
@@ -94,7 +94,7 @@ export const DependenciasFirma: React.FC<{ entidad: EntidadFirma; estados: Estad
   useEffect(() => {
     firmaDigitalAPI
       .config()
-      .then((c: any) => setCarpetas({ pending: c?.outboxCarpeta || null, sent: c?.pendienteFirmaCarpeta || null, signed: c?.firmadosCarpeta || null }))
+      .then((c: any) => setCarpetas({ solicitud: null, envio_documentacion: null, pending: c?.outboxCarpeta || null, sent: c?.pendienteFirmaCarpeta || null, signed: c?.firmadosCarpeta || null }))
       .catch(() => undefined);
   }, []);
 

@@ -60,9 +60,21 @@ test("dependencias: un paso es de una sola etapa, los pasos respetan el orden y 
     return "error" in r ? r.error : null;
   };
   assert.match(err([["p", "s"], ["f"]])!, /mezcla etapas/);
-  assert.match(err([["s"], ["p"], ["f"]])!, /orden es pendiente/);
+  assert.match(err([["s"], ["p"], ["f"]])!, /orden es solicitud/);
   assert.match(err([["p"], ["s", "s2"], ["f"], ["s"]])!, /orden|dos pasos/);
   assert.match(err([["p"], ["f"]])!, /«Enviada» es una etapa del circuito/);
   assert.match(err([["p"], ["s"], ["zz"], ["f"]])!, /no existe/);
   assert.equal(err([[], ["p"], ["s", "s2", "x"], ["f"]]), null, "los pasos vacíos se descartan; alternativas de la misma etapa, sí");
+});
+
+test("etapa de la firma: las cinco, como contratos", async () => {
+  const { etapaDeFirma } = await import("./firmaDocumentos.js");
+  assert.equal(etapaDeFirma({ requiere: false, status: "approved" }), null);
+  assert.equal(etapaDeFirma({ requiere: true, status: "pending", signatureStatus: "pending" }), "solicitud", "un pedido nace con signatureStatus pending: sigue siendo solicitud");
+  assert.equal(etapaDeFirma({ requiere: true, status: "pre_approved" }), "solicitud");
+  assert.equal(etapaDeFirma({ requiere: true, status: "approved", signatureStatus: "sent", enCircuito: false }), "envio_documentacion", "aprobada a mano y fuera de Dropbox Sign: está en Generar documentos");
+  assert.equal(etapaDeFirma({ requiere: true, status: "approved", signatureStatus: "pending", enCircuito: true }), "pending");
+  assert.equal(etapaDeFirma({ requiere: true, status: "approved", signatureStatus: "sent", enCircuito: true }), "sent");
+  assert.equal(etapaDeFirma({ requiere: true, status: "approved", signatureStatus: "signed" }), "signed");
+  assert.equal(etapaDeFirma({ requiere: true, status: "rejected" }), null);
 });

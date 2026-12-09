@@ -65,6 +65,7 @@ const orderSchema = new Schema({
     futureActions: [EmbeddedFutureActionSchema],
     signatureStatus: { type: String, enum: ["not_required", "pending", "sent", "signed"], default: "not_required" },
     estadoFirmaId: { type: Schema.Types.ObjectId, ref: "EstadoFirma", default: null },
+    firmaEnCircuito: { type: Boolean, default: false },
     signatureSentAt: { type: Date },
     signatureNotifiedAt: { type: Date },
     signedAt: { type: Date },

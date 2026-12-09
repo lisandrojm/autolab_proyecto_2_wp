@@ -38,6 +38,7 @@ const vacationSchema = new Schema({
         default: "not_required",
     },
     estadoFirmaId: { type: Schema.Types.ObjectId, ref: "EstadoFirma", default: null },
+    firmaEnCircuito: { type: Boolean, default: false },
     signatureSentAt: { type: Date },
     signatureNotifiedAt: { type: Date },
     signedAt: { type: Date },

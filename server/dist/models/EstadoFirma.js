@@ -2,7 +2,7 @@ import mongoose, { Schema } from "mongoose";
 const estadoFirmaSchema = new Schema({
     tenantId: { type: Schema.Types.ObjectId, ref: "Tenant", required: true, index: true },
     entidad: { type: String, enum: ["vacacion", "pedido"], required: true },
-    base: { type: String, enum: ["pending", "sent", "signed"], required: true },
+    base: { type: String, enum: ["solicitud", "envio_documentacion", "pending", "sent", "signed"], required: true },
     nombre: { type: String, required: true, trim: true, maxlength: 40 },
     color: { type: String, required: true },
     categoriaIds: [{ type: Schema.Types.ObjectId, ref: "OrderConfig" }],
