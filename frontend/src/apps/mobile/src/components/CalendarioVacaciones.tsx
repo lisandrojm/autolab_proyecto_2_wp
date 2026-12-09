@@ -238,8 +238,8 @@ export default function CalendarioVacaciones({ modo, setModo, desde, hasta, onCa
       return;
     }
     // Este toque fija el FIN: el tramo no puede quedar más corto que el mínimo al fraccionar (contando el fin de
-    // semana que se agrega solo si termina viernes o sábado con días corridos).
-    if (modo === 'end' && desde && !fijaInicio && minimoEfectivo > 0) {
+    // semana que se agrega solo si termina viernes o sábado con días corridos). Con módulos, lo resuelve el bloque de abajo.
+    if (modo === 'end' && desde && !fijaInicio && minimoEfectivo > 0 && !(modulo > 0)) {
       const finEfectivo = diasCorridos && isFriday(day) ? addDays(day, 2) : diasCorridos && isSaturday(day) ? addDays(day, 1) : day;
       if (contarDiasSeleccionados(desde, format(finEfectivo, 'yyyy-MM-dd'), diasCorridos) < minimoEfectivo) {
         const primerFin = format(parseISO(hastaParaDias(desde, minimoEfectivo, diasCorridos)), "EEEE d 'de' MMMM", { locale: es });
@@ -248,20 +248,44 @@ export default function CalendarioVacaciones({ modo, setModo, desde, hasta, onCa
       }
     }
     let ajustadoAlModulo = false;
-    // EN MÓDULOS (09/12/2026, pedido del usuario): el tramo es de `modulo` días justos (o varios seguidos: 7, 14, …) o
-    // lleva todos los que quedan. La misma regla valida el server. Tocar un día después del bloque elegido marca el
-    // bloque SIGUIENTE entero (se redondea hacia arriba: 9 → 14), en vez de avisar.
-    if (modo === 'end' && desde && modulo > 0 && limite > modulo) {
+    /*
+      EN MÓDULOS (09/12/2026, pedido del usuario): el tramo es de `modulo` días justos (o varios seguidos: 7, 14, …) o
+      lleva todos los que quedan; la misma regla valida el server. Un fin que no cae justo se acomoda solo, con aviso:
+       - hacia ADELANTE (más días que lo elegido, o sin fin todavía): se marca el bloque que lo contiene entero (9 → 14;
+         menos de 7 → 7);
+       - hacia ATRÁS (un día dentro de lo ya elegido): se saca el último bloque (14 → 7; con un solo bloque, se borra
+         la selección y se vuelve a elegir el inicio).
+    */
+    if (modo === 'end' && desde && modulo > 0 && limite > 0) {
       const finEfectivo = diasCorridos && isFriday(day) ? addDays(day, 2) : diasCorridos && isSaturday(day) ? addDays(day, 1) : day;
       const n = contarDiasSeleccionados(desde, format(finEfectivo, 'yyyy-MM-dd'), diasCorridos);
-      if (n < limite && n % modulo !== 0) {
-        const largo = Math.min(limite, Math.ceil(n / modulo) * modulo);
+      const valido = (x: number) => x === limite || (x > 0 && x < limite && x % modulo === 0);
+      if (!valido(n)) {
+        const actual = hasta ? contarDiasSeleccionados(desde, hasta, diasCorridos) : 0;
+        const fmt = (f: string) => format(parseISO(f), "EEEE d 'de' MMMM", { locale: es });
+        if (actual > 0 && n < actual) {
+          // Retroceder: queda el bloque anterior entero.
+          const largo = Math.floor(n / modulo) * modulo;
+          if (largo <= 0) {
+            await Swal.fire({ icon: 'info', title: `Tramos de ${modulo} días`, text: `Cada tramo es de ${modulo} días: se sacó el bloque. Elegí de nuevo el primer día.`, ...SWAL_INFO });
+            onCambiar('', '');
+            setModo('start');
+            return;
+          }
+          const fin = hastaParaDias(desde, largo, diasCorridos);
+          await Swal.fire({ icon: 'info', title: `Tramos de ${modulo} días`, text: `Cada tramo es de ${modulo} días: se sacó el último bloque y quedan ${largo} días, hasta el ${fmt(fin)}.`, ...SWAL_INFO });
+          onCambiar(desde, fin);
+          return;
+        }
+        // Avanzar: el bloque que contiene ese día, entero (o todos los que quedan).
+        const largo = Math.min(limite, Math.max(modulo, Math.ceil(n / modulo) * modulo));
         const fin = hastaParaDias(desde, largo, diasCorridos);
         const fuera = eachDayOfInterval({ start: parseISO(desde), end: parseISO(fin) }).map((d) => format(d, 'yyyy-MM-dd')).find((f) => !permitida(f));
         if (fuera) {
-          await Swal.fire({ icon: 'info', title: `Tramos de ${modulo} días`, text: `Cada tramo es de ${modulo} días o de todos los que te quedan. Con ${largo} días terminaría el ${format(parseISO(fin), "EEEE d 'de' MMMM", { locale: es })}, y el ${format(parseISO(fuera), "d 'de' MMMM", { locale: es })} no se puede pedir.`, ...SWAL_INFO });
+          await Swal.fire({ icon: 'info', title: `Tramos de ${modulo} días`, text: `Cada tramo es de ${modulo} días o de todos los que te quedan. Con ${largo} días terminaría el ${fmt(fin)}, y el ${format(parseISO(fuera), "d 'de' MMMM", { locale: es })} no se puede pedir.`, ...SWAL_INFO });
           return;
         }
+        await Swal.fire({ icon: 'info', title: `Tramos de ${modulo} días`, text: `${largo < modulo ? `Te quedan ${largo} días y van todos juntos` : `Cada tramo es de ${modulo} días o de todos los que te quedan`}: se marcaron ${largo} días, hasta el ${fmt(fin)}.`, ...SWAL_INFO });
         day = parseISO(fin);
         formattedDate = fin;
         ajustadoAlModulo = true;
