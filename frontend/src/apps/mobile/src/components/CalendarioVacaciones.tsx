@@ -64,6 +64,12 @@ interface Props {
   feriados?: string[];
   /** Cuántos días tiene que tener este tramo como mínimo (al fraccionar); 0 = nada que avisar. */
   minimo?: number;
+  /**
+   * El MÓDULO (09/12/2026, pedido del usuario): al tocar un día de inicio válido se elige directo el tramo de
+   * `modulo` días (el mínimo por tramo de la campaña), o todos los que quedan si son menos. Después se puede
+   * alargar tocando otro fin. 0 = se elige el fin a mano, como antes.
+   */
+  modulo?: number;
   /** Lo que todavía está mal en este tramo con lo elegido: se muestra en rojo y no deja confirmar. */
   errores?: string[];
   /** Los OTROS tramos de la misma propuesta (con su número): sus días no se eligen y el tramo no puede pisarlos. */
@@ -81,7 +87,7 @@ export function contarDiasSeleccionados(desde: string, hasta: string, diasCorrid
   return eachDayOfInterval({ start: s, end: e }).filter((d) => !isSaturday(d) && !isSunday(d)).length;
 }
 
-export default function CalendarioVacaciones({ modo, setModo, desde, hasta, onCambiar, disponibles, diasCorridos, ocupadas, pendientes, permitida, textoVentana, mesInicial, onConfirmar, onInfoPendientes, diasDeInicio, feriados, minimo = 0, errores = [], otrosTramos = [] }: Props) {
+export default function CalendarioVacaciones({ modo, setModo, desde, hasta, onCambiar, disponibles, diasCorridos, ocupadas, pendientes, permitida, textoVentana, mesInicial, onConfirmar, onInfoPendientes, diasDeInicio, feriados, minimo = 0, modulo = 0, errores = [], otrosTramos = [] }: Props) {
   const feriadosSet = useMemo(() => new Set(feriados || []), [feriados]);
   const [viewDate, setViewDate] = useState(new Date());
 
@@ -248,6 +254,18 @@ export default function CalendarioVacaciones({ modo, setModo, desde, hasta, onCa
     if (modo === 'start') {
       newStart = formattedDate;
       if (hasta && isAfter(day, parseISO(hasta))) newEnd = '';
+      // El módulo: desde el inicio, `modulo` días (o todos los que quedan, si son menos). Si no entra, no se elige ese inicio.
+      const dias = Math.min(Math.max(0, modulo), limite);
+      if (dias > 0) {
+        const fin = hastaParaDias(formattedDate, dias, diasCorridos);
+        const dias_ = eachDayOfInterval({ start: day, end: parseISO(fin) }).map((d) => format(d, 'yyyy-MM-dd'));
+        const fuera = dias_.find((f) => !permitida(f));
+        if (fuera) {
+          await Swal.fire({ icon: 'info', title: 'No entra el tramo', text: `${dias < modulo ? `Te quedan ${dias} días y van todos juntos` : `Cada tramo es de al menos ${dias} días`}: desde el ${format(day, "EEEE d 'de' MMMM", { locale: es })} terminaría el ${format(parseISO(fin), "EEEE d 'de' MMMM", { locale: es })}, y el ${format(parseISO(fuera), "d 'de' MMMM", { locale: es })} no se puede pedir${textoVentana ? ` (se pueden pedir ${textoVentana})` : ''}. Elegí otro día para empezar.`, ...SWAL_INFO });
+          return;
+        }
+        newEnd = fin;
+      }
     } else if (diasCorridos && isFriday(day)) {
       const saturday = addDays(day, 1);
       const sunday = addDays(day, 2);

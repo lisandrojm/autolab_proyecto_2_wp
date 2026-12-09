@@ -618,6 +618,7 @@ export default function Campania({ onNavigate }: { onNavigate: (view: ViewType) 
           diasDeInicio={c.diasDeInicio}
           feriados={c.feriados}
           minimo={minimoDelCalendario}
+          modulo={c.minDiasPorTramo}
           errores={erroresDelCalendario}
           otrosTramos={tramos.map((t, k) => ({ ...t, numero: numeroDelTramo(k) })).filter((_, k) => k !== calendario.tramo)}
           onConfirmar={() => setCalendario(null)}
