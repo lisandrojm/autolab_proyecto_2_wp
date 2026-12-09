@@ -271,7 +271,9 @@ export default function CalendarioVacaciones({ modo, setModo, desde, hasta, onCa
           Swal.fire({ icon: 'info', title: titulo, html: parrafos.map((p) => `<p style="margin:0 0 .6rem">${escapar(p)}</p>`).join(''), ...SWAL_INFO });
         if (actual > 0 && n < actual) {
           // Retroceder: queda el bloque anterior entero.
-          const largo = Math.floor(n / modulo) * modulo;
+          // Con más de un bloque elegido, nunca menos que el primero: un día dentro de los primeros 7 vuelve a esos 7
+          // (09/12/2026, pedido del usuario). Con un solo bloque, se borra.
+          const largo = actual > modulo ? Math.max(modulo, Math.floor(n / modulo) * modulo) : Math.floor(n / modulo) * modulo;
           if (largo <= 0) {
             await avisar(`Se sacaron los ${actual} días`, regla, `Tocaste el ${tocado}: el tramo quedaría con ${n} ${n === 1 ? 'día' : 'días'}, menos de ${modulo}. Por eso se sacó el bloque entero.`, 'Elegí de nuevo el primer día.');
             onCambiar('', '');
@@ -279,7 +281,7 @@ export default function CalendarioVacaciones({ modo, setModo, desde, hasta, onCa
             return;
           }
           const fin = hastaParaDias(desde, largo, diasCorridos);
-          await avisar(`Se sacaron los últimos ${actual - largo} días`, regla, `Tocaste el ${tocado}: el tramo quedaría con ${n} días, que no es un tramo completo. Por eso se sacó el último bloque de ${modulo}.`, `Quedan ${largo} días, hasta el ${fmt(fin)}.`);
+          await avisar(`Se sacaron los últimos ${actual - largo} días`, regla, `Tocaste el ${tocado}: el tramo quedaría con ${n} ${n === 1 ? 'día' : 'días'}, que no es un tramo completo. Por eso ${n < modulo ? `volvió al primer bloque de ${modulo}` : `se sacó el último bloque de ${modulo}`}.`, `Quedan ${largo} días, hasta el ${fmt(fin)}.`);
           onCambiar(desde, fin);
           return;
         }
