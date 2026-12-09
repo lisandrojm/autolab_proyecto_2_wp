@@ -579,9 +579,22 @@ router.delete("/:id", async (req, res) => {
       await import("../services/vacaciones/campaniaVacaciones.js")
         .then((m) => m.alSalirDeLaCampania(existente, "Eliminada", false, { eliminadaPor: req.user?.userId || null, porAdmin }))
         .catch((e) => console.error("[CAMPANIA] eliminación:", e?.message || e));
+    } else if (porAdmin) {
+      /*
+        RESETEAR, NO PERDER (08/12/2026, pedido del usuario): borrada por el administrador, la persona puede pedirla de
+        nuevo (los días ya volvieron al saldo) y se le avisa. La de la campaña ya avisa al reiniciar la invitación.
+      */
+      await Notification.create({
+        tenantId,
+        userId: existente.userId,
+        type: "vacation",
+        title: "Podés pedir tus vacaciones de nuevo",
+        message: `Tu solicitud de vacaciones N°: ${existente.vacationNumber} se reseteó: los días volvieron a tu saldo y la podés pedir de nuevo desde la app.`,
+        linkUrl: "/vacations",
+      }).catch((e) => console.error("[VACATIONS] aviso de reseteo:", e?.message || e));
     }
 
-    res.json({ message: "Solicitud eliminada correctamente" });
+    res.json({ message: "Solicitud reseteada: la persona la puede pedir de nuevo" });
   } catch (error: any) {
     console.error("Error deleting vacation:", error);
     res.status(500).json({ error: "Error al eliminar la solicitud de vacaciones" });

@@ -431,7 +431,13 @@ export const VacationsPage: React.FC = () => {
       e.stopPropagation();
     }
 
-    const result = await sweetAlert.confirm('¿Eliminar esta solicitud?', `La solicitud ${getFormattedVacationNumber(numeroPedido)} será eliminada permanentemente. Esta acción no se puede deshacer.`, 'Sí, Eliminar', 'Cancelar');
+    /*
+      RESETEAR, NO PERDER (08/12/2026, pedido del usuario: «si elimino una solicitud, que la persona pueda hacerla de
+      vuelta, que se resetee»). La solicitud se borra, los días vuelven al saldo y la persona puede pedir de nuevo: si era
+      de la campaña, vuelve a elegir desde cero (con su aviso); si no, le llega un aviso de que la puede volver a pedir.
+    */
+    const deCampania = !!mockVacations.find((v) => v.id === vacationId)?.campaniaId;
+    const result = await sweetAlert.confirm('¿Resetear esta solicitud?', `La solicitud ${getFormattedVacationNumber(numeroPedido)} se borra y sus días vuelven al saldo: la persona la puede pedir de nuevo.${deCampania ? ' Como es de la campaña, vuelve a elegir sus fechas desde cero y le llega el aviso.' : ' Le llega un aviso.'}`, 'Sí, resetear', 'Cancelar');
 
     if (!result.isConfirmed) return;
 
@@ -445,7 +451,7 @@ export const VacationsPage: React.FC = () => {
         setShowDetailModal(false);
       }
 
-      await sweetAlert.success('Eliminada', 'La solicitud ha sido eliminada correctamente');
+      await sweetAlert.success('Reseteada', 'La persona la puede pedir de nuevo');
       await loadRecords(); // Refresh to be sure
     } catch (error: any) {
       await sweetAlert.error('Error', error?.response?.data?.error || 'No se pudo eliminar la solicitud');
@@ -864,7 +870,7 @@ export const VacationsPage: React.FC = () => {
                       e?.stopPropagation();
                       handleDelete(vacation.id, vacation.numeroPedido, e);
                     },
-                    title: 'Eliminar solicitud',
+                    title: 'Resetear solicitud (la persona la puede pedir de nuevo)',
                     variant: 'default',
                   },
                 ].filter(Boolean) as any
@@ -1173,7 +1179,7 @@ export const VacationsPage: React.FC = () => {
                                   </div>
                                 );
                               })()}
-                              <button onClick={(e) => handleDelete(vacation.id, vacation.numeroPedido, e)} className="p-1.5 rounded text-gray-600 dark:text-gray-300 hover:bg-red-50 dark:hover:bg-red-900/30 hover:text-red-600 dark:hover:text-red-400 transition-colors" title="Eliminar" aria-label="Eliminar">
+                              <button onClick={(e) => handleDelete(vacation.id, vacation.numeroPedido, e)} className="p-1.5 rounded text-gray-600 dark:text-gray-300 hover:bg-red-50 dark:hover:bg-red-900/30 hover:text-red-600 dark:hover:text-red-400 transition-colors" title="Resetear: se borra y la persona la puede pedir de nuevo" aria-label="Resetear">
                                 <FontAwesomeIcon icon={faTrash} className="h-4 w-4" />
                               </button>
                             </div>
