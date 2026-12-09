@@ -11,6 +11,7 @@ import {
   siguienteEstado,
   puedeVolverABajarse,
   trasUnFallo,
+  vuelveAlTramite,
   yaTieneConstancia,
   type EstadoConstancia,
   type Intento,
@@ -153,5 +154,23 @@ describe("«Volver a bajar» (documento no ubicado)", () => {
     assert.match((puedeVolverABajarse({ estado: "requiere_revision", documento: null }) as any).motivo, /Reintentar/);
     // El documento reapareció: ya salió de revisión.
     assert.match((puedeVolverABajarse({ estado: "enviada_a_firmar", documento: { noUbicadoDesde: null } }) as any).motivo, /ubicado/);
+  });
+});
+
+describe("el alta que ARCA no muestra vuelve al trámite (09/12/2026)", () => {
+  it("a revisión porque ARCA no mostró la relación: vuelve", () => {
+    const r = trasUnFallo(fallo(2), { resultado: "sin_constancia" }, AHORA);
+    assert.equal(r.estado, "requiere_revision");
+    assert.equal(vuelveAlTramite({ resultado: "sin_constancia" }, r.estado), true);
+  });
+  it("todavía con reintentos por delante: no vuelve", () => {
+    const r = trasUnFallo([], { resultado: "sin_constancia" }, AHORA);
+    assert.equal(vuelveAlTramite({ resultado: "sin_constancia" }, r.estado), false);
+  });
+  it("a revisión por otra causa (ambigua, rechazada, error): no vuelve, se mira a mano", () => {
+    for (const resultado of ["ambigua", "rechazada", "error"] as const) {
+      assert.equal(vuelveAlTramite({ resultado }, "requiere_revision"), false, resultado);
+    }
+    assert.equal(vuelveAlTramite({ resultado: "ambigua", sinArreglo: true } as any, trasUnFallo([], { resultado: "ambigua", sinArreglo: true }, AHORA).estado), false);
   });
 });

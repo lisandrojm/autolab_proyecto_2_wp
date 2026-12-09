@@ -141,6 +141,18 @@ export function trasUnFallo(intentosPrevios: Intento[], fallo: Fallo, ahora: Dat
   return { estado: "constancia_pendiente", proximoIntentoEl: new Date(ahora.getTime() + dias * 86_400_000) };
 }
 
+/**
+ * EL ALTA QUE ARCA NO MUESTRA VUELVE AL TRÁMITE (09/12/2026, pedido del usuario: Jorge García, jornada del
+ * 15/11, «Alta en ARCA» del 19/11 y «Requiere revisión»; en ARCA no estaba). Si la constancia fue a revisión
+ * porque ARCA NO MOSTRÓ la relación (`sin_constancia`, tres intentos), el alta no está: el contrato no puede
+ * seguir en Contratos como «Disponible», tiene que volver a Trámite impositivo con el alta marcada como
+ * fallida para volver a presentarla. Las otras revisiones (ambigua, rechazada, error de descarga) no dicen
+ * que el alta no exista: ésas se miran a mano, como hasta ahora.
+ */
+export const vuelveAlTramite = (fallo: Pick<Fallo, "resultado">, estadoNuevo: EstadoConstancia): boolean => estadoNuevo === "requiere_revision" && fallo.resultado === "sin_constancia";
+
+export const MOTIVO_VUELTA_AL_TRAMITE = "ARCA no muestra la relación: la constancia no se pudo bajar. El alta vuelve a Trámite impositivo para presentarla de nuevo.";
+
 const TEXTO_FALLO: Record<Fallo["resultado"], string> = {
   rechazada: "la constancia que dio ARCA no coincide con el contrato",
   sin_constancia: "ARCA no mostró la constancia de esa relación",

@@ -46,6 +46,9 @@ export interface AltaArcaPresentada {
   tanda?: number;
   cat?: string;
   porConsulta?: boolean;
+  /** `fallida` porque ARCA no mostró la relación al bajar la constancia: volvió a Trámite impositivo (09/12/2026). */
+  sinConstancia?: boolean;
+  devueltaAlTramiteEl?: string;
 }
 
 /**

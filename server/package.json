@@ -46,6 +46,8 @@
     "turnos:genericos": "dotenv -e .env.production -- tsx src/scripts/turnosGenericosPorSede.ts --commit",
     "turnos:horarios-de-sede:dry": "dotenv -e .env.production -- tsx src/scripts/horariosDeSedeEnCatalogo.ts",
     "turnos:horarios-de-sede": "dotenv -e .env.production -- tsx src/scripts/horariosDeSedeEnCatalogo.ts --commit",
+    "arca:devolver-sin-constancia:dry": "dotenv -e .env.production -- tsx src/scripts/devolverAlTramiteSinConstancia.ts",
+    "arca:devolver-sin-constancia": "dotenv -e .env.production -- tsx src/scripts/devolverAlTramiteSinConstancia.ts --commit",
     "turnos:dias-desde-sedes:dry": "dotenv -e .env.production -- tsx src/scripts/diasDesdeSedes.ts",
     "turnos:dias-desde-sedes": "dotenv -e .env.production -- tsx src/scripts/diasDesdeSedes.ts --commit",
     "empresas:obras-sociales:dry": "dotenv -e .env.production -v DRY_RUN=true -- tsx src/scripts/migrarObrasSocialesPorEmpresa.ts",

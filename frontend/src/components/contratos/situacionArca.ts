@@ -80,6 +80,8 @@ export function situacionArca(r: FilaConArca, tipo: string | undefined, o: { pen
   if (a?.resultado === "indeterminado" || a?.resultado === "presentando") {
     return { grupo: "sin_confirmar", texto: "Sin confirmar", titulo: "Se presentó y no se pudo leer el resultado: mirá en ARCA si figura antes de volver a presentarla.", clase: AMBAR, fecha: "" };
   }
+  // ARCA no mostró la relación al bajar la constancia: el alta volvió a Trámite impositivo (09/12/2026).
+  if (a?.resultado === "fallida" && a.sinConstancia) return { ...nada, grupo: "sin_alta", texto: "Sin constancia en ARCA", titulo: a.motivo || "ARCA no muestra la relación: hay que volver a presentar el alta.", clase: ROJO };
   if (a?.resultado === "fallida") return { ...nada, grupo: "sin_alta", texto: "Rechazada por ARCA", titulo: a.motivo || "ARCA rechazó el alta", clase: ROJO };
   return { ...nada, grupo: "sin_alta", texto: "Sin alta en ARCA", titulo: "No hay alta presentada en ARCA para este contrato", clase: ROJO };
 }

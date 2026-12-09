@@ -24,10 +24,12 @@ import {
   type Intento,
   type OrigenDescarga,
   type Redescarga,
+  vuelveAlTramite,
 } from "./cicloConstancia.js";
 import { borradoEl, copyEntry, downloadFileContent, getTenantDropboxConfig, listFolder, ubicarArchivo } from "../dropboxService.js";
 import { evaluarConstancia, leerConstanciaTrabajador, leerConstanciaTrabajadorPdf, type ConstanciaTrabajador } from "../../utils/constanciaTrabajadorPdf.js";
 import { resolverCarpetaPorProposito } from "../../utils/estadoCarpetas.js";
+import { devolverAlTramiteImpositivo } from "./vueltaAlTramite.js";
 
 /**
  * LAS CONSTANCIAS DE ARCA EN LA BASE (`constancias_arca`): de dónde salen, quién las pide, qué pasó en
@@ -178,6 +180,19 @@ export async function sincronizarConstancias(tenantObjectId: any, o: { empresaId
     if (base.contratoKey) {
       ops.push({ updateOne: { filter: { tenantId, clave: f.clave, userProjectId: base.userProjectId, contractIndex: f.contractIndex, contratoKey: null }, update: { $set: { contratoKey: base.contratoKey } } } });
     }
+    /*
+      EL ALTA VUELTA A PRESENTAR (09/12/2026): si la fila se había devuelto al trámite (ARCA no mostraba la
+      relación) y el contrato tiene una presentación posterior, la fila se reabre como recién presentada:
+      intentos en cero, y entra en la cola como nueva.
+    */
+    if (f.presentadaEl) {
+      ops.push({
+        updateOne: {
+          filter: { tenantId, clave: f.clave, estado: "requiere_revision", devueltaAlTramiteEl: { $ne: null, $lt: f.presentadaEl } },
+          update: { $set: { estado: "presentada", presentadaEl: f.presentadaEl, logId: base.logId, intentos: [], proximoIntentoEl: null, motivoRevision: null, devueltaAlTramiteEl: null, redescarga: null }, $push: { historial: { estado: "presentada", fecha: ahora, motivo: "El alta se volvió a presentar" } } },
+        },
+      });
+    }
     if (yaTieneConstancia(f.estado)) {
       /*
         En revisión se reconoce sólo una constancia DISTINTA de la que ya conoce la fila (otro código: se
@@ -275,6 +290,11 @@ export async function anotarFallo(tenantObjectId: any, clave: string, fallo: Fal
     },
   );
   if (r.estado === "requiere_revision") await cerrarRedescarga(tenantObjectId, clave, ahora);
+  // ARCA no mostró la relación: el alta no está, vuelve a Trámite impositivo (09/12/2026, ver `vueltaAlTramite.ts`).
+  if (vuelveAlTramite(fallo, r.estado)) {
+    const v = await devolverAlTramiteImpositivo(tenantObjectId, clave, { ahora }).catch((e: any) => ({ ok: false, motivo: e?.message || String(e) }));
+    if (!v.ok) console.warn(`[constancias] ${clave}: no volvió al trámite: ${v.motivo}`);
+  }
   return r;
 }
 
@@ -784,7 +804,8 @@ export async function constanciasPorContrato(tenantObjectId: any, userProjectIds
   const porContrato = new Map<string, ConstanciaEnPantalla>();
   if (ids.length === 0) return porContrato;
   const docs = await ConstanciaArca.find({ tenantId: tenantObjectId, userProjectId: { $in: ids } }).select("-historial").sort({ updatedAt: 1 }).lean();
-  for (const d of docs) porContrato.set(`${d.userProjectId}:${d.contractIndex}`, aPantalla(d));
+  // Una fila devuelta al trámite (ARCA no mostraba la relación) no es un alta: el padrón la ve como «sin alta».
+  for (const d of docs) if (!(d.estado === "requiere_revision" && (d as any).devueltaAlTramiteEl)) porContrato.set(`${d.userProjectId}:${d.contractIndex}`, aPantalla(d));
   return porContrato;
 }
 
