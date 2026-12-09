@@ -263,17 +263,23 @@ export default function CalendarioVacaciones({ modo, setModo, desde, hasta, onCa
       if (!valido(n)) {
         const actual = hasta ? contarDiasSeleccionados(desde, hasta, diasCorridos) : 0;
         const fmt = (f: string) => format(parseISO(f), "EEEE d 'de' MMMM", { locale: es });
+        // Por qué se acomoda (09/12/2026, pedido del usuario): qué tocó, cuántos días daba y la regla.
+        const tocado = format(day, "EEEE d 'de' MMMM", { locale: es });
+        const regla = `Las vacaciones se toman en tramos de ${modulo} días seguidos (o con todos los que te quedan, si son menos).`;
+        const escapar = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        const avisar = (titulo: string, ...parrafos: string[]) =>
+          Swal.fire({ icon: 'info', title: titulo, html: parrafos.map((p) => `<p style="margin:0 0 .6rem">${escapar(p)}</p>`).join(''), ...SWAL_INFO });
         if (actual > 0 && n < actual) {
           // Retroceder: queda el bloque anterior entero.
           const largo = Math.floor(n / modulo) * modulo;
           if (largo <= 0) {
-            await Swal.fire({ icon: 'info', title: `Tramos de ${modulo} días`, text: `Cada tramo es de ${modulo} días: se sacó el bloque. Elegí de nuevo el primer día.`, ...SWAL_INFO });
+            await avisar(`Se sacaron los ${actual} días`, regla, `Tocaste el ${tocado}: el tramo quedaría con ${n} ${n === 1 ? 'día' : 'días'}, menos de ${modulo}. Por eso se sacó el bloque entero.`, 'Elegí de nuevo el primer día.');
             onCambiar('', '');
             setModo('start');
             return;
           }
           const fin = hastaParaDias(desde, largo, diasCorridos);
-          await Swal.fire({ icon: 'info', title: `Tramos de ${modulo} días`, text: `Cada tramo es de ${modulo} días: se sacó el último bloque y quedan ${largo} días, hasta el ${fmt(fin)}.`, ...SWAL_INFO });
+          await avisar(`Se sacaron los últimos ${actual - largo} días`, regla, `Tocaste el ${tocado}: el tramo quedaría con ${n} días, que no es un tramo completo. Por eso se sacó el último bloque de ${modulo}.`, `Quedan ${largo} días, hasta el ${fmt(fin)}.`);
           onCambiar(desde, fin);
           return;
         }
@@ -282,10 +288,16 @@ export default function CalendarioVacaciones({ modo, setModo, desde, hasta, onCa
         const fin = hastaParaDias(desde, largo, diasCorridos);
         const fuera = eachDayOfInterval({ start: parseISO(desde), end: parseISO(fin) }).map((d) => format(d, 'yyyy-MM-dd')).find((f) => !permitida(f));
         if (fuera) {
-          await Swal.fire({ icon: 'info', title: `Tramos de ${modulo} días`, text: `Cada tramo es de ${modulo} días o de todos los que te quedan. Con ${largo} días terminaría el ${fmt(fin)}, y el ${format(parseISO(fuera), "d 'de' MMMM", { locale: es })} no se puede pedir.`, ...SWAL_INFO });
+          await avisar('No entra el tramo', regla, `Tocaste el ${tocado}: para completar el tramo habría que llegar a ${largo} días, hasta el ${fmt(fin)}, y el ${format(parseISO(fuera), "d 'de' MMMM", { locale: es })} no se puede pedir.`, 'No se cambió nada.');
           return;
         }
-        await Swal.fire({ icon: 'info', title: `Tramos de ${modulo} días`, text: `${largo < modulo ? `Te quedan ${largo} días y van todos juntos` : `Cada tramo es de ${modulo} días o de todos los que te quedan`}: se marcaron ${largo} días, hasta el ${fmt(fin)}.`, ...SWAL_INFO });
+        const agregados = largo - actual;
+        await avisar(
+          actual > 0 ? `Se agregaron ${agregados} días` : `Se marcaron ${largo} días`,
+          regla,
+          `Tocaste el ${tocado}: el tramo quedaba con ${n} ${n === 1 ? 'día' : 'días'}, que no es un tramo completo. ${largo === limite && largo % modulo !== 0 ? `Te quedan ${largo} días en total y van todos juntos` : actual > 0 ? `Por eso se agregaron los ${agregados} días siguientes` : `Por eso se marcaron ${largo} días`}.`,
+          `Ahora el tramo tiene ${largo} días, hasta el ${fmt(fin)}. Si no los querés, tocá un día anterior para sacarlos o «Limpiar».`,
+        );
         day = parseISO(fin);
         formattedDate = fin;
         ajustadoAlModulo = true;
