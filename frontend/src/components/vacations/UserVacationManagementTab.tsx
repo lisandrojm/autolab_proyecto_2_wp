@@ -364,6 +364,8 @@ export const UserVacationManagementTab: React.FC = () => {
   const [selectedRoleFrame, setSelectedRoleFrame] = useState<string>("");
   const [selectedContract, setSelectedContract] = useState<string>("");
   const [selectedStatus, setSelectedStatus] = useState<string>("active");
+  // Vigencia del contrato que se muestra en la columna «Contrato» (09/12/2026): "" = todas.
+  const [selectedVigencia, setSelectedVigencia] = useState<string>("");
 
   // Editing state: userId -> edited fields
   const [editedValues, setEditedValues] = useState<Record<string, { totalAnnual?: number; taken?: number; pending?: number; available?: number }>>({});
@@ -420,7 +422,7 @@ export const UserVacationManagementTab: React.FC = () => {
     // Volver a la 1 al cambiar un filtro: quedarse en la página 7 de un resultado de 3 páginas es una
     // tabla vacía que parece "no hay nadie".
     setPagina(1);
-  }, [balances, searchTerm, selectedProject, selectedRoleFrame, selectedContract, selectedStatus]);
+  }, [balances, searchTerm, selectedProject, selectedRoleFrame, selectedContract, selectedVigencia, selectedStatus]);
 
   const loadFilters = async () => {
     try {
@@ -549,6 +551,16 @@ export const UserVacationManagementTab: React.FC = () => {
     if (selectedContract) {
       result = result.filter((b) => {
         return getActiveContractType(b) === selectedContract;
+      });
+    }
+
+    if (selectedVigencia) {
+      // Misma regla que el badge VIGENTE / NO VIGENTE de la columna «Contrato».
+      result = result.filter((b) => {
+        const c = contratoQueRige(b);
+        if (selectedVigencia === "sin") return !c;
+        if (!c) return false;
+        return selectedVigencia === "vigente" ? esContratoVigente(c) : !esContratoVigente(c);
       });
     }
 
@@ -802,6 +814,17 @@ export const UserVacationManagementTab: React.FC = () => {
               options: contractTypes
                 .filter((c) => !tiposActivos || tiposActivos.has(normalizarTipo(c)) || c === selectedContract)
                 .map((c) => ({ value: c, label: c })),
+            },
+            {
+              label: "Vigencia del contrato",
+              value: selectedVigencia,
+              onChange: setSelectedVigencia,
+              placeholder: "Vigentes y no vigentes",
+              options: [
+                { value: "vigente", label: "Vigente" },
+                { value: "no_vigente", label: "No vigente" },
+                { value: "sin", label: "Sin contrato" },
+              ],
             },
           ]}
           radioFilters={[
