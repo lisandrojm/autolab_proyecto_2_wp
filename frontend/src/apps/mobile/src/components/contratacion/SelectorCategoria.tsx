@@ -143,9 +143,9 @@ export function ModalCategoria({ abierto, onCerrar, subtitulo, oferta, verTodasD
       for (const x of ns) niveles.set(x.nombre, x);
     }
     return [
-      ...grupos.map((g) => ({ id: `g:${g}`, texto: `Grupo ${g}`, tipo: "Grupo" })),
-      ...[...niveles.values()].map((x) => ({ id: `v:${x.nombre}`, texto: x.nombre, tipo: "Valoración" })),
-      ...(sinValorar ? [{ id: "v:", texto: "Sin valorar", tipo: "Valoración" }] : []),
+      ...grupos.map((g) => ({ id: `g:${g}`, texto: `Grupo ${g}`, tipo: "Grupo", nivel: null as Nivel | null })),
+      ...[...niveles.values()].map((x) => ({ id: `v:${x.nombre}`, texto: x.nombre, tipo: "Valoración", nivel: x as Nivel | null })),
+      ...(sinValorar ? [{ id: "v:", texto: "Sin valorar", tipo: "Valoración", nivel: null as Nivel | null }] : []),
     ];
   })();
   const alternarFiltro = (id: string) => setFiltros((f) => (f.includes(id) ? f.filter((x) => x !== id) : [...f, id]));
@@ -217,7 +217,8 @@ export function ModalCategoria({ abierto, onCerrar, subtitulo, oferta, verTodasD
                   if (!o) return null;
                   return (
                     <span key={id} className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 py-1 pl-2.5 pr-1.5 text-[11px] font-semibold text-blue-700 dark:border-blue-800 dark:bg-blue-900/30 dark:text-blue-300">
-                      {o.texto}
+                      {/* Las valoraciones con su color, igual que en las filas. */}
+                      {o.nivel ? <ChipValoracion nombre={o.nivel.nombre} color={o.nivel.color} /> : o.id === "v:" ? <ChipSinValorar /> : o.texto}
                       <button type="button" onClick={() => alternarFiltro(id)} title={`Quitar ${o.texto}`} aria-label={`Quitar ${o.texto}`} className="rounded-full p-0.5 hover:bg-blue-200 dark:hover:bg-blue-800/60">
                         <FontAwesomeIcon icon={faXmark} className="h-2.5 w-2.5" />
                       </button>
@@ -292,7 +293,7 @@ export function ModalCategoria({ abierto, onCerrar, subtitulo, oferta, verTodasD
                     return (
                       <button key={o.id} type="button" onClick={() => alternarFiltro(o.id)} aria-pressed={activo} className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-left text-sm font-medium transition-colors ${activo ? "border-blue-300 bg-blue-50 text-blue-700 dark:border-blue-700 dark:bg-blue-900/30 dark:text-blue-300" : "border-slate-200 text-slate-600 dark:border-slate-700 dark:text-slate-300"}`}>
                         <span className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${activo ? "border-blue-600 bg-blue-600 text-white" : "border-slate-300 dark:border-slate-600"}`}>{activo && <FontAwesomeIcon icon={faCheck} className="h-2.5 w-2.5" />}</span>
-                        {o.texto}
+                        {o.nivel ? <ChipValoracion nombre={o.nivel.nombre} color={o.nivel.color} /> : o.id === "v:" ? <ChipSinValorar /> : o.texto}
                       </button>
                     );
                   })}
