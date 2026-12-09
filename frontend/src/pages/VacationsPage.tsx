@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
+import Swal from 'sweetalert2';
 import { RUTA_VACACIONES, rutaNuevaDeVacaciones, seccionDeVacaciones } from '../config/seccionesVacaciones';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faSpinner, faCalendar, faClock, faCheckCircle, faTimesCircle, faBan, faChartSimple, faTrash, faCheck, faTruck, faFilePdf, faFileArrowUp, faTimes, faTable, faGrip, faFileSignature, faBuilding, faIdCard, faBriefcase, faExclamationTriangle, faRotateRight, faCommentDots, faEye } from '@fortawesome/free-solid-svg-icons';
+import { faSpinner, faCalendar, faClock, faCheckCircle, faTimesCircle, faBan, faChartSimple, faTrash, faCheck, faTruck, faFilePdf, faFileArrowUp, faTimes, faTable, faGrip, faFileSignature, faBuilding, faIdCard, faBriefcase, faExclamationTriangle, faRotateRight, faEye } from '@fortawesome/free-solid-svg-icons';
 import { vacationsAPI, type VacationRequest } from '../api/vacations';
 import { projectsAPI, Project } from '../api/projects';
 import { clientsAPI, Client } from '../api/clients';
@@ -494,7 +495,27 @@ export const VacationsPage: React.FC = () => {
     const requiresSignature = v.requiresSignature || v.firmaEstado !== 'not_required';
     const message = requiresSignature ? 'Al aprobarse la solicitud, se enviará una notificación para informar que el documento ya se encuentra cargado en la plataforma y listo para su firma.' : 'El usuario será notificado';
 
-    const result = await sweetAlert.confirm('¿Aprobar esta solicitud?', message, 'Sí, Aprobar', 'Cancelar');
+    /*
+      EL RESUMEN DE LO QUE SE APRUEBA (08/12/2026, pedido del usuario): con los datos de la tabla, para aprobar sabiendo
+      qué se pide sin abrir el detalle. Todo se escapa: trae nombres de personas y lo que escribió quien pidió.
+    */
+    const esc = (t: unknown) => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const fecha = (x?: string) => (x ? new Date(x).toLocaleDateString('es-AR', { timeZone: 'UTC' }) : '—');
+    const proyectos = v.userSnapshot?.projects || [];
+    const fila = (rotulo: string, valor: string) => (valor ? `<tr><td style="padding:3px 10px 3px 0;color:#9ca3af;white-space:nowrap;vertical-align:top">${rotulo}</td><td style="padding:3px 0;vertical-align:top">${valor}</td></tr>` : '');
+    const resumen = `<table style="width:100%;text-align:left;font-size:13px;line-height:1.35">${[
+      fila('Colaborador', `<b>${esc(getUserName(v.solicitante))}</b>`),
+      fila('N° solicitud', `${esc(getFormattedVacationNumber(v.numeroPedido))}${v.campaniaId ? ' · <span style="color:#d97706">Campaña</span>' : ''}`),
+      fila('Período', `<b>${fecha(v.startDate)} → ${fecha(v.endDate)}</b> (${esc(v.diasSolicitados)} días)`),
+      fila('Pedida el', fecha(v.fechaSolicitud)),
+      fila('Rol/es Empresa', esc(rolesEmpresaDe(v))),
+      fila('Cliente', esc([...new Set(proyectos.map((p) => clienteDe(p)).filter(Boolean))].join(', '))),
+      fila('Proyecto', esc(proyectos.map((p) => p.name).filter(Boolean).join(', '))),
+      fila('Comentario', esc(v.comentario || '')),
+      fila('Firma', requiresSignature ? 'Requiere firma' : 'No requiere firma'),
+    ].join('')}</table><p style="margin-top:12px;font-size:12px;color:#9ca3af;text-align:left">${esc(message)}</p>`;
+
+    const result = await Swal.fire({ title: '¿Aprobar esta solicitud?', html: resumen, icon: 'question', showCancelButton: true, confirmButtonText: 'Sí, Aprobar', cancelButtonText: 'Cancelar', confirmButtonColor: '#16a34a', reverseButtons: true, focusCancel: true, width: 560 });
     if (!result.isConfirmed) return;
 
     setUpdating(true);
@@ -1049,11 +1070,6 @@ export const VacationsPage: React.FC = () => {
                             <p className="flex items-center gap-1.5 font-medium text-gray-900 dark:text-white text-sm whitespace-nowrap">
                               <span>{getUserName(vacation.solicitante)}</span>
                               {vacation.arcaNombre && <NombreArca estado={estadoNombreArca({ cuit: vacation.arcaNombre.cuit || undefined, sinCuit: vacation.arcaNombre.sinCuit, validadoAt: vacation.arcaNombre.validadoAt })} fecha={vacation.arcaNombre.validadoAt} rotuloEnTooltip />}
-                              {vacation.comentario && (
-                                <span title={vacation.comentario} aria-label="Tiene un comentario" className="shrink-0 text-amber-500 dark:text-amber-400">
-                                  <FontAwesomeIcon icon={faCommentDots} className="h-3.5 w-3.5" />
-                                </span>
-                              )}
                             </p>
                           </td>
                           {/* Mismo formato que Alta / Baja en Equipo del proyecto. Los días y el saldo están en el detalle. */}
@@ -1179,6 +1195,20 @@ export const VacationsPage: React.FC = () => {
                                   </div>
                                 );
                               })()}
+                              {/* EL COMENTARIO DE QUIEN PIDIÓ (08/12/2026, pedido del usuario): un ojito al lado del tacho, en vez del globito junto al nombre. */}
+                              {vacation.comentario && (
+                                <button
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    Swal.fire({ title: `Comentario de ${getUserName(vacation.solicitante)}`, text: vacation.comentario || "", icon: "info", confirmButtonText: "Cerrar", confirmButtonColor: "#3b82f6" });
+                                  }}
+                                  className="p-1.5 rounded text-gray-600 dark:text-gray-300 hover:bg-blue-100 dark:hover:bg-blue-900/40 transition-colors"
+                                  title={`Ver el comentario: ${vacation.comentario}`}
+                                  aria-label="Ver el comentario"
+                                >
+                                  <FontAwesomeIcon icon={faEye} className="h-4 w-4" />
+                                </button>
+                              )}
                               <button onClick={(e) => handleDelete(vacation.id, vacation.numeroPedido, e)} className="p-1.5 rounded text-gray-600 dark:text-gray-300 hover:bg-red-50 dark:hover:bg-red-900/30 hover:text-red-600 dark:hover:text-red-400 transition-colors" title="Resetear: se borra y la persona la puede pedir de nuevo" aria-label="Resetear">
                                 <FontAwesomeIcon icon={faTrash} className="h-4 w-4" />
                               </button>
