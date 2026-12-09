@@ -64,6 +64,11 @@ export const estadosFirmaAPI = {
   async quitarDocumento(entidad: EntidadFirma, id: string): Promise<void> {
     await api.post("/estados-firma/flujo/quitar-documento", { entidad, id });
   },
+  /** Después de borrar documentos de Dropbox Sign: la vacación se resetea y el pedido vuelve a Generar documentos. */
+  async resetearPorArchivo(archivos: string[]): Promise<{ reseteadas: number; liberados: number }> {
+    const r = await api.post("/estados-firma/flujo/resetear-por-archivo", { archivos });
+    return r.data;
+  },
   async enviarAlOutbox(entidad: EntidadFirma, ids: string[]): Promise<{ enviados: number; resultados: { id: string; numero: string; ok: boolean; error?: string }[] }> {
     const r = await api.post("/estados-firma/flujo/enviar-outbox", { entidad, ids });
     return r.data;

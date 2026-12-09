@@ -3,6 +3,7 @@ import express from "express";
 import { Types } from "mongoose";
 import { Vacation } from "../models/Vacation.js";
 import { Notification } from "../models/Notification.js";
+import { resetearVacacion } from "../services/vacaciones/resetearVacacion.js";
 import { Tenant } from "../models/Tenant.js";
 import { Pdf } from "../models/Pdf.js";
 import { authenticateToken } from "../middleware/auth.js";
@@ -514,33 +515,8 @@ router.delete("/:id", async (req, res) => {
             return res.status(403).json({ error: "Sólo quien la pidió o el administrador pueden eliminarla" });
         // Si no la borra la dueña, la borra el administrador: en la campaña eso borra el registro entero (ver `alSalirDeLaCampania`).
         const porAdmin = String(existente.userId?._id ?? existente.userId) !== String(req.user?.userId);
-        await Vacation.deleteOne({ _id: id, tenantId });
-        /*
-          Borrarla deshace lo mismo que cancelarla (23/11/2026): los días reservados vuelven al saldo y, si era de la
-          campaña de goce, la invitación deja de apuntar a una solicitud que ya no existe (vuelve a elegir).
-        */
-        if (["pending", "pre_approved", "approved", "delivered"].includes(existente.status)) {
-            await adjustBalanceOnRequestChange(tenantId, existente.userId, existente.startDate.getFullYear(), existente.daysRequested, "cancel");
-        }
-        if (existente.campaniaId) {
-            await import("../services/vacaciones/campaniaVacaciones.js")
-                .then((m) => m.alSalirDeLaCampania(existente, "Eliminada", false, { eliminadaPor: req.user?.userId || null, porAdmin }))
-                .catch((e) => console.error("[CAMPANIA] eliminación:", e?.message || e));
-        }
-        else if (porAdmin) {
-            /*
-              RESETEAR, NO PERDER (08/12/2026, pedido del usuario): borrada por el administrador, la persona puede pedirla de
-              nuevo (los días ya volvieron al saldo) y se le avisa. La de la campaña ya avisa al reiniciar la invitación.
-            */
-            await Notification.create({
-                tenantId,
-                userId: existente.userId,
-                type: "vacation",
-                title: "Podés pedir tus vacaciones de nuevo",
-                message: `Tu solicitud de vacaciones N°: ${existente.vacationNumber} se reseteó: los días volvieron a tu saldo y la podés pedir de nuevo desde la app.`,
-                linkUrl: "/vacations",
-            }).catch((e) => console.error("[VACATIONS] aviso de reseteo:", e?.message || e));
-        }
+        // Resetear, no perder: ver `services/vacaciones/resetearVacacion.ts` (lo mismo que borrar su documento de Dropbox Sign).
+        await resetearVacacion(existente, { actorId: req.user?.userId || null, porAdmin });
         res.json({ message: "Solicitud reseteada: la persona la puede pedir de nuevo" });
     }
     catch (error) {

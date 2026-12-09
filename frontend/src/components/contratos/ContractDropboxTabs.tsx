@@ -5,6 +5,7 @@ import { faArrowUpRightFromSquare, faCircleInfo, faDownload, faFilePdf, faFileZi
 import { dropboxAPI, DropboxEntry } from "../../api/dropbox";
 import { dropboxSignBotAPI } from "../../api/dropboxSign";
 import { firmaDigitalAPI } from "../../api/firmaDigital";
+import { estadosFirmaAPI } from "../../api/estadosFirma";
 import { useBotFirma, PanelBotFirma, BadgeFirma, InstructivoParaFirmar, ordenDeFirma } from "./FirmaBotParaFirmar";
 import { LoadingSpinner } from "../ui/LoadingSpinner";
 import { EmptyState } from "../ui/EmptyState";
@@ -340,12 +341,30 @@ export const ContractDropboxTab: React.FC<{ tipo: TipoBandejaDropbox; onCount?: 
     }
   };
 
+  /*
+    BORRAR EL DOCUMENTO DE UNA VACACIÓN O UN PEDIDO RESETEA (09/12/2026, «la eliminé, debe resetear todo»): después de
+    borrarlo de Dropbox, la solicitud de vacaciones se resetea como con el tacho de Solicitudes (la persona vuelve a
+    pedir; en la campaña, a elegir) y el pedido vuelve a Generar documentos. Ver `/estados-firma/flujo/resetear-por-archivo`.
+  */
+  const avisoReseteo = (nombres: string[]) => {
+    const v = nombres.filter(esVacacionDelCircuito).length;
+    const p = nombres.filter(esPedidoDelCircuito).length;
+    const vac = v ? (v === 1 ? "Es el documento de una solicitud de vacaciones: la solicitud se resetea (se borra, los días vuelven al saldo y la persona la puede pedir de nuevo; si es de la campaña, vuelve a elegir)." : `${v} son de solicitudes de vacaciones: se resetean (la persona las puede pedir de nuevo).`) : "";
+    const ped = p ? (p === 1 ? "Es el documento de un pedido: vuelve a Generar documentos." : `${p} son de pedidos: vuelven a Generar documentos.`) : "";
+    return [vac, ped].filter(Boolean).map((t) => `\n\n${t}`).join("");
+  };
+  const resetearLosDelCircuito = async (nombres: string[]) => {
+    const delCircuito = nombres.filter((n) => esVacacionDelCircuito(n) || esPedidoDelCircuito(n));
+    if (delCircuito.length) await estadosFirmaAPI.resetearPorArchivo(delCircuito).catch(() => {});
+  };
+
   const handleDelete = async (entry: DropboxEntry) => {
-    const res = await sweetAlert.confirm("¿Eliminar el archivo?", `Se va a eliminar "${entry.name}" de Dropbox. Esta acción no se puede deshacer.`, "Sí, eliminar");
+    const res = await sweetAlert.confirm("¿Eliminar el archivo?", `Se va a eliminar "${entry.name}" de Dropbox. Esta acción no se puede deshacer.${avisoReseteo([entry.name])}`, "Sí, eliminar");
     if (!res.isConfirmed) return;
     setEliminando(entry.path);
     try {
       await dropboxAPI.remove(entry.path, true);
+      await resetearLosDelCircuito([entry.name]);
       setSelected((prev) => {
         const next = new Set(prev);
         next.delete(entry.path);
@@ -374,7 +393,7 @@ export const ContractDropboxTab: React.FC<{ tipo: TipoBandejaDropbox; onCount?: 
     const avisoCola = enCola.length ? `\n\n${enCola.length} de ellos está${enCola.length === 1 ? "" : "n"} en la cola de envío a la firma: también sale${enCola.length === 1 ? "" : "n"} de la cola.` : "";
     const res = await sweetAlert.confirm(
       `¿Eliminar ${elegidos.length} archivo${elegidos.length === 1 ? "" : "s"}?`,
-      `Se van a eliminar de Dropbox. Esta acción no se puede deshacer.\n\n${muestra}${resto}${avisoCola}`,
+      `Se van a eliminar de Dropbox. Esta acción no se puede deshacer.\n\n${muestra}${resto}${avisoCola}${avisoReseteo(elegidos.map((e) => e.name))}`,
       `Sí, eliminar ${elegidos.length}`,
     );
     if (!res.isConfirmed) return;
@@ -395,6 +414,7 @@ export const ContractDropboxTab: React.FC<{ tipo: TipoBandejaDropbox; onCount?: 
       if (codigos.length) await dropboxSignBotAPI.desencolar(codigos).catch(() => {});
       await bot.refrescar().catch(() => {});
     }
+    await resetearLosDelCircuito(borrados.map((e) => e.name));
     setEliminandoMasivo(null);
     setSelected(new Set(fallidos.length ? entries.filter((e) => fallidos.includes(e.name)).map((e) => e.path) : []));
     await load();

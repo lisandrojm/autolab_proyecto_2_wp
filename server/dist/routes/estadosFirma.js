@@ -6,7 +6,11 @@ import { Order } from "../models/Order.js";
 import { VacationConfig } from "../models/VacationConfig.js";
 import { OrderGeneralConfig } from "../models/OrderGeneralConfig.js";
 import { empresasDelDocumento, enviarAOutbox, firmaPorDropboxSignActiva, generarDocumento, paraGenerar, quitarDocumento } from "../services/firmaVacacionesPedidos.js";
+import { DocumentoGenerado } from "../models/DocumentoGenerado.js";
 import { CampaniaVacaciones } from "../models/CampaniaVacaciones.js";
+import { DropboxSignEnvio } from "../models/DropboxSignEnvio.js";
+import { leerAnclas } from "../utils/anclasNombre.js";
+import { resetearVacacion } from "../services/vacaciones/resetearVacacion.js";
 import { authenticateToken } from "../middleware/auth.js";
 import { requireTenant } from "../middleware/tenant.js";
 import { tienePermiso } from "../middleware/permissions.js";
@@ -224,6 +228,47 @@ router.post("/flujo/quitar-documento", async (req, res) => {
     }
     catch (e) {
         res.status(400).json({ error: e?.message || "No se pudo eliminar el documento" });
+    }
+});
+/**
+ * BORRÉ SU DOCUMENTO DE DROPBOX SIGN → SE RESETEA (09/12/2026, «la eliminé, debe resetear todo»). Lo llaman las
+ * bandejas de Dropbox (Para Firmar, Enviado, Firmados) después de borrar archivos: por el código de cada archivo, la
+ * solicitud de vacaciones se resetea como con el tacho de Solicitudes (`resetearVacacion`) y el pedido vuelve a
+ * «Generar documentos» (fuera de la cola, para generarlo de nuevo). Los demás archivos (contratos, recibos) no se tocan.
+ */
+router.post("/flujo/resetear-por-archivo", async (req, res) => {
+    try {
+        const tid = tenantDe(req);
+        const archivos = Array.isArray(req.body?.archivos) ? req.body.archivos.map(String) : [];
+        const codigos = [...new Set(archivos.map((a) => leerAnclas(a).codigo).filter(Boolean))];
+        if (!codigos.length)
+            return res.json({ reseteadas: 0, liberados: 0 });
+        const docs = await DocumentoGenerado.find({ tenantId: tid, codigo: { $in: codigos }, clase: { $in: ["vacacion", "pedido"] } }).select("codigo clase refId").lean();
+        let reseteadas = 0;
+        let liberados = 0;
+        for (const d of docs) {
+            const entidad = d.clase;
+            if (!(await tienePermiso(req, PERMISO_ADMIN[entidad])))
+                continue;
+            if (entidad === "vacacion") {
+                const v = await Vacation.findOne({ _id: d.refId, tenantId: tid });
+                if (v && v.signatureStatus !== "signed") {
+                    await resetearVacacion(v, { actorId: req.user?.userId || null, porAdmin: true });
+                    reseteadas++;
+                }
+            }
+            else {
+                await DropboxSignEnvio.deleteMany({ tenantId: tid, codigo: d.codigo, estado: "en_cola" });
+                await DocumentoGenerado.updateOne({ _id: d._id }, { $unset: { clase: "", refId: "" } });
+                await Order.updateOne({ _id: d.refId, tenantId: tid, signatureStatus: { $ne: "signed" } }, { $set: { firmaEnCircuito: false, estadoFirmaId: null } });
+                liberados++;
+            }
+        }
+        res.json({ reseteadas, liberados });
+    }
+    catch (e) {
+        console.error("[FLUJO-FIRMA] resetear por archivo:", e?.message || e);
+        res.status(500).json({ error: "No se pudo resetear" });
     }
 });
 /** Manda al Outbox de Dropbox Sign lo elegido de «Generar documentos» (no depende del interruptor: lo pide el admin). */
