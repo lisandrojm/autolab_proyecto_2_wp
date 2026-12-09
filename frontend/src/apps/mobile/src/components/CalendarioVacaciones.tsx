@@ -247,6 +247,23 @@ export default function CalendarioVacaciones({ modo, setModo, desde, hasta, onCa
         return;
       }
     }
+    // EN MÓDULOS (09/12/2026, pedido del usuario): el tramo es de `modulo` días justos (o varios seguidos: 7, 14, …) o
+    // lleva todos los que quedan. Alargar 7 a 9 dejaría días sueltos que no forman otro tramo. La misma regla valida el server.
+    if (modo === 'end' && desde && modulo > 0 && limite > modulo) {
+      const finEfectivo = diasCorridos && isFriday(day) ? addDays(day, 2) : diasCorridos && isSaturday(day) ? addDays(day, 1) : day;
+      const n = contarDiasSeleccionados(desde, format(finEfectivo, 'yyyy-MM-dd'), diasCorridos);
+      if (n < limite && n % modulo !== 0) {
+        const largos = [...Array.from({ length: Math.floor(limite / modulo) }, (_, k) => (k + 1) * modulo), limite].filter((x, k, arr) => arr.indexOf(x) === k);
+        const fines = largos.map((x) => `${x} días: hasta el ${format(parseISO(hastaParaDias(desde, x, diasCorridos)), "EEEE d 'de' MMMM", { locale: es })}`);
+        await Swal.fire({
+          icon: 'info',
+          title: `Tramos de ${modulo} días`,
+          html: `<p style="margin:0 0 .5rem">Cada tramo es de ${modulo} días, o de todos los que te quedan. Con ${n} días te quedarían ${limite - n} sueltos.</p><p style="margin:0 0 .25rem">Desde tu primer día podés elegir:</p><ul style="text-align:left;margin:0;padding-left:1.1rem;list-style:disc">${fines.map((f) => `<li>${f}</li>`).join('')}</ul>`,
+          ...SWAL_INFO,
+        });
+        return;
+      }
+    }
 
     let newStart = desde;
     let newEnd = hasta;
