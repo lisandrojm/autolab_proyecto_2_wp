@@ -53,13 +53,6 @@ export declare function marcarFirmado(doc: {
     refId?: any;
 }): Promise<string>;
 /**
- * LO CANCELADO SALE DEL OUTBOX (08/12/2026): una solicitud o un pedido rechazado, cancelado o borrado cuyo documento
- * todavía no se mandó (sigue en el Outbox) se saca de la cola del bot y se mueve a «Outbox_cancelados», al lado del
- * Outbox (se crea si no está). Va en el barrido y no en cada ruta de rechazo/cancelación (hay varias, y duplicadas).
- * Lo que ya está en Pendbox ya se mandó: no se toca (al volver firmado, `marcarFirmado` lo ignora).
- */
-export declare function retirarCanceladosDelOutbox(tenantId: string, cfg: TenantDropboxConfig): Promise<number>;
-/**
  * EL BARRIDO (lo llama el escaneo de Dropbox de cada tenant): mira Pendbox y Requested signatures y, por el código de
  * cada archivo, avanza las solicitudes y pedidos que subió este circuito. Va aparte del escaneo de contratos (que sólo
  * mira archivos con un contrato candidato), así que no depende de que la persona tenga contratos en curso.
