@@ -891,8 +891,14 @@ export async function miInvitacion(tid, userId) {
     // En plazo, pero puede tener que esperar su turno (eligen primero las más antiguas de su rol).
     const enPlazo = PUEDE_PROPONER.includes(inv.estado) && hoy <= inv.fechaLimite;
     const turno = inv.turnos?.length ? await estadoDelTurnoDe(inv, hoy) : null;
-    const puedeProponer = enPlazo && (turno?.abierto ?? true);
-    const diasDisponibles = enPlazo ? await diasAhora(tid, userId, c.anio) : inv.diasDisponibles;
+    /*
+      OTRO TRAMO CON LA PROPUESTA YA ENVIADA (09/12/2026, pedido del usuario): si le quedan días y no venció el plazo,
+      vuelve a «Solicitar» con la misma pantalla y las mismas reglas; lo nuevo se suma a lo ya propuesto
+      (`proponerFechas` conserva los tramos anteriores). `diasDisponibles` es entonces lo que queda por elegir.
+    */
+    const otroTramo = inv.estado === "propuso_fechas" && hoy <= inv.fechaLimite;
+    const diasDisponibles = enPlazo || otroTramo ? await diasAhora(tid, userId, c.anio) : inv.diasDisponibles;
+    const puedeProponer = (enPlazo && (turno?.abierto ?? true)) || (otroTramo && diasDisponibles > 0);
     const otorgada = OTORGADOS.includes(inv.estado);
     // Quiénes van a revisar lo que proponga (08/12/2026): la misma cadena que se arma al crear la solicitud. Sólo si puede proponer.
     const [feriados, anticipacionDias, revisan] = await Promise.all([
@@ -948,17 +954,21 @@ export async function proponerFechas(tid, userId, tramos) {
     if (!c)
         throw new ErrorVacacion("La campaña ya no existe.", 404);
     const hoy = hoyArgentina();
-    if (!PUEDE_PROPONER.includes(inv.estado))
-        throw new ErrorVacacion(inv.estado === "propuso_fechas" ? "Ya propusiste tus fechas: esperá la aprobación." : "Ya no se pueden proponer fechas en esta campaña.");
+    // Con la propuesta enviada se puede sumar otro tramo con los días que quedan (09/12/2026); ver `miInvitacion`.
+    const otroTramo = inv.estado === "propuso_fechas";
+    if (!PUEDE_PROPONER.includes(inv.estado) && !otroTramo)
+        throw new ErrorVacacion("Ya no se pueden proponer fechas en esta campaña.");
     if (hoy > inv.fechaLimite)
         throw new ErrorVacacion(`El plazo para elegir venció el ${fechaCorta(inv.fechaLimite)}: la empresa te asigna las fechas.`);
-    if (inv.turnos?.length) {
+    if (inv.turnos?.length && !otroTramo) {
         const turno = await estadoDelTurnoDe(inv, hoy);
         if (!turno.abierto)
             throw new ErrorVacacion(`Todavía no es tu turno: en tu rol eligen primero las personas con más antigüedad (${turno.regla}). Podés elegir desde el ${fechaCorta(turno.desde || "")}, o antes si ya eligieron las ${turno.esperando} que tenés adelante.`);
     }
     const limpios = (Array.isArray(tramos) ? tramos : []).map((t) => ({ desde: String(t?.desde || "").slice(0, 10), hasta: String(t?.hasta || "").slice(0, 10) }));
     const dias = await diasAhora(tid, userId, c.anio);
+    if (otroTramo && dias <= 0)
+        throw new ErrorVacacion("Ya propusiste todos tus días: esperá la aprobación.");
     const errores = validarPropuesta({ tramos: limpios, diasDisponibles: dias, ventana: ventanaDe(c), ventanaPersona: inv.ventanaPersona?.enabled ? inv.ventanaPersona : null, hoy, avisoDias: c.avisoMinimoDias, minPorTramo: c.minDiasPorTramo, diasCorridos: inv.diasCorridos, diasDeInicio: c.diasDeInicio, feriados: await feriadosDeLaCampania(tid, c), anticipacionDias: await anticipacionQueRige(tid, c) });
     if (errores.length)
         throw new ErrorVacacion(errores.join(" "));
