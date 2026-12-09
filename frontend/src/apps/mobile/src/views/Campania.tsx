@@ -363,9 +363,15 @@ export default function Campania({ onNavigate }: { onNavigate: (view: ViewType) 
         </div>
       </div>
       {avisoDelPlazo(pantalla, datos.diasParaLaFechaLimite) && (
-        <div className="mx-4 mt-3 flex items-center gap-2 rounded-xl border border-orange-300 bg-orange-50 px-3 py-2.5 text-xs font-bold text-orange-700 dark:border-orange-900 dark:bg-orange-950/30 dark:text-orange-300">
-          <FontAwesomeIcon icon={faBell} className="h-3.5 w-3.5 shrink-0" />
-          <span>{avisoDelPlazo(pantalla, datos.diasParaLaFechaLimite)}</span>
+        <div className="mx-4 mt-3 flex items-start gap-2 rounded-xl border border-orange-300 bg-orange-50 px-3 py-2.5 text-xs text-orange-700 dark:border-orange-900 dark:bg-orange-950/30 dark:text-orange-300">
+          <FontAwesomeIcon icon={faBell} className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+          <span>
+            <span className="font-bold">{avisoDelPlazo(pantalla, datos.diasParaLaFechaLimite)}</span>
+            {/* Qué pasa si no las pide (09/12/2026, pedido del usuario); los días de aviso son los de la campaña. */}
+            <span className="mt-0.5 block">
+              Si no las pedís hasta esa fecha, la empresa te va a asignar los días y te los va a avisar con al menos {c.avisoMinimoDias || 30} días de anticipación.
+            </span>
+          </span>
         </div>
       )}
 
