@@ -38,6 +38,8 @@ export interface IDocumentoGenerado extends Document {
    * sueldo). Al volver firmado, el escaneo de Dropbox marca el recibo y no mueve el estado del contrato.
    */
   clase?: string;
+  /** Con `clase` «vacacion»/«pedido»: la solicitud o el pedido (ver `services/firmaVacacionesPedidos.ts`). */
+  refId?: Types.ObjectId | null;
   loteRecibosId?: Types.ObjectId | null;
   reciboId?: Types.ObjectId | null;
   /** Dónde va la firma, declarada por la plantilla y capturada al generar (ver `compartido/reglasColocacionFirma.ts`). Sólo documentos de plantilla con {{firma}}. */
@@ -63,6 +65,8 @@ const schema = new Schema<IDocumentoGenerado>(
       carga: { type: String, default: "" },
     },
     clase: { type: String, default: undefined },
+    // La solicitud de vacaciones o el pedido del documento, cuando `clase` es «vacacion»/«pedido» (firma por Dropbox Sign, 08/12/2026).
+    refId: { type: Schema.Types.ObjectId, default: null },
     loteRecibosId: { type: Schema.Types.ObjectId, default: null },
     reciboId: { type: Schema.Types.ObjectId, default: null },
     colocacionFirma: { type: Schema.Types.Mixed, default: undefined },

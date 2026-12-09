@@ -69,7 +69,13 @@ export const esReciboDeSueldo = (nombre: string): boolean => /(?:^|_)REC_SUELDO_
 
 /** Qué se ve en la bandeja: todo, sólo lo que sale de una Solicitud, o sólo los recibos de sueldo. */
 type VerEnBandeja = "todo" | "solicitudes" | "recibos";
-const esDeContratos = (e: DropboxEntry): boolean => e.tag === "file" && !esReciboDeSueldo(e.name);
+/**
+ * VACACIONES Y PEDIDOS POR DROPBOX SIGN (08/12/2026): usan las mismas carpetas que contratos. Se reconocen por su número
+ * (-VAC-000123 / -ORD-000123) y, como los recibos, no cuentan en el número de la bandeja ni se ven como solicitudes.
+ */
+export const esVacacionDelCircuito = (nombre: string): boolean => /-VAC-d{6}/i.test(nombre);
+export const esPedidoDelCircuito = (nombre: string): boolean => /-ORD-d{6}/i.test(nombre);
+const esDeContratos = (e: DropboxEntry): boolean => e.tag === "file" && !esReciboDeSueldo(e.name) && !esVacacionDelCircuito(e.name) && !esPedidoDelCircuito(e.name);
 
 /**
  * Cuenta los archivos de las 3 carpetas de Dropbox para el número del menú, sin esperar a que se abra
@@ -198,7 +204,7 @@ export const ContractDropboxTab: React.FC<{ tipo: TipoBandejaDropbox; onCount?: 
 
   const filtradas = useMemo(() => {
     const q = filtro.trim().toLowerCase();
-    const delTipo = verEfectivo === "todo" ? entries : entries.filter((e) => esReciboDeSueldo(e.name) === (verEfectivo === "recibos"));
+    const delTipo = verEfectivo === "todo" ? entries : verEfectivo === "recibos" ? entries.filter((e) => esReciboDeSueldo(e.name)) : entries.filter(esDeContratos);
     return q ? delTipo.filter((e) => e.name.toLowerCase().includes(q)) : delTipo;
   }, [entries, filtro, verEfectivo]);
 
@@ -614,6 +620,14 @@ export const ContractDropboxTab: React.FC<{ tipo: TipoBandejaDropbox; onCount?: 
                           className="shrink-0 inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-tight whitespace-nowrap border bg-amber-100 text-amber-800 border-amber-200 dark:bg-amber-900/30 dark:text-amber-300 dark:border-amber-800"
                         >
                           Recibo de sueldo
+                        </span>
+                      )}
+                      {(esVacacionDelCircuito(e.name) || esPedidoDelCircuito(e.name)) && (
+                        <span
+                          title="Es el documento de una solicitud de vacaciones o de un pedido: firma por Dropbox Sign, no sale de una Solicitud de contratación ni cuenta en el número de la bandeja."
+                          className="shrink-0 inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-tight whitespace-nowrap border bg-sky-100 text-sky-800 border-sky-200 dark:bg-sky-900/30 dark:text-sky-300 dark:border-sky-800"
+                        >
+                          {esVacacionDelCircuito(e.name) ? "Vacaciones" : "Pedido"}
                         </span>
                       )}
                     </span>

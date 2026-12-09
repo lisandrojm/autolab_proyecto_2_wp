@@ -24,6 +24,8 @@ export interface IDocumentoGenerado extends Document {
      * sueldo). Al volver firmado, el escaneo de Dropbox marca el recibo y no mueve el estado del contrato.
      */
     clase?: string;
+    /** Con `clase` «vacacion»/«pedido»: la solicitud o el pedido (ver `services/firmaVacacionesPedidos.ts`). */
+    refId?: Types.ObjectId | null;
     loteRecibosId?: Types.ObjectId | null;
     reciboId?: Types.ObjectId | null;
     /** Dónde va la firma, declarada por la plantilla y capturada al generar (ver `compartido/reglasColocacionFirma.ts`). Sólo documentos de plantilla con {{firma}}. */

@@ -46,6 +46,7 @@ export const EstadosFirmaConfig: React.FC<{ entidad: EntidadFirma }> = ({ entida
   const [form, setForm] = useState<Formulario>({ nombre: "", color: "#7c3aed", base: "sent", categoriaIds: [] });
   const [guardando, setGuardando] = useState(false);
   const [info, setInfo] = useState(false);
+  const [dropboxSign, setDropboxSign] = useState<boolean | null>(null);
   const esPedido = entidad === "pedido";
 
   const cargar = async () => {
@@ -61,6 +62,10 @@ export const EstadosFirmaConfig: React.FC<{ entidad: EntidadFirma }> = ({ entida
 
   useEffect(() => {
     cargar();
+    estadosFirmaAPI
+      .config(entidad)
+      .then((c) => setDropboxSign(c.firmaPorDropboxSign))
+      .catch(() => setDropboxSign(null));
     if (esPedido)
       orderConfigAPI
         .getAll()
@@ -111,6 +116,22 @@ export const EstadosFirmaConfig: React.FC<{ entidad: EntidadFirma }> = ({ entida
 
   const queDescribe = esPedido ? "de los pedidos" : "de las vacaciones";
 
+  /*
+    FIRMA POR DROPBOX SIGN (parte B, 08/12/2026, apagada por defecto): al aprobar, el PDF va al Outbox de contratos
+    (Firma pendiente); el aviso de Dropbox Sign lo pasa a Firma enviada (Pendbox) y al volver firmado, a Disponible
+    (Requested signatures), con lo mismo que «Firmado» a mano. Apagada, la firma es la manual de siempre.
+  */
+  const cambiarDropboxSign = async (valor: boolean) => {
+    const r = await sweetAlert.confirm(valor ? "¿Prender la firma por Dropbox Sign?" : "¿Apagar la firma por Dropbox Sign?", valor ? `Desde ahora, al aprobar, el documento ${queDescribe} va al Outbox de Dropbox Sign (Firma pendiente) y avanza solo: Pendbox → Firma enviada, Requested signatures → Disponible. Para que el bot lo pueda mandar, tiene que haber una regla de dónde va la firma (Dropbox Sign › Envío › Reglas).` : "Lo que se apruebe desde ahora vuelve a la firma manual (se marca «Firmado» a mano). Lo que ya está en Dropbox Sign sigue su curso.", valor ? "Sí, prender" : "Sí, apagar", "Cancelar");
+    if (!r.isConfirmed) return;
+    try {
+      const c = await estadosFirmaAPI.guardarConfig(entidad, valor);
+      setDropboxSign(c.firmaPorDropboxSign);
+    } catch (e: any) {
+      sweetAlert.error("No se guardó", e?.response?.data?.error || "");
+    }
+  };
+
   return (
     <div className="space-y-6">
       {/* Las pestañas, como Contratos › Tipos / Estados / Dependencias. */}
@@ -129,6 +150,16 @@ export const EstadosFirmaConfig: React.FC<{ entidad: EntidadFirma }> = ({ entida
           </button>
         )}
       </div>
+
+      {dropboxSign !== null && (
+        <label className="flex items-start gap-3 p-3 rounded-lg border border-gray-200 dark:border-gray-700 cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-700/40">
+          <input type="checkbox" checked={dropboxSign} onChange={(e) => cambiarDropboxSign(e.target.checked)} className="mt-0.5" />
+          <span>
+            <span className="block text-sm font-semibold text-gray-800 dark:text-gray-100">Firma por Dropbox Sign</span>
+            <span className="block text-xs text-gray-500 dark:text-gray-400">Usa las mismas carpetas que contratos: al aprobar, el documento va al <b>Outbox</b> (Firma pendiente); cuando Dropbox Sign lo manda pasa a <b>Pendbox</b> (Firma enviada) y al volver firmado a <b>Requested signatures</b> (Disponible), con lo mismo que «Firmado» a mano. Apagada, la firma es la manual de siempre.</span>
+          </span>
+        </label>
+      )}
 
       {cargando ? (
         <div className="py-10 flex justify-center">

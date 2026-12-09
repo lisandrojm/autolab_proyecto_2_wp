@@ -30,6 +30,8 @@ export interface IVacationConfig extends Document {
         hasta: string;
         dias: number;
     }[];
+    /** Firma de las vacaciones por Dropbox Sign (Outbox → Pendbox → Requested signatures), apagada por defecto (08/12/2026). */
+    firmaPorDropboxSign?: boolean;
     permiteFraccionadas: boolean;
     minDiasFraccion?: number;
     diasCorridos: boolean;

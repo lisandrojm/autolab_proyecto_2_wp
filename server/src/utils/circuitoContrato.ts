@@ -34,8 +34,13 @@ export const esReciboDeSueldo = (registro: { tipo?: string | null; clase?: strin
  * del código (`documentos_generados`) manda el registro; sin registro (archivos de antes de los códigos),
  * el nombre.
  */
+/** Un documento de una solicitud de vacaciones o de un pedido (firma por Dropbox Sign, 08/12/2026). Nunca es de un contrato. */
+export const esDeVacacionOPedido = (registro: { tipo?: string | null; clase?: string | null } | null | undefined, nombre: string): boolean =>
+  registro?.clase === "vacacion" || registro?.clase === "pedido" || registro?.tipo === "Vacacion" || registro?.tipo === "Pedido" || /-VAC-d{6}|-ORD-d{6}|_Vacacion_|_Pedido_/i.test(String(nombre || ""));
+
 export function esDocumentoDelContrato(registro: { tipo?: string | null; clase?: string | null; archivo?: string | null } | null | undefined, nombre: string): boolean {
   if (esReciboDeSueldo(registro, nombre)) return false;
+  if (esDeVacacionOPedido(registro, nombre)) return false;
   if (registro) return TIPOS_DEL_CONTRATO.has(String(registro.tipo || ""));
   return !/_Alta(AFIP|Arca)_|_ConstanciaCUIT_|REC_SUELDO/i.test(String(nombre || ""));
 }

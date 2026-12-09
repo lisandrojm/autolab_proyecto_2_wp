@@ -3,6 +3,9 @@ import { Types } from "mongoose";
 import { EstadoFirma } from "../models/EstadoFirma.js";
 import { Vacation } from "../models/Vacation.js";
 import { Order } from "../models/Order.js";
+import { VacationConfig } from "../models/VacationConfig.js";
+import { OrderGeneralConfig } from "../models/OrderGeneralConfig.js";
+import { firmaPorDropboxSignActiva } from "../services/firmaVacacionesPedidos.js";
 import { authenticateToken } from "../middleware/auth.js";
 import { requireTenant } from "../middleware/tenant.js";
 import { tienePermiso } from "../middleware/permissions.js";
@@ -63,6 +66,35 @@ router.post("/", async (req: any, res) => {
   } catch (e: any) {
     console.error("[ESTADOS-FIRMA] crear:", e?.message || e);
     res.status(500).json({ error: "No se pudo crear el estado" });
+  }
+});
+
+/** El interruptor de la firma por Dropbox Sign de esa entidad (parte B, apagado por defecto). */
+router.get("/config", async (req: any, res) => {
+  try {
+    const entidad = req.query.entidad as EntidadFirma;
+    if (!ENTIDADES_FIRMA.includes(entidad)) return res.status(400).json({ error: "Entidad desconocida." });
+    res.json({ entidad, firmaPorDropboxSign: await firmaPorDropboxSignActiva(tenantDe(req), entidad) });
+  } catch (e: any) {
+    res.status(500).json({ error: "No se pudo leer la configuración" });
+  }
+});
+
+router.put("/config", async (req: any, res) => {
+  try {
+    const tid = tenantDe(req);
+    const entidad = req.body?.entidad as EntidadFirma;
+    if (!ENTIDADES_FIRMA.includes(entidad)) return res.status(400).json({ error: "Entidad desconocida." });
+    if (!(await tienePermiso(req, PERMISO_CONFIG[entidad]))) return res.status(403).json({ error: "No tenés permiso para configurar esta sección." });
+    const valor = req.body?.firmaPorDropboxSign === true;
+    if (entidad === "vacacion") {
+      const r = await VacationConfig.updateOne({ tenantId: tid }, { $set: { firmaPorDropboxSign: valor } });
+      if (!r.matchedCount) return res.status(400).json({ error: "Primero guardá la Configuración Global de vacaciones." });
+    } else await OrderGeneralConfig.updateOne({ tenantId: tid }, { $set: { firmaPorDropboxSign: valor } }, { upsert: true });
+    res.json({ entidad, firmaPorDropboxSign: valor });
+  } catch (e: any) {
+    console.error("[ESTADOS-FIRMA] config:", e?.message || e);
+    res.status(500).json({ error: "No se pudo guardar la configuración" });
   }
 });
 

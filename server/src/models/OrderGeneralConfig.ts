@@ -11,6 +11,7 @@ export interface IContractDayRule {
 export interface IOrderGeneralConfig extends Document {
   tenantId: Types.ObjectId;
   orderingEnabled: boolean; // Main toggle for the whole module if needed
+  firmaPorDropboxSign?: boolean;
   contractRules: IContractDayRule[];
   createdAt: Date;
   updatedAt: Date;
@@ -33,6 +34,8 @@ const OrderGeneralConfigSchema = new Schema<IOrderGeneralConfig>(
       type: Boolean,
       default: true,
     },
+    // Firma de los pedidos por Dropbox Sign (Outbox → Pendbox → Requested signatures), apagada por defecto (08/12/2026).
+    firmaPorDropboxSign: { type: Boolean, default: false },
     contractRules: {
       type: [
         {

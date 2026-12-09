@@ -16,6 +16,7 @@ import { getPlainOrderNumber } from "../utils/orderHelpers.js";
 import { generateOrderPDF, generateVacationPDF } from "../utils/pdfGenerator.js";
 import { aplicarSiCorresponde, revalidarAlAprobar } from "../services/pedidoCambioDeTurno.js";
 import { resolveContractEmpresa } from "../utils/contractEmpresa.js";
+import { alAprobarConFirma } from "../services/firmaVacacionesPedidos.js";
 
 const router = Router();
 
@@ -743,6 +744,8 @@ router.put("/orders/:id/approve", async (req: AuthenticatedRequest & TenantReque
     await aplicarSiCorresponde(order, category, { tenantId: req.tenantObjectId!, porUserId: approverId });
 
     await order.save();
+    // Firma por Dropbox Sign prendida (08/12/2026): el PDF va al Outbox y queda en «Firma pendiente»; si no se puede, la manual.
+    if (requiresSignature) await alAprobarConFirma("pedido", order);
 
     const categoryName = category?.name || order.category;
     const subcategoryText = order.subcategories && order.subcategories.length > 0 ? ` - ${order.subcategories.join(", ")}` : "";

@@ -11,6 +11,8 @@ const OrderGeneralConfigSchema = new Schema({
         type: Boolean,
         default: true,
     },
+    // Firma de los pedidos por Dropbox Sign (Outbox → Pendbox → Requested signatures), apagada por defecto (08/12/2026).
+    firmaPorDropboxSign: { type: Boolean, default: false },
     contractRules: {
         type: [
             {

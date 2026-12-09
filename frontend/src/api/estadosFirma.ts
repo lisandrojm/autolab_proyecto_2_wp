@@ -23,6 +23,15 @@ export const estadosFirmaAPI = {
     const r = await api.put("/estados-firma/dependencias", { entidad, pasos });
     return r.data;
   },
+  /** Firma por Dropbox Sign de esa entidad (Outbox → Pendbox → Requested signatures), apagada por defecto. */
+  async config(entidad: EntidadFirma): Promise<{ firmaPorDropboxSign: boolean }> {
+    const r = await api.get("/estados-firma/config", { params: { entidad } });
+    return r.data;
+  },
+  async guardarConfig(entidad: EntidadFirma, firmaPorDropboxSign: boolean): Promise<{ firmaPorDropboxSign: boolean }> {
+    const r = await api.put("/estados-firma/config", { entidad, firmaPorDropboxSign });
+    return r.data;
+  },
   /** El estado de una solicitud o un pedido, dentro de su etapa (null = el de la etapa). */
   async asignar(entidad: EntidadFirma, id: string, estadoFirmaId: string | null): Promise<{ _id: string; estadoFirmaId: string | null }> {
     const r = await api.put("/estados-firma/asignar", { entidad, id, estadoFirmaId });

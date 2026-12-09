@@ -16,6 +16,7 @@ import { DocumentoGenerado } from "../models/DocumentoGenerado.js";
 import { ReciboSueldoEnviado } from "../models/ReciboSueldoEnviado.js";
 import { DropboxSignEnvio } from "../models/DropboxSignEnvio.js";
 import { esDocumentoDelContrato, TEXTO_NO_AVANZAR } from "../utils/circuitoContrato.js";
+import { marcarEnviado } from "./firmaVacacionesPedidos.js";
 /**
  * Detección de "documento enviado a firmar" leyendo la casilla de correo.
  *
@@ -230,7 +231,10 @@ async function avanzarContratoDelAviso(tenantId, ident, archivo) {
           que es un documento del contrato, y lo pasaba a «Firma enviada» sin que le hubieran generado nada.
           El archivo sí se mueve a Pendbox (es lo que se envió); el contrato no cambia.
         */
-        const registro = ident.codigo ? await DocumentoGenerado.findOne({ tenantId, codigo: ident.codigo }).select("tipo clase archivo").lean() : null;
+        const registro = ident.codigo ? await DocumentoGenerado.findOne({ tenantId, codigo: ident.codigo }).select("tipo clase archivo refId").lean() : null;
+        // Una solicitud de vacaciones o un pedido (08/12/2026): pasa a «Firma enviada»; ningún contrato cambia.
+        if (registro?.clase === "vacacion" || registro?.clase === "pedido")
+            return (await marcarEnviado(registro)) || " Es una vacación o un pedido: el estado del contrato no cambia.";
         if (!esDocumentoDelContrato(registro, archivo))
             return " No es el contrato ni el release (es una constancia o un recibo): el estado del contrato no cambia.";
         const { estado } = await resolverProposito("pendbox");

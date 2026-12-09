@@ -82,3 +82,16 @@ describe("qué contratos vuelven a Generar Documentos", () => {
     assert.equal(decidirReparacion({ documentos: [], sinCodigo: ["426_LN+_PEREZ_AltaAFIP_Jornada_D-20261001_H-20261001_20111111112.pdf"] }).volver, true);
   });
 });
+
+describe("vacaciones y pedidos por Dropbox Sign (08/12/2026): nunca son el documento del contrato", () => {
+  it("por la clase o el tipo del registro, y sin registro por el nombre", () => {
+    assert.equal(esDocumentoDelContrato({ tipo: "Contrato", clase: "vacacion" }, "x"), false);
+    assert.equal(esDocumentoDelContrato({ tipo: "Contrato", clase: "pedido" }, "x"), false);
+    assert.equal(esDocumentoDelContrato({ tipo: "Vacacion" }, "x"), false);
+    assert.equal(esDocumentoDelContrato({ tipo: "Pedido" }, "x"), false);
+    assert.equal(esDocumentoDelContrato(null, "426_LN_PELLEGRINI_Vacacion_DEM-VAC-000036_1796_23283215229_x-ARROBA-y.com_ID-002315.pdf"), false);
+    assert.equal(esDocumentoDelContrato(null, "426_LN_PEREZ_Pedido_DEM-ORD-000012_17967_20111111112_ID-000999.pdf"), false);
+    // Un contrato de siempre sigue siendo del contrato.
+    assert.equal(esDocumentoDelContrato(null, "426_LN_PEREZ_Contrato_TI_D-20260101_H-20261231_20111111112_ID-000123.pdf"), true);
+  });
+});

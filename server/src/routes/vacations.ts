@@ -26,6 +26,7 @@ import { ErrorVacacion, adjustBalanceOnRequestChange, crearVacacionParaPersona, 
 import { etapaDe } from "../compartido/vacaciones/etapaDeAprobacion.js";
 import { aprobarComoAdmin, aprobarEtapa, bandejaDeAprobaciones, contarParaAprobar, historialDeAprobaciones, iniciarAprobacion, rechazarEtapa, rechazarVacacion, recordarAlSupervisor } from "../services/vacaciones/aprobacionPorEtapas.js";
 import { requirePermission, tienePermiso } from "../middleware/permissions.js";
+import { alAprobarConFirma, firmaPorDropboxSignActiva, yaEnDropboxSign } from "../services/firmaVacacionesPedidos.js";
 
 const router = express.Router();
 
@@ -806,6 +807,10 @@ router.put("/:id/send-signature", soloAdminVacaciones, async (req: any, res) => 
     if (vacation.signatureStatus === "signed") return res.status(400).json({ error: "La solicitud ya está firmada." });
     if (!vacation.requiresSignature && !vacation.rules?.requiereFirma) return res.status(400).json({ error: "Esta solicitud no requiere firma." });
     vacation.requiresSignature = true;
+
+    // Con la firma por Dropbox Sign prendida, «Enviar para firma» sube el PDF al Outbox (Firma pendiente): lo manda Dropbox Sign.
+    if ((await firmaPorDropboxSignActiva(tenantId, "vacacion")) && (await yaEnDropboxSign("vacacion", vacation))) return res.status(400).json({ error: "Ya está en el circuito de Dropbox Sign (Outbox / Pendbox): el reenvío se hace desde Dropbox Sign." });
+    if (await alAprobarConFirma("vacacion", vacation)) return res.json(vacation);
 
     vacation.signatureStatus = "sent";
     vacation.signatureSentAt = new Date();

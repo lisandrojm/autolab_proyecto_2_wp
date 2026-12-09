@@ -22,6 +22,7 @@ import { Types } from "mongoose";
 import { getPlainOrderNumber } from "../utils/orderHelpers.js";
 import { generateOrderPDF } from "../utils/pdfGenerator.js";
 import { aplicarSiCorresponde, revalidarAlAprobar } from "../services/pedidoCambioDeTurno.js";
+import { alAprobarConFirma } from "../services/firmaVacacionesPedidos.js";
 const router = Router();
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -757,6 +758,9 @@ router.put("/orders/:id/approve", async (req, res) => {
         // (si falla, el pedido no queda aprobado). Con fecha futura lo aplica el cron ese día; con firma, al confirmarla.
         await aplicarSiCorresponde(order, category, { tenantId: req.tenantObjectId, porUserId: approverId });
         await order.save();
+        // Firma por Dropbox Sign prendida (08/12/2026): el PDF va al Outbox y queda en «Firma pendiente»; si no se puede, la manual.
+        if (requiresSignature)
+            await alAprobarConFirma("pedido", order);
         // Datos personales: al aprobar, aplicar la propuesta al User (allowlist de la config).
         if (category?.categoryType === "datos_personales") {
             try {

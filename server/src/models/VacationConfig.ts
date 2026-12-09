@@ -54,6 +54,8 @@ export interface IVacationConfig extends Document {
   anticipacionMinimaDias?: number;
   /** Anticipación según el día del pedido (08/12/2026); `anticipacionMinimaDias` rige después del último. Ver `compartido/vacaciones/anticipacion.ts`. */
   anticipacionEscalones?: { hasta: string; dias: number }[];
+  /** Firma de las vacaciones por Dropbox Sign (Outbox → Pendbox → Requested signatures), apagada por defecto (08/12/2026). */
+  firmaPorDropboxSign?: boolean;
   permiteFraccionadas: boolean;
   minDiasFraccion?: number;
   diasCorridos: boolean;
@@ -155,6 +157,7 @@ const VacationConfigSchema = new Schema<IVacationConfig>(
       required: false,
       min: 0,
     },
+    firmaPorDropboxSign: { type: Boolean, default: false },
     anticipacionEscalones: {
       type: [{ _id: false, hasta: { type: String, required: true }, dias: { type: Number, required: true, min: 0 } }],
       default: [],

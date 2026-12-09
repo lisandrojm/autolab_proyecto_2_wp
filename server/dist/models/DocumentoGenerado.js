@@ -15,6 +15,8 @@ const schema = new Schema({
         carga: { type: String, default: "" },
     },
     clase: { type: String, default: undefined },
+    // La solicitud de vacaciones o el pedido del documento, cuando `clase` es «vacacion»/«pedido» (firma por Dropbox Sign, 08/12/2026).
+    refId: { type: Schema.Types.ObjectId, default: null },
     loteRecibosId: { type: Schema.Types.ObjectId, default: null },
     reciboId: { type: Schema.Types.ObjectId, default: null },
     colocacionFirma: { type: Schema.Types.Mixed, default: undefined },

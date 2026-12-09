@@ -16,6 +16,7 @@ import { DocumentoGenerado } from "../models/DocumentoGenerado.js";
 import { fechaISO } from "../utils/contratoVigencia.js";
 import { marcarReciboFirmado } from "./recibosSueldo.js";
 import { resolverProposito } from "../utils/estadoCarpetas.js";
+import { barrerFirmaVacacionesPedidos } from "./firmaVacacionesPedidos.js";
 
 /**
  * El contrato que nombra el CÓDIGO del documento (`{{codigo}}`, «ID-000123»): el que quedó registrado en
@@ -311,6 +312,18 @@ async function scanTenant(tenant: any, estadosConTrigger: IInfo[]): Promise<numb
     if (r.movidos || r.registrosCerrados) console.log(`[Outbox] tenant ${tenant._id}: ${r.movidos} ya enviado(s) movido(s) a ${r.destino}, ${r.registrosCerrados} registro(s) de la cola cerrados`);
   } catch (e: any) {
     console.warn("[Outbox] no se pudo conciliar el Outbox (se reintenta en la próxima pasada):", e?.message || e);
+  }
+
+  /*
+    VACACIONES Y PEDIDOS POR DROPBOX SIGN (08/12/2026, ver `firmaVacacionesPedidos.ts`): por el código de cada archivo de
+    Pendbox y Requested signatures, «Firma enviada» y «Disponible». Aparte del escaneo de contratos, que sólo mira
+    archivos con un contrato candidato. Sin la firma por Dropbox Sign prendida, no lista nada.
+  */
+  try {
+    const r = await barrerFirmaVacacionesPedidos(String(tenant._id), cfg);
+    if (r.enviados || r.firmados) console.log(`[FIRMA-VAC-PED] tenant ${tenant._id}: ${r.enviados} pasaron a Firma enviada, ${r.firmados} quedaron firmados`);
+  } catch (e: any) {
+    console.warn("[FIRMA-VAC-PED] no se pudo barrer (se reintenta en la próxima pasada):", e?.message || e);
   }
 
   /*

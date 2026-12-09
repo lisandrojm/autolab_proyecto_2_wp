@@ -7,6 +7,7 @@ import { fechaCorta } from "../../compartido/planVacaciones/fechas.js";
 import { hoyArgentina } from "../../utils/contratoVigencia.js";
 import { nombreDePersona, notificar, NOVEDAD_VACACION_PARA_APROBAR, NOVEDAD_VACACION_RECORDATORIO } from "../novedadesNotificaciones.js";
 import { cadenaDeAprobacion } from "./cadenaDeAprobacion.js";
+import { alAprobarConFirma } from "../firmaVacacionesPedidos.js";
 import { ErrorVacacion, adjustBalanceOnRequestChange, preAprobarVacacion } from "./crearVacacion.js";
 
 /**
@@ -110,6 +111,8 @@ export async function aprobarComoAdmin(vacation: IVacation, approverId: string):
     vacation.signatureSentAt = new Date();
   }
   await vacation.save();
+  // Firma por Dropbox Sign prendida: el PDF va al Outbox y queda en «Firma pendiente» (si no se puede, la manual de siempre).
+  if (requiresSignature) await alAprobarConFirma("vacacion", vacation);
   await adjustBalanceOnRequestChange(vacation.tenantId, vacation.userId, vacation.startDate.getFullYear(), vacation.daysRequested, "approve");
   await notificar({
     tenantId: vacation.tenantId,
