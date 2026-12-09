@@ -53,7 +53,11 @@ test("propuesta: fuera de la ventana, ya empezada, suma distinta, tramos que se 
     assert.deepEqual(validarPropuesta({ ...base, tramos: [{ desde: "2026-11-16", hasta: "2026-11-29" }], diasDisponibles: 14 }), []);
     assert.ok(validarPropuesta({ ...base, tramos: [{ desde: "2026-11-15", hasta: "2026-11-28" }], diasDisponibles: 14 }).some((m) => /empieza hoy/.test(m)));
     // Menos días que los disponibles está bien (28/11/2026): el resto queda en el saldo. Pasarse, no.
-    assert.deepEqual(validarPropuesta({ ...base, tramos: [{ desde: "2027-01-04", hasta: "2027-01-13" }], diasDisponibles: 14 }), []);
+    assert.deepEqual(validarPropuesta({ ...base, tramos: [{ desde: "2027-01-04", hasta: "2027-01-10" }], diasDisponibles: 14 }), []);
+    // En módulos (09/12/2026): 10 de 14 no (ni 7 justos ni todos); 14 de 21 sí (dos módulos seguidos).
+    assert.ok(validarPropuesta({ ...base, tramos: [{ desde: "2027-01-04", hasta: "2027-01-13" }], diasDisponibles: 14 }).some((m) => /van de a 7/.test(m)));
+    assert.deepEqual(validarPropuesta({ ...base, tramos: [{ desde: "2027-01-04", hasta: "2027-01-17" }], diasDisponibles: 21 }), []);
+    assert.deepEqual(validarPropuesta({ ...base, tramos: [{ desde: "2027-01-04", hasta: "2027-01-10" }, { desde: "2027-02-01", hasta: "2027-02-03" }], diasDisponibles: 10 }), []);
     assert.ok(validarPropuesta({ ...base, tramos: [{ desde: "2027-01-04", hasta: "2027-01-20" }], diasDisponibles: 14 }).some((m) => /Te pasaste por 3/.test(m)));
     // Uno solo más corto que el mínimo: no (es fraccionar igual); con menos del mínimo en total, van todos.
     assert.ok(validarPropuesta({ ...base, tramos: [{ desde: "2027-01-04", hasta: "2027-01-07" }], diasDisponibles: 14 }).some((m) => /al menos 7/.test(m)));
@@ -145,8 +149,8 @@ test("fraccionar: en orden de fecha, cada tramo con el mínimo salvo el último 
     assert.ok(p(10, ["2027-01-04", "2027-01-06"], ["2027-02-01", "2027-02-07"]).some((m) => /tramo 1 tiene menos de 7/.test(m)));
     // El orden es el de las fechas, no el de carga: 3 (en febrero) + 7 (en enero) está bien.
     assert.deepEqual(p(10, ["2027-02-01", "2027-02-03"], ["2027-01-04", "2027-01-10"]), []);
-    // 14 días: 8 + 6 está bien (después del primero quedan 6); 7 + 3 + 4 no (con 7 que quedan, el segundo lleva 7).
-    assert.deepEqual(p(14, ["2027-01-04", "2027-01-11"], ["2027-02-01", "2027-02-06"]), []);
+    // 14 días: 8 + 6 ya no (09/12/2026: en módulos de 7, el 8 deja 6 sueltos); 7 + 3 + 4 no (con 7 que quedan, el segundo lleva 7).
+    assert.ok(p(14, ["2027-01-04", "2027-01-11"], ["2027-02-01", "2027-02-06"]).some((m) => /tramo 1 tiene 8 días/.test(m)));
     assert.ok(p(14, ["2027-01-04", "2027-01-10"], ["2027-02-01", "2027-02-03"], ["2027-03-01", "2027-03-04"]).some((m) => /tramo 2 tiene menos de 7/.test(m)));
     // 17 días: 7 + 7 + 3 está bien.
     assert.deepEqual(p(17, ["2027-01-04", "2027-01-10"], ["2027-02-01", "2027-02-07"], ["2027-03-01", "2027-03-03"]), []);

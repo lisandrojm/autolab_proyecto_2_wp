@@ -242,7 +242,7 @@ export declare function alertasDeLanzamiento(o: {
  *    puede ser una parte, el mínimo por tramo rige también con un solo tramo (es fraccionar igual).
  * `erroresDePropuesta` los devuelve con código y tramo; `validarPropuesta`, sólo los mensajes (vacío = está bien).
  */
-export type CodigoErrorPropuesta = "sin_tramos" | "fechas" | "ventana" | "ventana_persona" | "ya_empezo" | "anticipacion" | "dia_inicio" | "no_fraccionar" | "minimo" | "resto_junto" | "se_pisan" | "faltan" | "sobran";
+export type CodigoErrorPropuesta = "sin_tramos" | "fechas" | "ventana" | "ventana_persona" | "ya_empezo" | "anticipacion" | "dia_inicio" | "no_fraccionar" | "minimo" | "resto_junto" | "modulo" | "se_pisan" | "faltan" | "sobran";
 /**
  * Un error de la propuesta, con a qué tramo apunta (24/11/2026): el calendario de la app muestra, mientras se
  * elige un tramo, sólo los errores de ese tramo. Los de la propuesta entera (`faltan`, `sobran`, `sin_tramos`)

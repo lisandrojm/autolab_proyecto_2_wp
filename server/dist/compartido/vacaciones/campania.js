@@ -375,7 +375,7 @@ export function erroresDePropuesta(o) {
                     : `El tramo${n} empieza un ${DIAS_DE_LA_SEMANA[diaDeSemana(t.desde)]}: las vacaciones pueden empezar sólo ${textoDiasDeInicio(diasDeInicio)}.${feriados.size ? ` ${textoSiCaeFeriado(diasDeInicio)}` : ""}`,
             });
     });
-    // Fraccionar: en orden de fecha, cada tramo con el mínimo o, si quedan menos, con todos los que quedan. Rige
+    // Fraccionar: en orden de fecha, cada tramo con el mínimo (en módulos de ese largo, desde el 09/12/2026) o, si quedan menos, con todos los que quedan. Rige
     // también con un solo tramo, porque no hace falta elegir todos los días (28/11/2026).
     const unoSolo = tramos.length === 1;
     if (tramos.length >= 1) {
@@ -392,6 +392,12 @@ export function erroresDePropuesta(o) {
                     errores.push(minimo === o.minPorTramo
                         ? { codigo: "minimo", tramo: i, mensaje: unoSolo ? `Tus vacaciones tienen ${dias} día(s): cada tramo tiene que tener al menos ${o.minPorTramo}.` : `El tramo ${i + 1} tiene menos de ${o.minPorTramo} días: al fraccionar, cada parte tiene que tener al menos ${o.minPorTramo} (sólo la última puede ser más corta, si quedan menos).` }
                         : { codigo: "resto_junto", tramo: i, mensaje: unoSolo ? `Tus vacaciones tienen ${dias} día(s) y tenés ${quedan}: con menos de ${o.minPorTramo} van todos juntos.` : `El tramo ${i + 1} tiene ${dias} día(s) y quedan ${quedan}: con menos de ${o.minPorTramo} van todos juntos, en el último tramo.` });
+                }
+                else if (o.minPorTramo > 0 && dias < quedan && dias % o.minPorTramo !== 0) {
+                    // EN MÓDULOS (09/12/2026, pedido del usuario): cada tramo es de `minPorTramo` días justos (o varios módulos
+                    // seguidos), salvo que lleve todos los que quedan. 9 de 14 no: deja 5 sueltos.
+                    const n = tramos.length > 1 ? ` ${i + 1}` : "";
+                    errores.push({ codigo: "modulo", tramo: i, mensaje: `El tramo${n} tiene ${dias} días: los tramos van de a ${o.minPorTramo} días (${o.minPorTramo}, ${o.minPorTramo * 2}, …) o con todos los que quedan (${quedan}).` });
                 }
                 quedan -= dias;
             }
