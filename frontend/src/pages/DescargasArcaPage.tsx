@@ -243,7 +243,7 @@ export const DescargasArcaPage: React.FC = () => {
   const pendientes = estado?.pendientes || [];
   const filtrados = useMemo(() => {
     const q = buscar.trim().toLowerCase();
-    return q ? pendientes.filter((p) => p.nombre.toLowerCase().includes(q) || p.cuil.includes(q.replace(/\D/g, "")) || p.empresa.razonSocial.toLowerCase().includes(q)) : pendientes;
+    return q ? pendientes.filter((p) => p.nombre.toLowerCase().includes(q) || (/\d/.test(q) && p.cuil.includes(q.replace(/\D/g, ""))) || p.empresa.razonSocial.toLowerCase().includes(q)) : pendientes;
   }, [pendientes, buscar]);
   const { ordenados, orden, alternar } = useOrdenTabla(filtrados, { persona: (p) => p.nombre, empresa: (p) => p.empresa.razonSocial, alta: (p) => p.fechaAlta, presentada: (p) => p.presentadaEl }, { columna: "presentada", direccion: "desc" });
   const seleccionadas = useMemo(() => pendientes.filter((p) => seleccion.has(claveDe(p))), [pendientes, seleccion]);

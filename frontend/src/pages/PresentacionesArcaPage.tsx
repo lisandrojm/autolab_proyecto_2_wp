@@ -234,7 +234,9 @@ export const PresentacionesArcaPage: React.FC = () => {
     const q = buscar.trim().toLowerCase();
     // También por las fechas del contrato («25/10/2026»): es lo que distingue dos filas de la misma persona.
     const textoContrato = (r: (typeof filas)[number]) => (r.contrato ? `${fechaCorta(r.contrato.alta)} ${r.contrato.baja ? fechaCorta(r.contrato.baja) : "indeterminado"}` : "");
-    return q ? filas.filter((r) => r.nombre.toLowerCase().includes(q) || r.cuil.includes(q.replace(/\D/g, "")) || r.empresa.toLowerCase().includes(q) || textoContrato(r).includes(q)) : filas;
+    // Por CUIL sólo si lo buscado tiene números: `cuil.includes("")` da true y un nombre no filtraba nada (09/12/2026).
+    const qDigitos = q.replace(/\D/g, "");
+    return q ? filas.filter((r) => r.nombre.toLowerCase().includes(q) || (qDigitos.length > 0 && r.cuil.includes(qDigitos)) || r.empresa.toLowerCase().includes(q) || textoContrato(r).includes(q)) : filas;
   }, [corridas, buscar, soloAutomaticas, ocultarResueltas]);
   // «Volver a bajar» (07/11/2026): las constancias cuyo documento se perdió, una vez cada una aunque aparezca en varias corridas.
   const [tildadasNoUbicadas, setTildadasNoUbicadas] = useState<Set<string>>(new Set());
