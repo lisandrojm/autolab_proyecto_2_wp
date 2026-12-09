@@ -115,6 +115,16 @@ export declare function trasUnFallo(intentosPrevios: Intento[], fallo: Fallo, ah
     proximoIntentoEl: Date | null;
     motivoRevision?: string;
 };
+/**
+ * EL ALTA QUE ARCA NO MUESTRA VUELVE AL TRÁMITE (09/12/2026, pedido del usuario: Jorge García, jornada del
+ * 15/11, «Alta en ARCA» del 19/11 y «Requiere revisión»; en ARCA no estaba). Si la constancia fue a revisión
+ * porque ARCA NO MOSTRÓ la relación (`sin_constancia`, tres intentos), el alta no está: el contrato no puede
+ * seguir en Contratos como «Disponible», tiene que volver a Trámite impositivo con el alta marcada como
+ * fallida para volver a presentarla. Las otras revisiones (ambigua, rechazada, error de descarga) no dicen
+ * que el alta no exista: ésas se miran a mano, como hasta ahora.
+ */
+export declare const vuelveAlTramite: (fallo: Pick<Fallo, "resultado">, estadoNuevo: EstadoConstancia) => boolean;
+export declare const MOTIVO_VUELTA_AL_TRAMITE = "ARCA no muestra la relaci\u00F3n: la constancia no se pudo bajar. El alta vuelve a Tr\u00E1mite impositivo para presentarla de nuevo.";
 export interface ItemDeCola {
     estado: EstadoConstancia;
     proximoIntentoEl?: Date | string | null;

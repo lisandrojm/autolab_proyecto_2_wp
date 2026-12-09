@@ -329,6 +329,12 @@ interface IContract {
         logId?: Types.ObjectId;
         /** Altas Masivas por tandas: en qué tanda de la corrida fue. */
         tanda?: number;
+        /**
+         * `fallida` porque ARCA no mostró la relación al bajar la constancia (09/12/2026, ver
+         * `arca/vueltaAlTramite.ts`): el contrato volvió a Trámite impositivo para presentarla de nuevo.
+         */
+        sinConstancia?: boolean;
+        devueltaAlTramiteEl?: Date;
         /** Clave de alta temprana, si ARCA la mostró. */
         cat?: string;
         /** El alta se confirmó leyendo Relaciones Laborales → Consultas, no por el resultado de la presentación. */

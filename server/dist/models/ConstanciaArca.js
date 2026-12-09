@@ -37,6 +37,7 @@ const schema = new Schema({
         }, { _id: false }),
         default: null,
     },
+    devueltaAlTramiteEl: { type: Date, default: null },
     redescarga: {
         type: new Schema({
             pedidaEl: Date,

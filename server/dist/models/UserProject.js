@@ -123,6 +123,9 @@ const contractSchema = new Schema({
             intentos: { type: Number },
             primerIntentoEl: { type: Date },
             registro: { type: String },
+            // ARCA no mostró la relación: el alta volvió al trámite (09/12/2026, `arca/vueltaAlTramite.ts`).
+            sinConstancia: { type: Boolean },
+            devueltaAlTramiteEl: { type: Date },
         }, { _id: false }),
         default: undefined,
     },

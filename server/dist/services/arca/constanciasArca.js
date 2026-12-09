@@ -4,10 +4,11 @@ import { Project } from "../../models/Project.js";
 import { User } from "../../models/User.js";
 import { Company } from "../../models/Company.js";
 import { ConstanciaArca } from "../../models/ConstanciaArca.js";
-import { carpetaMasAvanzada, categoriaDe, claveConstancia, elegirEncadenadas, elegirParaCorrida, estadoPorCarpeta, puedeRetomarCircuito, puedeVolverABajarse, siguienteEstado, trasUnFallo, yaTieneConstancia, } from "./cicloConstancia.js";
+import { carpetaMasAvanzada, categoriaDe, claveConstancia, elegirEncadenadas, elegirParaCorrida, estadoPorCarpeta, puedeRetomarCircuito, puedeVolverABajarse, siguienteEstado, trasUnFallo, yaTieneConstancia, vuelveAlTramite, } from "./cicloConstancia.js";
 import { borradoEl, copyEntry, downloadFileContent, listFolder, ubicarArchivo } from "../dropboxService.js";
 import { evaluarConstancia, leerConstanciaTrabajador, leerConstanciaTrabajadorPdf } from "../../utils/constanciaTrabajadorPdf.js";
 import { resolverCarpetaPorProposito } from "../../utils/estadoCarpetas.js";
+import { devolverAlTramiteImpositivo } from "./vueltaAlTramite.js";
 /**
  * LAS CONSTANCIAS DE ARCA EN LA BASE (`constancias_arca`): de dónde salen, quién las pide, qué pasó en
  * cada intento y dónde está hoy cada documento. Las reglas son de `cicloConstancia.ts` (puro); esto
@@ -135,6 +136,19 @@ export async function sincronizarConstancias(tenantObjectId, o = {}) {
         if (base.contratoKey) {
             ops.push({ updateOne: { filter: { tenantId, clave: f.clave, userProjectId: base.userProjectId, contractIndex: f.contractIndex, contratoKey: null }, update: { $set: { contratoKey: base.contratoKey } } } });
         }
+        /*
+          EL ALTA VUELTA A PRESENTAR (09/12/2026): si la fila se había devuelto al trámite (ARCA no mostraba la
+          relación) y el contrato tiene una presentación posterior, la fila se reabre como recién presentada:
+          intentos en cero, y entra en la cola como nueva.
+        */
+        if (f.presentadaEl) {
+            ops.push({
+                updateOne: {
+                    filter: { tenantId, clave: f.clave, estado: "requiere_revision", devueltaAlTramiteEl: { $ne: null, $lt: f.presentadaEl } },
+                    update: { $set: { estado: "presentada", presentadaEl: f.presentadaEl, logId: base.logId, intentos: [], proximoIntentoEl: null, motivoRevision: null, devueltaAlTramiteEl: null, redescarga: null }, $push: { historial: { estado: "presentada", fecha: ahora, motivo: "El alta se volvió a presentar" } } },
+                },
+            });
+        }
         if (yaTieneConstancia(f.estado)) {
             /*
               En revisión se reconoce sólo una constancia DISTINTA de la que ya conoce la fila (otro código: se
@@ -212,6 +226,12 @@ export async function anotarFallo(tenantObjectId, clave, fallo, o = {}) {
     });
     if (r.estado === "requiere_revision")
         await cerrarRedescarga(tenantObjectId, clave, ahora);
+    // ARCA no mostró la relación: el alta no está, vuelve a Trámite impositivo (09/12/2026, ver `vueltaAlTramite.ts`).
+    if (vuelveAlTramite(fallo, r.estado)) {
+        const v = await devolverAlTramiteImpositivo(tenantObjectId, clave, { ahora }).catch((e) => ({ ok: false, motivo: e?.message || String(e) }));
+        if (!v.ok)
+            console.warn(`[constancias] ${clave}: no volvió al trámite: ${v.motivo}`);
+    }
     return r;
 }
 /*
@@ -611,8 +631,10 @@ export async function constanciasPorContrato(tenantObjectId, userProjectIds) {
     if (ids.length === 0)
         return porContrato;
     const docs = await ConstanciaArca.find({ tenantId: tenantObjectId, userProjectId: { $in: ids } }).select("-historial").sort({ updatedAt: 1 }).lean();
+    // Una fila devuelta al trámite (ARCA no mostraba la relación) no es un alta: el padrón la ve como «sin alta».
     for (const d of docs)
-        porContrato.set(`${d.userProjectId}:${d.contractIndex}`, aPantalla(d));
+        if (!(d.estado === "requiere_revision" && d.devueltaAlTramiteEl))
+            porContrato.set(`${d.userProjectId}:${d.contractIndex}`, aPantalla(d));
     return porContrato;
 }
 /** «24/10/2026 17:59» en hora argentina (el `toLocaleString` de Node daba «05:59» sin el p. m.). */
