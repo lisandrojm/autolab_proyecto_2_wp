@@ -5,7 +5,9 @@ import { Vacation } from "../models/Vacation.js";
 import { Order } from "../models/Order.js";
 import { VacationConfig } from "../models/VacationConfig.js";
 import { OrderGeneralConfig } from "../models/OrderGeneralConfig.js";
-import { firmaPorDropboxSignActiva } from "../services/firmaVacacionesPedidos.js";
+import { enviarAOutbox, firmaPorDropboxSignActiva } from "../services/firmaVacacionesPedidos.js";
+import { DocumentoGenerado } from "../models/DocumentoGenerado.js";
+import { CampaniaVacaciones } from "../models/CampaniaVacaciones.js";
 import { authenticateToken } from "../middleware/auth.js";
 import { requireTenant } from "../middleware/tenant.js";
 import { tienePermiso } from "../middleware/permissions.js";
@@ -103,6 +105,111 @@ router.put("/config", async (req, res) => {
     catch (e) {
         console.error("[ESTADOS-FIRMA] config:", e?.message || e);
         res.status(500).json({ error: "No se pudo guardar la configuración" });
+    }
+});
+/*
+  EL FLUJO DE VACACIONES Y PEDIDOS (08/12/2026, «que tengan el mismo flujo que Contratos»): Solicitudes → Generar
+  documentos → Para Firmar → Enviado a la firma → Firmados. Los tres últimos son las carpetas de Dropbox Sign (las
+  lee la bandeja del front); acá van los números de los dos primeros y «Generar documentos»: lo aprobado que requiere
+  firma y todavía no está en Dropbox Sign, con la acción de mandarlo al Outbox.
+*/
+const POR_APROBAR = { $in: ["pending", "pre_approved"] };
+/** Lo aprobado que requiere firma, no está firmado y todavía no entró a Dropbox Sign. */
+async function paraGenerar(tid, entidad) {
+    const enCircuito = new Set((await DocumentoGenerado.find({ tenantId: tid, clase: entidad }).select("refId").lean()).map((d) => String(d.refId)));
+    if (entidad === "vacacion") {
+        const vs = await Vacation.find({ tenantId: tid, status: "approved", signatureStatus: { $ne: "signed" }, $or: [{ requiresSignature: true }, { "rules.requiereFirma": true }] })
+            .populate("userId", "firstName lastName")
+            .select("vacationNumber userId startDate endDate daysRequested signatureStatus pdfPreAprobacionUrl campaniaId approvedAt")
+            .sort({ approvedAt: -1 })
+            .lean();
+        return vs.filter((v) => !enCircuito.has(String(v._id)));
+    }
+    const os = await Order.find({ tenantId: tid, status: "approved", signatureStatus: { $ne: "signed" } })
+        .populate("userId", "firstName lastName")
+        .populate("categoryId", "name requiresSignature")
+        .select("orderNumber userId categoryId category signatureStatus pdfPreAprobacionUrl approvedAt")
+        .sort({ approvedAt: -1 })
+        .lean();
+    return os.filter((o) => o.categoryId?.requiresSignature && !enCircuito.has(String(o._id)));
+}
+const persona = (u) => `${u?.firstName || ""} ${u?.lastName || ""}`.trim() || "—";
+router.get("/flujo/contadores", async (req, res) => {
+    try {
+        const tid = tenantDe(req);
+        const entidad = req.query.entidad;
+        if (!ENTIDADES_FIRMA.includes(entidad))
+            return res.status(400).json({ error: "Entidad desconocida." });
+        if (!(await tienePermiso(req, PERMISO_ADMIN[entidad])))
+            return res.json({ solicitudes: null, generar: null });
+        const Modelo = entidad === "vacacion" ? Vacation : Order;
+        const [solicitudes, generar] = await Promise.all([Modelo.countDocuments({ tenantId: tid, status: POR_APROBAR }), paraGenerar(tid, entidad).then((l) => l.length)]);
+        res.json({ solicitudes, generar });
+    }
+    catch (e) {
+        console.error("[FLUJO-FIRMA] contadores:", e?.message || e);
+        res.status(500).json({ error: "No se pudieron contar" });
+    }
+});
+router.get("/flujo/generar", async (req, res) => {
+    try {
+        const tid = tenantDe(req);
+        const entidad = req.query.entidad;
+        if (!ENTIDADES_FIRMA.includes(entidad))
+            return res.status(400).json({ error: "Entidad desconocida." });
+        if (!(await tienePermiso(req, PERMISO_ADMIN[entidad])))
+            return res.status(403).json({ error: "No tenés permiso." });
+        const lista = await paraGenerar(tid, entidad);
+        const campIds = [...new Set(lista.map((r) => r.campaniaId).filter(Boolean).map(String))];
+        const camps = campIds.length ? await CampaniaVacaciones.find({ _id: { $in: campIds.map((i) => new Types.ObjectId(i)) } }).select("nombre").lean() : [];
+        const nombreCamp = new Map(camps.map((c) => [String(c._id), c.nombre]));
+        res.json(lista.map((r) => ({
+            _id: String(r._id),
+            numero: entidad === "vacacion" ? r.vacationNumber : r.orderNumber,
+            persona: persona(r.userId),
+            detalle: entidad === "vacacion" ? { desde: r.startDate, hasta: r.endDate, dias: r.daysRequested } : { categoria: r.categoryId?.name || r.category || "" },
+            signatureStatus: r.signatureStatus,
+            pdfUrl: r.pdfPreAprobacionUrl || null,
+            aprobadaAt: r.approvedAt || null,
+            campania: r.campaniaId ? { _id: String(r.campaniaId), nombre: nombreCamp.get(String(r.campaniaId)) || "Campaña" } : null,
+        })));
+    }
+    catch (e) {
+        console.error("[FLUJO-FIRMA] generar:", e?.message || e);
+        res.status(500).json({ error: "No se pudo cargar la bandeja" });
+    }
+});
+/** Manda al Outbox de Dropbox Sign lo elegido de «Generar documentos» (no depende del interruptor: lo pide el admin). */
+router.post("/flujo/enviar-outbox", async (req, res) => {
+    try {
+        const tid = tenantDe(req);
+        const entidad = req.body?.entidad;
+        const ids = Array.isArray(req.body?.ids) ? req.body.ids.map(String).filter((i) => Types.ObjectId.isValid(i)) : [];
+        if (!ENTIDADES_FIRMA.includes(entidad) || !ids.length)
+            return res.status(400).json({ error: "Datos incompletos." });
+        if (!(await tienePermiso(req, PERMISO_ADMIN[entidad])))
+            return res.status(403).json({ error: "No tenés permiso." });
+        const resultados = [];
+        for (const id of ids) {
+            const r = entidad === "vacacion" ? await Vacation.findOne({ _id: id, tenantId: tid }) : await Order.findOne({ _id: id, tenantId: tid });
+            const numero = r ? (entidad === "vacacion" ? r.vacationNumber : r.orderNumber) : id;
+            if (!r) {
+                resultados.push({ id, numero, ok: false, error: "no existe" });
+                continue;
+            }
+            try {
+                await enviarAOutbox(entidad, r);
+                resultados.push({ id, numero, ok: true });
+            }
+            catch (e) {
+                resultados.push({ id, numero, ok: false, error: e?.message || String(e) });
+            }
+        }
+        res.json({ enviados: resultados.filter((x) => x.ok).length, resultados });
+    }
+    catch (e) {
+        console.error("[FLUJO-FIRMA] enviar-outbox:", e?.message || e);
+        res.status(500).json({ error: "No se pudo enviar al Outbox" });
     }
 });
 router.put("/dependencias", async (req, res) => {

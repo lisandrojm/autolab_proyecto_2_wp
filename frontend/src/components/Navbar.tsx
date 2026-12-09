@@ -20,6 +20,8 @@ import { BANDEJAS, contadorDeBandeja, sumaAccionable } from '../config/bandejasC
 import { useContadoresContratacionStore } from '../stores/contadoresContratacionStore';
 import { RUTAS_REGLAS_VACACIONES, SECCIONES_REGLAS_VACACIONES } from '../config/seccionesReglasVacaciones';
 import { RUTAS_VACACIONES, SECCIONES_VACACIONES } from '../config/seccionesVacaciones';
+import { pasosDeFlujo, PERMISO_FLUJO, type EntidadFlujo } from '../config/flujoFirma';
+import { useFlujoFirmaStore } from '../stores/flujoFirmaStore';
 import { RUTAS_PESTANAS_CONTRATOS } from './contratos/PestanasContratos';
 
 interface AdminCounts {
@@ -235,7 +237,18 @@ const VACACIONES_PATHS = RUTAS_REGLAS_VACACIONES;
  * Eran pestañas de `/vacations` (16/11/2026, pedido del usuario: lo mismo que Contratación). En el
  * orden de `config/seccionesVacaciones.ts`, no alfabético: de lo diario a lo de temporada.
  */
-const VACACIONES_GENERAL_PATHS = RUTAS_VACACIONES;
+/*
+  EL FLUJO DE VACACIONES Y DE PEDIDOS (08/12/2026, «el mismo flujo que Contratos»): dos bloques en Vacaciones —«Flujo»,
+  las cinco bandejas numeradas (ver `config/flujoFirma.ts`), y «Gestión», las otras secciones— y Pedidos pasa a ser un
+  grupo con su «Flujo». Solicitudes (/vacations, /orders) es el paso 1.
+*/
+const VACACIONES_FLUJO_PATHS = pasosDeFlujo('vacacion').map((p) => p.ruta);
+const VACACIONES_BLOQUES: { titulo: string; paths: string[] }[] = [
+  { titulo: 'Flujo', paths: VACACIONES_FLUJO_PATHS },
+  { titulo: 'Gestión', paths: RUTAS_VACACIONES.filter((r) => !VACACIONES_FLUJO_PATHS.includes(r)) },
+];
+const VACACIONES_GENERAL_PATHS = VACACIONES_BLOQUES.flatMap((b) => b.paths);
+const PEDIDOS_GENERAL_PATHS = pasosDeFlujo('pedido').map((p) => p.ruta);
 
 /**
  * Subgrupos colapsables de Configuración. `storageKey` persiste el abierto/cerrado y
@@ -249,6 +262,7 @@ const CONFIG_GROUPS = [
   { key: 'ddbb', storageKey: 'configDdbbOpen', paths: DDBB_PATHS },
   { key: 'vacacionesReglas', storageKey: 'configVacacionesOpen', paths: VACACIONES_PATHS },
   { key: 'vacacionesGeneral', storageKey: 'generalVacacionesOpen', paths: VACACIONES_GENERAL_PATHS },
+  { key: 'pedidosGeneral', storageKey: 'generalPedidosOpen', paths: PEDIDOS_GENERAL_PATHS },
   /*
     Los dos «Usuarios». El primero NO está en Configuración sino en Admin GENERAL — esta lista dejó de
     ser solo de esa sección y pasó a ser el registro de todos los grupos plegables del menú, que es lo
@@ -363,6 +377,12 @@ export const MobileNavbar: React.FC = () => {
   }, [sesion, location.pathname]);
   // …y ya mismo cuando una pantalla avisa que algo cambió (aprobar desde Solicitudes no cambia de ruta).
   useEffect(() => createNavbarEventListener('pendientesChanged', () => useContadoresContratacionStore.getState().recontarBase(permisosDeConteo, true)), [permisosDeConteo]);
+  // Los números del flujo de vacaciones y de pedidos (a lo sumo una vez por minuto: ver el almacén).
+  const numerosFlujo = useFlujoFirmaStore((st) => st.numeros);
+  useEffect(() => {
+    if (user && (hasPermission('admin_vacations:view') || hasPermission('admin_orders:view'))) useFlujoFirmaStore.getState().cargar();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sesion, location.pathname]);
 
   useEffect(() => {
     const fetchAdminCounts = async () => {
@@ -508,9 +528,18 @@ export const MobileNavbar: React.FC = () => {
       // Los vigentes que no dicen qué días se trabaja (casi todos vienen de FRAME): se completan ahí.
       if (puedeAbrir('/admin/contratos-sin-dias')) base.push({ permiso: 'admin_contracts:view', path: '/admin/contratos-sin-dias', icon: faCalendarXmark, label: 'Sin días', scope: 'global' });
       if (puedeAbrir('/requests')) base.push({ permiso: 'admin_activity_logs:view', path: '/requests', icon: faFileText, label: 'Novedades', scope: 'global', dividerTop: true });
-      if (puedeAbrir('/orders')) base.push({ permiso: 'admin_orders:view', path: '/orders', icon: faShoppingCart, label: 'Pedidos', scope: 'global' });
+      // El flujo de pedidos y el de vacaciones: cada paso con su número y su contador (ver `config/flujoFirma.ts`).
+      for (const entidad of ['pedido', 'vacacion'] as EntidadFlujo[]) {
+        for (const p of pasosDeFlujo(entidad)) {
+          if (!puedeAbrir(p.ruta)) continue;
+          const n = numerosFlujo[entidad][p.clave];
+          base.push({ permiso: PERMISO_FLUJO[entidad], path: p.ruta, icon: entidad === 'pedido' ? faShoppingCart : faUmbrellaBeach, label: p.label, scope: 'global', paso: p.numero, accionable: p.accionable, title: `${p.label}: ${p.descripcion}`, pendientes: typeof n === 'number' ? n : undefined });
+        }
+      }
       // Las secciones de Vacaciones: cada una es un ítem del grupo «Vacaciones» (ver VACACIONES_GENERAL_PATHS).
       for (const s of SECCIONES_VACACIONES) {
+        // Solicitudes ya entró como paso 1 del flujo.
+        if (VACACIONES_FLUJO_PATHS.includes(s.ruta)) continue;
         if (puedeAbrir(s.ruta)) base.push({ permiso: 'admin_vacations:view', path: s.ruta, icon: faUmbrellaBeach, label: s.label, scope: 'global' });
       }
       // El ícono de Dropbox dice de dónde salen los documentos, así que el nombre no tiene que
@@ -621,7 +650,7 @@ export const MobileNavbar: React.FC = () => {
     }
 
     return base;
-  }, [puedeAbrir, adminCounts, user?.tenantSlug, contadores]);
+  }, [puedeAbrir, adminCounts, user?.tenantSlug, contadores, numerosFlujo]);
 
   const handleMenuClick = () => {};
 
@@ -722,10 +751,20 @@ export const MobileNavbar: React.FC = () => {
     // Los sueltos de la sección. Los grupos entran aparte y ordenan por su propio rótulo.
     // Solicitudes, Contratos y Documentos ya NO están acá: se fueron adentro de «Contratación», y
     // dejarlos también sueltos los duplicaría en el menú.
-    const generalSueltos = isSuperAdminTenant ? ['/tenants'] : ['/admin/projects', '/orders', '/requests', '/valoraciones'];
+    const generalSueltos = isSuperAdminTenant ? ['/tenants'] : ['/admin/projects', '/requests', '/valoraciones'];
     // Grupo «Vacaciones»: sus secciones en el orden de la config (ver VACACIONES_GENERAL_PATHS).
-    const vacacionesGeneralChildren = VACACIONES_GENERAL_PATHS.map((p) => adminItems.find((item) => item.path === p)).filter(Boolean) as typeof adminItems;
-    const vacacionesGeneralGroup = { path: '#vacaciones-general', groupKey: 'vacacionesGeneral', icon: faUmbrellaBeach, label: 'Vacaciones', scope: 'global' as const, children: vacacionesGeneralChildren };
+    // Cada bloque con su título (Flujo / Gestión), como Contratación; un bloque vacío no deja el título solo.
+    const conBloques = (bloques: { titulo: string; paths: string[] }[], clave: string) =>
+      bloques.flatMap((bloque) => {
+        const items = bloque.paths.map((p) => adminItems.find((item) => item.path === p)).filter(Boolean) as typeof adminItems;
+        return items.length > 0 ? [{ path: `#${clave}-${bloque.titulo}`, section: bloque.titulo } as any, ...items] : [];
+      });
+    // El número del grupo: lo accionable del flujo (Solicitudes, Generar documentos, Para Firmar).
+    const accionableDe = (entidad: EntidadFlujo) => pasosDeFlujo(entidad).filter((p) => p.accionable).reduce((acc, p) => acc + (numerosFlujo[entidad][p.clave] || 0), 0);
+    const vacacionesGeneralChildren = conBloques(VACACIONES_BLOQUES, 'vacaciones');
+    const vacacionesGeneralGroup = { path: '#vacaciones-general', groupKey: 'vacacionesGeneral', icon: faUmbrellaBeach, label: 'Vacaciones', scope: 'global' as const, children: vacacionesGeneralChildren, accionable: true, pendientes: accionableDe('vacacion') || undefined };
+    const pedidosGeneralChildren = conBloques([{ titulo: 'Flujo', paths: PEDIDOS_GENERAL_PATHS }], 'pedidos');
+    const pedidosGeneralGroup = { path: '#pedidos-general', groupKey: 'pedidosGeneral', icon: faShoppingCart, label: 'Pedidos', scope: 'global' as const, children: pedidosGeneralChildren, accionable: true, pendientes: accionableDe('pedido') || undefined };
     /*
       «Centros de Costos» y «Clientes» van AL FINAL, después de Vacaciones, y no en el orden alfabético
       del resto de la sección.
@@ -744,6 +783,7 @@ export const MobileNavbar: React.FC = () => {
         ...(contratacionChildren.length > 0 ? [contratacionGroup] : []),
         ...(usuariosGeneralChildren.length > 0 ? [usuariosGeneralGroup] : []),
         ...(vacacionesGeneralChildren.length > 0 ? [vacacionesGeneralGroup] : []),
+        ...(pedidosGeneralChildren.length > 0 ? [pedidosGeneralGroup] : []),
       ].sort(byLabel),
       ...generalAlFinal.map((ruta) => adminItems.find((item) => item.path === ruta)).filter(Boolean),
     ] as any[];

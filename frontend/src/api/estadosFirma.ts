@@ -1,6 +1,17 @@
 import api from "./axiosConfig";
 import type { BaseFirma, EntidadFirma, EstadoFirma } from "@compartido/firmaDocumentos";
 
+export interface ItemParaGenerar {
+  _id: string;
+  numero: string;
+  persona: string;
+  detalle: { desde?: string; hasta?: string; dias?: number; categoria?: string };
+  signatureStatus: string;
+  pdfUrl: string | null;
+  aprobadaAt: string | null;
+  campania: { _id: string; nombre: string } | null;
+}
+
 /** Estados y dependencias de la firma de vacaciones y pedidos (08/12/2026). Ver `compartido/firmaDocumentos.ts`. */
 export const estadosFirmaAPI = {
   async listar(entidad?: EntidadFirma): Promise<EstadoFirma[]> {
@@ -30,6 +41,20 @@ export const estadosFirmaAPI = {
   },
   async guardarConfig(entidad: EntidadFirma, firmaPorDropboxSign: boolean): Promise<{ firmaPorDropboxSign: boolean }> {
     const r = await api.put("/estados-firma/config", { entidad, firmaPorDropboxSign });
+    return r.data;
+  },
+  /** El flujo (08/12/2026): números de Solicitudes y Generar documentos. `null` sin permiso. */
+  async contadoresFlujo(entidad: EntidadFirma): Promise<{ solicitudes: number | null; generar: number | null }> {
+    const r = await api.get("/estados-firma/flujo/contadores", { params: { entidad } });
+    return r.data;
+  },
+  /** «Generar documentos»: lo aprobado que requiere firma y todavía no está en Dropbox Sign. */
+  async paraGenerar(entidad: EntidadFirma): Promise<ItemParaGenerar[]> {
+    const r = await api.get("/estados-firma/flujo/generar", { params: { entidad } });
+    return r.data;
+  },
+  async enviarAlOutbox(entidad: EntidadFirma, ids: string[]): Promise<{ enviados: number; resultados: { id: string; numero: string; ok: boolean; error?: string }[] }> {
+    const r = await api.post("/estados-firma/flujo/enviar-outbox", { entidad, ids });
     return r.data;
   },
   /** El estado de una solicitud o un pedido, dentro de su etapa (null = el de la etapa). */

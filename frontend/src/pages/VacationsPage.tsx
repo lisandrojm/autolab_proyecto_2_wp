@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { RUTA_VACACIONES, rutaNuevaDeVacaciones, seccionDeVacaciones } from '../config/seccionesVacaciones';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faSpinner, faCalendar, faClock, faCheckCircle, faTimesCircle, faBan, faChartSimple, faTrash, faCheck, faTruck, faFilePdf, faFileArrowUp, faTimes, faTable, faGrip, faFileSignature, faBuilding, faIdCard, faBriefcase, faExclamationTriangle, faRotateRight, faCommentDots, faEye } from '@fortawesome/free-solid-svg-icons';
@@ -15,6 +15,8 @@ import { CampaniaTab } from '../components/vacations/campania/CampaniaTab';
 import { Modal } from '../components/ui/Modal';
 import { StatusBadge } from '../components/ui/StatusBadge';
 import { SelectorEstadoFirma } from '../components/firmas/SelectorEstadoFirma';
+import { PasoDelFlujoFirma } from '../components/firmas/PasoDelFlujoFirma';
+import { useFlujoFirmaStore } from '../stores/flujoFirmaStore';
 import { BASE_DE_BADGE } from '@compartido/firmaDocumentos';
 import { CardItemGeneric } from '../components/ui/CardItemGeneric';
 import { LoadingSpinner } from '../components/ui/LoadingSpinner';
@@ -57,6 +59,8 @@ interface VacationRequestMock {
   firmaEstado: 'not_required' | 'pending' | 'sent' | 'signed';
   /** Estado de firma elegido dentro de su etapa (Estados de firma). */
   estadoFirmaId?: string | null;
+  /** La campaña de goce de la que salió (08/12/2026: la solicitud remite a la campaña). */
+  campaniaId?: string | null;
   fechaSolicitud: string;
   startDate: string;
   endDate: string;
@@ -98,6 +102,7 @@ const aSolicitud = (item: any): VacationRequestMock => ({
   estado: item.status || 'pending',
   firmaEstado: item.signatureStatus || 'not_required',
   estadoFirmaId: (item as any).estadoFirmaId ? String((item as any).estadoFirmaId) : null,
+  campaniaId: (item as any).campaniaId ? String((item as any).campaniaId) : null,
   fechaSolicitud: item.createdAt,
   startDate: item.startDate,
   endDate: item.endDate,
@@ -125,6 +130,13 @@ const anioDeSaldo = (v: VacationRequestMock) => v.periodoSaldo ?? (v.startDate ?
 const etapaDeSolicitud = (v: VacationRequestMock) => etapaDe({ status: v.estado, cadena: v.cadena as any, aprobaciones: v.aprobaciones as any });
 
 // Mock vacation data removed - now using API
+
+/** La solicitud salió de la campaña de goce: link a Vacaciones › Campaña (08/12/2026, «que remitan a la campaña»). */
+const LinkCampania: React.FC<{ className?: string }> = ({ className = "" }) => (
+  <Link to="/vacations/campania" onClick={(e) => e.stopPropagation()} title="Elegida en la campaña de goce: ver la campaña" className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold border bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-900/20 dark:text-amber-300 dark:border-amber-800 hover:underline whitespace-nowrap ${className}`}>
+    Campaña
+  </Link>
+);
 
 export const VacationsPage: React.FC = () => {
   const navigate = useNavigate();
@@ -482,6 +494,8 @@ export const VacationsPage: React.FC = () => {
     setUpdating(true);
     try {
       await vacationsAPI.approve(v.id);
+      // El menú del flujo cuenta de nuevo (pasa de Solicitudes a Generar documentos o a Para Firmar).
+      useFlujoFirmaStore.getState().cargar(true);
 
       setSelectedVacation((prev) =>
         prev && prev.id === v.id
@@ -898,6 +912,8 @@ export const VacationsPage: React.FC = () => {
       itemCount={activeTab === 'solicitudes' ? filteredVacations.length : activeTab === 'campania' ? cantidadCampania : undefined}
       subtitle={activeTab === 'solicitudes' ? 'Gestión de solicitudes de vacaciones del personal' : undefined}
       faIcon={{ icon: faCalendar }}
+      // Solicitudes es el paso 1 del flujo de vacaciones (08/12/2026, ver config/flujoFirma.ts).
+      titleBadge={activeTab === 'solicitudes' ? <PasoDelFlujoFirma entidad="vacacion" clave="solicitudes" /> : undefined}
       infoModal={{
         isOpen: openInfo,
         onOpen: () => setOpenInfo(true),
@@ -1052,6 +1068,7 @@ export const VacationsPage: React.FC = () => {
                           <td className="py-3 px-4 text-sm text-gray-600 dark:text-gray-400 text-nowrap">{vacation.fechaSolicitud ? new Date(vacation.fechaSolicitud).toLocaleDateString('es-ES', { day: '2-digit', month: 'short', year: 'numeric' }) : '-'}</td>
                           <td className="py-3 px-4">
                             <span className="bg-gray-50 dark:bg-gray-600/20 text-xs text-nowrap text-gray-600 dark:text-gray-400 px-2 rounded">{getFormattedVacationNumber(vacation.numeroPedido)}</span>
+                            {vacation.campaniaId && <LinkCampania />}
                           </td>
                           {/*                         <td className="py-3 px-4">
                         <div className="flex flex-col gap-2">
@@ -1220,6 +1237,7 @@ export const VacationsPage: React.FC = () => {
             <div className="flex flex-wrap justify-between gap-3">
               <span>
                 <p className="text-sm px-2 text-gray-600 dark:bg-gray-600/20 dark:text-gray-400 rounded">Nº Solicitud: {getFormattedVacationNumber(selectedVacation.numeroPedido)}</p>
+                {selectedVacation.campaniaId && <LinkCampania className="mt-1 ml-2" />}
               </span>
               <div className="flex flex-wrap gap-2">
                 <StatusBadge type={mapVacationStatusToStatusType(selectedVacation.estado, etapaDeSolicitud(selectedVacation))} size="sm" />

@@ -62,6 +62,7 @@ import { RequestsConfigPage } from "./pages/RequestsConfigPage";
 import { OrdersPage } from "./pages/OrdersPage";
 import { OrderTypesPage } from "./pages/OrderTypesPage";
 import { VacationsPage } from "./pages/VacationsPage";
+import { FlujoFirmaPage } from "./pages/FlujoFirmaPage";
 import { VacationsRulesPage } from "./pages/VacationsRulesPage";
 import { MongoDbPage } from "./pages/MongoDbPage";
 import { DocumentsPage } from "./pages/DocumentsPage";
@@ -603,6 +604,23 @@ function App() {
                 element={
                   <ProtectedRoute>
                     <VacationsPage />
+                  </ProtectedRoute>
+                }
+              />
+              {/* El flujo de vacaciones y de pedidos (08/12/2026): bandejas 2 a 5, ver config/flujoFirma.ts. */}
+              <Route
+                path="/vacations/flujo/:paso"
+                element={
+                  <ProtectedRoute>
+                    <FlujoFirmaPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/orders/flujo/:paso"
+                element={
+                  <ProtectedRoute>
+                    <FlujoFirmaPage />
                   </ProtectedRoute>
                 }
               />

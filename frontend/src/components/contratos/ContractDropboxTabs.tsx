@@ -130,7 +130,11 @@ export { InstructivoParaFirmar } from "./FirmaBotParaFirmar";
  * "enviado_firma" la solicitud ya está en curso en Dropbox Sign: no se ofrece ninguna acción para no
  * pisar lo que está pasando ahí.
  */
-export const ContractDropboxTab: React.FC<{ tipo: TipoBandejaDropbox; onCount?: (n: number) => void }> = ({ tipo, onCount }) => {
+/**
+ * `circuito` (08/12/2026, flujos de Vacaciones y Pedidos): la misma bandeja, pero sólo con los archivos de ese circuito
+ * (-VAC- / -ORD-). Sin él, la de Contratación de siempre (todo, con los recibos y lo de vacaciones/pedidos marcados).
+ */
+export const ContractDropboxTab: React.FC<{ tipo: TipoBandejaDropbox; onCount?: (n: number) => void; circuito?: "vacacion" | "pedido" }> = ({ tipo, onCount, circuito }) => {
   const [entries, setEntries] = useState<DropboxEntry[]>([]);
   /** Qué se muestra: todo (por defecto), sólo lo de solicitudes o sólo los recibos de sueldo (ver `esReciboDeSueldo`). */
   const [ver, setVer] = useState<VerEnBandeja>("todo");
@@ -183,14 +187,15 @@ export const ContractDropboxTab: React.FC<{ tipo: TipoBandejaDropbox; onCount?: 
       }
       const res = await dropboxAPI.list(path, true);
       // Solo archivos: las subcarpetas que arma Dropbox Sign no son contratos. Los recibos de sueldo entran, marcados.
-      setEntries((res.entries || []).filter((e) => e.tag === "file"));
+      const archivos = (res.entries || []).filter((e) => e.tag === "file");
+      setEntries(circuito === "vacacion" ? archivos.filter((e) => esVacacionDelCircuito(e.name)) : circuito === "pedido" ? archivos.filter((e) => esPedidoDelCircuito(e.name)) : archivos);
     } catch (e: any) {
       setEntries([]);
       setError(e?.response?.data?.error || e?.message || "No se pudo leer la carpeta de Dropbox.");
     } finally {
       setLoading(false);
     }
-  }, [tipo]);
+  }, [tipo, circuito]);
 
   useEffect(() => {
     load();
@@ -200,7 +205,7 @@ export const ContractDropboxTab: React.FC<{ tipo: TipoBandejaDropbox; onCount?: 
   const cantidadDeSolicitudes = useMemo(() => entries.filter(esDeContratos).length, [entries]);
   const cantidadDeRecibos = entries.length - cantidadDeSolicitudes;
   // Sin recibos en la carpeta no hay nada que elegir: se ve todo.
-  const verEfectivo: VerEnBandeja = cantidadDeRecibos > 0 ? ver : "todo";
+  const verEfectivo: VerEnBandeja = cantidadDeRecibos > 0 && !circuito ? ver : "todo";
 
   const filtradas = useMemo(() => {
     const q = filtro.trim().toLowerCase();
@@ -232,8 +237,8 @@ export const ContractDropboxTab: React.FC<{ tipo: TipoBandejaDropbox; onCount?: 
 
   // El padre muestra la cantidad en la pestaña: lo que sale de una Solicitud, sin los recibos (igual que `contarCarpetasDropbox`).
   useEffect(() => {
-    onCount?.(cantidadDeSolicitudes);
-  }, [cantidadDeSolicitudes, onCount]);
+    onCount?.(circuito ? entries.length : cantidadDeSolicitudes);
+  }, [cantidadDeSolicitudes, onCount, circuito, entries.length]);
 
   const descargar = async (entry: DropboxEntry) => {
     setDescargando(entry.path);
@@ -502,7 +507,7 @@ export const ContractDropboxTab: React.FC<{ tipo: TipoBandejaDropbox; onCount?: 
         </div>
       )}
 
-      {!loading && cantidadDeRecibos > 0 && (
+      {!loading && cantidadDeRecibos > 0 && !circuito && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-gray-500 dark:text-gray-400">
           <div className="inline-flex rounded-lg border border-gray-300 dark:border-gray-600 overflow-hidden" role="group" aria-label="Qué mostrar">
             {(

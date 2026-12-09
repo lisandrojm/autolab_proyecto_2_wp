@@ -15,6 +15,8 @@ import { Modal } from "../components/ui/Modal";
 import { CardItemGeneric } from "../components/ui/CardItemGeneric";
 import { StatusBadge } from "../components/ui/StatusBadge";
 import { SelectorEstadoFirma } from "../components/firmas/SelectorEstadoFirma";
+import { PasoDelFlujoFirma } from "../components/firmas/PasoDelFlujoFirma";
+import { useFlujoFirmaStore } from "../stores/flujoFirmaStore";
 import { BASE_DE_BADGE } from "@compartido/firmaDocumentos";
 import { LoadingSpinner } from "../components/ui/LoadingSpinner";
 import { mapOrderStatusToStatusType, mapDocumentStateToStatusType, mapSignatureStateToStatusType, isOrderInFinalState, categoriaDelPedido } from "../utils/statusHelpers";
@@ -307,6 +309,8 @@ export const OrdersPage: React.FC = () => {
     try {
       setUpdatingStatus(true);
       await hrManagementAPI.orders.approve(selectedOrder._id);
+      // El menú del flujo cuenta de nuevo (pasa de Solicitudes a Generar documentos o a Para Firmar).
+      useFlujoFirmaStore.getState().cargar(true);
 
       const successMessage = selectedOrder.requiresSignature ? "Se le ha enviado un email con el documento para firmar." : "El pedido ha sido aprobado correctamente";
 
@@ -961,7 +965,9 @@ export const OrdersPage: React.FC = () => {
 
   return (
     <PageLayout
-      title="Pedidos"
+      title="Pedidos | Solicitudes"
+      // Solicitudes es el paso 1 del flujo de pedidos (08/12/2026, ver config/flujoFirma.ts).
+      titleBadge={<PasoDelFlujoFirma entidad="pedido" clave="solicitudes" />}
       itemCount={filteredOrders.length}
       subtitle="Administra todos los pedidos del personal"
       faIcon={{ icon: faShoppingCart }}
