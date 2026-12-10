@@ -9,7 +9,8 @@ export declare function cargarCampania(tid: Types.ObjectId, id: string): Promise
 }>;
 /**
  * LAS REGLAS DE ELECCIÓN QUE RIGEN PARA UNA PERSONA (10/12/2026): las de la campaña, salvo que el administrador le
- * haya prendido «Elige libre» (`eleccionLibre`): entonces empieza cualquier día y sin tramo mínimo ni módulos.
+ * haya prendido «Elige libre» (`eleccionLibre`): entonces empieza cualquier día de la semana. El tramo mínimo y
+ * los módulos de la campaña le siguen rigiendo (10/12/2026, pedido del usuario), también en el calendario de la app.
  * Todo lo que valida o arma tramos de la persona pasa por acá.
  */
 export declare function reglasDeEleccion(c: {

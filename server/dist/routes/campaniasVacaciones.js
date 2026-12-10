@@ -71,7 +71,7 @@ campaniasVacacionesRoutes.post("/:id/turnos", soloAdmin, manejar(async (req) => 
 campaniasVacacionesRoutes.delete("/:id/invitaciones/:invId", soloAdmin, manejar(async (req) => eliminarInvitacion(tid(req), String(req.params.id), String(req.params.invId), yo(req))));
 // Resetear el recibo de la invitación (vuelve a «No» y se le reenvía el aviso). Sólo mientras todavía puede elegir.
 campaniasVacacionesRoutes.post("/:id/invitaciones/:invId/resetear-acuse", soloAdmin, manejar(async (req) => resetearAcuse(tid(req), String(req.params.id), String(req.params.invId), yo(req))));
-// «Elige libre» de una persona (10/12/2026): cualquier día de inicio y sin tramo mínimo.
+// «Elige libre» de una persona (10/12/2026): cualquier día de inicio, con los módulos de la campaña.
 campaniasVacacionesRoutes.put("/:id/invitaciones/:invId/eleccion-libre", soloAdmin, manejar(async (req) => cambiarEleccionLibre(tid(req), String(req.params.id), String(req.params.invId), req.body?.eleccionLibre, yo(req))));
 campaniasVacacionesRoutes.post("/:id/cerrar", soloAdmin, manejar(async (req) => cerrarCampania(tid(req), String(req.params.id), yo(req))));
 campaniasVacacionesRoutes.get("/:id/reporte.csv", soloAdmin, manejar(async (req, res) => {
