@@ -600,18 +600,16 @@ export async function saldosDeVacaciones(tenantId: any, tenantObjectId: any, sel
     const diasEmpresaAbierta = conEmpresa.some((e) => e.tieneRelacionAbierta) && user.metadata?.activo !== false;
     const diasEmpresa = conEmpresa.length > 0 ? { antiguedadDias: diasEmpresaAntiguedad, texto: textoAntiguedad(diasEmpresaAntiguedad), proyectaAl31: diasEmpresaAbierta, ley: diasPorLeyDe(diasEmpresaAntiguedad, diasEmpresaAbierta ? yearEndDeProyeccion : null) } : null;
     /*
-      EL SWITCH DE LA PERSONA (10/12/2026, pedido del usuario): con `usarDiasEmpresa`, los días por ley de su total
-      anual son los de «Días Empresa» en vez de los de la empresa de cómputo. Este saldo es el de todos lados (app,
-      solicitud, campaña), así que el switch cambia lo que puede pedir. Sin empresas, no hay de dónde sacarlo: sigue igual.
+      EL SWITCH DE LA PERSONA (10/12/2026, pedido del usuario): con `usarDiasEmpresa`, el total anual queda como
+      siempre (el de la empresa de cómputo, la configuración) y lo que cambia son los DISPONIBLES: se cuentan con los
+      días por ley de «Días Empresa» (más extras, beneficio y arrastre) en vez de los de cómputo. Este saldo es el de
+      todos lados (app, solicitud, campaña), así que el switch cambia lo que puede pedir. Sin empresas, sigue igual.
     */
     const usaDiasEmpresa = !!user.usarDiasEmpresa && !!diasEmpresa;
-    // El total como sería por la empresa de cómputo (la configuración): se sigue mostrando, apagado, con el switch prendido.
     const totalAnualComputo = calculatedTotalAnnual;
-    const leyDelTotal = usaDiasEmpresa ? diasEmpresa!.ley : lawDays;
-    if (usaDiasEmpresa) {
-      calculatedTotalAnnual = leyDelTotal + extraDays + globalBenefitDays + (isArrastreEnabled ? carryOverDays : 0);
-      calculatedAvailable = Math.max(0, calculatedTotalAnnual - calculatedTaken - calculatedPending);
-    }
+    // La base de los disponibles: el total anual, o el de Días Empresa con el switch prendido.
+    const baseDisponibles = usaDiasEmpresa ? diasEmpresa!.ley + extraDays + globalBenefitDays + (isArrastreEnabled ? carryOverDays : 0) : calculatedTotalAnnual;
+    if (usaDiasEmpresa) calculatedAvailable = Math.max(0, baseDisponibles - calculatedTaken - calculatedPending);
 
     // F. Fetch overrides
     const override = overridesMap.get(uIdStr);
@@ -619,7 +617,7 @@ export async function saldosDeVacaciones(tenantId: any, tenantObjectId: any, sel
     const displayTotalAnnual = override?.totalAnnual ?? calculatedTotalAnnual;
     const displayTaken = override?.taken ?? calculatedTaken;
     const displayPending = override?.pending ?? calculatedPending;
-    const displayAvailable = override?.available ?? Math.max(0, displayTotalAnnual - displayTaken - displayPending);
+    const displayAvailable = override?.available ?? Math.max(0, (usaDiasEmpresa ? baseDisponibles : displayTotalAnnual) - displayTaken - displayPending);
 
     responseData.push({
       userId: uIdStr,
@@ -635,6 +633,8 @@ export async function saldosDeVacaciones(tenantId: any, tenantObjectId: any, sel
       diasEmpresa,
       usarDiasEmpresa: !!user.usarDiasEmpresa,
       totalAnualComputo,
+      // Sobre qué se cuentan los disponibles (= total anual, salvo con «Días Empresa» forzado).
+      baseDisponibles,
       // De dónde salió la antigüedad y cómo se llegó a los días por ley: es lo que explica el modal de la grilla.
       antiguedad: {
         fuente: fuenteAntiguedad,
@@ -674,8 +674,8 @@ export async function saldosDeVacaciones(tenantId: any, tenantObjectId: any, sel
         Suman `calculated.totalAnnual`; si hay un ajuste manual (`override`), `display` puede no coincidir.
       */
       composicion: {
-        ley: leyDelTotal,
-        empresa: usaDiasEmpresa ? "Días Empresa (todas las empresas)" : empresaComputo?.nombre || "",
+        ley: lawDays,
+        empresa: empresaComputo?.nombre || "",
         extra: extraDays,
         beneficio: globalBenefitDays,
         arrastre: isArrastreEnabled ? carryOverDays : 0,

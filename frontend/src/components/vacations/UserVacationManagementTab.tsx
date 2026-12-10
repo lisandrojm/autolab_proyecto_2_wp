@@ -62,6 +62,8 @@ interface UserVacationBalance {
   usarDiasEmpresa?: boolean;
   /** El total por la empresa de cómputo (la configuración), aunque rija Días Empresa. */
   totalAnualComputo?: number;
+  /** Sobre qué se cuentan los disponibles: el total anual, o el de Días Empresa con el switch prendido. */
+  baseDisponibles?: number;
   /** De dónde salió la antigüedad y cómo se llegó a los días por ley (ver el modal de la celda). */
   antiguedad?: {
     fuente: "arca" | "contratos" | "ingreso" | "ninguna";
@@ -386,10 +388,10 @@ export const UserVacationManagementTab: React.FC = () => {
   const [cambiandoDiasEmpresa, setCambiandoDiasEmpresa] = useState<string | null>(null);
   const cambiarUsarDiasEmpresa = async (b: UserVacationBalance, usar: boolean) => {
     const r = await sweetAlert.confirm(
-      usar ? "¿Forzar Días Empresa como total anual?" : "¿Volver a la empresa de cómputo?",
+      usar ? "¿Forzar Días Empresa como total?" : "¿Volver a la empresa de cómputo?",
       usar
-        ? `El total anual de ${b.firstName} ${b.lastName} pasa a salir de la antigüedad de todas las empresas sumada (${b.diasEmpresa?.ley ?? 0} días por ley). Cambia lo que puede pedir en todos lados.`
-        : `El total anual de ${b.firstName} ${b.lastName} vuelve a salir de la empresa de cómputo.`,
+        ? `El total anual de ${b.firstName} ${b.lastName} queda igual, pero sus disponibles pasan a contarse con la antigüedad de todas las empresas sumada (${b.diasEmpresa?.ley ?? 0} días por ley). Es lo que va a ver en la app y lo que puede pedir.`
+        : `Los disponibles de ${b.firstName} ${b.lastName} vuelven a contarse con el total anual (empresa de cómputo).`,
       usar ? "Forzar" : "Volver",
     );
     if (!r.isConfirmed) return;
@@ -622,7 +624,10 @@ export const UserVacationManagementTab: React.FC = () => {
       // Auto-calculate available if totalAnnual, taken, or pending changes
       const balance = balances.find((b) => b.userId === userId);
       if (balance && field !== "available") {
-        const t = userEdits.totalAnnual ?? balance.display.totalAnnual;
+        // Con «Días Empresa» forzado los disponibles se cuentan sobre esa base, no sobre el total anual (10/12/2026).
+        const forzado = balance.usarDiasEmpresa && balance.baseDisponibles != null;
+        if (forzado && field === "totalAnnual") return { ...prev, [userId]: userEdits };
+        const t = forzado ? balance.baseDisponibles! : userEdits.totalAnnual ?? balance.display.totalAnnual;
         const tk = userEdits.taken ?? balance.display.taken;
         const p = userEdits.pending ?? balance.display.pending;
         userEdits.available = Math.max(0, t - tk - p);
@@ -1107,7 +1112,7 @@ export const UserVacationManagementTab: React.FC = () => {
                               Guardando…
                             </span>
                           ) : (
-                            <span className={`text-[11px] font-semibold ${balance.usarDiasEmpresa ? 'text-emerald-700 dark:text-emerald-300' : 'text-gray-500'}`}>{balance.usarDiasEmpresa ? 'Total anual' : 'Forzar como total'}</span>
+                            <span className={`text-[11px] font-semibold ${balance.usarDiasEmpresa ? 'text-emerald-700 dark:text-emerald-300' : 'text-gray-500'}`}>{balance.usarDiasEmpresa ? 'En disponibles' : 'Forzar como total'}</span>
                           )}
                         </label>
                       </div>
@@ -1122,13 +1127,9 @@ export const UserVacationManagementTab: React.FC = () => {
                       <input
                         type="number"
                         min="0"
-                        // Apagado (Días Empresa rige): el de la configuración, por la empresa de cómputo (10/12/2026, pedido del usuario).
-                        value={balance.usarDiasEmpresa ? balance.totalAnualComputo ?? totalValue : totalValue}
+                        value={totalValue}
                         onChange={(e) => handleFieldChange(balance.userId, "totalAnnual", e.target.value)}
-                        // Con «Días Empresa» prendido, el total sale de ahí: el campo se apaga (10/12/2026, pedido del usuario).
-                        disabled={!!balance.usarDiasEmpresa}
-                        title={balance.usarDiasEmpresa ? `Por la empresa de cómputo serían ${balance.totalAnualComputo ?? "—"}; rige Días Empresa (${balance.display.totalAnnual} con extras y beneficio)` : undefined}
-                        className={`${claseCampo("total", edits.totalAnnual !== undefined && edits.totalAnnual !== balance.display.totalAnnual)} ${balance.usarDiasEmpresa ? "opacity-40 cursor-not-allowed" : ""}`}
+                        className={claseCampo("total", edits.totalAnnual !== undefined && edits.totalAnnual !== balance.display.totalAnnual)}
                       />
                       {balance.antiguedad?.empresaComputo && (
                         <button
@@ -1170,7 +1171,9 @@ export const UserVacationManagementTab: React.FC = () => {
                       min="0"
                       value={availableValue}
                       onChange={(e) => handleFieldChange(balance.userId, "available", e.target.value)}
-                      className={claseCampo("disponibles", edits.available !== undefined && edits.available !== balance.display.available)}
+                      // Con «Días Empresa» forzado, los disponibles salen de ahí y no del total anual (10/12/2026, pedido del usuario).
+                      title={balance.usarDiasEmpresa ? `Contados con Días Empresa: ${balance.baseDisponibles ?? "—"} − tomados − pendientes (el total anual queda en ${balance.display.totalAnnual})` : undefined}
+                      className={`${claseCampo("disponibles", edits.available !== undefined && edits.available !== balance.display.available)} ${balance.usarDiasEmpresa ? "ring-2 ring-emerald-400" : ""}`}
                     />
                   </td>
                   {/* Días Extra (beneficio de la compañía): se guarda en el usuario, no en el balance del año */}

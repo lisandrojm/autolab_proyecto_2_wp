@@ -252,13 +252,18 @@ export async function crearVacacionParaPersona(o: PedidoDeVacacion): Promise<IVa
     `vacationDays.totalDays` de la ficha, que nadie mantenía. Si la cuenta falla, queda el campo viejo.
   */
   let totalAnnualDays = user.vacationDays?.totalDays || 0;
+  // Los disponibles se cuentan sobre `baseDisponibles` (con «Días Empresa» forzado no es el total anual, 10/12/2026).
+  let baseDisponibles: number | null = null;
   try {
     const [saldo] = await saldosDeVacaciones(tenantId, Types.ObjectId.isValid(String(tenantId)) ? new Types.ObjectId(String(tenantId)) : tenantId, requestYear, { userIds: [String(userId)] });
-    if (saldo) totalAnnualDays = saldo.calculated.totalAnnual;
+    if (saldo) {
+      totalAnnualDays = saldo.calculated.totalAnnual;
+      baseDisponibles = saldo.baseDisponibles ?? null;
+    }
   } catch (e: any) {
     console.error("[VACACIONES] No se pudo calcular el saldo de la persona; se usa vacationDays.totalDays:", e?.message || e);
   }
-  let currentAvailable = totalAnnualDays - daysUsed - daysPending;
+  let currentAvailable = (baseDisponibles ?? totalAnnualDays) - daysUsed - daysPending;
   if (override && override.available !== undefined) {
     currentAvailable = override.available;
     totalAnnualDays = override.totalAnnual ?? totalAnnualDays;

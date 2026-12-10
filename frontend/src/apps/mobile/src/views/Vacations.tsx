@@ -236,7 +236,8 @@ export default function Vacations({ onNavigate }: VacationsProps) {
   const carryOver = profile?.carryOverVacationDays || 0;
   const isArrastreEnabled = globalConfig?.permiteArrastre ?? false;
   const calculatedTotal = saldo ? saldo.totalAnnual : lctDays + (globalConfig?.diasBeneficio || 0) + (profile?.extraVacationDays || 0) + (isArrastreEnabled ? carryOver : 0);
-  const calculatedAvailable = calculatedTotal - (availableDays?.used || 0) - (availableDays?.pending || 0);
+  // Con «Días Empresa» forzado (10/12/2026) los disponibles no salen del total anual: manda el server.
+  const calculatedAvailable = typeof saldo?.disponibles === 'number' ? saldo.disponibles : calculatedTotal - (availableDays?.used || 0) - (availableDays?.pending || 0);
 
   const hasNoDays = calculatedAvailable <= 0;
 
