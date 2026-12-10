@@ -1,6 +1,6 @@
 import { Types } from "mongoose";
 import { Tenant } from "../../models/Tenant.js";
-import { User } from "../../models/User.js";
+import { fichaDePersona, fichasDelTenant } from "../personas.js";
 import UserProject from "../../models/UserProject.js";
 import { DocumentoGenerado } from "../../models/DocumentoGenerado.js";
 import { getTenantDropboxConfig, listFolder } from "../dropboxService.js";
@@ -45,12 +45,12 @@ export async function resolverFirmante(tenantId: string, archivo: string, avisar
     let userId = doc?.userId || null;
     if (!userId && doc?.userProjectId) userId = ((await UserProject.findById(doc.userProjectId).select("userId").lean()) as any)?.userId || null;
     if (userId) {
-      user = await User.findOne({ _id: userId, tenantId }).select("firstName lastName email").lean();
+      user = await fichaDePersona(userId, { tenantId });
       viaRegistro = !!user;
     }
   }
   if (!user && anclas.email) {
-    user = await User.findOne({ tenantId, email: new RegExp(`^${anclas.email.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i") }).select("firstName lastName email").lean();
+    user = (await fichasDelTenant(tenantId, { email: anclas.email }))[0] ?? null;
     if (user) avisar?.(`${archivo}: sin registro en la base para ${anclas.codigo || "el código"}; se tomó al usuario por el email del nombre de archivo.`);
   }
   if (!user) return { firmante: null, motivoSinFirmante: anclas.codigo ? `No hay usuario para el código ${anclas.codigo} ni para el email del nombre de archivo.` : "El nombre de archivo no trae código ni email reconocibles." };

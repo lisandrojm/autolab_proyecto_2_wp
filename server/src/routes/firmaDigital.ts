@@ -7,6 +7,7 @@ import { dirname } from "path";
 import { Tenant } from "../models/Tenant.js";
 import { Project } from "../models/Project.js";
 import { User } from "../models/User.js";
+import { fichasDePersonas } from "../services/personas.js";
 import UserProject from "../models/UserProject.js";
 import { authenticateToken, AuthenticatedRequest } from "../middleware/auth.js";
 import { requireTenant, TenantRequest } from "../middleware/tenant.js";
@@ -548,7 +549,7 @@ router.post("/enviar", async (req: AuthenticatedRequest & TenantRequest, res) =>
     const userIds = [...new Set(targets.map((t) => t.userId))];
     const [projects, users] = await Promise.all([
       Project.find({ _id: { $in: projectIds }, tenantId: req.tenantObjectId }).select("_id").lean(),
-      User.find({ _id: { $in: userIds }, tenantId: req.tenantObjectId }).select("_id firstName lastName email metadata.cuit").lean(),
+      fichasDePersonas(userIds, { tenantId: req.tenantObjectId }).then((m) => [...m.values()]),
     ]);
     const projectIdsValidos = new Set(projects.map((p: any) => String(p._id)));
     const userById = new Map(users.map((u: any) => [String(u._id), u]));

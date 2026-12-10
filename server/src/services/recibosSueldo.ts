@@ -5,7 +5,6 @@ import { Types } from "mongoose";
 import { PDFDocument } from "pdf-lib";
 import { PDFParse } from "pdf-parse";
 import { LoteRecibosSueldo, type ILoteRecibosSueldo, type IReciboDelLote } from "../models/LoteRecibosSueldo.js";
-import { User } from "../models/User.js";
 import { fichaDePersona, fichasDelTenant } from "./personas.js";
 import { datosDeCuentas } from "./cuentas.js";
 import UserProject from "../models/UserProject.js";
@@ -556,8 +555,8 @@ async function enviarEnSegundoPlano(lote: ILoteRecibosSueldo, elegidos: any[], c
     const set: Record<string, any> = {};
     let ok = false;
     try {
-      // Todavía de `users`: el nombre del archivo lleva el correo, y `personas` no guarda los de relleno (propuesta §9.5).
-      const [user, up] = await Promise.all([User.findOne({ _id: r.userId, tenantId: lote.tenantId }).lean(), r.userProjectId ? UserProject.findById(r.userProjectId).lean() : null]);
+      // Quien no tiene un correo real va sin correo en el nombre del archivo (decisión del 10/12/2026).
+      const [user, up] = await Promise.all([fichaDePersona(r.userId, { tenantId: lote.tenantId }), r.userProjectId ? UserProject.findById(r.userProjectId).lean() : null]);
       // Sin contrato también sale (ver `personaYContrato`): el nombre queda sin proyecto ni fechas.
       // Etapa 2c: por la clave si el recibo la tiene (la posición, para lo viejo sin backfill).
       const contract: any = (up as any)?.contracts?.[indiceDeReferencia((up as any)?.contracts, { contratoKey: r.contratoKey, indice: r.contractIndex })] || null;

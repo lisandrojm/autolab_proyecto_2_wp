@@ -4,7 +4,7 @@ import { dirname } from "path";
 import { fileURLToPath } from "url";
 import { Types } from "mongoose";
 import { Info } from "../models/Info.js";
-import { User } from "../models/User.js";
+import { fichaDePersona } from "./personas.js";
 import { Company } from "../models/Company.js";
 import { Contrato } from "../models/Contrato.js";
 import { Tenant } from "../models/Tenant.js";
@@ -79,7 +79,7 @@ export async function registrarAltaDeContrato(o: {
   const estadoActual: any = contratoActual.estado_id != null ? await Info.findOne({ type: "estado-empleado", "data.id": contratoActual.estado_id }).select("data.tipoImpositivo").lean() : null;
   const esAltaTemprana = estadoActual?.data?.tipoImpositivo === "alta_temprana_afip" || !!contratoActual.altaArcaPresentada;
   const validarConstancia = !!o.exigirConstancia || esAltaTemprana || !!constancia.tipo;
-  const persona: any = validarConstancia ? await User.findOne({ _id: userId, tenantId: tenantObjectId }).select("firstName lastName email metadata").lean() : null;
+  const persona: any = validarConstancia ? await fichaDePersona(userId, { tenantId: tenantObjectId }) : null;
   // La constancia de BAJA de una relación ya terminada también vale, si su cese es la baja del contrato (ver `evaluarConstancia`).
   let evaluada: { deBaja: boolean; mismoDia: boolean } | undefined;
   if (validarConstancia) {

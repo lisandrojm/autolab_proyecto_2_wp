@@ -10,6 +10,8 @@ import { Tenant } from "../models/Tenant.js";
 import { consultarCuitEnArca, ErrorConsultaCuit, usuarioExistenteConCuit } from "../services/arca/consultaCuit.js";
 import { Project } from "../models/Project.js";
 import { User } from "../models/User.js";
+import { fichaDePersona, fichasDePersonas } from "../services/personas.js";
+import { datosDeCuentas } from "../services/cuentas.js";
 import UserProject from "../models/UserProject.js";
 import { Info } from "../models/Info.js";
 import { AfipLog } from "../models/AfipLog.js";
@@ -531,7 +533,7 @@ router.post("/consulta-padron/bulk", async (req: AuthenticatedRequest & TenantRe
     const userIds = [...new Set(targets.map((t) => t.userId))].filter((id) => Types.ObjectId.isValid(id));
     const [projects, users] = await Promise.all([
       Project.find({ _id: { $in: projectIds }, tenantId: req.tenantObjectId }).select("_id").lean(),
-      User.find({ _id: { $in: userIds }, tenantId: req.tenantObjectId }).select("_id firstName lastName email metadata.cuit").lean(),
+      fichasDePersonas(userIds, { tenantId: req.tenantObjectId }).then((m) => [...m.values()]),
     ]);
     const projectIdsValidos = new Set(projects.map((p: any) => String(p._id)));
     const userById = new Map(users.map((u: any) => [String(u._id), u]));
@@ -950,7 +952,7 @@ router.post("/habilitar-firma", async (req: AuthenticatedRequest & TenantRequest
     const userIds = [...new Set(targets.map((t) => t.userId))].filter((id) => Types.ObjectId.isValid(id));
     const [projects, users] = await Promise.all([
       Project.find({ _id: { $in: projectIds }, tenantId: req.tenantObjectId }).select("_id").lean(),
-      User.find({ _id: { $in: userIds }, tenantId: req.tenantObjectId }).select("_id firstName lastName email metadata").lean(),
+      fichasDePersonas(userIds, { tenantId: req.tenantObjectId }).then((m) => [...m.values()]),
     ]);
     const projectOk = new Set(projects.map((p: any) => String(p._id)));
     const userById = new Map(users.map((u: any) => [String(u._id), u]));
@@ -1140,7 +1142,7 @@ router.post("/sin-cuit/documento", uploadSinCuitDoc, async (req: AuthenticatedRe
       return;
     }
 
-    const quien = await User.findById(req.user!.userId).select("firstName lastName").lean();
+    const quien = (await datosDeCuentas([req.user!.userId])).get(String(req.user!.userId));
     const nombreQuien = `${(quien as any)?.firstName || ""} ${(quien as any)?.lastName || ""}`.trim();
     const tenantId = req.tenantId || "unknown_tenant";
 
@@ -1153,7 +1155,7 @@ router.post("/sin-cuit/documento", uploadSinCuitDoc, async (req: AuthenticatedRe
     let archivoUrl: string | undefined;
     let archivoNombre: string | undefined;
     if (req.file) {
-      const empleado = await User.findById(userId).select("firstName lastName email metadata").lean();
+      const empleado = await fichaDePersona(userId);
       const correlativo = String(yaCargados + 1).padStart(2, "0");
       const base = await nombreArchivoDocumento({ tenantId: req.tenantObjectId, tipo: "Documentacion", user: empleado, up, contract: contrato, docName: correlativo });
       const esPdf = path.extname(req.file.originalname).toLowerCase() === ".pdf";
@@ -1219,7 +1221,7 @@ router.patch("/sin-cuit/validado", async (req: AuthenticatedRequest & TenantRequ
       return;
     }
 
-    const quien = await User.findById(req.user!.userId).select("firstName lastName").lean();
+    const quien = (await datosDeCuentas([req.user!.userId])).get(String(req.user!.userId));
     validacion.validado = validado === true;
     validacion.validadoPor = validado === true ? req.user!.userId : undefined;
     validacion.validadoPorNombre = validado === true ? `${(quien as any)?.firstName || ""} ${(quien as any)?.lastName || ""}`.trim() : undefined;

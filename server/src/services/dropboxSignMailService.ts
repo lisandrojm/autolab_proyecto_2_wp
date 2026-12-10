@@ -7,7 +7,7 @@ import { resolverCarpetaPorProposito, resolverProposito } from "../utils/estadoC
 import { getTenantDropboxConfig, listFolder, moveEntry, uploadFileEstricto } from "./dropboxService.js";
 import { adjuntosPdf, extraerAvisoFirmado, fechaDelAviso, rescatarFirmados, REMITENTE_FIRMADO, TERMINOS_BUSQUEDA_FIRMADO, type AvisoFirmado, type ResumenRescate } from "./rescateFirmados.js";
 import { FirmadoRescatado } from "../models/FirmadoRescatado.js";
-import { User } from "../models/User.js";
+import { fichasDelTenant } from "./personas.js";
 import UserProject from "../models/UserProject.js";
 import { Info } from "../models/Info.js";
 import { fechaISO } from "../utils/contratoVigencia.js";
@@ -185,9 +185,9 @@ export function documentosDelAvisoEnOutbox(entries: { tag: string; name: string;
 async function contratoDelAviso(tenantId: string, ident: AnclasNombre): Promise<{ up: any; idx: number } | null> {
   if (ident.fechas.length === 0) return null;
   const cuit = String(ident.cuit || "").replace(/\D/g, "");
-  const filtroPersona = cuit.length === 11 ? { "metadata.cuit": { $in: [cuit, `${cuit.slice(0, 2)}-${cuit.slice(2, 10)}-${cuit.slice(10)}`] } } : ident.email ? { email: new RegExp(`^${ident.email.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i") } : null;
+  const filtroPersona = cuit.length === 11 ? { cuits: [cuit] } : ident.email ? { email: String(ident.email) } : null;
   if (!filtroPersona) return null;
-  const personas = await User.find({ tenantId, ...filtroPersona }).select("_id").lean();
+  const personas = await fichasDelTenant(tenantId, filtroPersona);
   if (personas.length === 0) return null;
   const ups = await UserProject.find({ userId: { $in: personas.map((p: any) => p._id) } });
   const compacta = (v: unknown) => fechaISO(v as any).replace(/-/g, "");

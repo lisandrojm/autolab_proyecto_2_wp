@@ -1,7 +1,7 @@
 import { Info, IInfo } from "../models/Info.js";
 import { Tenant } from "../models/Tenant.js";
 import { Project } from "../models/Project.js";
-import { User } from "../models/User.js";
+import { fichasDePersonas } from "./personas.js";
 import UserProject, { IUserProject } from "../models/UserProject.js";
 import { getTenantDropboxConfig, listFolder, downloadFileContent, verifyAccount, DropboxEntry } from "./dropboxService.js";
 import { cargarEstadosPorEvento, aplicarTransicion, estadoDestinoPorProposito } from "./estadoTransicionAutomaticaService.js";
@@ -384,9 +384,7 @@ async function scanEstadoParaTenant(tenant: any, cfg: NonNullable<ReturnType<typ
   }
   if (candidatosBase.length === 0) return 0;
 
-  const users = await User.find({ _id: { $in: [...userIdsSet] } })
-    .select("firstName lastName email metadata.cuit")
-    .lean();
+  const users = [...(await fichasDePersonas([...userIdsSet])).values()];
   const nombrePorUserId = new Map(users.map((u: any) => [String(u._id), normalizarTexto(`${u.firstName || ""} ${u.lastName || ""}`)]));
   const cuitPorUserId = new Map(users.map((u: any) => [String(u._id), normalizarCuit(u.metadata?.cuit)]));
   const emailPorUserId = new Map(users.map((u: any) => [String(u._id), normalizarEmail(u.email)]));

@@ -6,8 +6,8 @@ import { Types } from "mongoose";
 import { Contrato } from "../models/Contrato.js";
 import { Company } from "../models/Company.js";
 import { Project } from "../models/Project.js";
-import { User } from "../models/User.js";
 import UserProject from "../models/UserProject.js";
+import { fichaDePersona } from "../services/personas.js";
 import { authenticateToken, AuthenticatedRequest } from "../middleware/auth.js";
 import { buildEmployeeDocData } from "../utils/employeeDocData.js";
 import { nombreArchivoDocumento } from "../services/nomenclaturaService.js";
@@ -166,15 +166,12 @@ export async function generarContratoPdf(opts: { tenantId: string; templateId: s
   if (!item) throw new Error("Contrato no encontrado");
   if (!item.esCustom && !htmlHasText(item.content)) throw new Error("El contrato no tiene contenido redactado");
 
-  const user = await User.findOne({ _id: userId, tenantId }).populate({ path: "metadata.projects", model: UserProject }).lean();
+  const user = await fichaDePersona(userId, { tenantId });
   if (!user) throw new Error("Empleado no encontrado");
 
-  const projects: any[] = (user as any).metadata?.projects || [];
-  const up = projects.find((p) => {
-    const pId = p?.projectId;
-    const idToCheck = typeof pId === "object" && pId ? pId._id : pId;
-    return String(idToCheck) === String(projectId);
-  });
+  // El vínculo sale de `users_&_projects`, su fuente (D1), y no de la copia que guardaba la ficha.
+  const vinculos: any[] = await UserProject.find({ userId: { $in: [user._id, user.personaId].filter(Boolean) }, projectId }).lean();
+  const up = vinculos.find((v) => String(v.userId) === String(user.personaId ?? user._id)) ?? vinculos[0];
   const contracts: any[] = up?.contracts || [];
   let idx = contractIndex;
   // Sin índice válido (o apuntando a un contrato anulado), el último contrato de verdad (etapa 2b).
