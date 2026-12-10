@@ -3,6 +3,7 @@ import path from "path";
 import { fileURLToPath } from "url";
 import { Types } from "mongoose";
 import { User } from "../models/User.js";
+import { fichasDePersonas } from "./personas.js";
 import { RoleFrame } from "../models/RoleFrame.js";
 import { Categoria } from "../models/Categoria.js";
 import { ConvenioGrupo } from "../models/ConvenioGrupo.js";
@@ -96,7 +97,7 @@ export async function datosPlanillaJornaleros(tenantId: Types.ObjectId, mes: str
   const idsCategorias = [...new Set(solicitudes.map((s) => s.metadata?.categoriaSatId).filter((id) => id && Types.ObjectId.isValid(id)).map(String))];
 
   const [personas, roles, categorias] = await Promise.all([
-    User.find({ _id: { $in: idsPersonas }, tenantId }, { firstName: 1, lastName: 1, "metadata.apellido": 1, "metadata.nombre": 1, "metadata.numeroLegajoTango": 1 }).lean(),
+    fichasDePersonas(idsPersonas, { tenantId }).then((m) => [...m.values()]),
     RoleFrame.find({ _id: { $in: idsRoles } }, { name: 1 }).lean(),
     Categoria.find({ _id: { $in: idsCategorias } }, { nombre: 1, grupoId: 1 }).lean(),
   ]);

@@ -1,6 +1,7 @@
 import { Types } from "mongoose";
 import UserProject from "../models/UserProject.js";
 import { User } from "../models/User.js";
+import { fichaDePersona } from "./personas.js";
 import { Project } from "../models/Project.js";
 import { Shift } from "../models/Shift.js";
 import { Info } from "../models/Info.js";
@@ -186,7 +187,7 @@ async function contratosConBajasDeArca(tenantId: Types.ObjectId, userId: string,
   const empresaIds = [...new Set(compromisos.map((c) => c.empresaId || "").filter((id) => Types.ObjectId.isValid(id)))];
   const vacio = { contratos: compromisos, cuil: "", relaciones: [] as RelacionArcaResumida[], cuitDe: (_id: string) => "", nombreEmpresa: (_id: string) => "" };
   if (empresaIds.length === 0) return vacio;
-  const [usuario, empresas]: [any, any[]] = await Promise.all([User.findById(userId).select("metadata.cuit").lean(), Company.find({ _id: { $in: empresaIds } }).select("cuit name").lean()]);
+  const [usuario, empresas]: [any, any[]] = await Promise.all([fichaDePersona(userId), Company.find({ _id: { $in: empresaIds } }).select("cuit name").lean()]);
   const cuits = new Map(empresas.map((e) => [String(e._id), digitos(e.cuit)]));
   const nombres = new Map(empresas.map((e) => [String(e._id), String(e.name || "")]));
   const cuitDe = (id: string) => cuits.get(id) || "";

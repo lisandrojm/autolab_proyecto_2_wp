@@ -1,5 +1,6 @@
 import { ClientSession, Types } from "mongoose";
 import { User } from "../models/User.js";
+import { datosDeCuentas } from "./cuentas.js";
 import { Role } from "../models/Role.js";
 import UserProject from "../models/UserProject.js";
 import { fechaISO } from "../utils/contratoVigencia.js";
@@ -66,7 +67,7 @@ export async function rolesPorDefecto(tenantId: Types.ObjectId, session?: Client
 /** Editada una solicitud, su registro en Dropbox se reescribe: si no, seguiría diciendo lo pedido al principio. */
 export function efectosDeSolicitudEditada(tenantId: Types.ObjectId, user: any, nombreAnterior?: string): void {
   const creadorId = user?.metadata?.solicitudCreadaPor;
-  void ((creadorId ? User.findById(creadorId).select("firstName lastName").lean() : Promise.resolve(null)) as Promise<any>)
+  void ((creadorId ? datosDeCuentas([creadorId]).then((m) => m.get(String(creadorId)) ?? null) : Promise.resolve(null)) as Promise<any>)
     .catch(() => null)
     .then((c) =>
       guardarSolicitudEnDropbox({ tenantId: String(tenantId), solicitud: user, creador: creadorId ? { id: String(creadorId), nombre: `${c?.firstName || ""} ${c?.lastName || ""}`.trim() } : null, nombreAnterior }),
@@ -79,7 +80,7 @@ export function efectosDeSolicitudEditada(tenantId: Types.ObjectId, user: any, n
  */
 export async function efectosDeSolicitudNueva(tenantId: Types.ObjectId, creadorId: string, user: any): Promise<void> {
   // El registro en Dropbox: en segundo plano, una falla ahí no toca la solicitud.
-  void (User.findById(creadorId).select("firstName lastName").lean() as Promise<any>)
+  void (datosDeCuentas([creadorId]).then((m) => m.get(String(creadorId)) ?? null) as Promise<any>)
     .catch(() => null)
     .then((c) => guardarSolicitudEnDropbox({ tenantId: String(tenantId), solicitud: user, creador: { id: String(creadorId), nombre: `${c?.firstName || ""} ${c?.lastName || ""}`.trim() } }));
 
@@ -93,7 +94,7 @@ export async function efectosDeSolicitudNueva(tenantId: Types.ObjectId, creadorI
     try {
       const up: any = await UserProject.findById(renovacionDe.userProjectId).select("userId projectId contracts.fecha_baja_contrato contracts.estadoContrato contracts.contratoKey").lean();
       if (up) {
-        const quien: any = await User.findById(creadorId).select("firstName lastName").lean();
+        const quien: any = (await datosDeCuentas([creadorId])).get(String(creadorId)) ?? null;
         /*
           QUÉ CONTRATO (04/11/2026). La decisión se guardaba sin `indiceContrato`, o sea en 0, y la lista
           la busca por la posición real: renovar un contrato que no era el primero de la asignación no lo
@@ -146,7 +147,7 @@ export async function efectosDeSolicitudNueva(tenantId: Types.ObjectId, creadorI
     type: NOVEDAD_SOLICITUD,
     title: user.metadata?.esRenovacion ? "Renovación de contrato pedida" : "Nueva solicitud de contratación",
     refId: user._id as Types.ObjectId,
-    message: `${nombreDePersona(user)} · pedida por ${nombreDePersona(await User.findById(creadorId).select("firstName lastName metadata.fullName").lean())}`,
+    message: `${nombreDePersona(user)} · pedida por ${nombreDePersona((await datosDeCuentas([creadorId])).get(String(creadorId)))}`,
     excepto: creadorId,
   });
 }

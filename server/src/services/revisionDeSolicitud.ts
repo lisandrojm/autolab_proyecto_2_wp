@@ -8,6 +8,7 @@ import { Categoria } from "../models/Categoria.js";
 import { Project } from "../models/Project.js";
 import { RoleFrame } from "../models/RoleFrame.js";
 import { User } from "../models/User.js";
+import { fichaDePersona } from "./personas.js";
 import { resolverCategoriasCompatPorId } from "../utils/categoriaCompat.js";
 import { claveEstado } from "../utils/estadoClave.js";
 
@@ -126,7 +127,7 @@ export async function cambiosAlAprobar(meta: any, contrato: any, proyecto: { _id
       un cambio en casi toda aprobación. Se comparan los TRÁMITES, con los nombres sólo para mostrar.
     */
     Info.find({ type: "estado-empleado" }).select("name data.tipoImpositivo").lean(),
-    Types.ObjectId.isValid(id(meta.replacedUserId)) ? User.findById(id(meta.replacedUserId)).select("firstName lastName metadata.fullName").lean() : null,
+    Types.ObjectId.isValid(id(meta.replacedUserId)) ? fichaDePersona(id(meta.replacedUserId)) : null,
   ]);
 
   const areas = new Map((areasDocs as any[]).map((a) => [String(a._id), a.name as string]));

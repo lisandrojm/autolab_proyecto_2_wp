@@ -1,6 +1,8 @@
 import { Types } from "mongoose";
 import { Vacation, type IVacation } from "../../models/Vacation.js";
 import { User } from "../../models/User.js";
+import { fichaDePersona, personasOCuentas } from "../personas.js";
+import { datosDeCuentas } from "../cuentas.js";
 import { Project } from "../../models/Project.js";
 import { aprobadoresDe, esCoordinadorDeLaCadena, etapaDe, nivelQueFalta, puedeAprobarEtapa, type Nivel } from "../../compartido/vacaciones/etapaDeAprobacion.js";
 import { fechaCorta } from "../../compartido/planVacaciones/fechas.js";
@@ -27,7 +29,7 @@ const tituloNivel: Record<Nivel, string> = { supervisor: "supervisor", coordinad
 
 /** Avisa a quienes tienen que aprobar el nivel en que quedó. No lanza (ver `notificar`). */
 async function avisarAlNivel(v: IVacation, nivel: Nivel, excepto?: string | null) {
-  const persona: any = await User.findById(v.userId).select("firstName lastName metadata.fullName").lean();
+  const persona: any = await fichaDePersona(v.userId);
   await notificar({
     tenantId: v.tenantId,
     destinatarios: aprobadoresDe(v.cadena as any, nivel),
@@ -137,7 +139,8 @@ export async function recordarAlSupervisor(v: IVacation, userId: string): Promis
   if (etapaDe(v as any) !== "supervisor") throw new ErrorVacacion("Esta solicitud ya no espera al supervisor");
   if (!esCoordinadorDeLaCadena(v as any, userId)) throw new ErrorVacacion("Sólo el coordinador del proyecto puede pedir la aprobación", 403);
   if (recordadaHoy(v)) throw new ErrorVacacion("Ya se le avisó hoy al supervisor", 429);
-  const [persona, coordinador]: any[] = await Promise.all([User.findById(v.userId).select("firstName lastName metadata.fullName").lean(), User.findById(userId).select("firstName lastName metadata.fullName").lean()]);
+  // La vacación es de la persona; quien reclama actúa con su cuenta.
+  const [persona, coordinador]: any[] = await Promise.all([fichaDePersona(v.userId), datosDeCuentas([userId]).then((m) => m.get(String(userId)) ?? null)]);
   await notificar({
     tenantId: v.tenantId,
     destinatarios: aprobadoresDe(v.cadena as any, "supervisor"),
@@ -189,7 +192,8 @@ export async function bandejaDeAprobaciones(tenantObjectId: any, userId: string)
   const idsPersona = [...new Set(todas.flatMap((v) => [String(v.userId), v.aprobaciones?.supervisor?.userId ? String(v.aprobaciones.supervisor.userId) : ""]).filter(Boolean))].map((id) => new Types.ObjectId(id));
   const [proyectos, personas]: any[][] = await Promise.all([
     idsProyecto.length ? Project.find({ _id: { $in: idsProyecto } }).select("name").lean() : [],
-    idsPersona.length ? User.find({ _id: { $in: idsPersona } }).select("firstName lastName metadata.fullName").lean() : [],
+    // Quien pidió (persona) y quien aprobó como supervisor (cuenta).
+    idsPersona.length ? personasOCuentas(idsPersona).then((m) => [...m.entries()].map(([id, d]) => ({ ...d, _id: id }))) : [],
   ]);
   const nombreProyecto = new Map(proyectos.map((p) => [String(p._id), String(p.name || "")]));
   const nombre = new Map(personas.map((p) => [String(p._id), nombreDePersona(p)]));
@@ -250,7 +254,8 @@ export async function historialDeAprobaciones(tenantObjectId: any, userId: strin
   const idsPersona = [...new Set(vacaciones.map((v) => String(v.userId)))].map((id) => new Types.ObjectId(id));
   const [proyectos, personas]: any[][] = await Promise.all([
     idsProyecto.length ? Project.find({ _id: { $in: idsProyecto } }).select("name").lean() : [],
-    idsPersona.length ? User.find({ _id: { $in: idsPersona } }).select("firstName lastName metadata.fullName").lean() : [],
+    // Quien pidió (persona) y quien aprobó como supervisor (cuenta).
+    idsPersona.length ? personasOCuentas(idsPersona).then((m) => [...m.entries()].map(([id, d]) => ({ ...d, _id: id }))) : [],
   ]);
   const nombreProyecto = new Map(proyectos.map((p) => [String(p._id), String(p.name || "")]));
   const nombre = new Map(personas.map((p) => [String(p._id), nombreDePersona(p)]));

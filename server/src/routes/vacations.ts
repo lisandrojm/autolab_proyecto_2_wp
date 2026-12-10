@@ -10,6 +10,7 @@ import { TenantRequest } from "../middleware/tenant.js";
 import { generateVacationPDF } from "../utils/pdfGenerator.js";
 import { resolveContractEmpresa } from "../utils/contractEmpresa.js";
 import { User } from "../models/User.js";
+import { datosDeCuentas } from "../services/cuentas.js";
 import { UserProfile } from "../models/UserProfile.js";
 import { Area } from "../models/Area.js";
 import { Project } from "../models/Project.js";
@@ -294,7 +295,8 @@ router.get("/", async (req, res) => {
     }
     const nombresAprobadores: Record<string, string> = {};
     if (idsAprobadores.size) {
-      const gente: any[] = await User.find({ _id: { $in: [...idsAprobadores].filter((id) => Types.ObjectId.isValid(id)).map((id) => new Types.ObjectId(id)) } }).select("firstName lastName metadata.fullName").lean();
+      // Quien aprueba actúa con su cuenta (D8).
+      const gente: any[] = [...(await datosDeCuentas([...idsAprobadores])).values()];
       for (const g of gente) nombresAprobadores[String(g._id)] = g.metadata?.fullName || `${g.firstName || ""} ${g.lastName || ""}`.trim();
     }
 

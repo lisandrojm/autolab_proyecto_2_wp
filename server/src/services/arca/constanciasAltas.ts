@@ -4,6 +4,7 @@ import fs from "fs";
 import UserProject from "../../models/UserProject.js";
 import { Project } from "../../models/Project.js";
 import { User } from "../../models/User.js";
+import { fichasDePersonas } from "../personas.js";
 import { Company } from "../../models/Company.js";
 import { abrirSesionArca, credencialesDe, guardarSesion } from "./navegador.js";
 import { MOTOR, MOTOR_ALTAS } from "./motor.js";
@@ -105,12 +106,7 @@ export async function pendientesDeConstancia(tenantObjectId: any, empresaId: str
   })
     .select("userId contracts.empresaContratoId contracts.altaArcaPresentada contracts.altaConstancia contracts.fecha_alta_contrato contracts.fecha_baja_contrato contracts.estadoContrato")
     .lean();
-  const usuarios: any[] = await User.find({
-    _id: { $in: ups.map((u) => u.userId) },
-    tenantId: tenantObjectId,
-  })
-    .select("firstName lastName metadata.cuit")
-    .lean();
+  const usuarios: any[] = [...(await fichasDePersonas(ups.map((u) => u.userId), { tenantId: tenantObjectId })).values()];
   const porId = new Map(usuarios.map((u) => [String(u._id), u]));
   const out: Pendiente[] = [];
   for (const up of ups) {
@@ -148,7 +144,7 @@ export async function pendientesDeConstanciaTodas(tenantObjectId: any): Promise<
   })
     .select("userId contracts.empresaContratoId contracts.altaArcaPresentada contracts.altaConstancia contracts.fecha_alta_contrato contracts.fecha_baja_contrato contracts.estadoContrato")
     .lean();
-  const usuarios: any[] = await User.find({ _id: { $in: ups.map((u) => u.userId) }, tenantId: tenantObjectId }).select("firstName lastName metadata.cuit").lean();
+  const usuarios: any[] = [...(await fichasDePersonas(ups.map((u) => u.userId), { tenantId: tenantObjectId })).values()];
   const porId = new Map(usuarios.map((u) => [String(u._id), u]));
   const out: Array<Pendiente & { empresaRazonSocial: string }> = [];
   for (const up of ups) {

@@ -1,6 +1,7 @@
 import { mongo, Types } from "mongoose";
 import { Calificacion, ESTRELLAS_VALIDAS, OrigenCalificacion } from "../models/Calificacion.js";
 import { User } from "../models/User.js";
+import { datosDeCuentas } from "./cuentas.js";
 import { Project } from "../models/Project.js";
 import { alcanceDeResponsable } from "../utils/visibilidadResponsable.js";
 
@@ -26,8 +27,9 @@ export function leerCalificacion(body: any): { estrellas: number; comentario?: s
   return { estrellas, comentario: comentario || undefined };
 }
 
+/** El nombre de quien calificó: actúa con su cuenta (D8). */
 export async function nombreDeUsuario(userId: string): Promise<string> {
-  const u: any = await User.findById(userId).select("firstName lastName metadata.fullName").lean();
+  const u: any = (await datosDeCuentas([userId])).get(String(userId));
   return (u?.metadata?.fullName || `${u?.firstName || ""} ${u?.lastName || ""}`).trim();
 }
 

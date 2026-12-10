@@ -1,6 +1,7 @@
 import { Types } from "mongoose";
 import { HistorialEquipo } from "../models/HistorialEquipo.js";
 import { User } from "../models/User.js";
+import { datosDeCuentas } from "./cuentas.js";
 import { firmaDeAreas } from "../compartido/configDelEquipo.js";
 import { nombreDePersona } from "./novedadesNotificaciones.js";
 
@@ -38,7 +39,7 @@ export const fotoDeAreas = (config: any[] | null | undefined) => (config || []).
 export async function registrarCambiosDelEquipo(p: { tenantId?: any; projectId: any; porUserId?: string; origen: string; payload?: any; cambios: CambioDelEquipo[] }): Promise<void> {
   if (!p.cambios.length) return;
   try {
-    const quien: any = p.porUserId ? await User.findById(p.porUserId).select("firstName lastName metadata.fullName").lean() : null;
+    const quien: any = p.porUserId ? (await datosDeCuentas([p.porUserId])).get(String(p.porUserId)) ?? null : null;
     const el = new Date();
     await HistorialEquipo.insertMany(
       p.cambios.map((c) => ({

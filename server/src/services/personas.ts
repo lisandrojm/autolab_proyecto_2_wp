@@ -250,3 +250,21 @@ export async function fichasDelTenant(tenantId: unknown, filtro: { conCuit?: boo
   const personas = await Persona.find(consulta).lean();
   return personas.map((p) => fichaDesdePersona(p, p._id as Types.ObjectId));
 }
+
+/**
+ * Los datos para nombrar a una lista que mezcla personas y cuentas (por ejemplo, quien pidió unas
+ * vacaciones y quien las aprobó): la persona si el ID tiene, si no la cuenta.
+ */
+export async function personasOCuentas(ids: unknown[]): Promise<Map<string, { _id: unknown; firstName?: string; lastName?: string; email?: string; metadata?: Record<string, any> }>> {
+  const { datosDeCuentas } = await import("./cuentas.js");
+  const [personas, cuentas] = await Promise.all([fichasDePersonas(ids), datosDeCuentas(ids)]);
+  const resultado = new Map<string, any>();
+  for (const id of new Set(ids.map(String))) {
+    const p = personas.get(id);
+    const c = cuentas.get(id);
+    // Una cuenta sin persona (sistema, clientes) puede tener todavía ficha: se prefiere la cuenta.
+    const dato = p && p.desde === "personas" ? p : c ?? p;
+    if (dato) resultado.set(id, dato);
+  }
+  return resultado;
+}

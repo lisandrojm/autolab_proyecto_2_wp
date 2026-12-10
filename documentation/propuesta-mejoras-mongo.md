@@ -529,6 +529,15 @@ Si la copia histórica ya está restaurada, usarla y registrar qué datos e índ
   - el envío de recibos y el buzón de firmas;
   - el control de documentos firmados y la búsqueda de la persona en los correos de firma.
   Releases y contratos toman el vínculo con el proyecto de `users_&_projects` y no de `metadata.projects`. En la copia, las dos fuentes coincidían en 2.189 de 2.205 referencias. De las otras, 15 son fichas archivadas por unificaciones, que ahora encuentran el vínculo de su persona. Una es una ficha que listaba el vínculo de otra persona. Quién validó una documentación se lee de la cuenta. Para las 1.997 personas se comparó el nombre de archivo de recibos, contratos y altas armado con la ficha y con la persona. Sólo cambió el correo de las 439 personas que lo tenían de relleno. El CUIT o documento del nombre no cambió para nadie. Pasaron las 409 pruebas del circuito de documentos, anclas y firma. Siguen en `users` el barrido que sella el nombre validado en el Padrón, que escribe la ficha, y dos chequeos de existencia.
+- **Segunda tanda de lectores (10/12/2026).** Pasaron a `personas`:
+  - la persona de una vacación;
+  - el reemplazado de una solicitud;
+  - la planilla de jornaleros;
+  - la superposición con altas de ARCA;
+  - las constancias de altas;
+  - el lote de obras sociales.
+
+  Pasaron a `usuarios` las lecturas de quien actuó: quien creó una solicitud, quien cambió el equipo, quien calificó y quienes aprueban vacaciones. Las listas que mezclan a quien pidió con quien aprobó usan `personasOCuentas`. Los nombres y correos de las 123 cuentas coincidieron con `users`. La comparación entre el código anterior y el nuevo dio respuestas iguales en la planilla de tres meses y en las constancias de las tres empresas, salvo la hora del momento. Quedaron para después las lecturas que dependen de los vínculos copiados en la ficha (`projectIds`, `metadata.projects`) o de los días de vacaciones guardados en ella. Son de las etapas de relaciones (§3.3) y de vacaciones (§3.4).
 - **Entorno del ensayo.** Durante las pruebas, Mongo se detuvo por superar el límite de 1.024 archivos abiertos del contenedor. Se recuperó desde su último punto de control y las colecciones de la etapa validaron sin errores. El contenedor `weprodu-propuesta-mongo` se recreó con los mismos volúmenes y un límite de 65.536 archivos. El anterior quedó detenido como `weprodu-propuesta-mongo-anterior`.
 - **Seguridad en paralelo.** Gestionar con quien administra Atlas la rotación de la credencial versionada (S1), verificar qué conexiones la usan y pasar los scripts a configuración externa.
 - **Cierre de cada etapa.** Registrar tiempo, conteos por tenant y excepciones. Verificar que las referencias conservadas resuelvan al mismo tenant o queden en un listado de excepciones históricas revisadas, y que la etapa no genere huérfanos nuevos. Repetir sobre la misma copia para verificar la idempotencia y desde el respaldo inicial para verificar la reproducibilidad y la reversión.

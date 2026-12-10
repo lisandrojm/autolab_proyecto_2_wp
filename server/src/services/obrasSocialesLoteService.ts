@@ -1,6 +1,7 @@
 import { Types } from "mongoose";
 import UserProject from "../models/UserProject.js";
 import { User } from "../models/User.js";
+import { fichasDelTenant } from "./personas.js";
 import { Company } from "../models/Company.js";
 import { ObraSocial } from "../models/ObraSocial.js";
 
@@ -158,9 +159,7 @@ export async function aplicarLoteObrasSociales(opts: OpcionesLoteOS): Promise<Re
   const porRnos = new Map(catalogo.map((o: any) => [soloDigitos(o.externalId), o]));
 
   // Usuarios de este tenant por CUIL. `metadata.cuit` guarda el CUIL de la persona.
-  const usuarios = await User.find({ tenantId: tenantObjectId as any, "metadata.cuit": { $exists: true, $ne: "" } })
-    .select("_id metadata.cuit firstName lastName")
-    .lean();
+  const usuarios: any[] = await fichasDelTenant(tenantObjectId, { conCuit: true });
   const usuariosPorCuil = new Map<string, any[]>();
   for (const u of usuarios as any[]) {
     const c = soloDigitos(u?.metadata?.cuit);
@@ -260,9 +259,7 @@ export async function pendientesObraSocial(tenantObjectId: unknown, empresaId: s
   if (!Types.ObjectId.isValid(empresaId)) {
     throw new LoteObrasSocialesError("Falta la empleadora: los pendientes son siempre de un CUIT.");
   }
-  const usuarios = await User.find({ tenantId: tenantObjectId as any, "metadata.cuit": { $exists: true, $ne: "" } })
-    .select("_id metadata.cuit firstName lastName")
-    .lean();
+  const usuarios: any[] = await fichasDelTenant(tenantObjectId, { conCuit: true });
   const porId = new Map(usuarios.map((u: any) => [String(u._id), u]));
 
   /*
