@@ -179,13 +179,11 @@ function hojaLiquidacion(xml: string, p: PlanillaJornaleros): { xml: string; tot
     const dato = r >= 5 && r < total ? p.liquidacion[r - 5] : null;
     const esTotal = r === total;
     const esc_ = p.escala[r - 4];
-    const [sB, sCD, sE] = r === 4 ? [119, 0, 122] : dato ? [116, 117, 118] : esTotal ? [35, 88, 118] : [32, 34, 81];
+    const [sB, sCD, sE] = dato ? [116, 117, 118] : esTotal ? [35, 88, 118] : [32, 34, 81];
     const celdas: [string, number | undefined, Valor][] = [
       ["A", 80, { f: `IF(${sinFila(r)},"",IFERROR(INDEX(${rep("A")},MATCH($B${r},${rep("E")},0))&"",""))` }],
     ];
-    if (r === 4) {
-      celdas.push(["B", 119, { t: "APELLIDO & NOMBRE" }], ["C", 120, { t: "Q PERSONAS" }], ["D", 121, { t: "Q JORNADAS" }], ["E", 122, { t: "NETO PACTADO" }]);
-    } else if (dato) {
+    if (dato) {
       celdas.push(["B", sB, { t: dato.clave }], ["C", sCD, { n: dato.contratos }], ["D", sCD, { n: dato.jornadas }], ["E", sE, { n: dato.netoPactado }]);
     } else if (esTotal) {
       celdas.push(["B", sB, { t: "Total general" }], ["C", sCD, { n: p.totales.contratos }], ["D", sCD, { n: p.totales.jornadas }], ["E", sE, { n: p.totales.netoPactado }]);
@@ -222,14 +220,24 @@ function hojaLiquidacion(xml: string, p: PlanillaJornaleros): { xml: string; tot
       ["AF", 82, calculada("AF", r, `+AE${r}-Z${r}`)],
     );
     if (esc_) celdas.push(["AI", 18, { n: esc_.numero }], ["AJ", 80, { n: esc_.basico }], ["AK", 80, { n: esc_.sattsaid }], ["AL", 80, { n: esc_.jornal }]);
-    const attrs = r === 4 ? ` spans="1:38" ht="16.2" thickBot="1" x14ac:dyDescent="0.35"` : ` spans="1:38" x14ac:dyDescent="0.3"`;
+    const attrs = ` spans="1:38" x14ac:dyDescent="0.3"`;
     filas.push(fila(r, attrs, celdas));
   }
 
   const [, m] = p.mes.split("-").map(Number);
   let out = reemplazarFilas(xml, 4, filas);
   // B1: «TOTAL JORNALEROS <MES>»; C1: personas distintas (una persona puede tener dos filas).
-  out = out.replace(/<c r="B1"([^>]*?) t="s"><v>\d+<\/v><\/c>/, `<c r="B1"$1 t="inlineStr"><is><t>TOTAL JORNALEROS ${MESES[m - 1]}</t></is></c>`);
+  // La plantilla lo trae como texto en línea («SEPTIEMBRE»): se reemplaza venga como venga.
+  out = out.replace(/<c r="B1"( s="\d+")?[^>]*?(\/>|>[\s\S]*?<\/c>)/, `<c r="B1"$1 t="inlineStr"><is><t>TOTAL JORNALEROS ${MESES[m - 1]}</t></is></c>`);
+  /*
+    LOS TÍTULOS EN LA FILA 3 (10/12/2026, bug que vio el usuario). La plantilla era una tabla dinámica: en
+    C3 quedaba su rótulo «Valores» y los títulos de B:E iban en la fila 4, debajo de los botones del
+    filtro de la fila 3. Ahora van en la fila 3, como LEGAJO y N° Categoria, y la fila 4 queda vacía.
+  */
+  const TITULOS_B_E: [string, string][] = [["B", "APELLIDO & NOMBRE"], ["C", "Q PERSONAS"], ["D", "Q JORNADAS"], ["E", "NETO PACTADO"]];
+  for (const [col, t] of TITULOS_B_E) {
+    out = out.replace(new RegExp(`<c r="${col}3"[^>]*?(/>|>[\\s\\S]*?</c>)`), `<c r="${col}3" s="${col === "B" ? 20 : 21}" t="inlineStr"><is><t>${esc(t)}</t></is></c>`);
+  }
   out = out.replace(/<c r="C1"([^>]*)><f>[^<]*<\/f>(<v>[^<]*<\/v>)?<\/c>/, `<c r="C1"$1><f>${esc(`SUMPRODUCT((B5:B${total - 1}<>"")/COUNTIF(B5:B${total - 1},B5:B${total - 1}&""))`)}</f></c>`);
   out = out.replace(/<dimension ref="[^"]*"\/>/, `<dimension ref="A1:AL${hasta}"/>`);
   out = conRef(out, "autoFilter", `A3:J${total - 1}`);
