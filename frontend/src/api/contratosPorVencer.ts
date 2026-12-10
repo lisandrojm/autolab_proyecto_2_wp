@@ -10,14 +10,8 @@ import { NuevaCalificacion } from "./calificaciones";
  */
 export interface ContratoPorVencer {
   userProjectId: string;
-  /**
-   * LA POSICIÓN DEL CONTRATO en `UserProject.contracts`: es lo que lo identifica.
-   *
-   * Los contratos no tienen `_id` propio. Se los nombraba por (asignación, fecha de baja), dando por
-   * sentado que dos contratos de la misma asignación no terminan el mismo día; en la base hay 515
-   * pares que lo desmienten. Sin esto, la lista dibujaba dos filas idénticas para React y decidir
-   * sobre una resolvía la otra.
-   */
+  contratoKey?: string | null;
+  /** Posición en `UserProject.contracts`, para las operaciones que todavía la usan. */
   indice: number;
   userId: string;
   nombre: string;
@@ -31,7 +25,7 @@ export interface ContratoPorVencer {
   horario: string;
   /** "YYYY-MM-DD" */
   fechaAlta: string;
-  /** "YYYY-MM-DD". Junto con `userProjectId` e `indice`, identifica el contrato. */
+  /** "YYYY-MM-DD" */
   fechaBaja: string;
   /** 0 = vence hoy; negativo = ya venció (−1 = ayer). */
   diasRestantes: number;
@@ -68,18 +62,16 @@ export const contratosPorVencerAPI = {
   /*
     Las dos reciben EL CONTRATO ENTERO y no sus partes sueltas.
 
-    Su identidad son tres campos que tienen que viajar juntos; pasándolos de a uno, nada impide
-    mandar la fecha de una fila con el índice de otra, y el error sería una decisión aplicada al
-    contrato equivocado, en silencio.
+    Mandan la clave del contrato junto con el vínculo y la fecha de baja.
   */
 
   /** No se renueva: sale de la lista y el contrato termina en su fecha. Se decide calificando a la persona. */
   async dejarVencer(c: ContratoPorVencer, calificacion: NuevaCalificacion): Promise<void> {
-    await axios.post(`/contratos-por-vencer/dejar-vencer`, { userProjectId: c.userProjectId, fechaBajaContrato: c.fechaBaja, indiceContrato: c.indice, ...calificacion });
+    await axios.post(`/contratos-por-vencer/dejar-vencer`, { userProjectId: c.userProjectId, fechaBajaContrato: c.fechaBaja, indiceContrato: c.indice, contratoKey: c.contratoKey, ...calificacion });
   },
 
   /** La calificación al renovar: va antes de abrir el formulario de la renovación. */
   async calificar(c: ContratoPorVencer, calificacion: NuevaCalificacion): Promise<void> {
-    await axios.post(`/contratos-por-vencer/calificar`, { userProjectId: c.userProjectId, fechaBajaContrato: c.fechaBaja, indiceContrato: c.indice, ...calificacion });
+    await axios.post(`/contratos-por-vencer/calificar`, { userProjectId: c.userProjectId, fechaBajaContrato: c.fechaBaja, indiceContrato: c.indice, contratoKey: c.contratoKey, ...calificacion });
   },
 };

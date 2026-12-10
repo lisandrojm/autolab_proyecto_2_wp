@@ -6,7 +6,6 @@ import { User } from "../models/User.js";
 import { RenovacionContrato } from "../models/RenovacionContrato.js";
 import { calificarFinDeContrato, leerCalificacion } from "../services/calificaciones.js";
 import { ContratoPorVencer, DIAS_DE_AVISO, DIAS_DE_AVISO_MAX, listarContratosPorVencer, olvidarContratosPorVencer } from "../services/contratosPorVencer.js";
-import { claveDeContrato } from "../services/claveDeContrato.js";
 
 /*
   «Por vencer» de Contratación (móvil). Qué contratos entran y quién los ve está en
@@ -60,27 +59,28 @@ router.get("/count", requireTenant, authenticateToken, async (req: Authenticated
 /**
  * DE LO QUE MANDA LA PANTALLA AL CONTRATO, en la lista que esa persona puede ver.
  *
- * `indiceContrato` es la posición en `UserProject.contracts` y es lo que lo identifica: dentro de una
- * misma asignación puede haber DOS contratos que terminan el mismo día (515 pares en la base), y
- * buscando sólo por la fecha se resolvía el primero que apareciera, no el que se tocó.
- *
- * Sin `indiceContrato` se cae al criterio viejo —la fecha sola— para no romper a una app que todavía
- * no lo manda, pero SÓLO si esa fecha identifica a uno solo. Si hay dos, se pide que lo aclare: elegir
- * uno de los dos por orden de aparición es decidir sobre un contrato que nadie eligió.
+ * Las apps nuevas mandan la clave estable. Las anteriores seleccionan por posición o, cuando vence
+ * un solo contrato del vínculo en esa fecha, por fecha. La clave que se guarda siempre sale de la lista.
  */
-const contratoPedido = (lista: ContratoPorVencer[], body: any): { contrato: ContratoPorVencer } | { error: string; codigo: number } => {
+const contratoPedido = (lista: ContratoPorVencer[], body: any): { contrato: ContratoPorVencer; contratoKey: string } | { error: string; codigo: number } => {
   const userProjectId = String(body?.userProjectId || "");
   const fechaBaja = String(body?.fechaBajaContrato || "");
   const suyos = lista.filter((c) => c.userProjectId === userProjectId && c.fechaBaja === fechaBaja);
-  if (suyos.length === 0) return { error: "Ese contrato ya no está por vencer o no está a tu cargo.", codigo: 404 };
-
+  const noEncontrado = { error: "Ese contrato ya no está por vencer o no está a tu cargo.", codigo: 404 };
+  if (suyos.length === 0) return noEncontrado;
+  const clave = body?.contratoKey;
   const indice = Number(body?.indiceContrato);
-  if (Number.isInteger(indice)) {
-    const exacto = suyos.find((c) => c.indice === indice);
-    return exacto ? { contrato: exacto } : { error: "Ese contrato ya no está por vencer o no está a tu cargo.", codigo: 404 };
+  const conIndice = body?.indiceContrato != null && Number.isInteger(indice);
+  if (clave == null && !conIndice && suyos.length > 1) {
+    return { error: "Hay más de un contrato que termina ese día en esta asignación. Actualizá la app para poder elegir cuál.", codigo: 409 };
   }
-  if (suyos.length > 1) return { error: "Hay más de un contrato que termina ese día en esta asignación. Actualizá la app para poder elegir cuál.", codigo: 409 };
-  return { contrato: suyos[0] };
+  const candidatos = clave != null ? suyos.filter((c) => c.contratoKey === clave) : conIndice ? suyos.filter((c) => c.indice === indice) : suyos;
+  if (!candidatos.length) return noEncontrado;
+  const [contrato] = candidatos;
+  if (!contrato.contratoKey || candidatos.length > 1 || suyos.some((c) => c !== contrato && c.contratoKey === contrato.contratoKey)) {
+    return { error: "No se pudo identificar unívocamente el contrato. Revisá su clave antes de calificarlo.", codigo: 409 };
+  }
+  return { contrato, contratoKey: contrato.contratoKey };
 };
 // No se renueva: el contrato termina en su fecha y sale de la lista.
 router.post("/dejar-vencer", requireTenant, authenticateToken, async (req: AuthenticatedRequest & TenantRequest, res) => {
@@ -103,9 +103,11 @@ router.post("/dejar-vencer", requireTenant, authenticateToken, async (req: Authe
       res.status(elegido.codigo).json({ error: elegido.error });
       return;
     }
-    const contrato = elegido.contrato;
+    const { contrato, contratoKey } = elegido;
 
     const quien: any = await User.findById(req.user!.userId).select("firstName lastName").lean();
+    // Si falla la calificación, el contrato sigue en la lista y se puede volver a intentar.
+    await calificarFinDeContrato({ tenantId: req.tenantObjectId!, contrato, contratoKey, ...calificacion, decision: "dejar_vencer", calificadoPor: req.user!.userId });
     await RenovacionContrato.updateOne(
       { tenantId: req.tenantObjectId, userProjectId: new Types.ObjectId(contrato.userProjectId), fechaBajaContrato: contrato.fechaBaja, indiceContrato: contrato.indice },
       {
@@ -114,7 +116,7 @@ router.post("/dejar-vencer", requireTenant, authenticateToken, async (req: Authe
           projectId: new Types.ObjectId(contrato.projectId),
           decision: "dejar_vencer",
           // Etapa 2c: la clave del contrato, al lado de la posición.
-          contratoKey: await claveDeContrato(contrato.userProjectId, contrato.indice),
+          contratoKey: new Types.ObjectId(contratoKey),
           decididoPor: new Types.ObjectId(req.user!.userId),
           decididoPorNombre: `${quien?.firstName || ""} ${quien?.lastName || ""}`.trim(),
           decididoEl: new Date(),
@@ -123,7 +125,6 @@ router.post("/dejar-vencer", requireTenant, authenticateToken, async (req: Authe
       },
       { upsert: true },
     );
-    await calificarFinDeContrato({ tenantId: req.tenantObjectId!, contrato, ...calificacion, decision: "dejar_vencer", calificadoPor: req.user!.userId });
     // La decisión cambia la lista de todos los que ven ese contrato, no sólo la de quien decidió.
     olvidarContratosPorVencer();
     res.json({ ok: true });
@@ -140,7 +141,6 @@ router.post("/dejar-vencer", requireTenant, authenticateToken, async (req: Authe
 */
 router.post("/calificar", requireTenant, authenticateToken, async (req: AuthenticatedRequest & TenantRequest, res) => {
   try {
-    const { userProjectId, fechaBajaContrato } = req.body || {};
     const calificacion = leerCalificacion(req.body);
     if ("error" in calificacion) {
       res.status(400).json({ error: calificacion.error });
@@ -153,8 +153,8 @@ router.post("/calificar", requireTenant, authenticateToken, async (req: Authenti
       res.status(elegido.codigo).json({ error: elegido.error });
       return;
     }
-    const contrato = elegido.contrato;
-    await calificarFinDeContrato({ tenantId: req.tenantObjectId!, contrato, ...calificacion, decision: "renovar", calificadoPor: req.user!.userId });
+    const { contrato, contratoKey } = elegido;
+    await calificarFinDeContrato({ tenantId: req.tenantObjectId!, contrato, contratoKey, ...calificacion, decision: "renovar", calificadoPor: req.user!.userId });
     res.json({ ok: true });
   } catch (error) {
     console.error("Calificar contrato por vencer error:", error);

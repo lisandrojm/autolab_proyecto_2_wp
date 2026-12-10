@@ -12,15 +12,67 @@ La conexión va **siempre por variable de entorno**: ningún script tiene creden
 |---|---|---|
 | `perfil.mjs` | Por cada colección: cantidad de documentos, tamaño, índices y validadores, más la frecuencia y los tipos de cada campo (sobre una muestra; `MUESTRA=5000` por defecto). | No |
 | `chequeos.mjs` | Consultas puntuales de calidad: campos deprecados, duplicados que impiden índices únicos, huérfanos, formatos de fecha, tamaños. | No |
+| `diagnostico-saldos.mjs` | Inventario de índices de `user_order_balances` y retiro puntual del índice legado de saldos (B15). | Sólo con `--aplicar` |
+| [`migrarCalificacionesFinContrato.ts`](../server/src/scripts/migrarCalificacionesFinContrato.ts) | Vincula el historial de calificaciones con contratos identificables y reemplaza el índice legado de B10. | Sólo con `--aplicar` |
+| `migrar-solicitudes.mjs` | Cruza solicitudes históricas con sus referencias y copia las confirmadas a `solicitudes` conservando el `_id`. | Sólo con `--aplicar` |
+| `auditar-identidades.mts` | Cruza CUIT duplicados, faltantes e inválidos con fichas, roles, accesos y referencias para conciliación manual. | No |
+| `aplicar-resoluciones-identidad.mts` | Carga en la copia las unificaciones aprobadas de fichas con el mismo CUIT y las cuentas de sistema que se conservan sin persona. | Sólo con `--aplicar` |
+| `unificar-fichas-arca.mts` | Transfiere el CUIL y el vínculo de Histórico ARCA a cada ficha activa aprobada. | Sólo con `--aplicar` |
 | `copiar-base.mjs` | Clona `ORIGEN` en `DESTINO` (colecciones con sus opciones, documentos e índices) y deja `_copia_meta`. **No pisa:** aborta si el destino ya tiene colecciones. | Solo en `DESTINO` |
 
 ```bash
 MONGO_URI='mongodb+srv://…' DB=weprodu_production_integration node perfil.mjs > perfil.json
 MONGO_URI='mongodb+srv://…' DB=weprodu_production_integration node chequeos.mjs > chequeos.json
-MONGO_URI='mongodb+srv://…' ORIGEN=weprodu_production_integration DESTINO=weprodu_propuesta node copiar-base.mjs
+MONGO_URI='mongodb+srv://…' MONGO_URI_DESTINO='mongodb://127.0.0.1:27017' ORIGEN=weprodu_production_integration DESTINO=weprodu_propuesta CON_SNAPSHOT=1 node copiar-base.mjs
 ```
 
-Para copiar, el usuario de Mongo necesita `readWrite` sobre la base destino, además de leer el origen.
+Para simular B15, cargar `MONGO_URI` con una conexión de lectura y ejecutar `DB=weprodu_propuesta node diagnostico-saldos.mjs`. El informe incluye el catálogo anterior y el retiro previsto. Un ajuste general con subtipo nulo o ausente cuenta por separado de los ajustes por subtipo. Después de ensayar el rechazo en la copia y verificar el inventario, `--aplicar` retira por nombre y especificación el índice confirmado en B15. Exige que siga presente un índice único completo con `subtypeId` y verifica el catálogo resultante. Si el índice legado ya fue retirado, la aplicación no realiza otra escritura.
+
+Para B10, ejecutar desde `server` con `MONGO_URI` y `MONGO_DB_NAME` explícitos. `--detalles` agrega los IDs de las calificaciones pendientes. El migrador vincula las que tienen un único contrato con la misma persona, proyecto, vínculo y fecha de baja, incluidos los contratos conservados en el archivo de anulados.
+
+```bash
+node --import tsx src/scripts/migrarCalificacionesFinContrato.ts
+node --import tsx src/scripts/migrarCalificacionesFinContrato.ts --aplicar
+```
+
+Guardar el respaldo y pausar los escritores antiguos antes de aplicar. El migrador crea el índice único por tenant y clave, completa las referencias inequívocas y retira el índice por vínculo y fecha. Conserva en el historial las calificaciones ambiguas. Arrancar el backend nuevo después de verificar el resultado. Para volver al índice anterior, primero comprobar que siga habiendo como máximo una calificación de fin de contrato por vínculo y fecha dentro de cada tenant. Una vez registradas dos calificaciones en la misma fecha, volver a ese índice exige conciliar esos datos.
+
+Para cargar las solicitudes históricas, ejecutar primero la simulación sobre la copia con una conexión de lectura. El migrador usa una lectura snapshot y requiere una réplica. El informe agrupa por tenant y estado, y cruza contratos, lotes, renovaciones, calificaciones, reemplazos de vacaciones y avisos. `--detalles` agrega identificadores de casos concretos para su conciliación. Guardar ese informe fuera de Git.
+
+```bash
+DB=weprodu_propuesta node migrar-solicitudes.mjs
+DB=weprodu_propuesta node migrar-solicitudes.mjs --detalles
+DB=weprodu_propuesta node migrar-solicitudes.mjs --aplicar
+```
+
+Para aplicar, usar la conexión con permisos de escritura y pausar los escritores de la aplicación durante la carga. El script conserva las fechas, los datos del pedido y el historial disponible. Comprueba `personaId` contra la ficha de origen en el mismo tenant. Ante un vínculo ambiguo, conserva la solicitud con el campo pendiente en `null`. Una referencia cuyo documento de origen falta queda registrada en el informe. El script inserta por `_id`, verifica los documentos cargados y devuelve un error si encuentra una versión distinta bajo el mismo `_id`. Repetir la carga después de una interrupción completa las inserciones pendientes. Los registros de `users` siguen disponibles para la aplicación hasta el cambio de lectores y escritores.
+
+Para revisar identidades, usar la copia con `_copia_meta` y las solicitudes históricas ya cargadas. El auditor reutiliza el validador de CUIT del servidor y consulta los roles y las referencias listadas en el script. Usa Node.js 22.18 o posterior. El JSON incluye datos personales y correos; guardarlo con permisos restringidos fuera de Git.
+
+```bash
+umask 077
+DB=weprodu_propuesta node auditar-identidades.mts > informe-privado.json
+```
+
+Para aplicar resoluciones de identidad, usar el URI de la réplica local y un archivo privado con `unificaciones` (`principal` y `duplicado` por par) y `cuentasSistemaSinPersona` (IDs de `users`). La herramienta concilia `projects.assignedUsers` cuando el duplicado sólo tiene esa asignación y las referencias de firmas históricas. La ficha principal aporta los datos personales y el contacto. `personas.origenIds` conserva ambos IDs y la ficha duplicada queda archivada y desactivada en `users`. Las cuentas técnicas se copian con el mismo `_id`, hash, roles y estado en `usuarios`, con `personaId: null`. Los demás tipos de referencias requieren su propia conciliación. Ejecutar primero en simulación y aplicar en la copia con los escritores de la aplicación pausados.
+
+```bash
+DB=weprodu_propuesta_20261210 node aplicar-resoluciones-identidad.mts resoluciones.json
+DB=weprodu_propuesta_20261210 node aplicar-resoluciones-identidad.mts resoluciones.json --aplicar
+```
+
+Las unificaciones con ARCA usan el listado de cruces aprobados. Cada fila identifica la ficha con CUIT inválido (`origenId`), la que tiene el CUIL válido (`destinoId`), el `cuil` y el vínculo de Histórico ARCA (`vinculosDestino[0].id`). `conservarId` permite elegir la ficha con CUIL válido; el valor por defecto conserva `origenId`. `aceptarNombreAbreviado` registra que se aprobó ese cruce de nombre. `fechaNacimientoPendiente` deja el nacimiento sin completar y conserva las dos fechas de origen en la marca de migración.
+
+Para un par con el mismo CUIL válido, declarar `mismoCuil: true`, indicar la ficha principal como `origenId` y la histórica como `destinoId`. El script comprueba el DNI y la evidencia de ARCA. Si una relación está representada en los dos vínculos, `contratoRepetidoPendiente` registra los IDs `vinculoOperativo`, `contratoOperativo` y `contratoHistorico`. Se comprueban las claves, la empleadora y las fechas, y se guardan ambas referencias en la persona para conciliarlas después.
+
+Con la aplicación detenida, ejecutar primero la simulación y luego `--aplicar` en la réplica local. La ficha elegida conserva su `_id`, sus vínculos y sus datos personales. El vínculo histórico conserva su `_id` y sus contratos. Se concilian la membresía, el conteo legado, las constancias, los documentos y los avisos. Cuando las dos fichas ya recibieron la misma invitación de campaña, se conserva un aviso en la ficha principal y el otro queda en la ficha archivada. Los eventos de auditoría siguen asociados por `userProjectId` y `contratoKey`. La ficha archivada conserva su ID como origen y registra el CUIT anterior en la marca de migración.
+
+```bash
+DB=weprodu_propuesta_20261210 node unificar-fichas-arca.mts cruces-aprobados.json
+DB=weprodu_propuesta_20261210 node unificar-fichas-arca.mts cruces-aprobados.json --aplicar
+```
+
+El origen requiere acceso de lectura y el destino requiere `readWrite`. `MONGO_URI_DESTINO` permite usar credenciales y un servidor distintos para el destino. Para un ensayo aislado, apuntarlo a la instancia de prueba vacía. `CON_SNAPSHOT=1` lee los documentos del origen en una sesión con snapshot. Las opciones de colección y los índices se consultan por separado. La copia terminada deja `_copia_meta` con el origen, la fecha y el momento del snapshot si está disponible.
 
 El plan actual de Atlas no permite `$indexStats`, así que no se puede medir el uso de los índices.
 

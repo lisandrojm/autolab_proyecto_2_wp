@@ -9,6 +9,7 @@ import { RoleFrame } from "../models/RoleFrame.js";
 import { RenovacionContrato } from "../models/RenovacionContrato.js";
 import { alcanceDeResponsable } from "../utils/visibilidadResponsable.js";
 import { fechaISO, hoyArgentina } from "../utils/contratoVigencia.js";
+import { claveEnPosicion } from "../utils/identidadContrato.js";
 
 /** Con cuánta anticipación aparece un contrato, si no se pide otra cosa: una semana antes de su baja. */
 export const DIAS_DE_AVISO = 7;
@@ -45,17 +46,8 @@ export const DIAS_DE_AVISO_MAX = 60;
 
 export interface ContratoPorVencer {
   userProjectId: string;
-  /**
-   * LA POSICIÓN DEL CONTRATO EN `UserProject.contracts`. Es su identidad.
-   *
-   * Los contratos son subdocumentos SIN `_id`, así que nombrarlos es nombrar su posición — lo mismo
-   * que ya hacen editar, descargar y subir documentación (ver `GET /users/:id/contracts`, que manda
-   * el array en el orden de la base justamente por esto).
-   *
-   * Antes se los nombraba por (asignación, fecha de baja), dando por sentado que dos contratos de la
-   * misma asignación no terminan el mismo día. En la base hay 515 pares que lo desmienten: la
-   * pantalla dibujaba dos filas con la misma clave y decidir sobre una resolvía la otra.
-   */
+  contratoKey: string | null;
+  /** Posición en `UserProject.contracts`, para las operaciones y los clientes que todavía la usan. */
   indice: number;
   userId: string;
   nombre: string;
@@ -116,7 +108,7 @@ const combosDelMiembro = (fila: any, c: any): { areaId: string; shiftIds: string
   fila ? combosDeContrato({ areaShiftAssignments: fila.areaShiftAssignments || [] }) : combosDeContrato(c);
 
 // Lo que se lee de cada contrato. Los contratos cargan documentación y firmas: traerlos enteros pesa.
-const CAMPOS_CONTRATO = ["fecha_alta_contrato", "fecha_baja_contrato", "nombre_contrato", "nombre_rol_frame", "rol_frame_id", "nombre_area", "nombre_turno", "modalidadId", "nombre_modalidad", "areaId", "shiftId", "areaShiftAssignments", "hora_inicio", "hora_fin", "sueldo_jornada", "dias_por_semana", "dias_semana", "dias_rotativos", "empresaContratoId", "sede_id"];
+const CAMPOS_CONTRATO = ["contratoKey", "fecha_alta_contrato", "fecha_baja_contrato", "nombre_contrato", "nombre_rol_frame", "rol_frame_id", "nombre_area", "nombre_turno", "modalidadId", "nombre_modalidad", "areaId", "shiftId", "areaShiftAssignments", "hora_inicio", "hora_fin", "sueldo_jornada", "dias_por_semana", "dias_semana", "dias_rotativos", "empresaContratoId", "sede_id"];
 
 /*
   CACHÉ CORTA, POR PERSONA.
@@ -304,6 +296,7 @@ async function calcular(tenantId: Types.ObjectId | string, userId: string, hoy: 
 
     resultado.push({
       userProjectId: String(up._id),
+      contratoKey: claveEnPosicion(up.contracts, indice)?.toHexString() ?? null,
       indice,
       userId: String(up.userId),
       nombre,

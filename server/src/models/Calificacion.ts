@@ -12,7 +12,7 @@ import mongoose, { Schema, Types } from "mongoose";
  * `createdAt`) y el comentario si lo dejó. `origen` dice desde dónde:
  *
  *  - `fin_contrato`: en «Por vencer» (móvil), al decidir Renovar o Dejar vencer. Es la ÚNICA que se
- *    pisa: hay UNA por contrato, (userProjectId, fechaBajaContrato), igual que `RenovacionContrato`.
+ *    pisa: hay UNA por contrato, identificado por `contratoKey`.
  *    Si se califica, se abre la renovación y se cierra sin mandarla, el contrato vuelve a la lista;
  *    calificarlo otra vez corrige la anterior en vez de sumarle una segunda.
  *  - `equipos`: en Equipos (móvil), una calificación extra por una buena o mala actitud.
@@ -22,6 +22,14 @@ import mongoose, { Schema, Types } from "mongoose";
 export const ESTRELLAS_VALIDAS = [1, 2, 4, 5] as const;
 export const ORIGENES_CALIFICACION = ["fin_contrato", "equipos", "usuarios", "solicitud_renovacion"] as const;
 export type OrigenCalificacion = (typeof ORIGENES_CALIFICACION)[number];
+export const INDICE_CALIFICACION_FIN_CONTRATO = {
+  clave: { tenantId: 1, contratoKey: 1 } as const,
+  opciones: {
+    name: "tenantId_1_contratoKey_1",
+    unique: true,
+    partialFilterExpression: { origen: "fin_contrato", contratoKey: { $type: "objectId" } },
+  },
+};
 
 export interface ICalificacion {
   tenantId: Types.ObjectId;
@@ -31,9 +39,11 @@ export interface ICalificacion {
   comentario?: string;
   origen: OrigenCalificacion;
   projectId?: Types.ObjectId;
-  /** Con `fechaBajaContrato`, el contrato calificado (sólo `fin_contrato`). */
+  /** Vínculo y fecha de baja al calificar (sólo `fin_contrato`). */
   userProjectId?: Types.ObjectId;
   fechaBajaContrato?: string;
+  /** Identidad del contrato calificado. Puede faltar en el historial anterior a la migración. */
+  contratoKey?: Types.ObjectId;
   /** Qué se decidió con ese contrato (sólo `fin_contrato`). */
   decision?: "renovar" | "dejar_vencer";
   /** La solicitud de renovación desde la que se calificó (sólo `solicitud_renovacion`). */
@@ -54,6 +64,7 @@ const calificacionSchema = new Schema<ICalificacion>(
     projectId: { type: Schema.Types.ObjectId, ref: "Project" },
     userProjectId: { type: Schema.Types.ObjectId, ref: "UserProject" },
     fechaBajaContrato: { type: String },
+    contratoKey: { type: Schema.Types.ObjectId },
     decision: { type: String, enum: ["renovar", "dejar_vencer"] },
     solicitudId: { type: Schema.Types.ObjectId, ref: "User" },
     calificadoPor: { type: Schema.Types.ObjectId, ref: "User", required: true },
@@ -63,7 +74,6 @@ const calificacionSchema = new Schema<ICalificacion>(
 );
 
 calificacionSchema.index({ tenantId: 1, userId: 1, createdAt: -1 });
-// Una sola por contrato terminado: ver `fin_contrato` arriba.
-calificacionSchema.index({ tenantId: 1, userProjectId: 1, fechaBajaContrato: 1 }, { unique: true, partialFilterExpression: { origen: "fin_contrato" } });
+calificacionSchema.index(INDICE_CALIFICACION_FIN_CONTRATO.clave, INDICE_CALIFICACION_FIN_CONTRATO.opciones);
 
 export const Calificacion = mongoose.model<ICalificacion>("Calificacion", calificacionSchema);

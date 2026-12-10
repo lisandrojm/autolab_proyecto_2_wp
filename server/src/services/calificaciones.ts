@@ -1,4 +1,4 @@
-import { Types } from "mongoose";
+import { mongo, Types } from "mongoose";
 import { Calificacion, ESTRELLAS_VALIDAS, OrigenCalificacion } from "../models/Calificacion.js";
 import { User } from "../models/User.js";
 import { Project } from "../models/Project.js";
@@ -78,25 +78,36 @@ export async function crearCalificacion(datos: { tenantId: Types.ObjectId; userI
  * La calificación de un contrato que termina, al decidir renovarlo o dejarlo vencer. Una por contrato:
  * si ya había una (se calificó, se abrió la renovación y no se mandó), se corrige esa.
  */
-export async function calificarFinDeContrato(datos: { tenantId: Types.ObjectId; contrato: { userId: string; projectId: string; userProjectId: string; fechaBaja: string }; estrellas: number; comentario?: string; decision: "renovar" | "dejar_vencer"; calificadoPor: string }) {
+export async function calificarFinDeContrato(datos: { tenantId: Types.ObjectId; contrato: { userId: string; projectId: string; userProjectId: string; fechaBaja: string }; contratoKey: string; estrellas: number; comentario?: string; decision: "renovar" | "dejar_vencer"; calificadoPor: string }) {
   const { contrato } = datos;
-  await Calificacion.updateOne(
-    { tenantId: datos.tenantId, origen: "fin_contrato", userProjectId: new Types.ObjectId(contrato.userProjectId), fechaBajaContrato: contrato.fechaBaja },
-    {
-      $set: {
-        userId: new Types.ObjectId(contrato.userId),
-        projectId: new Types.ObjectId(contrato.projectId),
-        estrellas: datos.estrellas,
-        ...(datos.comentario ? { comentario: datos.comentario } : {}),
-        decision: datos.decision,
-        calificadoPor: new Types.ObjectId(datos.calificadoPor),
-        calificadoPorNombre: await nombreDeUsuario(datos.calificadoPor),
-      },
-      // Corregirla sin comentario borra el de antes: la calificación es la última que se dio, entera.
-      ...(datos.comentario ? {} : { $unset: { comentario: "" } }),
+  const filtro = {
+    tenantId: datos.tenantId,
+    origen: "fin_contrato",
+    contratoKey: new Types.ObjectId(datos.contratoKey),
+    userProjectId: new Types.ObjectId(contrato.userProjectId),
+  };
+  const actualizacion = {
+    $set: {
+      userId: new Types.ObjectId(contrato.userId),
+      projectId: new Types.ObjectId(contrato.projectId),
+      fechaBajaContrato: contrato.fechaBaja,
+      estrellas: datos.estrellas,
+      ...(datos.comentario ? { comentario: datos.comentario } : {}),
+      decision: datos.decision,
+      calificadoPor: new Types.ObjectId(datos.calificadoPor),
+      calificadoPorNombre: await nombreDeUsuario(datos.calificadoPor),
     },
-    { upsert: true },
-  );
+    // Corregirla sin comentario borra el de antes: la calificación es la última que se dio, entera.
+    ...(datos.comentario ? {} : { $unset: { comentario: "" } }),
+  };
+  try {
+    await Calificacion.updateOne(filtro, actualizacion, { upsert: true });
+  } catch (error) {
+    // Otra calificación concurrente pudo insertar esta misma clave entre la búsqueda y el upsert.
+    if (!(error instanceof mongo.MongoServerError) || error.code !== 11000 || error.keyPattern?.tenantId !== 1 || error.keyPattern?.contratoKey !== 1) throw error;
+    const actualizada = await Calificacion.updateOne(filtro, actualizacion);
+    if (!actualizada.matchedCount) throw error;
+  }
 }
 
 /**

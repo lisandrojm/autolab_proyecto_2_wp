@@ -1,8 +1,11 @@
 # Propuesta de mejoras a la base MongoDB (`weprodu_production_integration`)
 
-> **Estado: borrador, versión 2.** Tiene dos fuentes:
+> **Estado: borrador.** Revisión del código y del plan de ensayo el 04/12/2026. Los conteos de producción son históricos.
 > - **El código:** los 96 modelos de `server/src/models/` y dónde los usan el server y el front.
 > - **Un relevamiento de solo lectura de la base de producción (27/11/2026):** 103 colecciones y 94 MB. Los resultados están en la [§7](#7-verificación-contra-la-base-de-producción-27112026).
+> - **Un relevamiento posterior de `users` (03/12/2026):** sustenta la decisión D8 sobre personas y cuentas.
+>
+> **Alcance operativo.** Producción es solo origen de lecturas o copias. Los ensayos de limpieza, índices y validadores corresponden a una instancia separada. Esta revisión se hizo sin conectarse a MongoDB.
 >
 > Confianza: **[alta]** = confirmado en el código · **[media]** = probable · **[baja]** = a revisar.
 > Las rutas son relativas a `server/src/`.
@@ -40,20 +43,21 @@ Además hay **bugs concretos** que esta revisión encontró de paso ([§1](#1-bu
 - **El 29 % de `users` no son personas.** Son 664 documentos de solicitudes; 596 de ellos son usuarios fantasma que dejó la aprobación de solicitudes de personas que ya existían.
 - **Fechas de contrato en dos formatos dentro del mismo campo:** 7.408 en ISO con hora y 668 en `YYYY-MM-DD`.
 - **`Project.assignedUsers` se desincronizó:** 315 usuarios en 23 de los 51 proyectos.
-- **6 colecciones huérfanas** sin modelo en el código, y otras 3 vacías.
+- **8 colecciones sin modelo en el código**, de las cuales 5 estaban vacías.
 - **Campos deprecados que siguen en 1.500 usuarios o más,** con migraciones que no se corrieron en producción (`metadata.visa`, `metadata.osId`).
-- **La buena noticia:** casi no hay duplicados. Casi todos los índices únicos propuestos se pueden crear ya, y `contratoKey` ya está completo en los 8.096 contratos.
+- **El relevamiento histórico encontró pocos duplicados** en las claves de catálogo revisadas. Antes de ensayar índices únicos hay que volver a contar con el filtro de cada índice. Los 8.096 contratos relevados ya tenían `contratoKey`; su unicidad requiere un chequeo aparte.
 
 ### Decisiones tomadas (27/11/2026)
 | # | Decisión |
 |---|---|
-| D1 | **`users_&_projects` es la única fuente de la relación User↔Project.** Se eliminan `User.projectIds`, `User.metadata.projects`, `User.metadata.projectIds` y `Project.assignedUsers`. Hay que darle lugar propio a quién coordina o supervisa (ver [§7.5](#75-integridad-y-relaciones)). |
-| D2 | **Una colección intermedia nueva para User↔Client.** Se eliminan `User.clientIds`, `Client.assignedUsers` y `Client.usuarios`. |
-| D3 | **El catálogo `contratos` se renombra a `tipos_contratos`,** y la colección nueva de contratos de personas pasa a llamarse **`contratos`**. Se arma con un `$unwind` de `users_&_projects.contracts[]`, que después se elimina. La identidad del contrato es `contratoKey`. |
+| D1 | **`users_&_projects` es la única fuente de la relación Persona↔Proyecto.** El vínculo apunta a `personas` mediante `personaId`. Responsables y coordinadores se registran en el proyecto (ver [§3.3](#33-una-sola-fuente-de-verdad-para-las-relaciones-alta)). |
+| D2 | **`usuarios_clientes` concentra el acceso de cuentas a clientes.** Hay un vínculo por cuenta y cliente dentro del mismo tenant. Al conciliar asignaciones, prevalece el `ver` o `editar` explícito. Borrar clientes queda reservado a Admin y Superadmin. Se eliminan `User.clientIds`, `Client.assignedUsers` y `Client.usuarios` después de la conciliación. |
+| D3 | **El catálogo `contratos` se renombra a `tipos_contratos`,** y la colección nueva de contratos de personas pasa a llamarse **`contratos`**. Se arma con un `$unwind` de `users_&_projects.contracts[]`, que después se elimina. El `contratoKey` de origen pasa a ser el `_id` del contrato tras verificar su unicidad en la copia. Cada contrato identifica a su persona y proyecto mediante `userProjectId`. |
 | D4 | **Integridad referencial: todos los controles posibles.** Referencia con `userProjectId`, un único servicio de escritura con validación de existencia, transacciones, `$jsonSchema` y control periódico de huérfanos. |
-| D5 | **Colección propia para las solicitudes de alta,** conservando el `_id`. |
+| D5 | **Colección propia para las solicitudes de alta en proyectos,** conservando el `_id`. Al crear una solicitud se elige una persona ya registrada en el tenant, con CUIT obligatorio. |
 | D6 | **La consistencia se asegura desde la base con índices únicos,** también parciales. |
-| D7 | **Se trabaja en la rama `mejoras-bd`, contra una copia de la base (`weprodu_propuesta`).** |
+| D7 | **Se trabaja en la rama `mejoras-bd`, contra una copia de la base (`weprodu_propuesta`).** Para el ensayo se propone restaurarla en una instancia separada, según el [plan de trabajo](#8-plan-de-trabajo-en-una-copia-aislada). |
+| D8 | **`users` se parte en `personas` (quién es) y `usuarios` (cómo entra).** El vínculo `usuarios.personaId` es obligatorio para las cuentas de colaboradores, con excepción de las que se conservan deshabilitadas sólo por historial. Es opcional para cuentas de clientes y superadmin. Una cuenta de colaborador se crea cuando la persona necesita acceder. Las personas son por tenant. Los vínculos con proyectos, vacaciones, pedidos, saldos y recibos apuntan a la persona. La autoría (`approvedBy`, `preApprovedBy`, `signedBy`, `creadoPor`…) y la conducción de proyectos apuntan a la cuenta. Detalle en [§3.11](#311-separar-personas-de-cuentas-d8-alta). *(Decidida el 03/12/2026 y precisada el 09/12/2026.)* |
 
 ---
 
@@ -67,14 +71,14 @@ Además hay **bugs concretos** que esta revisión encontró de paso ([§1](#1-bu
 | B4 | `routes/clientAssets.ts:130` | Registra el scope `"campaigns"`, pero `Asset.scope` tiene `enum:["brandkit","assets"]`. Guardar un asset de campaña falla la validación. | alta |
 | B5 | `services/valorarFunciones.ts:34` | `CategoriaSat.find({_id:{$in:ids}})` con ids de `categorias`: no encuentra nada (es el mismo bug que documenta `utils/categoriaCompat.ts:9`). | alta |
 | B6 | `services/escalasConvenio.ts:117,135` | El índice único de EscalaPeriodo incluye `categoriaId`, pero la superposición y el cierre filtran solo por `{convenio, grupo}`. En convenios sin grupo, los períodos de categorías distintas chocan o se cierran entre sí. | alta |
-| B7 | `utils/orderHelpers.ts:136-172` | El reintento ante el error 11000 (número de pedido duplicado) está en `pre("validate")`, pero el error salta en el insert, así que ese reintento nunca se ejecuta. | alta |
+| B7 | `models/Order.ts:136-172` | El reintento ante el error 11000 por número de pedido duplicado está en `pre("validate")`. El conflicto entre dos pedidos con el mismo número ocurre al insertar. | alta |
 | B8 | `routes/hr-management.ts:244` | Busca Order por `title`, un campo que no existe. Como `strictQuery` es false, no da error y devuelve 0. | alta |
-| B9 | `routes/users.ts:355,365` + índice `User.ts:570` | `metadata.projects.projectId` no existe (`metadata.projects` es `[ObjectId]`): esas ramas del `$or` y ese índice no sirven. | alta |
+| B9 | `routes/users.ts` y los índices de `models/User.ts` | Las ramas del `$or` sobre `metadata.projects.projectId` consultan un subcampo de un array de ObjectId. El índice sobre esa ruta figura en el relevamiento histórico. El modelo actual ya retiró su declaración. | alta |
 | B10 | `models/Calificacion.ts:67` | El índice único `{tenantId, userProjectId, fechaBajaContrato}` no incluye `contratoKey`. Es el mismo problema que ya se corrigió en RenovacionContrato, donde había 515 pares con la misma fecha de baja. | alta |
 | B11 | `models/PlantillaEquipo.ts:169` | `ref:"CategoriaSat"`, pero guarda ids de `categorias`: un `populate` fallaría. | media |
-| B12 | `routes/projects.ts:1175`, `services/centroCostoDeProyectos.ts:47`, `services/consolidadoNovedades.ts:62` | Buscan el centro de costo por `idAuxiliar` o `data.id` sin `empresaTangoId`, y en producción **ese id se repite entre empresas en 679 casos**: pueden tomar el centro de costo de otra empresa. | alta (verificado en datos) |
+| B12 | `routes/projects.ts:1175`, `services/centroCostoDeProyectos.ts:64`, `services/consolidadoNovedades.ts:62` | **Se conserva la resolución actual.** El listado prioriza el par empresa e ID y usa el ID solo como respaldo, incorporado para proyectos históricos sin empresa guardada. El relevamiento encontró IDs repetidos entre empresas en 679 casos, por lo que el respaldo puede devolver un centro de otra empresa. | alta (verificado en datos históricos) |
 | B13 | `routes/projects.ts:2691` | Al aprobar la solicitud de una persona que ya existe, el documento de la solicitud queda como un User fantasma. Ya hay **596** (§7.3). | alta (verificado en datos) |
-| B15 | `user_order_balances` (en la base) | Sigue vivo un índice **único viejo** `{tenantId, userId, orderConfigId, year}` **sin `subtypeId`**, al lado del que declara el schema. Una persona no puede tener saldos de dos subtipos de la misma categoría en el mismo año: la segunda inserción falla con E11000. Lo borra `npm run indices -- --crear --borrar`. | alta (verificado en datos) |
+| B15 | `user_order_balances` (relevamiento del 27/11) | **Se acordó un ajuste de saldo por persona, categoría, subtipo y año dentro del tenant.** Verificar en la copia si coexisten el índice único del modelo y el anterior `{tenantId, userId, orderConfigId, year}`. Si el anterior bloquea el alta de un segundo subtipo con E11000, ensayar el retiro de ese índice puntual. Verificar que ambos subtipos se guardan por separado, que guardar de nuevo el mismo subtipo actualiza su registro y que el tope general de categoría se sigue aplicando cuando está configurado. | alta (verificado en datos históricos) |
 | B14 | `tenants.userIds` + `services/conteoUsuariosTenant.ts` | Es el conteo de usuarios que cuentan para el plan. Por diseño excluye las solicitudes, pero dice **166 cuando hay 1.595 usuarios activos**. Probablemente solo cuenta a quienes entraron desde que existe esa lógica. Hay que verificarlo y recalcularlo, o derivarlo con un `countDocuments` en lugar de guardar el array. | media |
 
 ### Seguridad
@@ -90,7 +94,7 @@ Además hay **bugs concretos** que esta revisión encontró de paso ([§1](#1-bu
 ### 2.1 Modelos o colecciones que se pueden borrar
 | Modelo | Motivo | Conf. |
 |---|---|---|
-| Colecciones huérfanas: `signaturedocuments` (9.901 docs), `pdf_configs`, `project_pdf_configs`, `compensatorios_*` (3), `estados_arca`, `order_configs` | No tienen modelo en el código. El detalle está en la [§7.2](#72-colecciones-huérfanas-existen-en-la-base-y-no-tienen-modelo-en-el-código--borrar). | alta |
+| Colecciones huérfanas: `signaturedocuments` (9.901 docs), `pdf_configs`, `project_pdf_configs`, `compensatorios_*` (3), `estados_arca`, `order_configs` | No tienen modelo en el código. El detalle está en la [§7.2](#72-colecciones-candidatas-a-archivo). | alta |
 | `UserOld`, `ClientOld`, `ProjectOld` | Nadie los importa. Registran los mismos nombres de modelo que los vigentes: si alguien los importara, Mongoose tiraría `OverwriteModelError`. | alta |
 | `DemoCredential` | No se usa y guarda contraseñas en texto plano. | alta |
 | `ImportConfig`, `ImportHistory` | La importación de FRAME está deprecada. Conviene archivarlas, o ponerle TTL a `importhistories`. | alta |
@@ -130,31 +134,50 @@ Están ordenados por impacto y riesgo; los primeros son los más convenientes de
 
 ### 3.1 Sacar las solicitudes de `users` → colección `solicitudes` **[alta]**
 - **Hoy:** un User con `metadata.isSolicitud`, unos 50 campos `metadata.solicitud*`, `workdays*`, `renovacionDe` y `avisosSuperposicion`, más un email de relleno. Ese diseño obliga a poner `ref:"User"` en `RenovacionContrato.solicitudId`, `LoteContratacion.solicitudIds` y `contracts.solicitudId`.
-- **Propuesta:** crear la colección `solicitudes` `{tenantId, projectId, estado, datosPersona{…}, contratoPropuesto{…}, renovacionDe, userIdResultante, …}`. Cuando se aprueba, se crea o se vincula el User real.
-- **Beneficio:** `users` queda con personas reales solamente; `password` y `hireDate` vuelven a ser obligatorios sin trampas; hay menos índices sobre `metadata.*`.
+- **Propuesta.** Crear la colección `solicitudes` con `tenantId`, `projectId`, `personaId`, `estado`, `contratoPropuesto` y `renovacionDe` cuando corresponda. El formulario permite elegir una persona ya registrada dentro del tenant. Su `personaId` identifica a quien se propone contratar desde el comienzo. `contratoPropuesto.tipoContratoId` apunta al catálogo `tipos_contratos`.
+- **Datos personales.** La solicitud identifica a la persona mediante `personaId`. El CUIT se obtiene de su ficha en `personas`, donde es obligatorio desde el registro. El domicilio también se mantiene en esa ficha.
+- **Aprobación.** Usar la misma `personaId` para el alta en el proyecto. El registro en el padrón ocurre antes de crear la solicitud.
+- **Solicitudes históricas.** Se acordó conservar las 803 solicitudes identificadas en la lectura del 04/12/2026 y migrarlas de `users` a `solicitudes` con su mismo `_id`. Conservar el historial y las referencias de contratos, renovaciones y lotes. Si no se puede verificar la referencia de una solicitud histórica a una persona, conservar la solicitud y dejar ese vínculo pendiente de conciliación.
+- **Un contrato por solicitud en el vínculo.** El contrato guarda `solicitudId`. Si se vuelve a intentar la aprobación y ya existe un contrato sin anular para esa solicitud y ese vínculo, el sistema señala el contrato existente para que se pueda abrir. Los contratos anulados se conservan en el historial y quedan fuera de la restricción de unicidad.
+- **Beneficio:** `personas` queda con personas reales solamente y `usuarios` con cuentas reales; `password` vuelve a ser obligatorio sin trampas; hay menos índices sobre `metadata.*`.
 
-### 3.2 Sacar los contratos de `users_&_projects.contracts[]` → colección `contratos_persona` (u otro nombre) **[alta, cambio grande]**
+### 3.2 Sacar los contratos de `users_&_projects.contracts[]` → colección `contratos` **[alta, cambio grande]**
 - **Hoy:** cada contrato es un subdocumento sin `_id` dentro de UserProject, que tiene cerca de 900 líneas de schema. Las referencias usan unas posición más `contratoKey` y otras solo posición más fechas (`DocumentoGenerado`, `Calificacion`).
-- **Propuesta:** un documento por contrato, `{_id, tenantId, userProjectId, userId, projectId, …}`, con `contratoKey` (o el `_id`) como única identidad. `contenidoCustomContrato` y `contenidoCustomReleases` pasan a una colección aparte o a storage.
-- **Beneficio:** se elimina la maquinaria de posiciones, se acaba el riesgo de llegar al límite de 16 MB y las escrituras son más chicas. Las colecciones satélite (`renovaciones_contrato`, `calificaciones`, `documentos_generados`, `recibos`, `arca_*`) referencian por `_id`.
-- **Paso intermedio, si no se hace todo ahora:** que `contratoKey` sea obligatorio, con un índice único parcial, en todas las referencias. Hoy no está en DocumentoGenerado ni en Calificacion.
+- **Propuesta (D3):** un documento por contrato, `{_id, tenantId, userProjectId, …}`. El catálogo que hoy se llama `contratos` pasa a ser `tipos_contratos`. `contenidoCustomContrato` y `contenidoCustomReleases` pasan a una colección aparte o a storage.
+- **Identidad del contrato.** Usar el valor de `contratoKey` de origen como `_id` del documento nuevo. En la copia, verificar que cada clave sea un ObjectId único en toda la colección. Resolver claves ausentes, inválidas o duplicadas y conciliar sus referencias antes de migrar.
+- **Relación con el proyecto.** `userProjectId` es obligatorio y apunta a un vínculo de `users_&_projects` del mismo tenant. El contrato obtiene `personaId` y `projectId` a través de ese vínculo.
+- **Nombres de las referencias.** `contratoId` apunta a `contratos._id` y se usa en recibos, renovaciones, calificaciones, documentos generados y demás registros que referencian un contrato concreto. `tipoContratoId` apunta a `tipos_contratos._id` y se usa cuando el dato identifica un tipo. En la migración, verificar la colección de destino de cada referencia antigua antes de renombrarla.
+- **Fechas de alta y baja.** Guardarlas como fechas de calendario en formato `YYYY-MM-DD`. Cuando el contrato carece de fecha de baja, guardar `fechaBaja: null`. En el ensayo, verificar que la conversión de las fechas históricas con hora conserva el día contractual.
+- **Anulación.** Conservar el documento en `contratos` con el mismo `_id`, marcarlo como `ANULADO` y registrar la fecha, el motivo y la cuenta que realizó la operación. Durante la migración, conciliar los documentos de `contratos_anulados` con sus claves y referencias. Revisar los casos históricos donde la anulación eliminó el vínculo al proyecto.
+- **Beneficio:** el contrato se localiza por su identidad estable y cada escritura afecta un documento individual.
+- **Paso intermedio:** completar `contratoKey` en `DocumentoGenerado` y `Calificacion` y comprobar que cada referencia resuelve un contrato. Declarar unicidad solo donde la regla sea de un registro por contrato. Mientras los contratos sigan embebidos, auditar las claves repetidas dentro del vínculo además de las que se repiten entre vínculos. Un índice único multikey cubre únicamente el segundo caso. [MongoDB, unicidad entre documentos](https://www.mongodb.com/docs/manual/core/index-unique/#unique-constraint-across-separate-documents).
 
 ### 3.3 Una sola fuente de verdad para las relaciones **[alta]**
 | Relación | Fuente propuesta | Qué se elimina o se vuelve derivado |
 |---|---|---|
-| User ↔ Project | `users_&_projects` | `User.projectIds`, `User.metadata.projects`, `User.metadata.projectIds`, `Project.assignedUsers`. `Project.teamConfig` queda solo para la configuración, no para la membresía. |
-| User ↔ Client | Un solo array `Client.usuarios[{userId, permiso}]`, o `User.clientIds` | `Client.assignedUsers` y el otro de los dos. |
-| Client ↔ Project | `Project.clientId` | `Client.proyectos` |
-| Área/turno de una persona | `contracts.areaShiftAssignments` | `UserProject.areaId` en la raíz, `contracts.areaId`/`shiftId` y `teamConfig.areaId`/`shiftId` |
+| Persona ↔ Project (D1) | `users_&_projects` (`userId` pasa a ser `personaId`) | `User.projectIds`, `User.metadata.projects`, `User.metadata.projectIds`, `Project.assignedUsers`. `Project.teamConfig` queda solo para la configuración, no para la membresía. |
+| Responsable del proyecto (D8) | `projects.responsableUsuarioId` es obligatorio desde el alta y apunta a una cuenta de `usuarios` del mismo tenant. | `Project.metadata.responsableId` (número FRAME). |
+| Coordinación del proyecto (D8) | `projects.coordinatorAssignments` conserva las asignaciones actuales por `areaId` y `shiftId`, con `sedeId` opcional. Si se omite la sede, la asignación abarca todas las de esa combinación. El campo existente `userId` pasa a referenciar la cuenta en `usuarios`. | Las copias de las asignaciones de coordinación en `assignedUsers` (§7.5). |
+| Cuenta ↔ Client (D2) | `usuarios_clientes` guarda `{tenantId, usuarioId, clientId, permiso}`. La cuenta y el cliente pertenecen al mismo tenant. El permiso conserva los valores `ver` y `editar`. | `User.clientIds`, `Client.assignedUsers` y `Client.usuarios`. |
+| Cliente ↔ Proyecto | `projects.clientId` es opcional, apunta a un solo cliente del mismo tenant y es la única fuente de la relación. El listado de proyectos de un cliente se obtiene consultando ese campo. | Retirar `clients.proyectos` y el uso de `projects.metadata.clienteId` como referencia después de conciliar los vínculos existentes. |
+| Área/turno de una persona | Se conserva la regla actual. El equipo obtiene área, turno y sede de `contratos.areaShiftAssignments` del contrato que rige. Cuando hay varios contratos vigentes, combina sus asignaciones. Si los contratos no aportan asignaciones, usa la configuración de `projects.teamConfig` como respaldo. | Migrar las lecturas de los campos simples de compatibilidad a las asignaciones antes de retirar esos campos. |
 
-### 3.4 Unir `users_profiles` con `users` **[alta]**
-`UserProfile` es 1:1 con User y repite `firstName`, `lastName`, `email`, `hireDate`, `isActive`, `phone`, `birthDate`, `address` y `profilePhotoUrl`. Hay que llevar lo que tenga de único (`vacationPolicy`) a User o a `user_vacation_balances` y borrar la colección.
+**Membresía acordada.** El vínculo requiere `tenantId`, `projectId` y `personaId`, con un índice único sobre esos tres campos. Una persona del padrón puede pertenecer a un proyecto sin tener cuenta. Su cuenta, si se crea, accede a los vínculos a través de `usuarios.personaId`.
+
+**Historial del proyecto.** Al anular el último contrato que quedaba sin anular, marcar el vínculo como inactivo y conservar su `_id`. El equipo operativo muestra los vínculos activos. El historial incluye los vínculos inactivos y permite distinguir los contratos anulados.
+
+**Reactivación del vínculo.** Si se aprueba una nueva solicitud para la misma persona y el mismo proyecto, reactivar el vínculo existente al aprobar y asociarle el contrato nuevo. Los contratos anteriores siguen referenciando el mismo vínculo.
+
+### 3.4 Absorber `users_profiles` en `personas` **[alta]**
+`UserProfile` es 1:1 con User y repite `firstName`, `lastName`, `email`, `hireDate`, `isActive`, `phone`, `birthDate`, `address` y `profilePhotoUrl`. Con D8 todos esos datos son de la persona: hay que llevar lo que tenga de único (`vacationPolicy`) a `personas` o a `user_vacation_balances` y borrar la colección. En producción, 19 de los 75 perfiles ya apuntan a usuarios que no existen (§7.5).
 Además, las vacaciones tienen tres fuentes: `User.extraVacationDays`/`carryOverVacationDays`, `UserProfile.vacationPolicy` y `UserVacationBalance`. Conviene dejar solo `UserVacationBalance`.
 
 ### 3.5 Vaciar `infos` (EAV genérico de FRAME) **[media]**
 `infos` (`strict:false`, sin índices, sin `tenantId`) todavía guarda `sede`, `contrato`, `banco`, `pais`, `tipo-documento`, `cliente`, `obra-social`, `genero`, `nivel-estudio`, `estado-empleado`, `centro-costo` y `feriado`. **Seis de esos tipos ya tienen colección propia:** `bancos`, `paises_residencia`, `obras-sociales`, `centros-costo`, `holidays` y `clients`. `scripts/migrateInfosCatalog.ts` ya empezó esa migración.
 - Hay que terminarla: mover cada tipo que quede a su colección (`sedes`, `estados-empleado`, `tipos-documento`, etc.) o, si se mantienen en `infos`, ponerle un índice único `{type, externalId}` y `enum` en `type`.
-- **Caso grave:** la obra social se resuelve contra `Info{type:"obra-social"}` en `routes/contratoMiembro.ts:93` y contra `obras-sociales` en el resto del código. Hay dos catálogos para el mismo dato.
+- **Obras sociales.** Se acordó usar `obras-sociales` como catálogo único. El detalle del contrato todavía busca el nombre en `Info{type:"obra-social"}` (`routes/contratoMiembro.ts:93`). Conciliar las referencias y migrar esa lectura antes de retirar las entradas antiguas de `infos`. En el catálogo, `data.id` es la clave numérica legada y `externalId` guarda el código RNOS como texto.
+- **Referencia desde el contrato.** `contratos.obraSocialId` apunta al `_id` de `obras-sociales` cuando la obra social está fijada en el contrato. Para migrar el valor numérico existente, resolver su correspondencia mediante `obras-sociales.data.id`. Cuando el contrato carece de una obra social fijada, se mantiene la regla actual de constatación y resolución.
+- **Obra social por defecto.** `convenios.obraSocialDefaultId` y `companies.obraSocialDefaultId` también apuntan al `_id` de `obras-sociales`. Conciliar los valores numéricos existentes con `data.id` y conservar las reglas que determinan cuándo se usa el valor de cada convenio o empresa.
 
 ### 3.6 Consolidar los catálogos ARCA **[media]**
 Ocho colecciones chicas (`arca-actividades`, `arca-modalidades-*`, `arca-tipos-servicio`, `arca-situaciones-*`, `arca-puestos-desempenados`, …) duplican lo que ya trae `arca_catalogo`, el espejo del CSV oficial. Salvo la de puestos desempeñados, todas se mantienen a mano por Excel y pueden divergir del espejo.
@@ -169,12 +192,44 @@ Ocho colecciones chicas (`arca-actividades`, `arca-modalidades-*`, `arca-tipos-s
 `datos`, `estado`, `firmadoEl` y `codigo` viven en `ReciboSueldoEnviado` y en `LoteRecibosSueldo.recibos[]`, y se escriben dos veces (`services/recibosSueldo.ts:647`). La propuesta es que el lote guarde solo los ids y el resumen.
 
 ### 3.9 Renombres de colección y modelo **[baja; se puede hacer junto con otro cambio]**
-- El modelo `Request` (colección `requests`) es en realidad el **parte de novedades**. Hay que renombrarlo a `ParteNovedades` / `partes_novedades`.
+- **Nombre acordado para los partes de novedades.** Renombrar la colección `requests` a `partes_novedades`, conservar el `_id` de cada parte y actualizar las referencias a la colección. El nombre propuesto para el modelo en código es `ParteNovedades`.
+- **Referencias del parte.** Migrar el `userId` del autor a `creadoPorUsuarioId`, que apunta a `usuarios`. En los renglones de asistencia, migrar `employeeId` a `personaId` y `replacementId` a `reemplazoPersonaId` cuando exista. Ambos apuntan a `personas`.
 - Hay que unificar la convención de nombres de colección. Hoy conviven kebab-case (`contratos-frame`), snake_case (`contratos_anulados`), nombres por defecto de Mongoose (`orders`, `importhistories`, `nomenclaturaarchivos`, `arcadefaults`), singulares (`pdf`, `release`, `calendar`) y `users_&_projects`. Propongo **snake_case en plural** con `collection:` explícito en todos los modelos.
 - Hay que unificar los flags: `isActive`/`activo`/`activa`/`vigente`, `status`/`estado` y `orden`/`order`/`sortOrder`.
 
 ### 3.10 Contadores **[alta]**
-Hoy conviven tres formas de numerar: `contadores` con `$inc` (la correcta), `VacationConfig.vacationSequence`, y el máximo más uno con riesgo de carrera en `orders`, `requests`, `paises_residencia`, `categorias.legacyId` y `dropbox_sign_envios.orden`. La propuesta es pasar todas a `contadores` con `findOneAndUpdate({$inc}, {upsert:true})`.
+
+- **Pedidos.** Usar un contador por tenant en `contadores` e incrementarlo de forma atómica al asignar un número. En la copia, inicializarlo con el mayor correlativo numérico existente de ese tenant. Se conservan los números asignados, el formato `ABC-ORD-000123` y el índice único `{tenantId, orderNumber}`. Puede quedar un salto si se reserva un número y el pedido falla al guardarse.
+- **Partes de novedades.** Usar un contador por tenant en `contadores`, independiente del de pedidos. En la copia, inicializarlo con el mayor correlativo numérico existente de los partes de ese tenant. Se conservan los números asignados y el formato `ABC-REG-000123`.
+- **Otras secuencias.** El borrador propone evaluar el mismo mecanismo para `paises_residencia`, `categorias.legacyId`, `dropbox_sign_envios.orden` y la secuencia que hoy guarda `VacationConfig`.
+
+### 3.11 Separar personas de cuentas (D8) **[alta]**
+**Por qué:** el relevamiento del 03/12/2026 registró 2.356 documentos en `users`, 61 con historial de ingreso, 1.536 con CUIT y solo rol Colaborador, y 757 clasificados como solicitudes de alta. El modelo actual mezcla el padrón, las cuentas y las solicitudes.
+
+| `personas` (quién es) | `usuarios` (cómo entra) |
+|---|---|
+| Nombre, documento, CUIT (obligatorio desde el alta y único por tenant) | Email (único por tenant), contraseña |
+| Nacimiento, domicilio, nacionalidad, teléfono, foto | `roles[]` (permisos de plataforma) |
+| Banco, CBU, sindicatos | `lastLoginAt`, activo/bloqueado |
+| Legajo FRAME (`metadata.id`), legajo Tango | `personaId` → `personas` (requerido para colaboradores salvo cuentas conservadas sólo por historial, único por tenant cuando está informado) |
+| Funciones que sabe hacer (`roles_frame`) | |
+| `hireDate`, términos aceptados, link de registro | |
+
+**Reglas acordadas:**
+- **Cardinalidad.** Una cuenta de colaborador debe apuntar a una persona. Pueden existir sin persona vinculada las cuentas de clientes y superadmin, las cuentas de sistema aprobadas y las cuentas históricas que se conservan deshabilitadas sólo para mantener sus referencias. Un índice único parcial en `usuarios` sobre `{tenantId, personaId}` garantiza que cada persona tenga como máximo una cuenta vinculada.
+- **La cuenta se crea solo cuando hace falta entrar.** El registro en el padrón y el alta en un proyecto (D5) se tramitan sobre `personas`. La habilitación del acceso tiene su propio flujo en `usuarios`.
+- **Personas por tenant.** Toda persona debe tener un CUIT desde su primer alta. La validación exige el campo y rechaza valores nulos, vacíos o de relleno. Un índice único compuesto sobre `{tenantId, cuit}` aplica a todas las personas. En la migración, corregir los CUIT ausentes o de relleno y conciliar los duplicados antes de insertar en `personas`.
+- **Responsable y coordinadores de proyecto apuntan a la cuenta.** Cada proyecto se crea con una cuenta responsable del mismo tenant en `responsableUsuarioId`. Durante la migración, identificar a esa cuenta a partir del `metadata.responsableId` de FRAME y revisar los casos que no se puedan resolver.
+- **Lo que es *de* una persona apunta a la persona:** `users_&_projects.userId` (y los contratos de D3), vacaciones, pedidos, saldos, invitaciones y planes de vacaciones, recibos de sueldo. La campaña de vacaciones invitó a 999 personas, de las que 958 nunca entraron, y se enviaron recibos a 178 personas, 134 sin login. Cuando alguien pide desde la app, el servidor toma la `personaId` de su cuenta.
+- **Quién hizo algo apunta a la cuenta:** `approvedBy`, `preApprovedBy`, `signedBy`, `rechazadoPor`, `creadoPor`, `cargadoPor`, `enviadoPor`, `porUserId`, `obraSocialAplicadaPor`, etc.
+- **User↔Client (D2):** el acceso de un cliente es de una cuenta.
+- **`users_profiles` (§3.4)** se absorbe en `personas`, no en `usuarios`.
+
+**Migración propuesta:** cada persona conserva el `_id` de su `User` de origen. Si se migra su cuenta, esta conserva el mismo valor de `_id` en `usuarios`. Para cada referencia existente, anotar si apunta a una persona, a una cuenta o a una solicitud y conciliar `{tenantId, id}` contra la colección correspondiente. Reutilizar `_id` simplifica el traslado, pero una referencia queda huérfana si su destino se excluye de la migración. Primero hay que clasificar los 757 documentos reportados como solicitudes el 03/12/2026 y revisar las referencias de cada grupo.
+
+**Cuentas que se conservan.** Migrar a `usuarios` las cuentas con ingreso registrado, registro completado, invitación de acceso vigente, permisos asignados explícitamente o referencias de responsabilidad, coordinación o autoría. Una ficha activa que sólo tiene el rol automático de Colaborador queda en `personas` si carece de esas señales. Las cuentas desactivadas conservan ese estado. El flujo vigente de primer ingreso ya considera `lastLoginAt`, `metadata.registro.linkId` y `metadata.registro.registradoAt` (`routes/auth.ts:94-112`).
+
+**Revisión manual de CUIT duplicados.** Preparar en la copia un listado por tenant y CUIT con el ID, correo, estado de acceso, último ingreso, permisos y referencias históricas de cada cuenta candidata. Confirmar la identidad y elegir una sola cuenta operativa vinculada a la persona. Si se acuerda retirar el acceso a otra cuenta con referencias históricas, conservar su `_id` en `usuarios` como cuenta deshabilitada para que el historial siga identificando a quien actuó.
 
 ---
 
@@ -183,12 +238,15 @@ Hoy conviven tres formas de numerar: `contadores` con `$inc` (la correcta), `Vac
 MongoDB tiene tres mecanismos, y conviene usar los tres:
 
 1. **Índices únicos**, también **parciales** (`partialFilterExpression`), para reglas del tipo «una por…». Son la restricción más fuerte y la más barata.
-2. **Validación con `$jsonSchema`** a nivel de colección (`collMod` con `validator`). Rechaza documentos con tipos o campos obligatorios incorrectos aunque no los escriba Mongoose (scripts, la consola de Atlas, otro servicio). Se puede arrancar con `validationLevel:"moderate"` y `validationAction:"warn"`: registra las violaciones en el log sin romper nada. Recién después de limpiar se pasa a `"error"`.
+2. **Validación con `$jsonSchema`** a nivel de colección. En la copia, consultar primero el conjunto de documentos que incumple la regla. Ensayar `validationLevel: "strict"` con `validationAction: "warn"` para registrar las violaciones en inserciones y actualizaciones. Pasar a `"error"` cuando los datos y los flujos de escritura cumplan la regla. `$jsonSchema` comprueba la forma de la referencia. Su existencia y su pertenencia al tenant se verifican por separado. [Niveles de validación de MongoDB](https://www.mongodb.com/docs/manual/core/schema-validation/specify-validation-level/), [acciones de validación](https://www.mongodb.com/docs/manual/core/schema-validation/handle-invalid-documents/).
 3. **El schema de Mongoose** (`required`, `enum`, `match`, `ref`). Solo vale para lo que pasa por la app.
 
 ### 4.1 Índices únicos que faltan (reglas de negocio)
 | Colección | Índice | Regla |
 |---|---|---|
+| `personas` | `{tenantId:1, cuit:1}` unique | Cada persona tiene un CUIT obligatorio y único dentro de su tenant. |
+| `usuarios_clientes` | `{tenantId:1, usuarioId:1, clientId:1}` unique | Un vínculo por cuenta y cliente dentro de su tenant. |
+| `contratos` (nueva) | `{tenantId:1, userProjectId:1, solicitudId:1}` unique parcial para contratos sin anular con solicitud | Una solicitud tiene como máximo un contrato sin anular en el mismo vínculo. |
 | `companies` | `{cuit:1}` unique | Es la identidad fiscal que se le informa a ARCA. |
 | `convenios` | `{externalId:1}` unique | El código CCT es la clave de búsqueda en todo el sistema y hoy no tiene ningún índice. |
 | Catálogos ARCA chicos, `obras-sociales`, `bancos`, `sindicatos` | `{externalId:1}` unique | El import hace upsert por `externalId` y puede duplicar filas. |
@@ -214,11 +272,11 @@ MongoDB tiene tres mecanismos, y conviene usar los tres:
   - `Asset.tenantId`/`clientId`/`projectId`/`creadoPor`;
   - `Project.createdBy`, `Client.createdBy`;
   - `firmaReleases.releaseId`, `Convenio.fuenteRevisadaPor`.
-- **Fechas como String "YYYY-MM-DD":** `User.metadata.fechaNac`/`fechaAlta`, todo `contracts.fecha_*`, `Project.metadata.fechaInicio`/`fechaFin`, `Request.date`, `ConstanciaArca.fechaAlta`/`fechaBaja`, `ArcaVerificacionAlta`, `RenovacionContrato.fechaBajaContrato`, `Calificacion` y `DocumentoGenerado`.
+- **Fechas como String "YYYY-MM-DD":** `User.metadata.fechaNac`/`fechaAlta`, `Project.metadata.fechaInicio`/`fechaFin`, `Request.date`, `ConstanciaArca.fechaAlta`/`fechaBaja`, `ArcaVerificacionAlta`, `RenovacionContrato.fechaBajaContrato`, `Calificacion` y `DocumentoGenerado`. Las fechas de alta y baja del contrato siguen la decisión de la §3.2.
   - Si se mantienen como String (hay razones válidas: son fechas sin hora y sin zona horaria), hay que al menos validarlas con `match: /^\d{4}-\d{2}-\d{2}$/`. Y no tiene que haber un campo Date y otro String para el mismo concepto (`hireDate` vs `metadata.fechaAlta`, `startDate` vs `metadata.fechaInicio`).
 - **Campos `Mixed` que tienen forma conocida:** `ConvenioGrupo.fechaActualizacion`/`vigenciaHasta`, `UserProject.contracts.circuitoReparado`/`cierreSinFirma`/`reciboDesvinculado` (la interfaz ya define la forma), `ArcaAltasLog.operacion` (se consulta `operacion.claveRelacion` y no está declarado), `ImportHistory.executedBy`, `PlantillaEquipo.condiciones`.
 - **Dinero:** todos los importes de escalas y paritarias son `Number` (double), y ya hay desvíos de centavos. Conviene pasarlos a `Decimal128` o a centavos enteros.
-- **Mismo nombre, distinto tipo:** `codigoArca` es Number en AdicionalConvenio y String de 6 dígitos en Categoria; `externalId` es String en Client y Number en Project; `obraSocialDefaultId` es Number, así que pierde el cero a la izquierda del código RNOS.
+- **Mismo nombre, distinto tipo:** `codigoArca` es Number en AdicionalConvenio y String de 6 dígitos en Categoria. `externalId` es String en Client y Number en Project.
 
 ### 4.4 Multi-tenant
 - **Colecciones con datos de tenant pero sin `tenantId`:** `users_&_projects`, `auditoria_contratos`, `arca_catalogo_lecturas`, `centros-costo-respaldo`. Con `tenantId` que admite null: `contratos_anulados`, `discrepancias_frame` (que se consulta con `{$in:[tid,null]}`, así que cualquier tenant ve esas filas) y `historial_equipo`.
@@ -239,8 +297,8 @@ MongoDB tiene tres mecanismos, y conviene usar los tres:
 - `requests` (partes): `{tenantId, date, createdAt}` y `{tenantId, projectId, date}`.
 - `orders`: `{tenantId, userId, categoryId, requestedAt}`.
 - `constancias_arca`: `{tenantId, userProjectId}` y `{tenantId, empresaId}`.
-- `arca_altas_log`: `{"contratos.userProjectId"}`, `{"contratos.contratoKey"}` y `{"operacion.claveRelacion"}`.
-- `recibos_sueldo_enviados`: `{tenantId, userProjectId}` y `{tenantId, userId}`. `lotes_recibos_sueldo`: `{"recibos.userProjectId"}`.
+- `arca_altas_logs`: `{"contratos.userProjectId"}`, `{"contratos.contratoKey"}` y `{"operacion.claveRelacion"}`.
+- `recibos_sueldo_enviados`: `{tenantId, userProjectId}` y `{tenantId, userId}`. `recibos_sueldo_lotes`: `{"recibos.userProjectId"}`.
 - `renovaciones_contrato`: `{tenantId, solicitudId}`.
 - `importhistories`: `{tenantId, createdAt}`, si no se archiva.
 
@@ -254,20 +312,17 @@ MongoDB tiene tres mecanismos, y conviene usar los tres:
   - `notifications`: `userId`, `type`, `isRead`.
   - `assets`: `clientId`, `projectId`, `scope`, `creadoPor`, `tags`, más el compuesto `{tenantId, clientId}`.
   - `users_profiles.userId`, `user_*_balances` (simples), `antiguedad_arca.tenantId`, `relaciones_laborales_arca.tenantId`, `clients.slug`.
-- **Sparse que no tiene efecto:** `lotes_recibos_sueldo {tenantId, "recibos.codigo"}` (`tenantId` siempre existe).
+- **Sparse que no tiene efecto:** `recibos_sueldo_lotes {tenantId, "recibos.codigo"}` (`tenantId` siempre existe).
 - **Regex que anula el índice:** `services/vacaciones/crearVacacion.ts:323` busca `code` con `/^vacaciones$/i`.
 
 ### 5.3 Proceso (implementado en la rama `mejoras-bd`)
 - **Todos los índices se declaran en el schema.** Lo que creaban a mano `scripts/indicesFaltantes.ts` e `indicesCampaniaVacaciones.ts` ya está en los modelos, y esos dos scripts se borraron.
-- **`npm run indices`** (`server/src/scripts/sincronizarIndices.ts`) compara cada modelo con la base mediante `diffIndexes()`. Tiene tres modos:
-  - **Sin flags:** simula y no escribe nada.
-  - **`--crear`:** crea los índices que faltan.
-  - **`--crear --borrar`:** además borra los que no declara ningún schema y aplica los **reemplazos**, es decir, los índices que mantienen la clave y cambian de opciones, como uno que pasa a ser único. Mongo no admite dos índices con la misma clave, así que el viejo se borra primero.
-  - **Duplicados:** antes de crear un índice único cuenta los duplicados; si los hay, no lo intenta y los muestra.
+- **Simulación.** `server/src/scripts/sincronizarIndices.ts` usa `diffIndexes()` y desactiva `autoCreate` y `autoIndex` en su conexión. Invocar el script sin flags con la URI, la base y una credencial `read` explícitas. El alias `npm run indices` carga `.env.production`, por lo que queda fuera del ensayo.
+- **Cambios de índices en la copia.** Revisar cada alta, baja o cambio de opciones por separado. El modo masivo del script borra primero el índice anterior y captura fallos de creación por índice. Ante un fallo puede dejar la base sin el índice anterior y terminar con código 0. MongoDB admite algunas combinaciones de índices con la misma clave y opciones distintas. Guardar las especificaciones anteriores y comparar el catálogo final con el previsto. [MongoDB, índices con la misma clave](https://www.mongodb.com/docs/manual/core/index-unique/#basic-and-unique-indexes-with-duplicate-key-patterns).
+- **Duplicados.** La simulación agrupa valores de documentos y devuelve hasta cinco ejemplos. Revisar por separado los casos multikey, de collation y de filtros de índices `sparse` y parciales. Los ejemplos pueden incluir claves de negocio. Compartir solo los conteos necesarios.
 - **Simulación contra producción (27/11/2026):** faltan 33 índices, ninguno bloqueado por duplicados, y sobran 6 más 3 reemplazos.
-- **Orden de deploy:** primero `npm run indices -- --crear --borrar` y después el deploy de la rama. Hay que hacerlo en ese orden porque `autoIndex` está prendido (`config/db.ts` no lo apaga), así que al arrancar Mongoose intenta crear los índices que falten. Los 3 reemplazos fallarían con `IndexOptionsConflict`: el server arranca igual, pero el error queda en el log y el índice no se crea.
-- **Decisión pendiente:** apagar `autoIndex` en producción, para que crear índices sea siempre una decisión explícita (la intención que tenían los scripts viejos), o dejarlo como está.
-- **Quedan para un commit aparte** los únicos de «un solo default» (`modalidades`, `valoraciones`) y «un solo vigente» (`terminos_condiciones`). Hoy el código guarda el nuevo y **después** desmarca el anterior (a propósito: `routes/valoraciones.ts:110`), así que un índice único haría fallar ese guardado. Hace falta hacer las dos escrituras en una transacción.
+- **Arranque del backend.** `config/db.ts` no desactiva `autoIndex`. `server.ts` además sincroniza los índices de `plantillas_equipo` y ejecuta inicializaciones de datos aunque `SIN_TAREAS_PROGRAMADAS=true`. Registrar la línea de base antes del primer arranque y usar una configuración de ensayo con integraciones aisladas.
+- **«Un solo default/vigente».** `modalidades`, `valoraciones` y `terminos_condiciones` activan el nuevo documento antes de desactivar el anterior. Primero hay que adaptar ese flujo al índice único parcial. En un conjunto de réplicas de prueba, ensayar dos cambios simultáneos, un fallo antes de completar el cambio y el traspaso normal. El criterio de aceptación es conservar exactamente un documento activo en los casos en los que el negocio lo exige.
 
 ---
 
@@ -275,7 +330,7 @@ MongoDB tiene tres mecanismos, y conviene usar los tres:
 
 | Colección | Hoy | Propuesta |
 |---|---|---|
-| `arca_altas_log` | Sin TTL (a propósito), con HTML embebido en `tandas[].html`, `htmlResultado` y `operacion.html`. | Pasar el HTML a una colección `arca_altas_html` con TTL de 90 días y mantener el log liviano. |
+| `arca_altas_logs` | Sin TTL (a propósito), con HTML embebido en `tandas[].html`, `htmlResultado` y `operacion.html`. | Pasar el HTML a una colección `arca_altas_html` con TTL de 90 días y mantener el log liviano. |
 | `arca_descargas_log` | Sin TTL; el estado ya vive en `constancias_arca`. | TTL de 90 a 180 días. |
 | `arca_verificaciones_alta` | Sin TTL, con HTML. | TTL o sacar el HTML aparte. |
 | `arca_catalogo_lecturas` | Guarda la lectura completa (`Mixed`) cada vez. | TTL de 30 días o borrarla al aplicar o descartar. |
@@ -286,7 +341,7 @@ MongoDB tiene tres mecanismos, y conviene usar los tres:
 | `historial_equipo` | Solo se escribe. | Decidir si es auditoría o si se borra. |
 | `auditoria_contratos`, `firmados_rescatados`, `recibos_sueldo_enviados` | Permanentes por cumplimiento. | Sin TTL; agregar `tenantId` donde falta y definir un plan de archivo por año. |
 | `tenants` | Corridas y estado de jobs `Mixed` embebidos (acotados con `$slice`). | Pasar a una colección `job_runs`; el documento del tenant queda solo con la configuración. |
-| `users_&_projects.contracts[]`, `projects.teamConfig[]` | Arrays sin tope dentro de documentos pesados. | Ver la [§3.2](#32-sacar-los-contratos-de-users__projectscontracts--colección-contratos_persona-u-otro-nombre-alta-cambio-grande) y la [§3.3](#33-una-sola-fuente-de-verdad-para-las-relaciones-alta). |
+| `users_&_projects.contracts[]`, `projects.teamConfig[]` | Arrays sin tope dentro de documentos pesados. | Ver la [§3.2](#32-sacar-los-contratos-de-users__projectscontracts--colección-contratos-alta-cambio-grande) y la [§3.3](#33-una-sola-fuente-de-verdad-para-las-relaciones-alta). |
 
 ---
 
@@ -294,21 +349,24 @@ MongoDB tiene tres mecanismos, y conviene usar los tres:
 
 El relevamiento fue **de solo lectura**. Se hizo con dos scripts:
 - **`perfil.mjs`:** cantidad de documentos, tamaño, índices y validadores de cada colección, más la frecuencia y los tipos de cada campo sobre una muestra de 5000 documentos.
-- **`checks*.mjs`:** consultas puntuales.
+- **`chequeos.mjs`:** consultas puntuales.
 
-Las dos restricciones de este plan de Atlas:
+El relevamiento dejó dos observaciones:
 - **No se puede medir el uso de los índices:** el usuario no tiene permiso para `$indexStats`.
 - **No hay validadores:** ninguna colección tiene uno.
 
 ### 7.1 Panorama
-- **Tamaño:** 103 colecciones y **94 MB** en total, una base chica. Cualquier migración de las propuestas corre en segundos o minutos.
+- **Tamaño:** 103 colecciones y **94 MB** en total. Medir la duración de cada migración con la copia y el entorno del ensayo.
 - **Tenants:** hay solo **2**: `superadmin` (1 usuario) y `demo-tenant`. **Todos los datos reales de producción están en el tenant llamado «Demo Tenant»** (2.260 usuarios). Conviene renombrarlo (`name`/`slug`): hoy es fácil confundirlo con un tenant de prueba y borrarlo o resetearlo por error.
 - **Colecciones más pesadas:** `relaciones_laborales_arca` (27 MB, 14.190 documentos), `users_&_projects` (11,6 MB), `arca_altas_logs` (8,3 MB en solo 184 documentos: es el HTML), `signaturedocuments` (8,2 MB), `recibos_sueldo_lotes` (6,2 MB en 13 documentos) y `auditoria_contratos` (5,6 MB).
 
-### 7.2 Colecciones huérfanas (existen en la base y no tienen modelo en el código) → borrar
+### 7.2 Colecciones candidatas a archivo
+
+Son candidatas a inventario y archivo. Confirmar consumidores externos, valor histórico y posibilidad de restauración antes de ensayar su retiro en la copia.
+
 | Colección | Docs | Qué es |
 |---|---|---|
-| `signaturedocuments` | 9.901 (8 MB) | Nada en el repo la lee ni la escribe. Todos los documentos son del **17/07/2026, entre las 15:49 y las 16:46**: una importación única que no se repitió. Hay que confirmar con quien la corrió y borrarla. |
+| `signaturedocuments` | 9.901 (8 MB) | El repositorio no registra lectores ni escritores. Todos los documentos son del **17/07/2026, entre las 15:49 y las 16:46**. Confirmar finalidad y retención con quien realizó la importación. |
 | `pdf_configs`, `project_pdf_configs` | 1 + 1 | Sus modelos se borraron en el commit `fd3c4ec1` («membrete»). |
 | `compensatorios_config`, `compensatorios_periodos`, `compensatorios_movimientos` | 0 | Están vacías y no tienen modelo. |
 | `estados_arca` | 0 | Está vacía y no tiene modelo. |
@@ -354,29 +412,29 @@ Esto **baja la urgencia** de B6 (todavía no afecta datos) y de la limpieza de `
 ### 7.5 Integridad y relaciones
 - **`Project.assignedUsers` se desincronizó:** en **23 de los 51 proyectos** hay **315 usuarios** en `assignedUsers` que no tienen UserProject en ese proyecto, mientras que la dirección inversa da 0. Confirma la [§3.3](#33-una-sola-fuente-de-verdad-para-las-relaciones-alta): `assignedUsers` hay que derivarlo, no guardarlo. El desglose:
   - **304 apuntan a usuarios que ya no existen.** Se borró el User y la referencia quedó colgando: es basura (158 solo en «SABLANUT EL CONQUISTADOR RRHH POST»).
-  - **8 son admins, supervisores o coordinadores** sin UserProject. El código agrega a los coordinadores a `assignedUsers` sin crearles un vínculo (`routes/projects.ts:1432`). Es decir, `assignedUsers` **también guarda quién coordina o supervisa el proyecto**, algo que `users_&_projects` hoy no registra. Al migrar, eso tiene que tener lugar propio: `Project.coordinatorAssignments`, que ya existe, o un UserProject sin contratos con un rol en el proyecto.
+  - **8 son admins, supervisores o coordinadores** sin UserProject. El código agrega a los coordinadores a `assignedUsers` sin crearles un vínculo (`routes/projects.ts:1432`). Al migrar, verificar qué función cumple cada cuenta y llevarla a los campos de responsabilidad o coordinación del proyecto.
   - **3 son colaboradores reales** sin vínculo. Hay que revisarlos uno por uno.
 - **`users_profiles`:** 19 de 75 perfiles apuntan a usuarios que no existen.
 - **`users_&_projects`:** 1 documento sin User (`userId` 6a9d4ddf…, con 2 contratos); 0 sin Project; 0 pares (user, project) duplicados.
 - **`users.metadata.projects`:** 4 de 912 referencias apuntan a UserProjects inexistentes.
 - **`email` y `metadata.email`** no coinciden en 5 usuarios.
 
-### 7.6 Contratos embebidos (users_&_projects)
+### 7.6 Contratos embebidos
 - Hay 908 documentos con 8.096 contratos (**9 en promedio**). **El documento más grande tiene 196 contratos** (proyecto LN+); los cinco más grandes son de ese proyecto y pesan entre 200 y 260 KB. 227 documentos tienen más de 5 contratos.
 - Todavía está lejos de los 16 MB, pero cada edición de un contrato reescribe el documento entero de hasta 260 KB. Y LN+ suma un contrato por persona cada vez que se renueva.
-- **`contratoKey` está en los 8.096 contratos:** el backfill está completo. Ya se puede declarar `required` y crear el índice único (es el paso intermedio de la [§3.2](#32-sacar-los-contratos-de-users__projectscontracts--colección-contratos_persona-u-otro-nombre-alta-cambio-grande)).
-- **Hay dos formatos de fecha en el mismo campo.** En `fecha_alta_contrato`, **7.408 contratos usan una fecha ISO con hora (`2024-10-01T00:00:00.000Z`) y 668 usan `2024-10-01`**. `fecha_baja_contrato` está igual, y además expresa «sin baja» de **tres maneras**: `""` (37), `null` (45) y campo ausente (20). Cualquier comparación entre strings mezcla los dos formatos. Hay que **normalizar todo a `YYYY-MM-DD`** y validar con `match`.
-- `calificaciones` no tiene `contratoKey` en ningún documento. Hoy no hay choques de `(userProject, fechaBaja)`, así que B10 es latente: se puede corregir el índice sin limpiar nada.
+- **`contratoKey` estaba presente en los 8.096 contratos relevados.** Para ensayar la extracción, desplegar el array con `$unwind` y contar claves ausentes, con BSON distinto de ObjectId o duplicadas en toda la colección. Conciliar después las referencias de cada colección satélite. Véase la [§3.2](#32-sacar-los-contratos-de-users__projectscontracts--colección-contratos-alta-cambio-grande).
+- **Hay dos formatos de fecha en el mismo campo.** En `fecha_alta_contrato`, **7.408 contratos usan una fecha ISO con hora (`2024-10-01T00:00:00.000Z`) y 668 usan `2024-10-01`**. `fecha_baja_contrato` también mezcla formatos y expresa «sin baja» con `""` (37), `null` (45) o campo ausente (20). En la copia, normalizar ambas fechas a `YYYY-MM-DD` y unificar las bajas sin fecha en `null`.
+- El relevamiento de `calificaciones` encontró cero `contratoKey` y cero choques de `(userProject, fechaBaja)`. Para resolver B10 hay que completar las claves con una coincidencia verificable y probar que dos contratos con la misma fecha de baja puedan recibir calificaciones distintas.
 
-### 7.7 Duplicados: qué índices únicos se pueden crear ya
+### 7.7 Duplicados e índices únicos candidatos
 | Índice propuesto | Estado de los datos |
 |---|---|
-| `companies {cuit}`, `convenios {externalId}`, los 8 catálogos ARCA `{externalId}`, `obras-sociales {externalId}`/`{data.id}`, `bancos`, `paises_residencia {data.id}`, `categorias {legacyId}`, `infos {type, externalId}`, `roles_frame {externalId}` | **Sin duplicados.** Se pueden crear hoy mismo. |
-| «Un solo default/vigente» en `modalidades`, `valoraciones`, `terminos_condiciones`; singleton de `arcadefaults` | **Sin duplicados.** Se pueden crear hoy mismo. |
+| `companies {cuit}`, `convenios {externalId}`, los 8 catálogos ARCA `{externalId}`, `obras-sociales {externalId}`/`{data.id}`, `bancos`, `paises_residencia {data.id}`, `categorias {legacyId}`, `infos {type, externalId}`, `roles_frame {externalId}` | Sin duplicados en el relevamiento. Candidatos para ensayar en la copia con el filtro y la collation previstos. |
+| «Un solo default/vigente» en `modalidades`, `valoraciones`, `terminos_condiciones`; singleton de `arcadefaults` | Sin duplicados en el relevamiento. Los defaults y vigencias requieren adaptar primero los flujos de escritura de la §5.3. El singleton requiere que los escritores usen la misma clave. |
 | `sindicatos {externalId}` | Los **180 tienen `externalId:""`.** Hay que usar un índice parcial (solo los no vacíos) o completar el código primero. |
 | `contratos-frame {data.id}` | 16 de 18 tienen `0` o `null`: el campo está muerto. Hay que **borrarlo, no indexarlo**. |
-| `users {tenantId, metadata.cuit}` (parcial: CUIT no vacío y no solicitud) | **4 grupos duplicados:** un CUIT de relleno `00000000000` (7 usuarios) y **3 personas con dos cuentas cada una** (emails distintos, mismo CUIT). Hay que unificar esas cuentas y vaciar los CUIT de relleno antes de crear el índice. |
-| `centros-costo {empresaTangoId, idAuxiliar}` | Es único. Pero **`idAuxiliar` se repite entre empresas en 679 casos**, así que las consultas que buscan solo por `idAuxiliar` o `data.id` (`routes/projects.ts:1175`, `services/centroCostoDeProyectos.ts:47`, `services/consolidadoNovedades.ts:62`) **pueden resolver el centro de costo de otra empresa**. Pasa a ser un bug de prioridad alta. |
+| `personas {tenantId, cuit}` (datos de origen en `users.metadata.cuit`) | El relevamiento encontró **4 grupos duplicados**: un CUIT de relleno `00000000000` (7 registros) y **3 personas con dos cuentas cada una** (emails distintos, mismo CUIT). Verificar los CUIT reales, conciliar los registros duplicados y resolver sus referencias antes del alta en `personas`. |
+| `centros-costo {empresaTangoId, idAuxiliar}` | El par es único. El relevamiento registró 679 casos de `idAuxiliar` repetidos entre empresas. Se conserva el comportamiento de búsqueda descrito en B12. |
 
 ### 7.8 Tipos mezclados (en la muestra)
 Hay menos de lo que hacía temer el código:
@@ -386,7 +444,7 @@ Hay menos de lo que hacía temer el código:
 - `afip_logs.raw.persona.domicilio`: objeto o array. Viene así de AFIP, así que es aceptable en un log.
 - `projects.externalId` es `int` en 44 documentos y falta en 7; `clients.externalId` es string, y falta en 2.
 
-El problema grande de tipos no es BSON sino de **formato dentro de los strings** (ver las fechas en la [§7.6](#76-contratos-embebidos-users_projects)).
+La principal inconsistencia de tipos observada está en el **formato de las fechas guardadas como strings**. Véase la [§7.6](#76-contratos-embebidos).
 
 ### 7.9 Documentos grandes
 - `recibos_sueldo_lotes`: un documento de **1,76 MB** y 487 KB en promedio. Es la colección más cerca de tener problemas: un lote 10 veces más grande llega al límite. Refuerza la [§3.8](#38-recibos-de-sueldo-el-dato-está-dos-veces-alta).
@@ -395,11 +453,100 @@ El problema grande de tipos no es BSON sino de **formato dentro de los strings**
 
 ---
 
-## 8. Plan sugerido
+## 8. Plan de trabajo en una copia aislada
 
-1. **Fase 0, inmediata y sin riesgo:** rotar la credencial (S1); arreglar los bugs B1 a B14; borrar `UserOld`, `ClientOld`, `ProjectOld` y `DemoCredential`; renombrar el tenant «Demo Tenant».
-2. **Fase 1, base copia:** clonar `weprodu_production_integration` en una base de trabajo; borrar las colecciones huérfanas; crear los índices únicos que ya no tienen duplicados ([§7.7](#77-duplicados-qué-índices-únicos-se-pueden-crear-ya)); unificar las 3 personas con cuenta doble; crear los validadores en modo `warn`.
-3. **Fase 2, limpieza:** aplicar los `$unset` de la [§2.2](#22-campos-que-se-pueden-eliminar-unset--sacarlos-del-schema) (con respaldo en `migraciones-respaldo/`, como ya se hace), los TTL de la [§6](#6-crecimiento-y-retención), declarar los índices en el schema y aplicar `syncIndexes`.
-4. **Fase 3, estructura:** solicitudes fuera de `users` ([§3.1](#31-sacar-las-solicitudes-de-users--colección-solicitudes-alta)), fuente única de relaciones ([§3.3](#33-una-sola-fuente-de-verdad-para-las-relaciones-alta)), unir UserProfile ([§3.4](#34-unir-users_profiles-con-users-alta)), retirar CategoriaSat y vaciar `infos`.
-5. **Fase 4, la más grande:** contratos en una colección propia ([§3.2](#32-sacar-los-contratos-de-users__projectscontracts--colección-contratos_persona-u-otro-nombre-alta-cambio-grande)) y consolidación de los catálogos ARCA ([§3.6](#36-consolidar-los-catálogos-arca-media)).
-6. **Validadores en modo `error`** una vez que la base está limpia.
+### 8.1 Estado al 10/12/2026
+
+La rama `mejoras-bd` contiene `a84e9420`, que trasladó a los modelos los índices de los scripts anteriores y agregó `sincronizarIndices.ts`. Las decisiones D1–D8 definen la estructura objetivo. Para el ensayo alcanza una copia histórica de producción disponible que contenga los casos a migrar. Se usa la copia como línea de base y los cambios de aplicación se preparan en `mejoras-bd`. Una vez verificado el ensayo, el dueño del proyecto integra el código en `main` y ejecuta la migración sobre sus datos vigentes. La copia local, B15 y la carga del historial de solicitudes ya se verificaron. La etapa de personas y cuentas requiere conciliar primero los CUIT duplicados y clasificar los registros con CUIT faltante o inválido.
+
+### 8.2 Análisis pendientes
+
+| Tema | Resultado necesario para implementar |
+|---|---|
+| Solicitudes y padrón | Rehacer el conteo sobre un solo respaldo por tenant y estado. Cruzar `metadata.isSolicitud`, estado, correo de relleno y referencias desde contratos, renovaciones y lotes. Medir intersecciones y revisar los casos donde las señales discrepan. Los 757 del 03/12 y los 803 del 04/12 provienen de cortes y criterios distintos. Registrar qué referencias permiten vincular una solicitud a una persona y cuáles requieren revisión. |
+| Identidad, acceso y autoría | Armar el inventario campo por campo con el tipo de destino (`personas`, `usuarios` o `solicitudes`), su tenant y la regla de conciliación. Revisar CUIT repetidos, de relleno o ausentes, cuentas de sistema y cuentas desactivadas. Si dos cuentas del mismo CUIT tienen historial, resolver qué cuenta queda vinculada a la persona y cómo conservar el acceso y la autoría de cada una. Verificar primer ingreso, sesiones, invitaciones, permisos y conteo del plan (B14). |
+| Relaciones y permisos | Comparar la membresía y los accesos efectivos actuales con los que se obtendrían de `users_&_projects`, `usuarios_clientes` y `projects.clientId`. Aplicar la precedencia acordada para `ver` y `editar`. Revisar permisos ambiguos, responsables sin correspondencia en FRAME y vínculos cruzados entre tenants. Verificar la prioridad del par `{empresaTangoId, idAuxiliar}` y el respaldo por ID en proyectos históricos, según B12. |
+| Contratos | Desplegar el array y contar `contratoKey` ausentes, con tipo incorrecto o duplicadas dentro y fuera de cada vínculo. Identificar lectores y escritores del catálogo `contratos` y los destinos de cada referencia histórica. Conciliar anulados y referencias por posición o fecha en documentos y calificaciones. Verificar que la normalización conserva el día contractual. |
+| Índices, validadores y retención | Confirmar la versión y topología de MongoDB, guardar las especificaciones de los índices y medir datos con la clave, el filtro y la collation previstos. Para la unicidad de contratos por solicitud, definir el conjunto de estados y verificar que el filtro parcial y los escritores cubren también los estados históricos. Confirmar los consumidores externos y las reglas de retención antes de archivar o aplicar TTL. [Filtros parciales de MongoDB](https://www.mongodb.com/docs/manual/core/index-partial/). |
+
+`routes/projects.ts` confirma dos casos de aprobación. En ambos se apaga `metadata.isSolicitud`. Si la solicitud se usó para dar de alta a una persona nueva, el documento original también quedó como registro activo de esa persona y puede tener referencias en ambos roles. Si ya existía la persona, la solicitud quedó en un documento separado. El diagnóstico y la carga histórica deben cubrir los dos casos. Cuando ambos roles comparten el `_id` original, se conserva en las dos colecciones y cada referencia se resuelve según su función.
+
+### 8.3 Orden propuesto de implementación
+
+| Etapa | Trabajo | Criterio de aceptación en la copia |
+|---|---|---|
+| 0. Preparar el ensayo | Usar la copia histórica disponible o restaurar un respaldo histórico en `weprodu_propuesta`, en un conjunto de réplicas separado. Registrar fecha, versión, colecciones, conteos, índices, validadores y errores antes de arrancar la app. Usar credenciales propias, `SIN_TAREAS_PROGRAMADAS=true`, `SEED_ON_START=false` y credenciales de prueba o servicios simulados para las integraciones. | Se puede repetir el ensayo desde la misma línea de base. Quedan identificadas las escrituras de inicialización del backend. Si falta un caso necesario, se agrega un dato de prueba a la copia. |
+| 1. Ajustes de saldo y diagnóstico de índices | Ejecutar la simulación de `sincronizarIndices.ts` con la base explícita y credenciales de lectura, como indica la §5.3. Probar B15 desde `POST /api/v1/orders/users-balance`. Si el índice sin subtipo provoca `E11000`, verificar primero el índice correcto y ensayar el retiro puntual con la especificación anterior guardada. | Dos subtipos se guardan por separado, repetir el mismo subtipo actualiza su registro y el tope general de categoría sigue aplicándose. El inventario de índices explica cada cambio y cualquier error. |
+| 2. Historial de solicitudes | Crear `solicitudes` y poblarla con los registros ya clasificados, preservando `_id`, estado, historial y referencias. Registrar los vínculos a personas pendientes de verificar. Validar lotes, renovaciones y contratos con `solicitudId`. | Cada solicitud clasificada aparece una sola vez y conserva su historial. Los conteos y las referencias se concilian por tenant. Repetir la carga produce el mismo resultado. |
+| 3. Personas, cuentas y alta nueva | Poblar `personas` y `usuarios` con el mapa de identidad resuelto. Activar el formulario de solicitudes sobre `personas` en la copia y adaptar autenticación, autorización y autoría. Migrar las referencias de persona y de cuenta según D8. | Se puede tramitar el alta de una persona sin cuenta y habilitar su acceso después. Se conservan las sesiones válidas de cuentas habilitadas, el estado de las cuentas y la autoría histórica. Las revocaciones se aplican a sesiones abiertas. Reintentar una aprobación devuelve el contrato existente cuando corresponde. |
+| 4. Relaciones, partes y numeración | Conciliar los vínculos antes de cambiar sus lectores y escritores. Migrar `requests` a `partes_novedades` con los mismos `_id`, autor, asistencia y reemplazos. Implementar los contadores atómicos de pedidos y partes como un cambio independiente, con el mayor sufijo numérico válido por tenant y serie. Aplicar el cambio de escritores al inicializar cada contador durante el ensayo. | Se conservan la membresía y el historial de partes. El acceso efectivo coincide con el relevamiento salvo las diferencias revisadas y las reglas aprobadas en la §9.1. Las altas simultáneas generan números únicos. Los tenants y series avanzan de forma independiente y se conservan los números históricos. |
+| 5. Contratos y sus referencias | Corregir primero el guardado y el índice de calificaciones (B10). Ensayar el cambio del catálogo a `tipos_contratos` y actualizar sus consumidores antes de usar el nombre `contratos` para los contratos de personas. Extraer los contratos con la identidad y las referencias conciliadas. Probar el servicio de escritura y las restricciones de D3 y D4. | Dos contratos con la misma fecha de baja tienen calificaciones independientes. Cada contrato y sus referencias se concilian por clave y tenant, con las excepciones históricas documentadas. Alta, aprobación, renovación, anulación y reactivación conservan el historial del vínculo. Las escrituras concurrentes respetan la unicidad. |
+| 6. Reglas y limpieza pendientes | Incorporar restricciones junto con los flujos que las puedan cumplir. Probar cambios de default o vigente con concurrencia y fallos. Ensayar validadores en `warn` y luego en `error`. Archivar colecciones y verificar su restauración antes de ensayar su retiro. Para cada `$unset` comprobar lectores, escritores y valores de reemplazo. | Los flujos válidos siguen funcionando, las escrituras inválidas se rechazan y el archivo se puede restaurar. Las tareas de retención tienen fecha de expiración y criterios comprobados. |
+
+Si la copia histórica ya está restaurada, usarla y registrar qué datos e índices trae antes de modificarla. El backup de la aplicación exporta documentos EJSON por colección y un manifiesto con conteos. Para ensayar un cambio de índices con uno de esos backups, registrar por separado la especificación anterior y reconstruirla en la copia cuando sea parte de la prueba. El restaurador de Dropbox exige que el nombre de la base coincida con el del manifiesto y reemplaza datos del destino. Para una base nueva de ensayo, importar los archivos de datos a `weprodu_propuesta`. [Generación del backup](../server/src/services/backupService.ts#L190), [restaurador de Dropbox](../server/src/scripts/restaurarBackup.ts#L45).
+
+### 8.4 Primer entregable y cierre del ensayo
+
+- **Copia local verificada (09/12/2026).** Al quedar confirmada la lectura de la base fuente, se creó `weprodu_propuesta` en una réplica local con MongoDB 8.0.40. Se copiaron 107 colecciones y 71.958 documentos. Los conteos de origen y destino coincidieron para todas las colecciones copiadas. La sesión de origen usó `snapshot` para leer los documentos en el mismo corte. La simulación general encontró 33 índices por crear (cero bloqueados por duplicados según el simulador) y 6 para revisar como sobrantes. Los datos y los informes del ensayo quedaron fuera de Git. [Lecturas snapshot de MongoDB](https://www.mongodb.com/docs/manual/tutorial/long-running-queries/).
+- **B15 verificado en la copia.** `POST /api/v1/orders/users-balance` guardó el primer subtipo y rechazó el segundo con `E11000` del índice `tenantId_1_userId_1_orderConfigId_1_year_1`. Se retiró ese índice en `weprodu_propuesta` y se verificó que ambos subtipos se guardan por separado, que editar uno mantiene su `_id` y el saldo del otro, y que la API respeta tanto el máximo de categoría como el ajuste general. Tras retirar los registros de prueba quedaron los dos ajustes originales y el índice único con `subtypeId`. Recrear el índice anterior falló en el ensayo sintético cuando ya existían ajustes para los dos subtipos. El [script de B15](../herramientas-bd/diagnostico-saldos.mjs) pasó simulación, aplicación y reejecución en una base sintética. Sobre `weprodu_propuesta` confirmó que el índice anterior ya estaba ausente.
+- **Inventario inicial de solicitudes.** Sobre 2.876 documentos de `users`, 822 presentaron al menos una señal de solicitud y los 822 carecían de CUIT. Sólo 11 conservaban `isSolicitud: true`. Por estado hubo 811 aprobadas, 7 pendientes y 4 rechazadas. De 923 IDs distintos referenciados por contratos, anulados, lotes, renovaciones y calificaciones, 114 carecían de un documento correspondiente en `users`.
+- **Historial de solicitudes cargado en `weprodu_propuesta` (09/12/2026).** El [migrador](../herramientas-bd/migrar-solicitudes.mjs) conservó los `_id` de las 822 solicitudes confirmadas, con sus fechas, estado e historial. Las 822 resolvieron persona de origen y proyecto dentro del mismo tenant. Se conciliaron 803 referencias de contratos embebidos, 268 de lotes, 28 de renovaciones, 3 de contratos anulados y 911 de avisos. La reejecución verificó las 822 y agregó cero documentos. Los hashes de las colecciones de origen coincidieron antes y después del ensayo.
+- **Excepciones del historial.** Siguen identificadas 114 referencias previas sin documento de origen, 113 en lotes y una en un contrato anulado con origen `borrar_solicitud`. También quedó identificada una solicitud referenciada por dos contratos del mismo vínculo, cada uno con su propia `contratoKey`. El informe detallado quedó fuera de Git. La etapa de contratos debe conciliar ese par antes de aplicar la regla de unicidad.
+- **Primer cruce para personas y cuentas.** Entre los 2.054 documentos de `users` fuera del historial cargado, la validación actual encontró 3 sin CUIT, 51 con CUIT inválido y 3 grupos de CUIT válido duplicado (6 registros). El conteo es previo a la clasificación de cuentas de sistema y personas. Los grupos se revisan junto con el inventario de permisos, acceso y autoría de la §9.1.
+- **Copia reconstruida (10/12/2026).** `weprodu_propuesta_20261210` quedó en la réplica local del contenedor `weprodu-propuesta-mongo`, con el volumen persistente `weprodu_propuesta_mongo_data` y acceso por `127.0.0.1:37195`. Se verificaron 107 colecciones de origen con 72.272 documentos. Atlas cerró la lectura de `relaciones_laborales_arca` durante la primera transferencia. Esa colección se completó en un segundo corte de la misma mañana y se verificaron los 14.346 `_id`. La carga del historial verificó 831 solicitudes en la copia reconstruida. Reejecutarla agregó cero documentos.
+- **B15 y solicitudes en la copia reconstruida.** El inventario de saldos volvió a mostrar ambos índices únicos. Se retiró el legado y se verificó el índice por subtipo y la presencia de los dos saldos originales. La simulación de solicitudes volvió a encontrar 831 cargadas, 114 referencias distintas sin origen y una solicitud asociada a dos contratos embebidos.
+- **Revisión de identidades (10/12/2026).** El [auditor](../herramientas-bd/auditar-identidades.mts) confirmó los 3 grupos duplicados, los 3 faltantes y los 51 inválidos entre 2.054 fichas. Identificó 16 fichas con CUIT inválido y vínculos a proyectos. En 9 fichas, el respaldo local de ARCA coincidió por nombre y documento con un CUIL ya usado por otra ficha del tenant. Entre los faltantes quedaron dos cuentas de sistema y una ficha pendiente de confirmar. Un grupo duplicado incluye una tercera ficha con CUIT inválido y vínculo contractual. El listado individual queda en el informe privado fuera de Git para decidir identidades, CUIT y referencias antes de crear las colecciones nuevas.
+- **Primeras resoluciones aplicadas en la copia.** Se creó una persona con el `_id` y los datos de su ficha principal. Se consolidó una asignación a proyecto y se archivó la ficha duplicada en `users`. `personas.origenIds` permite resolver sus dos documentos de firma histórica por el ID de origen. Las dos cuentas técnicas aprobadas se cargaron en `usuarios` con `personaId: null`, sus mismos `_id`, hashes, roles, estados de acceso y últimos ingresos. La [herramienta](../herramientas-bd/aplicar-resoluciones-identidad.mts) verificó la aplicación y la reejecución sin cambios. Sigue pendiente el cambio de lectores y escritores de la aplicación. El auditor posterior informa dos grupos de CUIT duplicado, un faltante y nueve cruces con ARCA pendientes de resolución.
+- **Nueve cruces de ARCA aplicados en la copia.** Cada ficha activa conservó su `_id` y recibió el CUIL de su ficha histórica. Los nueve vínculos de Histórico ARCA mantuvieron sus propios `_id` y las claves y posiciones de sus contratos. Se conciliaron las membresías, el conteo legado, nueve constancias y un documento generado. Los diez eventos de auditoría siguen asociados a las mismas claves de contrato y a sus vínculos históricos. Los cinco vínculos operativos conservaron sus 19 contratos. La [herramienta](../herramientas-bd/unificar-fichas-arca.mts) verificó la reejecución sin cambios. Quedan dos grupos duplicados pendientes, un CUIT faltante y 42 fichas con CUIT inválido.
+- **Siete cruces adicionales aprobados y aplicados en la copia.** Se conservaron las siete fichas elegidas y los 12 vínculos con sus 16 contratos. Cinco vínculos de Histórico ARCA y sus constancias pasaron a las fichas principales. La aplicación conservó los dos historiales que ya estaban en las fichas elegidas. Se trasladó un aviso y se conservó en archivo el duplicado de una invitación a la misma campaña. Una fecha de nacimiento quedó pendiente, con las dos fechas originales preservadas en la marca de migración. La reejecución produjo cero cambios. El auditor posterior confirmó 35 CUIT inválidos, un faltante y dos grupos de duplicados todavía pendientes.
+- **B10 aplicado en la copia (10/12/2026).** El [migrador](../server/src/scripts/migrarCalificacionesFinContrato.ts) reemplazó el índice por vínculo y fecha por un índice único parcial por tenant y `contratoKey`. Conservó los 34 registros de calificaciones y sus campos originales. De las 33 calificaciones de fin de contrato, vinculó 31 y dejó dos en el historial con su referencia anterior porque la fecha coincidía con varios contratos del mismo vínculo. Una segunda aplicación actualizó cero registros. En una base sintética, la API guardó dos calificaciones para contratos del mismo vínculo y fecha, actualizó uno por separado, y mantuvo un solo registro ante ocho escrituras simultáneas sobre la misma clave. El [orden de despliegue](../herramientas-bd/README.md) documenta el cambio de índice antes de habilitar el escritor nuevo.
+- **Un grupo adicional con CUIL duplicado conciliado en la copia.** La persona conserva el ID de la ficha operativa y ambos IDs de origen. Se preservaron los dos vínculos, sus ocho contratos con las claves originales, nueve firmas, dos constancias y ocho eventos de auditoría. Quedaron pendientes la fecha de nacimiento y la conciliación de dos contratos que representan la misma relación. La reejecución produjo cero cambios. La comparación de registros ajenos y el inventario de identidades confirmaron que los demás casos siguen intactos. Quedan un grupo duplicado, 35 fichas con CUIT inválido y una sin CUIT.
+- **Seguridad en paralelo.** Gestionar con quien administra Atlas la rotación de la credencial versionada (S1), verificar qué conexiones la usan y pasar los scripts a configuración externa.
+- **Cierre de cada etapa.** Registrar tiempo, conteos por tenant y excepciones. Verificar que las referencias conservadas resuelvan al mismo tenant o queden en un listado de excepciones históricas revisadas, y que la etapa no genere huérfanos nuevos. Repetir sobre la misma copia para verificar la idempotencia y desde el respaldo inicial para verificar la reproducibilidad y la reversión.
+- **Entrega al dueño del proyecto.** Entregar un migrador versionado junto con el código que usa el esquema nuevo, las instrucciones de ejecución y un informe del ensayo. El migrador transforma la base que recibe. El detalle de la ejecución y la verificación está en la §9.4.
+
+## 9. Revisión detallada para implementar
+
+Las reglas de esta sección se confirmaron el 09/12/2026. El ensayo de las primeras resoluciones de identidad está registrado en la §8.4. Los casos restantes y el cambio de lectores y escritores siguen pendientes.
+
+### 9.1 Cuentas, personas y permisos
+
+**El estado actual mezcla dos conceptos.** El login y `/auth/me` consultan `metadata.activo`. La aprobación de una solicitud también activa ese campo en la ficha de la persona que recibe el contrato. En el destino, migrar el estado de acceso de las cuentas conservadas y definir por separado el estado operativo de la persona. Conservar el hash de contraseña sin volver a pasarlo por el hook de guardado que lo cifra, además del identificador, los roles, su orden, el registro previo y el último ingreso. El rol por defecto se asigna automáticamente y puede traer permisos base. Para decidir qué cuentas conservar, distinguir el rol automático de un alta de acceso, un rol adicional o una referencia de autoría o conducción. Una cuenta conservada por autoría mantiene sus datos históricos y su estado de acceso requiere evidencia independiente. [Login y perfil](../server/src/routes/auth.ts#L121), [aprobación](../server/src/routes/projects.ts#L2675), [hash de contraseña](../server/src/models/User.ts#L574), [rol por defecto](../server/src/services/roleInitService.ts#L477).
+
+**Sesiones y alcance.** Conservar las sesiones válidas de las cuentas migradas con el mismo `_id` que sigan habilitadas en su tenant. Usar el token para identificar la cuenta y el backend para consultar su estado, sus roles y sus vínculos vigentes. Probar que una baja de cuenta o un cambio de roles o clientes afecte a una sesión ya iniciada. Mantener la semántica actual de permisos de módulo, incluida la regla que trata `modulo:view` como permiso del módulo. Aplicar `ver` y `editar` al cliente asignado. [Token](../server/src/utils/jwt.ts#L4), [middleware de autenticación](../server/src/middleware/auth.ts#L34), [permisos de módulo](../server/src/middleware/permissions.ts#L43).
+
+| Origen actual | Regla acordada y verificación |
+|---|---|
+| `User.clientIds` | Es lo que usa el login para aceptar el cliente elegido. Compararlo con el listado y las operaciones que responde la API actual. Revisar cualquier vínculo que figure sólo en esta lista cuando su permiso sea ambiguo. |
+| `Client.usuarios` | Prevalece el `ver` o `editar` explícito al conciliar una asignación. Si dice `ver` y `assignedUsers` hoy habilita editar, migrar la asignación como `ver` y registrar la pérdida de edición en la simulación. |
+| `Client.assignedUsers` | Influye en listados y también en `PATCH` y `DELETE` para cuentas no admin. Si es la única evidencia y el permiso es ambiguo, revisar el caso. Borrar clientes queda reservado a Admin y Superadmin. |
+| Responsable y coordinación | El responsable ve el proyecto y su cliente por la responsabilidad asignada. La escritura tiene su propio control. Conservar ese acceso derivado y resolver al responsable por `{tenantId, idFrame}` con coincidencia única. Conservar el ámbito real de la coordinación por proyecto, área, turno y sede cuando corresponda. |
+| Cuentas con el mismo CUIT | Revisar los IDs y sus roles caso por caso. Conservar una cuenta operativa vinculada a la persona. Si se retira el acceso a otra y tiene referencias históricas, mantener su `_id` como cuenta deshabilitada para conservar la autoría. |
+
+La conciliación debería producir por tenant y por cuenta los accesos otorgados, perdidos y conservados para consultar, editar y borrar. Los casos con diferencias quedan documentados antes de aplicar el cambio. La prueba incluye un colaborador con sólo permisos base, una persona sin cuenta, una cuenta desactivada con autoría, un cliente `ver`, un cliente `editar`, un responsable, un coordinador, un admin y un superadmin. Verificar en cada caso las operaciones permitidas y rechazadas, incluido el acceso a datos de otro tenant. [Login por cliente](../server/src/routes/auth.ts#L174), [asignaciones de clientes](../server/src/services/clientUsuariosService.ts#L11), [edición y borrado de clientes](../server/src/routes/clients.ts#L230), [alcance del responsable](../server/src/utils/visibilidadResponsable.ts#L5).
+
+### 9.2 Contratos y referencias históricas
+
+1. **Adoptar la clave estable antes de extraer la colección.** Inventariar `contratoKey` en todo el array y en `contratos_anulados`. El mismo contrato anulado puede estar representado por una marca mínima en el array y por el documento completo en el archivo. Contarlo una sola vez y llevar al destino el contenido archivado y los datos de anulación. Dos contratos distintos con la misma clave requieren resolución explícita, aun si están en el mismo vínculo. [Modelo de anulados](../server/src/models/ContratoAnulado.ts#L3), [unicidad de los índices multikey](https://www.mongodb.com/docs/manual/core/index-unique/#unique-constraint-across-separate-documents).
+2. **Tratar los vínculos borrados antes de hacer obligatorio `userProjectId`.** La anulación del último contrato podía borrar `UserProject`, y el archivo conserva su ID, persona de origen y proyecto. Si los tres destinos se pueden conciliar, recuperar el vínculo inactivo con su ID anterior cuando no exista otro para la misma persona y proyecto. Si ya existe un vínculo posterior, usar ese vínculo como destino y guardar el mapeo entre el ID histórico y el de destino para migrar las referencias. Revisar manualmente tenant, persona o proyecto ambiguos. [Flujo de anulación](../server/src/services/anulacionContrato.ts#L67).
+3. **Usar evidencia para resolver referencias por posición.** Reusar la clasificación del backfill existente sobre ARCA, renovaciones y recibos. El diagnóstico nuevo debe verificar también las referencias que ya tienen clave, y cubrir documentos generados y calificaciones, que ese backfill no lee. Una posición histórica pudo cambiar al borrarse un contrato y una misma fecha de baja puede corresponder a dos contratos. Conservar los registros ambiguos con la evidencia original para conciliación. [Criterios del backfill](../server/src/scripts/backfillClaveEnReferencias.ts#L10), [colecciones que consulta](../server/src/services/referenciasPorPosicion.ts#L27).
+4. **B10 implementado y ensayado.** «Por vencer» pasa la clave del contrato elegido a `calificarFinDeContrato`. Las pantallas anteriores siguen seleccionando desde la lista por posición, o por fecha si allí hay un solo contrato. El `upsert` usa la clave y el índice único parcial la exige para las calificaciones vinculadas de `fin_contrato`. Las dos calificaciones históricas ambiguas siguen visibles en el historial. [Selección en la ruta](../server/src/routes/contratosPorVencer.ts), [escritura por clave](../server/src/services/calificaciones.ts), [índice parcial](../server/src/models/Calificacion.ts).
+5. **Cambiar los escritores y el significado de las referencias.** El modelo `Contrato` actual guarda tipos en la colección `contratos`. Mover ese catálogo a `tipos_contratos` con los mismos IDs y apuntar sus consumidores al nuevo nombre antes de usar `contratos` para contratos de personas. Conservar el formato de salida que necesiten las pantallas durante el cambio a `contratoId`. Probar alta, aprobación concurrente, renovación, anulación y reactivación, accesos directos a documentos, recibos y consultas de ARCA con los servicios externos simulados. [Modelo del catálogo actual](../server/src/models/Contrato.ts#L152).
+
+### 9.3 Índices que acompañan cada cambio
+
+| Cambio | Índice y condición previa |
+|---|---|
+| Personas y cuentas | `personas {tenantId, cuit}` único, con CUIT normalizado y validado. `usuarios {tenantId, email}` único, con el mismo criterio de normalización del login. `usuarios {tenantId, personaId}` único parcial sobre referencias ObjectId, luego de resolver duplicados. Verificar en la aplicación que la persona pertenezca al tenant de la cuenta. |
+| Acceso a clientes y proyectos | `usuarios_clientes {tenantId, usuarioId, clientId}` y `users_&_projects {tenantId, projectId, personaId}` únicos. Resolver primero el origen de cada permiso y los vínculos ya duplicados o reabiertos. |
+| Contrato creado por una solicitud | Índice único parcial sobre `{tenantId, userProjectId, solicitudId}` para solicitudes con identificador ObjectId y contratos sin anular. Enumerar los estados que participan después de normalizar históricos, incluyendo `SIN_DETERMINAR` si sigue siendo un contrato sin anular. El índice garantiza como máximo un contrato para esa clave. La aprobación completa debe mantener coherentes la solicitud, el vínculo y el contrato. |
+| Ajuste de saldo B15 | Confirmar el índice único con `subtypeId` y ensayar el retiro del índice anterior por nombre y opciones, sólo si el anterior existe y causa el rechazo. La reversión a ese índice viejo podría fallar si ya se guardaron dos subtipos para la misma combinación. Registrar la especificación y probar la reversión antes de usarla como salida del despliegue. |
+| Calificación B10, defaults y vigentes | Migrar escritores junto con restricciones. En B10, comprobar que el filtro del `upsert` usa la misma identidad del índice y retirar la restricción anterior al habilitar calificaciones independientes. En defaults y vigencias, probar el traspaso y dos cambios simultáneos, con inyección de un fallo entre las escrituras. |
+
+Antes y después de cada etapa comparar el catálogo real de índices, incluyendo nombre, clave ordenada, filtro, unicidad y collation. Conservar los índices de consulta hasta comprobar en la copia con `explain("executionStats")` que las consultas relevantes tienen un reemplazo. Usar la simulación actual para inventariar discrepancias y aplicar sólo cambios explícitos por etapa. El arranque de la app también puede modificar índices. Coordinarlo con el migrador cuando la compatibilidad del esquema dependa del orden. [Simulador](../server/src/scripts/sincronizarIndices.ts#L63), [arranque del backend](../server/src/server.ts#L400), [filtros de índices parciales](https://www.mongodb.com/docs/manual/core/index-partial/), [transacciones de MongoDB](https://www.mongodb.com/docs/manual/core/transactions/).
+
+### 9.4 Migrador y entrega
+
+1. **Simulación por defecto.** Un comando en `mejoras-bd` con base explícita, que se pueda ejecutar con credencial de lectura y emita conteos por tenant, cambios previstos, índices y casos por resolver. Las resoluciones manuales se pasan en un archivo por ejecución, separado de Git si contiene datos privados. Una excepción nueva se reporta con el mismo criterio que durante el ensayo.
+2. **Aplicación por etapas y verificación.** Cada etapa registra su versión y resultado, comprueba su estado previo, transforma los datos de esa base y verifica el resultado. Repetir una etapa aplicada deja los mismos documentos e IDs. Un error devuelve un estado de salida distinto de cero y deja identificada la etapa que se puede reanudar. Usar transacciones en cambios que requieren consistencia entre documentos y un registro de avance para cargas largas. Conservar los datos legacy hasta que las lecturas nuevas y los conteos pasen la verificación.
+3. **Entrega al dueño.** Entregar el script, el informe sobre la copia y el orden de respaldo, simulación, aplicación y despliegue. Si integrar `main` dispara el despliegue, acordar cómo impedir que los escritores nuevos arranquen antes de que la base esté lista. El dueño corre la simulación contra la base vigente, revisa los casos nuevos y aplica allí las mismas transformaciones ensayadas. El informe de verificación compara conteos, referencias, acceso e índices. Definir cuándo volver a la versión anterior es viable y cómo conservar las escrituras que ingresaron después del cambio.
