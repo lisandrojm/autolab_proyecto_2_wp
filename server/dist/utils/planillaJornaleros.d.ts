@@ -43,6 +43,11 @@ export interface FilaLiquidacion {
     jornadas: number;
     netoPactado: number;
 }
+/** Lo que dice Configuración ARCA › Categorías de un grupo del convenio (`convenio-grupos`). */
+export interface GrupoDelConvenio {
+    basico: number;
+    adicional: number;
+}
 export interface FilaEscala {
     numero: number;
     basico: number;
@@ -73,4 +78,4 @@ export declare const rangoDelMes: (mes: string) => {
     hasta: string;
 };
 export declare const nombreDelArchivo: (mes: string) => string;
-export declare function armarPlanilla(mes: string, solicitudes: SolicitudJornada[]): PlanillaJornaleros;
+export declare function armarPlanilla(mes: string, solicitudes: SolicitudJornada[], gruposDelConvenio?: Map<number, GrupoDelConvenio>): PlanillaJornaleros;

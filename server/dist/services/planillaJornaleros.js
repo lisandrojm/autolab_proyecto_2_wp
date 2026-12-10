@@ -92,7 +92,7 @@ export async function datosPlanillaJornaleros(tenantId, mes) {
         RoleFrame.find({ _id: { $in: idsRoles } }, { name: 1 }).lean(),
         Categoria.find({ _id: { $in: idsCategorias } }, { nombre: 1, grupoId: 1 }).lean(),
     ]);
-    const grupos = await ConvenioGrupo.find({ _id: { $in: categorias.map((c) => c.grupoId).filter(Boolean) } }, { numero: 1 }).lean();
+    const grupos = await ConvenioGrupo.find({ _id: { $in: categorias.map((c) => c.grupoId).filter(Boolean) } }, { numero: 1, sueldoBasico: 1, sueldoAdicional: 1 }).lean();
     const personaPorId = new Map(personas.map((p) => [String(p._id), p]));
     const rolPorId = new Map(roles.map((r) => [String(r._id), r.name]));
     const numeroPorGrupo = new Map(grupos.map((g) => [String(g._id), Number(g.numero)]));
@@ -119,7 +119,9 @@ export async function datosPlanillaJornaleros(tenantId, mes) {
             fechas: [...new Set(fechas)],
         };
     });
-    return armarPlanilla(mes, filas);
+    // La escala de LIQUIDACION (AI:AL): básico y adicional de cada grupo, como están en Configuración ARCA › Categorías.
+    const gruposDelConvenio = new Map(grupos.map((g) => [Number(g.numero), { basico: Number(g.sueldoBasico) || 0, adicional: Number(g.sueldoAdicional) || 0 }]));
+    return armarPlanilla(mes, filas, gruposDelConvenio);
 }
 export async function xlsxPlanillaJornaleros(p) {
     return generarXlsxJornaleros(await fs.promises.readFile(RUTA_PLANTILLA), p);

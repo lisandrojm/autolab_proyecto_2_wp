@@ -49,7 +49,12 @@ const moda = (valores) => {
             [mejor, max] = [v, n];
     return mejor;
 };
-export function armarPlanilla(mes, solicitudes) {
+/*
+  LA ESCALA SALE DE LA CONFIGURACIÓN (10/12/2026, pedido del usuario): básico y adicional Sattsaid son los del
+  grupo en Configuración ARCA › Categorías, y el jornal (ART 8,7) = (básico + adicional) × 1,5 ÷ 22. Sólo un
+  grupo que no está cargado ahí se sigue deduciendo del jornal de las solicitudes, con aviso.
+*/
+export function armarPlanilla(mes, solicitudes, gruposDelConvenio = new Map()) {
     const { desde, hasta } = rangoDelMes(mes);
     const advertencias = [];
     const reporte = [];
@@ -112,6 +117,11 @@ export function armarPlanilla(mes, solicitudes) {
     const escala = [...porNumero.entries()]
         .sort(([a], [b]) => a - b)
         .map(([numero, rates]) => {
+        const grupo = gruposDelConvenio.get(numero);
+        if (grupo && grupo.basico > 0)
+            return { numero, basico: grupo.basico, sattsaid: grupo.adicional, jornal: ((grupo.basico + grupo.adicional) * 1.5) / 22 };
+        if (gruposDelConvenio.size)
+            advertencias.push(`Categoría ${numero}: el grupo no tiene sueldo en Configuración ARCA › Categorías; la escala se deduce del jornal de las solicitudes.`);
         const valores = [...new Set(rates)];
         if (valores.length > 1)
             advertencias.push(`Categoría ${numero}: hay jornales distintos en el mes (${valores.map((v) => round2(v / FACTOR_PRESENTISMO)).join(", ")}); la escala usa el más repetido.`);
