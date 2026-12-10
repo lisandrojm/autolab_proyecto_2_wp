@@ -235,3 +235,46 @@ export async function crearCuentaDesdeFicha(fichaId: unknown, opciones: { conPer
   );
   olvidarSesiones([_id]);
 }
+
+export type ResumenAccesos = { habilitadas: number; yaTenian: number; accesoCortado: number; sinAcceso: Record<string, number>; sinAccesoIds: string[] };
+
+/**
+ * HABILITAR EL ACCESO DE QUIENES SE INVITA A HACER ALGO EN LA APP (decisión del 10/12/2026).
+ *
+ * Una persona sin cuenta no puede responder una invitación que se contesta desde la app, como la de
+ * una campaña de vacaciones. Al invitarla se le crea la cuenta con la contraseña de su ficha (la
+ * inicial es el DNI), igual que si se la habilitara desde el panel.
+ *
+ * No vuelve a habilitar una cuenta cuyo acceso se cortó a propósito: la cuenta como `accesoCortado`.
+ * Quien no puede tener cuenta (sin correo, sin CUIT válido) queda en `sinAcceso` con el motivo, para
+ * que se vea a quién no le va a llegar la invitación.
+ */
+export async function habilitarAccesoPorInvitacion(tenantId: Types.ObjectId, personaIds: (string | Types.ObjectId)[]): Promise<ResumenAccesos> {
+  const resumen: ResumenAccesos = { habilitadas: 0, yaTenian: 0, accesoCortado: 0, sinAcceso: {}, sinAccesoIds: [] };
+  const ids = [...new Set(personaIds.map(String))].filter((id) => Types.ObjectId.isValid(id));
+  if (!ids.length) return resumen;
+  const existentes = new Map((await Usuario.find({ tenantId, _id: { $in: ids } }).select("activo").lean()).map((c) => [String(c._id), c.activo === true]));
+  const faltan: string[] = [];
+  for (const id of ids) {
+    if (!existentes.has(id)) faltan.push(id);
+    else if (existentes.get(id)) resumen.yaTenian++;
+    else resumen.accesoCortado++;
+  }
+  // De a pocos a la vez: una campaña invita a cientos de personas.
+  const CONCURRENCIA = 8;
+  for (let i = 0; i < faltan.length; i += CONCURRENCIA) {
+    await Promise.all(faltan.slice(i, i + CONCURRENCIA).map(async (fichaId) => {
+      try {
+        await habilitarAcceso({ tenantId, fichaId });
+        resumen.habilitadas++;
+      } catch (error) {
+        if (!(error instanceof ErrorDeCuenta)) throw error;
+        // Otra invitación simultánea ya la creó: cuenta como que la tenía.
+        if (error.codigo === "ya_tiene_cuenta") { resumen.yaTenian++; return; }
+        resumen.sinAcceso[error.codigo] = (resumen.sinAcceso[error.codigo] ?? 0) + 1;
+        resumen.sinAccesoIds.push(fichaId);
+      }
+    }));
+  }
+  return resumen;
+}

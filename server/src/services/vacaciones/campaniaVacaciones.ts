@@ -45,6 +45,7 @@ import { ErrorVacacion, adjustBalanceOnRequestChange, configsEfectivasEnLote, cr
 import { aprobarComoAdmin, iniciarAprobacion } from "./aprobacionPorEtapas.js";
 import { fechasBloqueadas } from "./solapamiento.js";
 import { estadoDelTurnoDe, recalcularTurnos } from "./turnosDeEleccion.js";
+import { habilitarAccesoPorInvitacion } from "../cuentas.js";
 
 /**
  * ═══════════════════════════════════════════════════════════════════════
@@ -359,6 +360,8 @@ export async function lanzarCampania(tid: Types.ObjectId, id: string, actorId: s
   if (seleccion.length > 0 && nuevos.length === 0 && conDias.length > 0) throw new ErrorVacacion("Con los tipos de contrato elegidos no se invitaría a nadie: revisá la selección antes de lanzar.");
 
   const docs = await invitar(tid, c, nuevos, config, actorId, limite);
+  const accesos = await habilitarAccesoPorInvitacion(tid, docs.map((d) => d.userId));
+  if (accesos.habilitadas || accesos.sinAccesoIds.length) console.log(`[CAMPANIA] ${String(c._id)} accesos al lanzar:`, { ...accesos, sinAccesoIds: accesos.sinAccesoIds.length });
 
   c.estado = "lanzada";
   c.lanzamiento = { todosLosTipos: seleccion.length === 0, tipos: agruparPorTipo(nuevos, new Map(cat.tipos.map((t) => [t._id, t.name]))).porTipo.map((t) => ({ id: t.id, nombre: t.nombre, invitadas: t.personas })), excluidas };
@@ -371,7 +374,7 @@ export async function lanzarCampania(tid: Types.ObjectId, id: string, actorId: s
   await avisarInvitacion(tid, c, docs, limite);
 
   const diasMasLargo = docs.reduce((m, d) => Math.max(m, d.diasDisponibles), 0);
-  return { invitadas: docs.length, excluidas, alertas: alertasDeLanzamiento({ hoy, plazoDias: c.plazoParaDefinirDias, avisoDias: c.avisoMinimoDias, ventana: ventanaDe(c), diasMasLargo }) };
+  return { invitadas: docs.length, excluidas, accesos, alertas: alertasDeLanzamiento({ hoy, plazoDias: c.plazoParaDefinirDias, avisoDias: c.avisoMinimoDias, ventana: ventanaDe(c), diasMasLargo }) };
 }
 
 /** Crea las invitaciones de esas personas (con sus días, cómo se cuentan y su ventana), con fecha límite `limite`. */
@@ -493,6 +496,8 @@ export async function cambiarTiposContrato(tid: Types.ObjectId, id: string, body
   if (conAcuse.length) await InvitacionVacaciones.updateMany({ _id: { $in: conAcuse } }, { $set: { estado: "acuso_recibo", fechaLimite: limite }, $push: { historial: vuelve } } as any);
   if (sinAcuse.length) await InvitacionVacaciones.updateMany({ _id: { $in: sinAcuse } }, { $set: { estado: "invitado", fechaLimite: limite }, $push: { historial: vuelve } } as any);
   const docs = await invitar(tid, c, nuevos, config, actorId || String(c.lanzadaPor || ""), limite);
+  // Las nuevas y las que vuelven tienen que poder responder desde la app.
+  const accesos = await habilitarAccesoPorInvitacion(tid, [...docs.map((d) => d.userId), ...volver.map((i) => i.userId)]);
 
   const detalle = `Tipos: ${previa.tipos.join(", ")}. Fuera de la campaña ${nRetirar}, vuelven ${volver.length}, invitadas nuevas ${docs.length}; ${conservan} fuera de la selección siguen porque ya eligieron o vencieron.`;
   c.tiposContratoInvitar = seleccion;
@@ -501,7 +506,7 @@ export async function cambiarTiposContrato(tid: Types.ObjectId, id: string, body
   await recalcularTurnos(tid, c).catch((e) => console.error("[CAMPANIA] turnos al cambiar tipos:", e?.message || e));
   await avisarInvitacion(tid, c, docs, limite);
   console.log(`[campania-vacaciones] ${String(c._id)}: ${detalle}`);
-  return { ...previa, invitar: docs.length, aplicado: true };
+  return { ...previa, invitar: docs.length, accesos, aplicado: true };
 }
 
 /** Recordatorio a quienes todavía pueden elegir (no propusieron). `automatico`: lo manda el barrido. */
