@@ -100,7 +100,7 @@ export async function datosPlanillaJornaleros(tenantId: Types.ObjectId, mes: str
     RoleFrame.find({ _id: { $in: idsRoles } }, { name: 1 }).lean(),
     Categoria.find({ _id: { $in: idsCategorias } }, { nombre: 1, grupoId: 1 }).lean(),
   ]);
-  const grupos = await ConvenioGrupo.find({ _id: { $in: categorias.map((c: any) => c.grupoId).filter(Boolean) } }, { numero: 1 }).lean();
+  const grupos = await ConvenioGrupo.find({ _id: { $in: categorias.map((c: any) => c.grupoId).filter(Boolean) } }, { numero: 1, sueldoBasico: 1, sueldoAdicional: 1 }).lean();
 
   const personaPorId = new Map(personas.map((p: any) => [String(p._id), p]));
   const rolPorId = new Map(roles.map((r: any) => [String(r._id), r.name]));
@@ -129,7 +129,9 @@ export async function datosPlanillaJornaleros(tenantId: Types.ObjectId, mes: str
       fechas: [...new Set(fechas)],
     };
   });
-  return armarPlanilla(mes, filas);
+  // La escala de LIQUIDACION (AI:AL): básico y adicional de cada grupo, como están en Configuración ARCA › Categorías.
+  const gruposDelConvenio = new Map(grupos.map((g: any) => [Number(g.numero), { basico: Number(g.sueldoBasico) || 0, adicional: Number(g.sueldoAdicional) || 0 }]));
+  return armarPlanilla(mes, filas, gruposDelConvenio);
 }
 
 export async function xlsxPlanillaJornaleros(p: PlanillaJornaleros): Promise<Buffer> {

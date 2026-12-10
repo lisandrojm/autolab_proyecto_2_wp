@@ -52,6 +52,13 @@ test("escala: jornal = dailyRate ÷ 1,1; básico + Sattsaid = jornal × 22 ÷ 1,
   assert.equal((e.sattsaid / e.basico).toFixed(4), "0.2100");
 });
 
+test("escala: con el grupo en la configuración, básico y adicional son los de ahí y el jornal = (básico + adicional) × 1,5 ÷ 22", () => {
+  const p = armarPlanilla("2026-11", [sol({ categoriaNumero: 8 })], new Map([[8, { basico: 840322.85, adicional: 197475.87 }]]));
+  assert.deepEqual([p.escala[0].basico, p.escala[0].sattsaid], [840322.85, 197475.87]);
+  assert.equal(p.escala[0].jornal.toFixed(2), "70759.00");
+  assert.ok(!p.advertencias.some((a) => a.includes("Configuración ARCA")));
+});
+
 test("la escala ignora $0 y los montos de prueba, y avisa", () => {
   const p = armarPlanilla("2026-10", [sol({}), sol({ id: "x", apellido: "Veliz", dailyRate: 123456.79 }), sol({ id: "y", apellido: "Pérez", dailyRate: 0 })]);
   assert.equal(p.escala[0].jornal.toFixed(2), "60623.77");
