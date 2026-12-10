@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
-import { MongoClient, ObjectId, type ClientSession, type Db, type Document } from 'mongodb';
-import { correoDeRelleno, cuentaDesdeFicha, personaDesdeFicha } from '../server/src/compartido/identidadDeFicha.ts';
+import { BSON, MongoClient, ObjectId, type ClientSession, type Db, type Document } from 'mongodb';
+import { correoDeRelleno, cuentaDesdeFicha, declaraSinCuit, documentoDeFicha, documentoIdentifica, personaDesdeFicha } from '../server/src/compartido/identidadDeFicha.ts';
 import {
   asegurarIndicesPersonas, camposPersonalesAgregados, clasificarCuit, digitos, id, referenciasPorColeccion, valoresEn, type Uso,
 } from './identidades.mts';
@@ -113,25 +113,40 @@ async function planificar(db: Db, session: ClientSession) {
     fichas.push({ u, tenant: id(u.tenantId)!, senales, persona: { estado: 'no_aplica' }, cuenta: { estado: 'sin_cuenta' } });
   }
 
-  // CUIT por tenant entre las personas que ya existen y las fichas candidatas.
-  const cuitsExistentes = new Map([...personaPorId.values()].map((p) => [`${id(p.tenantId)}/${p.cuit}`, id(p._id)]));
-  const candidatosPorCuit: Record<string, number> = {};
+  /*
+    IDENTIDAD POR TENANT entre las personas que ya existen y las fichas candidatas: el CUIT o, para
+    quien declara no tenerlo, el tipo y número de documento (ver compartido/identidadDeFicha.ts).
+  */
+  const claveDePersona = (p: Document) => p.sinCuit === true
+    ? `${id(p.tenantId)}/documento/${p.documento?.tipoId}/${p.documento?.numero}` : `${id(p.tenantId)}/cuit/${p.cuit}`;
+  const identidad = (f: Ficha): { clave: string } | { motivo: string } => {
+    const tipo = clasificarCuit(f.u.metadata?.cuit);
+    if (declaraSinCuit(f.u)) {
+      // Un CUIT válido contradice la declaración: se revisa a mano. Uno de relleno no dice nada.
+      if (tipo === 'válido') return { motivo: 'sin_cuit_con_cuit_valido' };
+      const d = documentoDeFicha(f.u);
+      return documentoIdentifica(d) ? { clave: `${f.tenant}/documento/${d.tipoId}/${d.numero}` } : { motivo: 'sin_cuit_sin_documento' };
+    }
+    return tipo === 'válido' ? { clave: `${f.tenant}/cuit/${digitos(f.u.metadata.cuit)}` } : { motivo: `cuit_${tipo.replace(' ', '_')}` };
+  };
+  const identidadesExistentes = new Map([...personaPorId.values()].map((p) => [claveDePersona(p), id(p._id)]));
+  const candidatosPorIdentidad: Record<string, number> = {};
   for (const f of fichas) {
     if (f.u.isSystem === true || personaPorId.has(id(f.u._id))) continue;
-    if (clasificarCuit(f.u.metadata?.cuit) === 'válido') sumar(candidatosPorCuit, `${f.tenant}/${digitos(f.u.metadata.cuit)}`);
+    const i = identidad(f);
+    if ('clave' in i) sumar(candidatosPorIdentidad, i.clave);
   }
-  const conteoCuit = (clave: string) => candidatosPorCuit[clave] ?? 0;
 
   for (const f of fichas) {
     const userId = id(f.u._id)!;
     if (personaPorId.has(userId)) f.persona = { estado: 'existente' };
     else if (f.u.isSystem === true) f.persona = { estado: 'no_aplica' };
     else {
-      const tipo = clasificarCuit(f.u.metadata?.cuit);
-      const clave = `${f.tenant}/${digitos(f.u.metadata?.cuit)}`;
-      if (tipo !== 'válido') f.persona = { estado: 'pendiente', motivo: `cuit_${tipo.replace(' ', '_')}` };
-      else if (cuitsExistentes.has(clave)) f.persona = { estado: 'pendiente', motivo: 'cuit_de_otra_persona' };
-      else if (conteoCuit(clave) > 1) f.persona = { estado: 'pendiente', motivo: 'cuit_duplicado' };
+      const i = identidad(f);
+      const sobre = declaraSinCuit(f.u) ? 'documento' : 'cuit';
+      if ('motivo' in i) f.persona = { estado: 'pendiente', motivo: i.motivo };
+      else if (identidadesExistentes.has(i.clave)) f.persona = { estado: 'pendiente', motivo: `${sobre}_de_otra_persona` };
+      else if ((candidatosPorIdentidad[i.clave] ?? 0) > 1) f.persona = { estado: 'pendiente', motivo: `${sobre}_duplicado` };
       else f.persona = { estado: 'crear' };
     }
 
@@ -190,8 +205,10 @@ async function compararDestino(db: Db, coleccion: string, documentos: Document[]
       .map((d) => [id(d._id), d]));
     for (const doc of lote) {
       const existente = existentes.get(id(doc._id));
+      // Se compara como queda guardado: un número armado acá se guarda como Int32, igual que el de origen.
+      const comoSeGuarda = BSON.deserialize(BSON.serialize(doc), { promoteValues: false });
       if (!existente) faltantes.push(doc);
-      else if (!isDeepStrictEqual(doc, existente)) conflictos.push({ motivo: `${coleccion}_distinto`, id: doc._id });
+      else if (!isDeepStrictEqual(comoSeGuarda, existente)) conflictos.push({ motivo: `${coleccion}_distinto`, id: doc._id });
     }
   }
   return { faltantes, conflictos };

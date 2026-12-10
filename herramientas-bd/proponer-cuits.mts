@@ -1,5 +1,6 @@
 import { MongoClient, type Db, type Document } from 'mongodb';
 import { cuitEsValido } from '../server/src/compartido/cuit.ts';
+import { declaraSinCuit, documentoDeFicha, documentoIdentifica } from '../server/src/compartido/identidadDeFicha.ts';
 import { clasificarCuit, digitos, id } from './identidades.mts';
 
 /*
@@ -130,6 +131,8 @@ try {
     const estado = clasificarCuit(u.metadata?.cuit);
     const duplicado = estado === 'válido' && (usados.get(`${id(u.tenantId)}/${digitos(u.metadata.cuit)}`) ?? []).length > 1;
     if (estado === 'válido' && !duplicado) continue;
+    // Ya se identifica por documento: no necesita CUIT.
+    if (declaraSinCuit(u) && estado !== 'válido' && documentoIdentifica(documentoDeFicha(u))) continue;
     if (!fuentesPorTenant.has(id(u.tenantId))) fuentesPorTenant.set(id(u.tenantId), await leerFuentes(db, u.tenantId));
     const evidencias = evidenciaPara(u, fuentesPorTenant.get(id(u.tenantId))!);
     const m = u.metadata ?? {};
@@ -143,7 +146,8 @@ try {
   const resumen: Record<string, Record<string, number>> = {};
   for (const c of casos) {
     const mejor = c.candidatos.find((x) => !x.usadoPor.length);
-    const clave = c.marcadoSinCuit || c.tipoDocumentoId === 5 ? 'sin_cuit_argentino?' : mejor?.nivel ?? (c.candidatos.length ? 'sólo_cuits_en_uso' : 'sin_candidato');
+    // Con pasaporte o cédula extranjera, lo probable es que no tenga CUIT: se puede declarar con corregir-cuits («sinCuit»).
+    const clave = c.marcadoSinCuit || [2, 5].includes(Number(c.tipoDocumentoId)) ? 'sin_cuit_argentino?' : mejor?.nivel ?? (c.candidatos.length ? 'sólo_cuits_en_uso' : 'sin_candidato');
     (resumen[c.motivo] ??= {})[clave] = ((resumen[c.motivo] ??= {})[clave] ?? 0) + 1;
   }
   console.log(JSON.stringify({ base: DB, casos: casos.length, resumen, detalle: casos }, null, 2));

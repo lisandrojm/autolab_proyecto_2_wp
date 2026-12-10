@@ -1,5 +1,6 @@
 import { MongoClient, ObjectId, type Db, type Document } from 'mongodb';
 import { cuitEsValido } from '../server/src/compartido/cuit.ts';
+import { declaraSinCuit, documentoDeFicha, documentoIdentifica } from '../server/src/compartido/identidadDeFicha.ts';
 import { clasificarCuit, referenciasPorColeccion, valoresEn, type Uso } from './identidades.mts';
 
 const { MONGO_URI, DB } = process.env;
@@ -103,7 +104,10 @@ try {
   });
   const porCuit = new Map<string, Document[]>();
   const sinCuitValido = [];
+  // Quien declara no tener CUIT y tiene un documento que la identifica no es un caso de CUIT (decisión del 10/12/2026).
+  let identificadasPorDocumento = 0;
   for (const u of fichas) {
+    if (declaraSinCuit(u) && clasificarCuit(u.metadata?.cuit) !== 'válido' && documentoIdentifica(documentoDeFicha(u))) { identificadasPorDocumento++; continue; }
     const estado = clasificarCuit(u.metadata?.cuit);
     if (estado !== 'válido') { sinCuitValido.push({ estado, u }); continue; }
     const k = clave(u.tenantId, digitos(u.metadata.cuit));
@@ -170,7 +174,7 @@ try {
   const segundosSnapshot = copia.snapshot?.getHighBitsUnsigned?.();
   console.log(JSON.stringify({ base: DB, origen: copia.origen, fechaCopia: copia.fecha,
     corte: segundosSnapshot ? new Date(segundosSnapshot * 1000) : null, proyeccion: copia.proyeccion ?? null,
-    usuariosLeidos: usuarios.length, fichasRevisadas: fichas.length, solicitudesExcluidas: usuarios.filter((u) => idsSoloSolicitud.has(id(u._id))).length, resueltas,
+    usuariosLeidos: usuarios.length, fichasRevisadas: fichas.length, solicitudesExcluidas: usuarios.filter((u) => idsSoloSolicitud.has(id(u._id))).length, resueltas, identificadasPorDocumento,
     resumen: { gruposDuplicados: duplicados.length, fichasDuplicadas: duplicados.flat().length, sinCuitValido: conteosCUIT },
     coleccionesConsultadas: [...Object.keys(referenciasPorColeccion), 'relaciones_laborales_arca'],
     duplicados: duplicados.map((grupo) => ({ tenant: id(grupo[0].tenantId), cuit: digitos(grupo[0].metadata.cuit), fichas: grupo.map(detalleDe) })),

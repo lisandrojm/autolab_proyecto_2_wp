@@ -23,8 +23,12 @@ import type { IUserMetadata } from "./User.js";
 export interface IPersona {
   _id: Types.ObjectId;
   tenantId: Types.ObjectId;
-  /** 11 dígitos, sin guiones. Obligatorio y único por tenant. */
-  cuit: string;
+  /** 11 dígitos, sin guiones. Único por tenant. `null` sólo si la persona declara no tener CUIT. */
+  cuit: string | null;
+  /** Declara no tener CUIT argentino: se la identifica por `documento`. */
+  sinCuit?: boolean;
+  /** Tipo (catálogo FRAME `tipo-documento`) y número normalizado. Identifica a quien no tiene CUIT. */
+  documento?: { tipoId: number; numero: string };
   nombre: string;
   apellido: string;
   /** El correo de contacto. No es el de ingreso: ése es de la cuenta. */
@@ -44,7 +48,9 @@ export interface IPersona {
 const personaSchema = new Schema<IPersona>(
   {
     tenantId: { type: Schema.Types.ObjectId, ref: "Tenant", required: true },
-    cuit: { type: String, required: true, validate: { validator: (v: string) => cuitEsValido(v) && /^\d{11}$/.test(v), message: "CUIT inválido" } },
+    cuit: { type: String, default: null },
+    sinCuit: { type: Boolean },
+    documento: { tipoId: { type: Number }, numero: { type: String } },
     nombre: { type: String, default: "" },
     apellido: { type: String, default: "" },
     emailContacto: { type: String, default: null },
@@ -58,7 +64,23 @@ const personaSchema = new Schema<IPersona>(
   { timestamps: true, collection: "personas" },
 );
 
-personaSchema.index({ tenantId: 1, cuit: 1 }, { unique: true });
+/*
+  La identidad: un CUIT válido o, para quien declara no tenerlo, tipo y número de documento. Va como
+  validación del documento entero porque depende de dos campos.
+*/
+personaSchema.pre("validate", function (next) {
+  if (this.sinCuit === true) {
+    const d = this.documento;
+    if (this.cuit != null) return next(new Error("Quien declara no tener CUIT no puede tener uno cargado."));
+    if (!d?.tipoId || !d.numero || d.numero.length < 5 || !/^[0-9A-Z]+$/.test(d.numero)) return next(new Error("Sin CUIT, hace falta el tipo y el número de documento."));
+    return next();
+  }
+  if (!this.cuit || !/^\d{11}$/.test(this.cuit) || !cuitEsValido(this.cuit)) return next(new Error("CUIT inválido"));
+  next();
+});
+
+personaSchema.index({ tenantId: 1, cuit: 1 }, { unique: true, partialFilterExpression: { cuit: { $type: "string" } } });
+personaSchema.index({ tenantId: 1, "documento.tipoId": 1, "documento.numero": 1 }, { unique: true, partialFilterExpression: { sinCuit: true } });
 personaSchema.index({ tenantId: 1, origenIds: 1 }, { unique: true, partialFilterExpression: { origenIds: { $type: "objectId" } } });
 
 export const Persona: Model<IPersona> = model<IPersona>("Persona", personaSchema);

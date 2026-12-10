@@ -78,9 +78,25 @@ export function construirPersona(principal: Document, duplicadoId: ObjectId, cui
   };
 }
 
+/**
+ * Los índices de identidad de `personas` (los mismos que declara `server/src/models/Persona.ts`).
+ * El CUIT es único entre quienes lo tienen; quien declara no tenerlo es único por tipo y número de
+ * documento. Si encuentra el índice de CUIT anterior, que no admitía personas sin CUIT, lo reemplaza
+ * después de crear los demás: la colección no queda nunca sin una restricción de identidad.
+ */
 export async function asegurarIndicesPersonas(db: Db) {
-  await db.collection('personas').createIndex({ tenantId: 1, cuit: 1 }, { unique: true });
-  await db.collection('personas').createIndex({ tenantId: 1, origenIds: 1 }, { unique: true, partialFilterExpression: { origenIds: { $type: 'objectId' } } });
+  const personas = db.collection('personas');
+  await personas.createIndex({ tenantId: 1, origenIds: 1 }, { unique: true, partialFilterExpression: { origenIds: { $type: 'objectId' } } });
+  await personas.createIndex({ tenantId: 1, 'documento.tipoId': 1, 'documento.numero': 1 }, { unique: true, partialFilterExpression: { sinCuit: true } });
+  // El transitorio filtra distinto para que MongoDB lo acepte junto al viejo y junto al definitivo.
+  const transitorio = 'tenantId_1_cuit_1_transicion';
+  const viejo = (await personas.indexes()).find((i) => i.name === 'tenantId_1_cuit_1' && !i.partialFilterExpression);
+  if (viejo) {
+    await personas.createIndex({ tenantId: 1, cuit: 1 }, { unique: true, name: transitorio, partialFilterExpression: { cuit: { $type: 'string' }, tenantId: { $type: 'objectId' } } });
+    await personas.dropIndex('tenantId_1_cuit_1');
+  }
+  await personas.createIndex({ tenantId: 1, cuit: 1 }, { unique: true, partialFilterExpression: { cuit: { $type: 'string' } } });
+  if ((await personas.indexes()).some((i) => i.name === transitorio)) await personas.dropIndex(transitorio);
 }
 
 export async function revisarReferencias(db: Db, duplicados: ObjectId[]) {

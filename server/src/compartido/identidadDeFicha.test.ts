@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { correoDeRelleno, cuentaDesdeFicha, personaDesdeFicha } from "./identidadDeFicha.js";
+import { correoDeRelleno, cuentaDesdeFicha, declaraSinCuit, documentoDeFicha, documentoIdentifica, personaDesdeFicha } from "./identidadDeFicha.js";
 
 const ficha = {
   _id: "f1",
@@ -82,4 +82,28 @@ test("la cuenta sin persona guarda su nombre visible", () => {
   assert.equal(c.activo, false);
   assert.equal(c.isProjectResponsible, true);
   assert.equal("registro" in c, false);
+});
+
+test("quien declara no tener CUIT se identifica por su documento", () => {
+  const extranjera = { ...ficha, metadata: { ...ficha.metadata, sinCuit: true, cuit: "00000000000", tipoDocumentoId: 5, documento: "aa 123.456-7" } };
+  const p = personaDesdeFicha(extranjera) as Record<string, any>;
+  assert.equal(p.cuit, null);
+  assert.equal(p.sinCuit, true);
+  assert.deepEqual(p.documento, { tipoId: 5, numero: "AA1234567" });
+  assert.equal(declaraSinCuit(extranjera), true);
+  assert.equal(documentoIdentifica(documentoDeFicha(extranjera)), true);
+});
+
+test("con CUIT no se agregan los campos de identidad por documento", () => {
+  const p = personaDesdeFicha(ficha) as Record<string, any>;
+  assert.equal("sinCuit" in p, false);
+  assert.equal("documento" in p, false);
+});
+
+test("un documento sin tipo o demasiado corto no identifica", () => {
+  assert.equal(documentoIdentifica({ tipoId: null, numero: "12345678" }), false);
+  assert.equal(documentoIdentifica({ tipoId: 5, numero: "1234" }), false);
+  assert.equal(documentoIdentifica(documentoDeFicha({ metadata: { tipoDocumentoId: "5", documento: " 98 76 " } })), false);
+  assert.equal(documentoIdentifica(documentoDeFicha({ metadata: { tipoDocumentoId: "5", documento: " 98 765 " } })), true);
+  assert.deepEqual(documentoDeFicha({ metadata: { tipoDocumentoId: "1", documento: "12.345.678" } }), { tipoId: 1, numero: "12345678" });
 });

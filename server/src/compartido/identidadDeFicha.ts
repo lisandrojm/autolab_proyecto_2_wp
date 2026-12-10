@@ -8,6 +8,11 @@
  * `usuarios`. Las dos conservan el `_id` de la ficha de origen, así que las referencias que ya existían
  * siguen resolviendo: lo que cambia es la colección donde se las busca.
  *
+ * IDENTIDAD DE LA PERSONA. Es el CUIT, único por tenant. Quien declara no tener CUIT argentino
+ * (`metadata.sinCuit`, típicamente extranjeros) se identifica por tipo y número de documento, también
+ * únicos por tenant entre quienes lo declaran (decisión del 10/12/2026). Esas personas guardan
+ * `cuit: null`, `sinCuit: true` y `documento`.
+ *
  * Este módulo es la ÚNICA regla de cómo se arma cada una. La usan el migrador de la copia
  * (`herramientas-bd/migrar-personas-usuarios.mts`) y el servidor cuando habilita el acceso de una
  * persona que todavía no estaba en `personas`. No importa nada a propósito: el migrador lo carga con
@@ -41,11 +46,26 @@ const seleccionar = (origen: Doc, campos: string[]) =>
 /** Los correos que la plataforma inventó para fichas sin correo: no sirven para contactar a nadie. */
 export const correoDeRelleno = (email: unknown) => typeof email === "string" && /@(pending\.com|sin-email\.invalid)$/i.test(email);
 
+/** Tipo y número de documento normalizados: el número sin puntos, espacios ni guiones, en mayúsculas. */
+export function documentoDeFicha(u: Doc): { tipoId: number | null; numero: string } {
+  const m = u.metadata ?? {};
+  const tipo = Number(m.tipoDocumentoId);
+  return { tipoId: Number.isInteger(tipo) && tipo > 0 ? tipo : null, numero: String(m.documento ?? "").toUpperCase().replace(/[^0-9A-Z]/g, "") };
+}
+
+/** ¿El documento alcanza para identificar a quien no tiene CUIT? Tipo conocido y al menos 5 caracteres. */
+export const documentoIdentifica = (d: { tipoId: number | null; numero: string }) => d.tipoId != null && d.numero.length >= 5;
+
+export const declaraSinCuit = (u: Doc) => u.metadata?.sinCuit === true;
+
 export function personaDesdeFicha(u: Doc) {
   const m = u.metadata ?? {};
   const email = m.email || u.email || null;
+  const sinCuit = declaraSinCuit(u);
   return {
-    _id: u._id, tenantId: u.tenantId, cuit: String(m.cuit ?? "").replace(/\D/g, ""), nombre: m.nombre || u.firstName || "",
+    _id: u._id, tenantId: u.tenantId, cuit: sinCuit ? null : String(m.cuit ?? "").replace(/\D/g, ""),
+    ...(sinCuit ? { sinCuit: true, documento: documentoDeFicha(u) } : {}),
+    nombre: m.nombre || u.firstName || "",
     apellido: m.apellido || u.lastName || "", emailContacto: email && !correoDeRelleno(email) ? email : null,
     legajoFrame: m.id ?? null, activo: m.activo === true,
     perfil: seleccionar(m, [...CAMPOS_PERSONALES, ...CAMPOS_PERSONALES_AGREGADOS]), origenIds: [u._id],

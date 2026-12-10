@@ -5,7 +5,7 @@ import { Persona } from "../models/Persona.js";
 import { User } from "../models/User.js";
 import { Role } from "../models/Role.js";
 import { cuitEsValido } from "../compartido/cuit.js";
-import { correoDeRelleno, cuentaDesdeFicha, personaDesdeFicha } from "../compartido/identidadDeFicha.js";
+import { correoDeRelleno, cuentaDesdeFicha, declaraSinCuit, documentoDeFicha, documentoIdentifica, personaDesdeFicha } from "../compartido/identidadDeFicha.js";
 
 /**
  * ═══════════════════════════════════════════════════════════════════════
@@ -141,7 +141,8 @@ export async function cambiarAcceso(usuarioId: string | Types.ObjectId, tenantId
  * Crea la cuenta de una persona que necesita entrar (D8: tener ficha ya no habilita el ingreso).
  *
  * La cuenta usa el mismo `_id` que la persona. Si la persona todavía no está en `personas`, se arma
- * desde su ficha de `users` con la misma regla que el migrador; hace falta un CUIT válido y libre.
+ * desde su ficha de `users` con la misma regla que el migrador; hace falta una identidad válida y
+ * libre: el CUIT o, si declara no tenerlo, el tipo y número de documento.
  * Sin contraseña nueva conserva la de la ficha (la inicial es el DNI). Sin roles toma los de la ficha
  * o, si no tiene, el rol por defecto del tenant. Si la cuenta ya existía deshabilitada, la vuelve a
  * habilitar.
@@ -190,14 +191,22 @@ export async function habilitarAcceso(p: { tenantId: Types.ObjectId; fichaId: st
 
 /**
  * La persona de una ficha de `users`. Si todavía no está en `personas`, la crea con la misma regla que
- * el migrador (`compartido/identidadDeFicha.ts`). Hace falta un CUIT válido que no sea de otra persona.
+ * el migrador (`compartido/identidadDeFicha.ts`). Hace falta un CUIT válido que no sea de otra persona
+ * o, si la persona declara no tener CUIT, un tipo y número de documento que no sean de otra.
  */
 export async function asegurarPersonaDesdeFicha(ficha: any): Promise<Types.ObjectId> {
   const existente = await Persona.findOne({ tenantId: ficha.tenantId, $or: [{ _id: ficha._id }, { origenIds: ficha._id }] }).select("_id").lean();
   if (existente) return existente._id as Types.ObjectId;
   const doc = personaDesdeFicha(ficha);
-  if (!cuitEsValido(doc.cuit)) throw new ErrorDeCuenta("cuit_invalido", 422, "La persona necesita un CUIT válido para tener cuenta.");
-  if (await Persona.exists({ tenantId: ficha.tenantId, cuit: doc.cuit })) throw new ErrorDeCuenta("cuit_de_otra_persona", 409, "Ese CUIT ya es de otra persona del padrón.");
+  if (declaraSinCuit(ficha)) {
+    if (cuitEsValido(ficha.metadata?.cuit)) throw new ErrorDeCuenta("sin_cuit_con_cuit", 409, "La persona declara no tener CUIT pero tiene uno válido cargado: hay que revisarla.");
+    const d = documentoDeFicha(ficha);
+    if (!documentoIdentifica(d)) throw new ErrorDeCuenta("documento_requerido", 422, "Sin CUIT, la persona necesita el tipo y el número de documento.");
+    if (await Persona.exists({ tenantId: ficha.tenantId, sinCuit: true, "documento.tipoId": d.tipoId, "documento.numero": d.numero })) throw new ErrorDeCuenta("documento_de_otra_persona", 409, "Ese documento ya es de otra persona del padrón.");
+  } else {
+    if (!cuitEsValido(doc.cuit ?? "")) throw new ErrorDeCuenta("cuit_invalido", 422, "La persona necesita un CUIT válido para tener cuenta.");
+    if (await Persona.exists({ tenantId: ficha.tenantId, cuit: doc.cuit })) throw new ErrorDeCuenta("cuit_de_otra_persona", 409, "Ese CUIT ya es de otra persona del padrón.");
+  }
   await Persona.collection.insertOne(doc as any);
   return ficha._id as Types.ObjectId;
 }
@@ -246,7 +255,7 @@ export type ResumenAccesos = { habilitadas: number; yaTenian: number; accesoCort
  * inicial es el DNI), igual que si se la habilitara desde el panel.
  *
  * No vuelve a habilitar una cuenta cuyo acceso se cortó a propósito: la cuenta como `accesoCortado`.
- * Quien no puede tener cuenta (sin correo, sin CUIT válido) queda en `sinAcceso` con el motivo, para
+ * Quien no puede tener cuenta (sin correo, sin identidad válida) queda en `sinAcceso` con el motivo, para
  * que se vea a quién no le va a llegar la invitación.
  */
 export async function habilitarAccesoPorInvitacion(tenantId: Types.ObjectId, personaIds: (string | Types.ObjectId)[]): Promise<ResumenAccesos> {
