@@ -266,7 +266,9 @@
     "test:sede-datos": "tsx --test src/compartido/sedeDatos.test.ts",
     "test:arca-operaciones": "tsx --test src/compartido/arca/relacionParaOperar.test.ts src/compartido/arca/modalidadArca.test.ts src/compartido/arca/motivoBaja.test.ts src/services/arca/reglasOperacionRelacion.test.ts src/services/arca/corridaOperacionRelacion.test.ts src/services/arca/relacionesOperables.test.ts src/services/arca/listaBajasArca.test.ts src/services/arca/presentacionBajasAutomatica.test.ts",
     "arca:situaciones-baja:dry": "dotenv -e .env.production -- tsx src/scripts/sembrarSituacionesBajaArca.ts",
-    "arca:situaciones-baja": "dotenv -e .env.production -- tsx src/scripts/sembrarSituacionesBajaArca.ts --commit"
+    "arca:situaciones-baja": "dotenv -e .env.production -- tsx src/scripts/sembrarSituacionesBajaArca.ts --commit",
+    "arca:recalcular-antiguedad:dry": "dotenv -e .env.production -- tsx src/scripts/recalcularAntiguedadArca.ts",
+    "arca:recalcular-antiguedad": "dotenv -e .env.production -- tsx src/scripts/recalcularAntiguedadArca.ts --commit"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.901.0",

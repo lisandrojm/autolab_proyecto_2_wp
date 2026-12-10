@@ -43,6 +43,29 @@ const fechaContrato = (valor?: string | null): string => {
   return iso ? iso.split("-").reverse().join("/") : "—";
 };
 
+/**
+ * EL CORTE DE ANTIGÜEDAD (10/12/2026): terminó un contrato por tiempo indeterminado (renuncia, acuerdo, despido)
+ * y lo anterior no cuenta. Lo calcula el server con las relaciones de ARCA (`aplicarCorte`).
+ */
+interface CorteDeAntiguedad {
+  fecha: string;
+  modalidad: string;
+  motivo: string;
+  diasDescontados: number;
+  contratosDescontados: number;
+}
+const fechaCorte = (iso: string) => iso.split("-").reverse().join("/");
+const diaSiguiente = (iso: string) => new Date(Date.parse(`${iso}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+/** «Cuenta desde el 01/03/2024: el 29/02/2024 terminó un contrato indeterminado (Renuncia…). No cuentan …». */
+const textoCorte = (c: CorteDeAntiguedad) =>
+  `Cuenta desde el ${fechaCorte(diaSiguiente(c.fecha))}: el ${fechaCorte(c.fecha)} terminó un contrato por tiempo indeterminado${c.motivo ? ` (${c.motivo.split(/\s*[/-]\s*ART/i)[0].trim()})` : ""}. No cuentan ${textoAntiguedad(c.diasDescontados)} de ${c.contratosDescontados} ${c.contratosDescontados === 1 ? "contrato (ese mismo)" : "contratos (ese y los anteriores)"}.`;
+const LineaCorte: React.FC<{ corte?: CorteDeAntiguedad | null }> = ({ corte }) =>
+  corte ? (
+    <div className="mt-0.5 max-w-[22rem] whitespace-normal text-[11px] leading-snug text-amber-600 dark:text-amber-400" title={`${corte.modalidad}${corte.motivo ? `\nBaja: ${corte.motivo}` : ""}`}>
+      {textoCorte(corte)}
+    </div>
+  ) : null;
+
 interface UserVacationBalance {
   userId: string;
   firstName: string;
@@ -55,7 +78,7 @@ interface UserVacationBalance {
   /** Las empleadoras para las que trabajó («FZERO S.R.L | GRINI S.R.L.»). */
   empresas?: string[];
   /** La cuenta por cada empleadora (pestaña «Por empresa»): antigüedad en esa empresa, días por ley y las vacaciones tomadas estando contratado por ella. */
-  porEmpresa?: Array<{ cuit: string; nombre: string; fuente: "arca" | "contratos"; dias: number; texto: string; tieneRelacionAbierta: boolean; totalAnnual: number; taken: number; pending: number; available: number; contratos?: Array<{ tipo: string; alta: string; baja: string; proyecto: string }> }>;
+  porEmpresa?: Array<{ cuit: string; nombre: string; fuente: "arca" | "contratos"; dias: number; texto: string; tieneRelacionAbierta: boolean; totalAnnual: number; taken: number; pending: number; available: number; contratos?: Array<{ tipo: string; alta: string; baja: string; proyecto: string }>; corte?: CorteDeAntiguedad | null }>;
   /** «Días Empresa» (10/12/2026): la antigüedad de todas las empresas sumada, con la escala de la LCT. */
   diasEmpresa?: { antiguedadDias: number; texto: string; proyectaAl31: boolean; ley: number } | null;
   /** Si su total anual sale de «Días Empresa» (switch de la persona, 10/12/2026). */
@@ -87,6 +110,7 @@ interface UserVacationBalance {
       empresas: string[];
       tieneRelacionAbierta: boolean;
       calculadoEl: string;
+      corte?: CorteDeAntiguedad | null;
     } | null;
   };
   /** Días extra: beneficio de la compañía, ya sumado dentro de `calculated.totalAnnual`. */
@@ -1030,6 +1054,7 @@ export const UserVacationManagementTab: React.FC = () => {
                           <div className="mt-1" title="La única empresa: es la que cuenta para las vacaciones">
                             <span className="font-semibold text-violet-600 dark:text-violet-300">{e.nombre}</span>
                             <span className="text-gray-700 dark:text-gray-300">: {e.texto}</span>
+                            <LineaCorte corte={e.corte} />
                           </div>
                         );
                       }
@@ -1042,6 +1067,7 @@ export const UserVacationManagementTab: React.FC = () => {
                             <div key={e.cuit || e.nombre} title={e.cuit === computo ? "Es la empresa de cómputo: la que cuenta para las vacaciones" : e.tieneRelacionAbierta ? "Sigue trabajando ahí" : "Ya no trabaja ahí"}>
                               <span className={e.cuit === computo ? "font-semibold text-violet-600 dark:text-violet-300" : e.tieneRelacionAbierta ? "text-gray-600 dark:text-gray-300" : "text-gray-400 dark:text-gray-500"}>{e.nombre}</span>
                               <span className={e.tieneRelacionAbierta || e.cuit === computo ? "text-gray-700 dark:text-gray-300" : "text-gray-400 dark:text-gray-500"}>: {e.texto}</span>
+                              <LineaCorte corte={e.corte} />
                             </div>
                           ))}
                           {total !== null && (
@@ -1318,6 +1344,17 @@ export const UserVacationManagementTab: React.FC = () => {
                 {antiguedadDe.antiguedad.sumaEntreEmpresas === "periodoCerrado" ? `${selectedYear} es un período cerrado: conserva la antigüedad sumada entre empresas con que se calculó.` : "La configuración de Vacaciones pide sumar la antigüedad de todas las empresas (cálculo anterior)."}
               </p>
             ) : null}
+            {/* Los cortes por contrato indeterminado terminado, uno por empresa que lo tenga (10/12/2026). */}
+            {(antiguedadDe.porEmpresa || []).some((e) => e.corte) && (
+              <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 space-y-1 text-amber-900 dark:border-amber-800 dark:bg-amber-900/20 dark:text-amber-200">
+                <p className="font-semibold">Cuando termina un contrato por tiempo indeterminado (renuncia, acuerdo o despido), la antigüedad vuelve a empezar: no cuenta ese contrato ni los anteriores con la misma empresa.</p>
+                {(antiguedadDe.porEmpresa || []).filter((e) => e.corte).map((e) => (
+                  <p key={e.cuit || e.nombre}>
+                    <span className="font-semibold">{e.nombre}</span>: {textoCorte(e.corte!)}
+                  </p>
+                ))}
+              </div>
+            )}
             {antiguedadDe.antiguedad.arca ? (
               <>
                 <p>

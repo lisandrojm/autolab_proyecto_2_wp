@@ -23,6 +23,18 @@ import { baseDeAntiguedad, empresaDeComputo, isoDia, type FilaEmpresaConDias, ty
  * la cuenta tiene que ser UNA: lo que ve RR.HH. en la grilla y lo que ve el planificador al repartir
  * un mes tienen que coincidir.
  */
+
+/** El corte de antigüedad (contrato indeterminado que terminó) como viaja a la pantalla: fechas ISO. */
+export interface CorteParaPantalla {
+  fecha: string;
+  modalidad: string;
+  motivo: string;
+  diasDescontados: number;
+  contratosDescontados: number;
+}
+const cortePantalla = (c: any): CorteParaPantalla | null =>
+  c && c.fecha ? { fecha: new Date(c.fecha).toISOString().slice(0, 10), modalidad: c.modalidad || "", motivo: c.motivo || "", diasDescontados: Number(c.diasDescontados) || 0, contratosDescontados: Number(c.contratosDescontados) || 0 } : null;
+
 export type FilaSaldo = Awaited<ReturnType<typeof saldosDeVacaciones>>[number];
 
 /*
@@ -133,13 +145,13 @@ export async function saldosDeVacaciones(tenantId: any, tenantObjectId: any, sel
   const configPedido = VacationConfig.findOne({ tenantId }).exec();
   const arcaGlobalPedido: Promise<any[]> = cuilsDeUsuarios.length
     ? AntiguedadArca.find({ tenantId: tenantObjectId || tenantId, empleadoraCuit: null, cuil: { $in: cuilsDeUsuarios } })
-        .select("cuil primeraAlta ultimaFecha diasTrabajados antiguedadDesdePrimeraAlta cantidadContratos empresas tieneRelacionAbierta calculadoEl")
+        .select("cuil primeraAlta ultimaFecha diasTrabajados antiguedadDesdePrimeraAlta cantidadContratos empresas tieneRelacionAbierta calculadoEl corte")
         .lean()
         .exec()
     : Promise.resolve([]);
   const arcaPorEmpresaPedido: Promise<any[]> = cuilsDeUsuarios.length
     ? AntiguedadArca.find({ tenantId: tenantObjectId || tenantId, empleadoraCuit: { $ne: null }, cuil: { $in: cuilsDeUsuarios } })
-        .select("cuil empleadoraCuit diasTrabajados primeraAlta ultimaFecha tieneRelacionAbierta cantidadContratos")
+        .select("cuil empleadoraCuit diasTrabajados primeraAlta ultimaFecha tieneRelacionAbierta cantidadContratos corte")
         .lean()
         .exec()
     : Promise.resolve([]);
@@ -534,7 +546,7 @@ export async function saldosDeVacaciones(tenantId: any, tenantObjectId: any, sel
       POR EMPRESA: antigüedad, días por ley y vacaciones de ESA empleadora (ver arriba).
     */
     type ContratoDeEmpresa = { tipo: string; alta: string; baja: string; proyecto: string };
-    const porEmpresa: Array<{ cuit: string; nombre: string; fuente: "arca" | "contratos"; dias: number; texto: string; tieneRelacionAbierta: boolean; totalAnnual: number; taken: number; pending: number; available: number; contratos?: ContratoDeEmpresa[] }> = [];
+    const porEmpresa: Array<{ cuit: string; nombre: string; fuente: "arca" | "contratos"; dias: number; texto: string; tieneRelacionAbierta: boolean; totalAnnual: number; taken: number; pending: number; available: number; contratos?: ContratoDeEmpresa[]; corte?: CorteParaPantalla | null }> = [];
     /** Los contratos de WeProdu de la persona con esa empleadora (por id de empresa), para el detalle. */
     const contratosDeEmpresa = (empresaId: string): ContratoDeEmpresa[] => {
       const out: ContratoDeEmpresa[] = [];
@@ -558,7 +570,7 @@ export async function saldosDeVacaciones(tenantId: any, tenantObjectId: any, sel
           const hasta = f.tieneRelacionAbierta ? yearEndDeProyeccion : f.ultimaFecha && new Date(f.ultimaFecha) > new Date() ? new Date(Math.min(new Date(f.ultimaFecha).getTime(), yearEndDeProyeccion.getTime())) : null;
           const ley = diasPorLeyDe(f.diasTrabajados, hasta);
           const vac = vacPorClave.get(f.empleadoraCuit) || vacPorClave.get(emp?.id || "") || { taken: 0, pending: 0 };
-          porEmpresa.push({ cuit: f.empleadoraCuit, nombre: emp?.nombre || f.empleadoraCuit, fuente: "arca", dias: f.diasTrabajados, texto: textoAntiguedad(f.diasTrabajados), tieneRelacionAbierta: !!f.tieneRelacionAbierta, totalAnnual: ley, taken: vac.taken, pending: vac.pending, available: Math.max(0, ley - vac.taken - vac.pending), contratos: emp ? contratosDeEmpresa(emp.id) : [] });
+          porEmpresa.push({ cuit: f.empleadoraCuit, nombre: emp?.nombre || f.empleadoraCuit, fuente: "arca", dias: f.diasTrabajados, texto: textoAntiguedad(f.diasTrabajados), tieneRelacionAbierta: !!f.tieneRelacionAbierta, totalAnnual: ley, taken: vac.taken, pending: vac.pending, available: Math.max(0, ley - vac.taken - vac.pending), contratos: emp ? contratosDeEmpresa(emp.id) : [], corte: cortePantalla(f.corte) });
         }
       } else {
         // Sin ARCA: los contratos de WeProdu, agrupados por su empleadora (días sumados, como la fila acumulada).
@@ -662,6 +674,7 @@ export async function saldosDeVacaciones(tenantId: any, tenantObjectId: any, sel
               empresas: arca.empresas || [],
               tieneRelacionAbierta: !!arca.tieneRelacionAbierta,
               calculadoEl: arca.calculadoEl,
+              corte: cortePantalla(arca.corte),
             }
           : null,
       },

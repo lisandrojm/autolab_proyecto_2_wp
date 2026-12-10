@@ -121,11 +121,11 @@ export async function recalcularAntiguedad(tenantId: Types.ObjectId, cuils: Iter
   let escritas = 0;
   const calculadoEl = new Date();
   for (const lote of enLotes(lista, LOTE_IN)) {
-    const docs: any[] = await RelacionLaboralArca.find({ tenantId, cuil: { $in: lote }, excluidaDeAntiguedad: null }).select("cuil empleadoraCuit fechaInicio fechaFin apellidoNombre").lean();
+    const docs: any[] = await RelacionLaboralArca.find({ tenantId, cuil: { $in: lote }, excluidaDeAntiguedad: null }).select("cuil empleadoraCuit fechaInicio fechaFin apellidoNombre modalidadContrato situacionBaja").lean();
     const porCuil = new Map<string, RelacionParaAntiguedad[]>();
     for (const d of docs) {
       if (!porCuil.has(d.cuil)) porCuil.set(d.cuil, []);
-      porCuil.get(d.cuil)!.push({ empleadoraCuit: d.empleadoraCuit, fechaInicio: isoDe(d.fechaInicio)!, fechaFin: isoDe(d.fechaFin), apellidoNombre: d.apellidoNombre });
+      porCuil.get(d.cuil)!.push({ empleadoraCuit: d.empleadoraCuit, fechaInicio: isoDe(d.fechaInicio)!, fechaFin: isoDe(d.fechaFin), apellidoNombre: d.apellidoNombre, modalidadContrato: d.modalidadContrato || "", situacionBaja: d.situacionBaja || "" });
     }
     const ops: any[] = [];
     for (const cuil of lote) {
@@ -134,7 +134,7 @@ export async function recalcularAntiguedad(tenantId: Types.ObjectId, cuils: Iter
       const filas = antiguedadesDe(relaciones, hoy);
       // Empleadoras que la persona ya no tiene (no debería pasar: las relaciones no se borran) se limpian igual.
       ops.push({ deleteMany: { filter: { tenantId, cuil, empleadoraCuit: { $nin: filas.map((f) => f.empleadoraCuit) } } } });
-      for (const { empleadoraCuit, metricas: m } of filas) {
+      for (const { empleadoraCuit, metricas: m, corte } of filas) {
         ops.push({
           updateOne: {
             filter: { tenantId, cuil, empleadoraCuit },
@@ -149,6 +149,7 @@ export async function recalcularAntiguedad(tenantId: Types.ObjectId, cuils: Iter
                 cantidadContratos: m.cantidadContratos,
                 tieneRelacionAbierta: m.tieneRelacionAbierta,
                 empresas: m.empresas,
+                corte: corte ? { ...corte, fecha: fechaUtc(corte.fecha) } : null,
                 calculadoEl,
               },
             },

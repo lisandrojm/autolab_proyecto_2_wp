@@ -35,7 +35,8 @@ export interface AntiguedadFila {
   /** Por qué no hay `ultimoContrato`: sin usuario con ese CUIL, o con usuario pero sin contratos. */
   enWeprodu?: "con_contrato" | "sin_contratos" | "sin_usuario";
   /** La antigüedad por empleadora (días trabajados en cada una), la más reciente primero. */
-  porEmpresa?: Array<{ cuit: string; dias: number; anios: number; primeraAlta: string | null; ultimaFecha: string | null; abierta: boolean }>;
+  /** `corte`: terminó un contrato indeterminado y lo anterior no cuenta (10/12/2026). */
+  porEmpresa?: Array<{ cuit: string; dias: number; anios: number; primeraAlta: string | null; ultimaFecha: string | null; abierta: boolean; corte?: { fecha: string; modalidad: string; motivo: string; diasDescontados: number; contratosDescontados: number } | null }>;
   /** El próximo contrato según la escalera (como si se renovara el que rige); `null` si no aplica o la escalera está apagada. */
   proximoSugerido?: { resultado: "plazo_fijo" | "indeterminado"; tipoNombre: string; plazoMeses: number | null; fin: string | null; inicio: string | null; motivo: string; alertas: Array<{ codigo: string; texto: string }> } | null;
   /** «Sigue / No sigue» en la razón social de la fila (`empresaCuit`). */

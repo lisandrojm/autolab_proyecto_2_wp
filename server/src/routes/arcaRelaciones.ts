@@ -204,13 +204,13 @@ router.get("/antiguedad", requireTenant, authenticateToken, permiso, async (req:
       filas por empleadora de la persona (días trabajados en cada una, desde cuándo y si sigue abierta). Con una
       empresa elegida, sólo esa.
     */
-    const porEmpresa = new Map<string, Array<{ cuit: string; dias: number; anios: number; primeraAlta: string | null; ultimaFecha: string | null; abierta: boolean }>>();
+    const porEmpresa = new Map<string, Array<{ cuit: string; dias: number; anios: number; primeraAlta: string | null; ultimaFecha: string | null; abierta: boolean; corte: any }>>();
     if (filas.length) {
       const filasEmpresa: any[] = await AntiguedadArca.find({ tenantId: req.tenantObjectId, cuil: { $in: [...new Set(filas.map((f: any) => f.cuil))] }, empleadoraCuit: filtro.empleadoraCuit ? filtro.empleadoraCuit : { $ne: null } })
-        .select("cuil empleadoraCuit diasTrabajados aniosTrabajados primeraAlta ultimaFecha tieneRelacionAbierta")
+        .select("cuil empleadoraCuit diasTrabajados aniosTrabajados primeraAlta ultimaFecha tieneRelacionAbierta corte")
         .sort({ ultimaFecha: -1 })
         .lean();
-      for (const e of filasEmpresa) porEmpresa.set(e.cuil, [...(porEmpresa.get(e.cuil) || []), { cuit: String(e.empleadoraCuit), dias: e.diasTrabajados, anios: e.aniosTrabajados, primeraAlta: isoDe(e.primeraAlta), ultimaFecha: isoDe(e.ultimaFecha), abierta: !!e.tieneRelacionAbierta }]);
+      for (const e of filasEmpresa) porEmpresa.set(e.cuil, [...(porEmpresa.get(e.cuil) || []), { cuit: String(e.empleadoraCuit), dias: e.diasTrabajados, anios: e.aniosTrabajados, primeraAlta: isoDe(e.primeraAlta), ultimaFecha: isoDe(e.ultimaFecha), abierta: !!e.tieneRelacionAbierta, corte: e.corte?.fecha ? { ...e.corte, fecha: isoDe(e.corte.fecha) } : null }]);
     }
     const deLaPagina = todosLosContratos ?? (filas.length ? await contratosWeproduPorCuil(req.tenantObjectId, new Set(filas.map((f: any) => f.cuil)), hoy) : { contrato: new Map<string, ContratoParaSugerir>(), conUsuario: new Set<string>() });
 
