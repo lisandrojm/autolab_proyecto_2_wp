@@ -4,6 +4,16 @@ import { z } from 'zod';
 import { UserProfile } from '../models/UserProfile.js';
 import { Vacation } from '../models/Vacation.js';
 import { User } from '../models/User.js';
+import { proyectosDePersonas, vinculosDePersonas } from '../services/vinculos.js';
+
+/** Lo que el perfil muestra de cada vínculo: proyecto y cliente, y áreas y turnos de sus contratos. */
+const POBLADO_DE_VINCULOS = [
+  { path: 'projectId', select: 'name status clientId', populate: { path: 'clientId', select: 'name' } },
+  { path: 'contracts.areaId', select: 'name' },
+  { path: 'contracts.areaShiftAssignments.areaId', select: 'name' },
+  { path: 'contracts.areaShiftAssignments.shiftIds', select: 'name startTime endTime' },
+  { path: 'areaId', select: 'name' },
+];
 import { Area } from '../models/Area.js';
 import { RoleFrame } from '../models/RoleFrame.js';
 import { authenticateToken, AuthenticatedRequest } from '../middleware/auth.js';
@@ -40,40 +50,17 @@ router.get('/', async (req: AuthenticatedRequest & TenantRequest, res) => {
 
     // Fetch user first to get details for profile creation if needed
     let user;
+    let vinculos: any[] = [];
     try {
       user = await User.findById(userId)
-        .populate({
-          path: 'metadata.projects',
-          populate: [
-            {
-              path: 'projectId',
-              select: 'name status clientId',
-              populate: { path: 'clientId', select: 'name' },
-            },
-            {
-              path: 'contracts.areaId',
-              select: 'name',
-            },
-            {
-              path: 'contracts.areaShiftAssignments.areaId',
-              select: 'name',
-            },
-            {
-              path: 'contracts.areaShiftAssignments.shiftIds',
-              select: 'name startTime endTime',
-            },
-            {
-              path: 'areaId',
-              select: 'name',
-            },
-          ],
-        })
         .populate({ path: 'metadata.roles_frame', select: 'name', model: RoleFrame });
+      // Sus vínculos, de `users_&_projects` (D1), con lo mismo que se poblaba sobre la copia de la ficha.
+      vinculos = user ? (await vinculosDePersonas([user._id], { populate: POBLADO_DE_VINCULOS, conEsquema: true })).get(String(user._id)) ?? [] : [];
 
       // FILTER: Only show projects that exist and have active contracts
-      if (user?.metadata?.projects && Array.isArray(user.metadata.projects)) {
+      if (vinculos.length) {
         const hoy = hoyArgentina();
-        user.metadata.projects = user.metadata.projects.filter((up: any) => {
+        vinculos = vinculos.filter((up: any) => {
           // 1. Project must exist
           if (!up || !up.projectId) return false;
 
@@ -143,7 +130,8 @@ router.get('/', async (req: AuthenticatedRequest & TenantRequest, res) => {
     const carryOverVacationDays = user?.carryOverVacationDays || 0;
 
     // Explicitly send projectIds for frontend selectors
-    const projectIds = user?.projectIds?.map((id) => id.toString()) || [];
+    // Los proyectos de sus vínculos (D1), no la copia de la ficha.
+    const projectIds = user ? ((await proyectosDePersonas([user._id])).get(String(user._id)) ?? []).map(String) : [];
 
     // ENRICHMENT LOGIC: Extract Sede and Rol/es Empresa names from populated metadata.projects
     const userSedeNames = new Set<string>();
@@ -152,8 +140,8 @@ router.get('/', async (req: AuthenticatedRequest & TenantRequest, res) => {
     const userSchedules = new Set<string>();
     const userProjectDates = new Set<string>();
 
-    if (user?.metadata?.projects && Array.isArray(user.metadata.projects)) {
-      for (const up of user.metadata.projects) {
+    if (vinculos.length) {
+      for (const up of vinculos) {
         if (!up || typeof up !== 'object') continue;
 
         // Priority 1: Top level names
@@ -195,6 +183,8 @@ router.get('/', async (req: AuthenticatedRequest & TenantRequest, res) => {
     };
 
     const metadata = user?.metadata ? user.metadata.toObject() : undefined;
+    // La respuesta sigue llevando los vínculos en `metadata.projects`, como espera la app.
+    if (metadata) metadata.projects = vinculos;
     if (metadata && metadata.projects && Array.isArray(metadata.projects)) {
       metadata.projects.forEach((up: any) => {
         // Enrich Project Name if missing
@@ -233,7 +223,7 @@ router.get('/', async (req: AuthenticatedRequest & TenantRequest, res) => {
     */
     let vacationsEnabled = true;
     try {
-      const contratos = ((user?.metadata?.projects || []) as any[]).filter((up) => up && typeof up === 'object').flatMap((up) => (Array.isArray(up.contracts) ? up.contracts : []));
+      const contratos = (vinculos as any[]).filter((up) => up && typeof up === 'object').flatMap((up) => (Array.isArray(up.contracts) ? up.contracts : []));
       const hoyVac = hoyArgentina();
       const vigentes = contratos.filter((c: any) => esContratoVigente(c, hoyVac));
       if (vigentes.length > 0) {
@@ -333,32 +323,9 @@ router.get('/stats', async (req: AuthenticatedRequest & TenantRequest, res) => {
 
     // 1. Get User for Vacation Days (calculated virtual) & Hire Date
     const User = (await import('../models/User.js')).User;
-    const user = await User.findById(userId).populate({
-      path: 'metadata.projects',
-      populate: [
-        {
-          path: 'projectId',
-          select: 'name status clientId',
-          populate: { path: 'clientId', select: 'name' },
-        },
-        {
-          path: 'contracts.areaId',
-          select: 'name',
-        },
-        {
-          path: 'contracts.areaShiftAssignments.areaId',
-          select: 'name',
-        },
-        {
-          path: 'contracts.areaShiftAssignments.shiftIds',
-          select: 'name startTime endTime',
-        },
-        {
-          path: 'areaId',
-          select: 'name',
-        },
-      ],
-    });
+    const user = await User.findById(userId);
+    // Sus vínculos, de `users_&_projects` (D1).
+    const vinculos: any[] = user ? (await vinculosDePersonas([user._id], { populate: POBLADO_DE_VINCULOS, conEsquema: true })).get(String(user._id)) ?? [] : [];
 
     // 2. Get Profile for other stats (daysWorked) if needed
     const profile = await UserProfile.findOne({
@@ -372,8 +339,8 @@ router.get('/stats', async (req: AuthenticatedRequest & TenantRequest, res) => {
     // --- SENIORITY CALCULATION FIX ---
     // Calculate REAL seniority based on contracts sum, matching Frontend Profile logic
     let calculatedTotalDays = 0;
-    if (user?.metadata?.projects && Array.isArray(user.metadata.projects)) {
-      calculatedTotalDays = user.metadata.projects.reduce((acc: number, p: any) => {
+    if (vinculos.length) {
+      calculatedTotalDays = vinculos.reduce((acc: number, p: any) => {
         if (!p || !p.projectId || !p.contracts || !Array.isArray(p.contracts)) return acc;
         return (
           acc +
@@ -510,7 +477,8 @@ router.get('/stats', async (req: AuthenticatedRequest & TenantRequest, res) => {
     let diasCorridosSource = vacationConfigSource; // Default to current source
     let fractionationSource = vacationConfigSource;
 
-    if (!effectiveVacationConfig && user && user.projectIds && user.projectIds.length > 0) {
+    const proyectosPropios = user ? (await proyectosDePersonas([user._id])).get(String(user._id)) ?? [] : [];
+    if (!effectiveVacationConfig && user && proyectosPropios.length > 0) {
       try {
         const Project = (await import('../models/Project.js')).Project;
         const VacationConfig = (await import('../models/VacationConfig.js')).VacationConfig;
@@ -523,7 +491,7 @@ router.get('/stats', async (req: AuthenticatedRequest & TenantRequest, res) => {
         };
 
         const projects = await Project.find({
-          _id: { $in: user.projectIds },
+          _id: { $in: proyectosPropios },
           tenantId,
         })
           .select('name vacationConfig clientId')

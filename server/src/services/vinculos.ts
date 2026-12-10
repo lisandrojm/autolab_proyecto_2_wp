@@ -75,3 +75,36 @@ export async function tieneVinculo(tenantId: unknown, personaId: unknown, projec
   ]);
   return !!proyecto && !!vinculo;
 }
+
+/**
+ * Los vínculos de cada persona, como objetos planos, con el `select` y el `populate` que se pidan sobre
+ * `UserProject`. Reemplaza a poblar `metadata.projects`, la copia de la relación que guardaba la ficha.
+ */
+export async function vinculosDePersonas(personaIds: unknown[], opciones: { select?: string; populate?: any; conEsquema?: boolean } = {}): Promise<Map<string, any[]>> {
+  const ids = [...new Set(personaIds.map(String))].filter((id) => Types.ObjectId.isValid(id)).map(aObjectId);
+  const resultado = new Map<string, any[]>(ids.map((id) => [String(id), []]));
+  if (!ids.length) return resultado;
+  let consulta: any = UserProject.find({ userId: { $in: ids } });
+  if (opciones.select) consulta = consulta.select(`userId ${opciones.select}`);
+  if (opciones.populate) consulta = consulta.populate(opciones.populate);
+  // `conEsquema`: como un `populate` sobre la ficha, sólo los campos que declara el modelo (sin los
+  // que se escribieron por fuera, como el HTML de los contratos personalizados).
+  const vinculos: any[] = opciones.conEsquema ? (await consulta.exec()).map((d: any) => d.toObject()) : await consulta.lean();
+  for (const v of vinculos) resultado.get(String(v.userId))?.push(v);
+  return resultado;
+}
+
+/**
+ * Pone en `metadata.projects` de cada ficha sus vínculos (ver `vinculosDePersonas`), para que el código
+ * que recorría esa lista siga igual mientras pasa a leer la fuente (D1). Sólo para objetos planos
+ * (`lean` o `toObject`): sobre un documento de Mongoose, un `save` posterior escribiría la copia.
+ */
+export async function conVinculos<T extends { _id: unknown; metadata?: any }>(fichas: T[], opciones: { select?: string; populate?: any } = {}): Promise<T[]> {
+  const vinculos = await vinculosDePersonas(fichas.map((f) => f._id), opciones);
+  for (const f of fichas) f.metadata = { ...(f.metadata ?? {}), projects: vinculos.get(String(f._id)) ?? [] };
+  return fichas;
+}
+
+/** ¿Alguno de sus vínculos tiene un contrato con ese rol de FRAME? */
+export const tieneRolEnVinculos = (vinculos: any[], valores: unknown[]) =>
+  vinculos.some((v) => (v?.contracts ?? []).some((c: any) => valores.some((x) => x != null && c?.rol_frame_id == x)));

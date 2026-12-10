@@ -189,7 +189,7 @@ export interface PedidoDeVacacion {
  */
 export async function crearVacacionParaPersona(o: PedidoDeVacacion): Promise<IVacation> {
   const { tenantId, userId } = o;
-  const user: any = await User.findById(userId).populate("metadata.projects");
+  const user: any = await User.findById(userId);
   if (!user) throw new ErrorVacacion("Usuario no encontrado", 404);
   const profile = await UserProfile.findOne({ userId, tenantId });
   const positionName = profile?.position || "Sin Cargo";

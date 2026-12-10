@@ -11,6 +11,7 @@ import { generateVacationPDF } from "../utils/pdfGenerator.js";
 import { resolveContractEmpresa } from "../utils/contractEmpresa.js";
 import { User } from "../models/User.js";
 import { datosDeCuentas } from "../services/cuentas.js";
+import { conVinculos } from "../services/vinculos.js";
 import { UserProfile } from "../models/UserProfile.js";
 import { Area } from "../models/Area.js";
 import { Project } from "../models/Project.js";
@@ -262,20 +263,8 @@ router.get("/", async (req, res) => {
       Vacation.find(query)
         .populate({
           path: "userId",
-          select: "firstName lastName email metadata projectIds clientIds",
-          populate: [
-            { path: "projectIds", select: "name" },
-            { path: "clientIds", select: "name" },
-            {
-              path: "metadata.projects",
-              model: UserProject,
-              select: "projectId nombre_proyecto nombre_rol_frame contracts.fecha_baja_contrato contracts.nombre_sede contracts.nombre_rol_frame",
-              populate: {
-                path: "projectId",
-                select: "name",
-              },
-            },
-          ],
+          select: "firstName lastName email metadata clientIds",
+          populate: [{ path: "clientIds", select: "name" }],
         })
         .sort({ createdAt: -1 })
         .skip(skip)
@@ -283,6 +272,14 @@ router.get("/", async (req, res) => {
         .lean(),
       Vacation.countDocuments(query),
     ]);
+
+    // Los vínculos de cada persona, de `users_&_projects` (D1): en `metadata.projects` y sus proyectos en `projectIds`.
+    const personasDeLaPagina = (vacations as any[]).map((v) => v.userId).filter((u) => u && typeof u === "object");
+    await conVinculos(personasDeLaPagina, {
+      select: "projectId nombre_proyecto nombre_rol_frame contracts.fecha_baja_contrato contracts.nombre_sede contracts.nombre_rol_frame",
+      populate: { path: "projectId", select: "name" },
+    });
+    for (const u of personasDeLaPagina) u.projectIds = (u.metadata?.projects ?? []).map((v: any) => v.projectId).filter(Boolean);
 
     /*
       Los nombres de quienes aprueban (columnas Supervisor y Coordinador de la bandeja, 15/11/2026): todos

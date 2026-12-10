@@ -2,7 +2,7 @@ import { Types } from "mongoose";
 import { Vacation } from "../../models/Vacation.js";
 import { VacationConfig, type IEmbeddedOverlap } from "../../models/VacationConfig.js";
 import { User } from "../../models/User.js";
-import { proyectosDePersonas } from "../vinculos.js";
+import { conVinculos, proyectosDePersonas, tieneRolEnVinculos } from "../vinculos.js";
 import { UserProfile } from "../../models/UserProfile.js";
 import { Area } from "../../models/Area.js";
 import UserProject from "../../models/UserProject.js";
@@ -38,8 +38,10 @@ export interface PerfilSolapamiento {
 
 /** La persona tal como la miran las reglas. `null` si no existe. */
 export async function perfilDeSolapamiento(tenantId: any, userId: string): Promise<PerfilSolapamiento | null> {
-  const user: any = await User.findById(userId).populate("metadata.projects");
-  if (!user) return null;
+  // La ficha con sus vínculos de `users_&_projects` en `metadata.projects` (D1).
+  const ficha: any = await User.findById(userId).lean();
+  if (!ficha) return null;
+  const [user] = await conVinculos([ficha]);
   let userAreaId: string | null = null;
   const profile = await UserProfile.findOne({ userId, tenantId });
   if (profile?.department) {
@@ -77,8 +79,8 @@ export async function reglasAplicables(tenantId: any, perfil: PerfilSolapamiento
       try {
         const rf: any = await RoleFrame.findById(rule.roleFrameId);
         if (rf) {
-          const userMetaProjects = perfil.user.metadata?.projects || [];
-          const hasRole = userMetaProjects.some((p: any) => p.rol_frame_id == rf.externalId || p.rol_frame_id == rf.data?.rol?.id);
+          // El rol está en los contratos del vínculo; antes se buscaba en el vínculo y nunca coincidía.
+          const hasRole = tieneRolEnVinculos(perfil.user.metadata?.projects || [], [rf.externalId, rf.data?.rol?.id]);
           if (!hasRole) matches = false;
         } else matches = false;
       } catch {
@@ -144,22 +146,26 @@ export function ambitosDe(rule: IEmbeddedOverlap, perfil: PerfilSolapamiento): A
 
 /** Las OTRAS personas activas del ámbito (con el rol de la regla, si lo fija), con `metadata.projects` poblado para el horario. */
 export async function personasDelAmbito(tenantId: any, perfil: PerfilSolapamiento, rule: IEmbeddedOverlap, ambito: { pId?: any; aId?: any }): Promise<any[]> {
-  const query: any = { tenantId, "metadata.activo": true, _id: { $ne: perfil.userId } };
-  if (ambito.pId) query.projectIds = ambito.pId;
-  if (ambito.aId) {
-    const usersInArea = await UserProject.find({ areaId: ambito.aId }).distinct("userId");
-    query._id = { $in: usersInArea, $ne: perfil.userId };
-  }
+  /*
+    El ámbito se acota con los vínculos (D1): proyecto, área y rol. El rol está en los contratos del
+    vínculo; antes se buscaba con un `$elemMatch` sobre `metadata.projects`, que guarda IDs, y nunca
+    encontraba a nadie (al 10/12/2026 ninguna regla usaba rol).
+  */
+  let ids: Set<string> | null = null;
+  const acotar = (nuevos: unknown[]) => {
+    const s = new Set(nuevos.map(String));
+    ids = ids ? new Set([...ids].filter((x) => s.has(x))) : s;
+  };
+  if (ambito.pId) acotar(await UserProject.find({ projectId: ambito.pId }).distinct("userId"));
+  if (ambito.aId) acotar(await UserProject.find({ areaId: ambito.aId }).distinct("userId"));
   if (rule.roleFrameId) {
     const rf: any = await RoleFrame.findById(rule.roleFrameId);
-    if (rf) {
-      const values: any[] = [];
-      if (rf.externalId) values.push(rf.externalId);
-      if (rf.data?.rol?.id) values.push(rf.data.rol.id);
-      if (values.length > 0) query["metadata.projects"] = { $elemMatch: { rol_frame_id: { $in: values } } };
-    }
+    const values: any[] = rf ? [rf.externalId, rf.data?.rol?.id].filter((x) => x != null && x !== "") : [];
+    if (values.length > 0) acotar(await UserProject.find({ "contracts.rol_frame_id": { $in: values } }).distinct("userId"));
   }
-  return User.find(query).select("_id metadata").populate("metadata.projects");
+  const query: any = { tenantId, "metadata.activo": true, _id: { $ne: perfil.userId } };
+  if (ids) query._id = { $in: [...(ids as Set<string>)].map((x) => new Types.ObjectId(x)), $ne: new Types.ObjectId(String(perfil.userId)) };
+  return conVinculos(await User.find(query).select("_id metadata").lean());
 }
 
 /**
