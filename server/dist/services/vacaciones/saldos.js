@@ -12,6 +12,7 @@ import { contratosQueRigenDeLasPersonas } from "../../utils/contratosQueRigen.js
 import { contratoVigenteDeComputo } from "../../utils/contratoDeComputo.js";
 import { lectorDeTiposDeContrato } from "./tiposDeContrato.js";
 import { baseDeAntiguedad, empresaDeComputo, isoDia } from "../../utils/antiguedadArca.js";
+const cortePantalla = (c) => c && c.fecha ? { fecha: new Date(c.fecha).toISOString().slice(0, 10), modalidad: c.modalidad || "", motivo: c.motivo || "", diasDescontados: Number(c.diasDescontados) || 0, contratosDescontados: Number(c.contratosDescontados) || 0 } : null;
 /*
   LOS CONTRATOS DE LAS PERSONAS, EN CUATRO CAMPOS POR CONTRATO.
 
@@ -115,13 +116,13 @@ export async function saldosDeVacaciones(tenantId, tenantObjectId, selectedYear,
     const configPedido = VacationConfig.findOne({ tenantId }).exec();
     const arcaGlobalPedido = cuilsDeUsuarios.length
         ? AntiguedadArca.find({ tenantId: tenantObjectId || tenantId, empleadoraCuit: null, cuil: { $in: cuilsDeUsuarios } })
-            .select("cuil primeraAlta ultimaFecha diasTrabajados antiguedadDesdePrimeraAlta cantidadContratos empresas tieneRelacionAbierta calculadoEl")
+            .select("cuil primeraAlta ultimaFecha diasTrabajados antiguedadDesdePrimeraAlta cantidadContratos empresas tieneRelacionAbierta calculadoEl corte")
             .lean()
             .exec()
         : Promise.resolve([]);
     const arcaPorEmpresaPedido = cuilsDeUsuarios.length
         ? AntiguedadArca.find({ tenantId: tenantObjectId || tenantId, empleadoraCuit: { $ne: null }, cuil: { $in: cuilsDeUsuarios } })
-            .select("cuil empleadoraCuit diasTrabajados primeraAlta ultimaFecha tieneRelacionAbierta cantidadContratos")
+            .select("cuil empleadoraCuit diasTrabajados primeraAlta ultimaFecha tieneRelacionAbierta cantidadContratos corte")
             .lean()
             .exec()
         : Promise.resolve([]);
@@ -553,7 +554,7 @@ export async function saldosDeVacaciones(tenantId, tenantObjectId, selectedYear,
                     const hasta = f.tieneRelacionAbierta ? yearEndDeProyeccion : f.ultimaFecha && new Date(f.ultimaFecha) > new Date() ? new Date(Math.min(new Date(f.ultimaFecha).getTime(), yearEndDeProyeccion.getTime())) : null;
                     const ley = diasPorLeyDe(f.diasTrabajados, hasta);
                     const vac = vacPorClave.get(f.empleadoraCuit) || vacPorClave.get(emp?.id || "") || { taken: 0, pending: 0 };
-                    porEmpresa.push({ cuit: f.empleadoraCuit, nombre: emp?.nombre || f.empleadoraCuit, fuente: "arca", dias: f.diasTrabajados, texto: textoAntiguedad(f.diasTrabajados), tieneRelacionAbierta: !!f.tieneRelacionAbierta, totalAnnual: ley, taken: vac.taken, pending: vac.pending, available: Math.max(0, ley - vac.taken - vac.pending), contratos: emp ? contratosDeEmpresa(emp.id) : [] });
+                    porEmpresa.push({ cuit: f.empleadoraCuit, nombre: emp?.nombre || f.empleadoraCuit, fuente: "arca", dias: f.diasTrabajados, texto: textoAntiguedad(f.diasTrabajados), tieneRelacionAbierta: !!f.tieneRelacionAbierta, totalAnnual: ley, taken: vac.taken, pending: vac.pending, available: Math.max(0, ley - vac.taken - vac.pending), contratos: emp ? contratosDeEmpresa(emp.id) : [], corte: cortePantalla(f.corte) });
                 }
             }
             else {
@@ -659,6 +660,7 @@ export async function saldosDeVacaciones(tenantId, tenantObjectId, selectedYear,
                         empresas: arca.empresas || [],
                         tieneRelacionAbierta: !!arca.tieneRelacionAbierta,
                         calculadoEl: arca.calculadoEl,
+                        corte: cortePantalla(arca.corte),
                     }
                     : null,
             },
