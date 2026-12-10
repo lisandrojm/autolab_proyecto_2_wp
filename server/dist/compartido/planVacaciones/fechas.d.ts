@@ -35,7 +35,9 @@ export declare function rangoDelMesEnVentana(mes: string, ventanaDesde: string, 
     hasta: string;
     dias: number;
 } | null;
-/** "DD/MM/YYYY" para mostrar. */
+/** Las dos primeras letras del día de la semana (0 = domingo). */
+export declare const DIA_DOS_LETRAS: string[];
+/** "Lu 18/01/2027" para mostrar (10/12/2026, pedido del usuario: el día de la semana en todas las fechas). */
 export declare const fechaCorta: (iso: string) => string;
 /** «diciembre 2026» para un "YYYY-MM". */
 export declare const nombreDeMes: (mes: string) => string;

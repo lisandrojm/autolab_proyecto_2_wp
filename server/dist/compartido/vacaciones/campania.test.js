@@ -194,7 +194,7 @@ test("feriado en el día de inicio: se empieza el día hábil siguiente", () => 
     assert.equal(puedeEmpezar("2027-02-08", [], lunes), true);
     // La propuesta y la sugerencia.
     assert.deepEqual(validarPropuesta({ ...base, diasDeInicio: [1], feriados: lunes, tramos: [{ desde: "2027-02-09", hasta: "2027-02-22" }], diasDisponibles: 14 }), []);
-    assert.ok(validarPropuesta({ ...base, diasDeInicio: [1], feriados: lunes, tramos: [{ desde: "2027-02-08", hasta: "2027-02-21" }], diasDisponibles: 14 }).some((m) => /que es feriado.*martes/.test(m)));
+    assert.ok(validarPropuesta({ ...base, diasDeInicio: [1], feriados: lunes, tramos: [{ desde: "2027-02-08", hasta: "2027-02-21" }], diasDisponibles: 14 }).some((m) => /que es feriado.*Ma 09\/02\/2027/.test(m)));
     assert.equal(sugerirTramoUnico({ dias: 7, ventana: VENTANA, desdeMinimo: "2027-02-06", diasCorridos: true, diasDeInicio: [1], feriados: lunes })?.desde, "2027-02-09");
     assert.equal(textoSiCaeFeriado([1]), "Si el lunes es feriado, empiezan el día hábil siguiente: el martes (o el miércoles, si el martes también es feriado).");
     assert.equal(textoSiCaeFeriado([]), "");

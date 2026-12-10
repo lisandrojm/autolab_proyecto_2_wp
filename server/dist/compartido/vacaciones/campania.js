@@ -371,7 +371,7 @@ export function erroresDePropuesta(o) {
                 codigo: "dia_inicio",
                 tramo: i,
                 mensaje: feriados.has(t.desde) && diasDeInicio.includes(diaDeSemana(t.desde))
-                    ? `El tramo${n} empieza el ${DIAS_DE_LA_SEMANA[diaDeSemana(t.desde)]} ${fechaCorta(t.desde)}, que es feriado: tiene que empezar el día hábil siguiente, el ${DIAS_DE_LA_SEMANA[diaDeSemana(siguienteDiaHabil(t.desde, feriados))]} ${fechaCorta(siguienteDiaHabil(t.desde, feriados))}.`
+                    ? `El tramo${n} empieza el ${fechaCorta(t.desde)}, que es feriado: tiene que empezar el día hábil siguiente, el ${fechaCorta(siguienteDiaHabil(t.desde, feriados))}.`
                     : `El tramo${n} empieza un ${DIAS_DE_LA_SEMANA[diaDeSemana(t.desde)]}: las vacaciones pueden empezar sólo ${textoDiasDeInicio(diasDeInicio)}.${feriados.size ? ` ${textoSiCaeFeriado(diasDeInicio)}` : ""}`,
             });
     });

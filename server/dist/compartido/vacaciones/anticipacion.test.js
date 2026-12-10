@@ -29,16 +29,16 @@ test("NUNCA hay huecos: cada día, todo inicio a esa distancia o más se puede p
 test("con el ejemplo, el 1/1 se puede pedir hasta el 25/12", () => {
     assert.equal(errorDeAnticipacion("2026-12-25", "2027-01-01", ESC, BASE), null);
     assert.equal(diasHasta("2026-12-25", primerInicioPosible("2026-12-25", ESC, BASE)), 7);
-    assert.equal(errorDeAnticipacion("2026-12-26", "2027-01-01", ESC, BASE), "Hasta el 31/12/2026 las vacaciones se piden con al menos 7 días de anticipación: hoy, la primera fecha que se puede pedir es el 02/01/2027.");
+    assert.equal(errorDeAnticipacion("2026-12-26", "2027-01-01", ESC, BASE), "Hasta el Ju 31/12/2026 las vacaciones se piden con al menos 7 días de anticipación: hoy, la primera fecha que se puede pedir es el Sá 02/01/2027.");
 });
 test("sin escalones es la regla de siempre", () => {
     assert.equal(anticipacionPara("2027-03-01", [], 10), 10);
-    assert.equal(errorDeAnticipacion("2026-12-08", "2026-12-10", [], 10), "Las vacaciones se piden con al menos 10 días de anticipación: hoy, la primera fecha que se puede pedir es el 18/12/2026.");
+    assert.equal(errorDeAnticipacion("2026-12-08", "2026-12-10", [], 10), "Las vacaciones se piden con al menos 10 días de anticipación: hoy, la primera fecha que se puede pedir es el Vi 18/12/2026.");
     assert.equal(errorDeAnticipacion("2026-12-08", "2026-12-18", [], 10), null);
     assert.equal(primerInicioPosible("2026-12-08", [], 0), "2026-12-08");
 });
 test("después del último escalón el rechazo no nombra fecha", () => {
-    assert.equal(errorDeAnticipacion("2027-02-01", "2027-02-20", ESC, BASE), "Las vacaciones se piden con al menos 30 días de anticipación: hoy, la primera fecha que se puede pedir es el 03/03/2027.");
+    assert.equal(errorDeAnticipacion("2027-02-01", "2027-02-20", ESC, BASE), "Las vacaciones se piden con al menos 30 días de anticipación: hoy, la primera fecha que se puede pedir es el Mi 03/03/2027.");
 });
 test("normalizar: ordena, descarta filas incompletas o fechas que no existen, y la fecha repetida se queda con la última", () => {
     assert.deepEqual(normalizarEscalones([{ hasta: "2027-01-30", dias: "15" }, { hasta: "2027-02-30", dias: 3 }, { hasta: "", dias: 4 }, { hasta: "2026-12-31", dias: 7.8 }, { hasta: "2026-12-31", dias: 9 }, { hasta: "2027-05-01", dias: -1 }]), [
@@ -72,9 +72,9 @@ test("aviso para la persona: lo de hoy y lo que viene", () => {
 });
 test("resumen en palabras", () => {
     assert.deepEqual(resumenDeAnticipacion(ESC, BASE), [
-        "Pedidos hechos hasta el 31/12/2026: 7 días de anticipación.",
-        "Pedidos hechos del 01/01/2027 al 30/01/2027: 15 días de anticipación.",
-        "Pedidos hechos desde el 31/01/2027: 30 días de anticipación.",
+        "Pedidos hechos hasta el Ju 31/12/2026: 7 días de anticipación.",
+        "Pedidos hechos del Vi 01/01/2027 al Sá 30/01/2027: 15 días de anticipación.",
+        "Pedidos hechos desde el Do 31/01/2027: 30 días de anticipación.",
     ]);
     assert.deepEqual(resumenDeAnticipacion([], 0), ["Sin anticipación mínima: se pueden pedir para cualquier fecha desde hoy."]);
 });

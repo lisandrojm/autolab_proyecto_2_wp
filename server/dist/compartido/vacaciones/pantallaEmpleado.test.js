@@ -43,7 +43,7 @@ test("período, aviso del plazo y párrafo del paso A", () => {
     assert.equal(avisoDelPlazo(base, 0), "Tenés tiempo de solicitarlas hasta el 18/12 · hoy es el último día");
     assert.equal(avisoDelPlazo(con({ puedeProponer: false, turnoCerradoDesde: "2026-12-03" }), 19), "Tenés tiempo de solicitarlas hasta el 18/12 · quedan 19 días");
     assert.equal(avisoDelPlazo(con({ estado: "propuso_fechas", puedeProponer: false }), 19), null);
-    assert.equal(parrafoDeInvitacion(base), "Tenés 21 días corridos para tomar entre el 01/12/2026 y el 30/04/2027. Si no elegís antes del 18/12/2026, la empresa te propone unas fechas.");
+    assert.equal(parrafoDeInvitacion(base), "Tenés 21 días corridos para tomar entre el Ma 01/12/2026 y el Vi 30/04/2027. Si no elegís antes del Vi 18/12/2026, la empresa te propone unas fechas.");
     assert.equal(fechaSinAnio("2026-12-18"), "18/12");
 });
 test("la cuenta regresiva de «Solicitar vacaciones»", () => {
