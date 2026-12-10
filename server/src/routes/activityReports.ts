@@ -571,7 +571,9 @@ router.get("/asistencias-del-periodo", async (req: AuthenticatedRequest & Tenant
           "comments " +
           "attendance.employeeId attendance.status attendance.absenceReason attendance.notes " +
           "attendance.overtimeHours attendance.overtimeHours50 attendance.overtimeHours100 " +
-          "attendance.inTime attendance.outTime attendance.scheduleInTime attendance.scheduleOutTime attendance.shiftId",
+          "attendance.inTime attendance.outTime attendance.scheduleInTime attendance.scheduleOutTime attendance.shiftId " +
+          // Quién cubrió al ausente: lo muestra el detalle del parte y lo pide el Excel «Novedades».
+          "attendance.replacementId",
       )
       .lean();
 
@@ -583,12 +585,15 @@ router.get("/asistencias-del-periodo", async (req: AuthenticatedRequest & Tenant
     const ids = [...new Set(partes.map((p) => String(p.projectId || "")).filter(Boolean))];
     // Quién cargó cada parte (el coordinador de esa área y turno), sólo el nombre.
     const idsCoordinadores = [...new Set(partes.map((p) => String(p.userId || "")).filter(Boolean))];
-    const [proyectos, areas, turnos, coordinadores] = await Promise.all([
+    const idsReemplazos = [...new Set(partes.flatMap((p) => (p.attendance || []).map((a: any) => String(a.replacementId || ""))).filter(Boolean))];
+    const [proyectos, areas, turnos, coordinadores, reemplazos] = await Promise.all([
       Project.find({ _id: { $in: ids }, tenantId: req.tenantObjectId }).select("name coordinatorAssignments areasConfig metadata.sedeIds metadata.sedeId metadata.horariosPorSede").lean(),
       Area.find({ tenantId: req.tenantObjectId }).select("name").lean(),
       Shift.find({ tenantId: req.tenantObjectId }).select("name startTime endTime days horariosPorSede").lean(),
       User.find({ _id: { $in: idsCoordinadores }, tenantId: req.tenantObjectId }).select("firstName lastName email").lean(),
+      idsReemplazos.length ? User.find({ _id: { $in: idsReemplazos }, tenantId: req.tenantObjectId }).select("firstName lastName").lean() : Promise.resolve([]),
     ]);
+    const nombreDeReemplazo = new Map((reemplazos as any[]).map((u: any) => [String(u._id), `${u.firstName || ""} ${u.lastName || ""}`.trim()]));
     const nombreDeCoordinador = new Map((coordinadores as any[]).map((u: any) => [String(u._id), `${u.firstName || ""} ${u.lastName || ""}`.trim() || u.email || ""]));
     const nombreDeProyecto = new Map((proyectos as any[]).map((p: any) => [String(p._id), p.name]));
     const nombreDeArea = new Map((areas as any[]).map((a: any) => [String(a._id), a.name]));
@@ -678,6 +683,7 @@ router.get("/asistencias-del-periodo", async (req: AuthenticatedRequest & Tenant
           // El horario de ESE día según el parte: contra él se reparten las extras entre 50% y 100%.
           scheduleInTime: a.scheduleInTime || undefined,
           scheduleOutTime: a.scheduleOutTime || undefined,
+          replacementName: (a.replacementId && nombreDeReemplazo.get(String(a.replacementId))) || undefined,
           // Sólo cuando el parte no tiene turno (ver `turnoPorHorario`).
           ...(() => {
             if (p.shiftId) return {};

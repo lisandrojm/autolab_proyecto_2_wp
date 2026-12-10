@@ -21,6 +21,7 @@ import { ANCHOS_GLOSARIO, filasGlosarioExtras } from "../../../utils/hojaGlosari
 import { hojasDelConsolidado, nombreDelConsolidado } from "../../../utils/consolidadoNovedadesXlsx";
 import { periodosDeLiquidacion } from "../../../utils/periodoLiquidacion";
 import * as XLSX from "xlsx";
+import { sweetAlert } from "../../../utils/sweetAlert";
 import { usePuedeAbrir } from "../../../hooks/usePuedeAbrir";
 import { fechaDeCalendario } from "../../../utils/fechas";
 import { PlanillaJornalerosModal } from "../../solicitudes/PlanillaJornalerosModal";
@@ -130,6 +131,13 @@ interface EmployeeStats {
        */
       nota?: string;
       comentarioParte?: string;
+      /** El horario de ESE día según el parte (las columnas Entrada/Salida del detalle de la novedad). */
+      entradaTurno?: string;
+      salidaTurno?: string;
+      /** Quién lo cubrió ese día, si faltó. */
+      reemplazo?: string;
+      /** El parte lo cargó como «Otros Presentes» (motivo con «adicional»). */
+      otroPresente?: boolean;
     }
   >;
 }
@@ -1562,6 +1570,10 @@ export const NewsReportsModal: React.FC<NewsReportsModalProps> = ({ isOpen, onCl
           pct: pct || (h100 > 0 ? glossary.pct100 : glossary.pct50),
           entryTime: record.overtimeEntryTime,
           exitTime: record.overtimeExitTime,
+          entradaTurno: sumarAlDia(stats.dailyAttendance[dateKey]?.entradaTurno, record.scheduleInTime || ""),
+          salidaTurno: sumarAlDia(stats.dailyAttendance[dateKey]?.salidaTurno, record.scheduleOutTime || ""),
+          reemplazo: sumarAlDia(stats.dailyAttendance[dateKey]?.reemplazo, (record.replacementName || "").trim()),
+          otroPresente: !!(record.absenceReason || "").toLowerCase().includes("adicional") || !!stats.dailyAttendance[dateKey]?.otroPresente,
         };
 
         stats.overtimeHours += ot;
@@ -2156,6 +2168,115 @@ export const NewsReportsModal: React.FC<NewsReportsModalProps> = ({ isOpen, onCl
   };
 
   /*
+    EL EXCEL «NOVEDADES» (10/12/2026): lo mismo que muestra el detalle de una novedad (Presente, Motivo,
+    Área, Entrada, Salida, Hs. Exts., Entrada/Salida Exts., Reemplazo), de todo el período y por persona.
+
+    «Por persona» va como el Detalle Diario —una persona debajo de la otra, separadas por una fila en
+    blanco— pero sólo con los días que tienen parte: un día sin parte no tiene nada de esto para mostrar.
+    «Consolidado» es una fila por persona con los totales de esas mismas columnas.
+  */
+  const handleExportNovedades = () => {
+    if (statsByEmployee.length === 0) return;
+    const diaCorto = ["Dom", "Lun", "Mar", "Mie", "Jue", "Vie", "Sab"];
+    const esPresente = (st: string) => st === "present" || st === "late";
+    const motivoDelDia = (d: EmployeeStats["dailyAttendance"][string]) => (!esPresente(d.status) ? d.reason || "Ausente" : d.otroPresente ? "Otros Presentes" : d.status === "late" ? "Tardanza" : "-");
+
+    const encabezadoPersona = ["Colaborador", "Proyecto", "Fecha", "Día", "Presente", "Motivo", "Área", "Turno", "Entrada", "Salida", "Hs. Exts.", "Hs 50%", "Hs 100%", "Entrada Exts.", "Salida Exts.", "Reemplazo", "Observación"];
+    const filasPersona: any[][] = [];
+    const consolidado: any[][] = [];
+    const tot = { dias: 0, presentes: 0, ausentes: 0, otros: 0, cubiertas: 0, hs: 0, h50: 0, h100: 0 };
+
+    statsByEmployee.forEach((s) => {
+      const dias = Object.keys(s.dailyAttendance).filter((k) => k >= dateFrom && k <= dateTo).sort();
+      if (dias.length === 0) return;
+      const c = { presentes: 0, ausentes: 0, otros: 0, cubiertas: 0, hs: 0, h50: 0, h100: 0 };
+      const motivos: Record<string, number> = {};
+      dias.forEach((k) => {
+        const d = s.dailyAttendance[k];
+        const presente = esPresente(d.status);
+        if (presente) c.presentes++;
+        else {
+          c.ausentes++;
+          motivos[d.reason || "Ausente"] = (motivos[d.reason || "Ausente"] || 0) + 1;
+          if (d.reemplazo) c.cubiertas++;
+        }
+        if (d.otroPresente) c.otros++;
+        c.hs += d.overtimeHours || 0;
+        c.h50 += d.h50 || 0;
+        c.h100 += d.h100 || 0;
+        const fecha = parseISO(k + "T00:00:00");
+        filasPersona.push([
+          s.employeeName,
+          s.rowProjectName || "S/P",
+          format(fecha, "dd/MM/yyyy"),
+          diaCorto[fecha.getDay()],
+          presente ? "Sí" : "No",
+          motivoDelDia(d),
+          d.area || "-",
+          d.turno || d.horario || "-",
+          d.entradaTurno || "-",
+          d.salidaTurno || "-",
+          d.overtimeHours || 0,
+          d.h50 || 0,
+          d.h100 || 0,
+          d.entryTime || "-",
+          d.exitTime || "-",
+          d.reemplazo || (presente ? "-" : "Sin reemplazo"),
+          d.nota || "",
+        ]);
+      });
+      filasPersona.push(Array(encabezadoPersona.length).fill(""));
+      consolidado.push([
+        s.employeeName,
+        s.rowProjectName || "S/P",
+        s.areas.join(", ") || "-",
+        s.turnos.join(", ") || "-",
+        dias.length,
+        c.presentes,
+        c.ausentes,
+        Object.entries(motivos).map(([m, n]) => `${m}: ${n}`).join("; "),
+        c.cubiertas,
+        c.ausentes - c.cubiertas,
+        c.otros,
+        Number(c.hs.toFixed(2)),
+        Number(c.h50.toFixed(2)),
+        Number(c.h100.toFixed(2)),
+      ]);
+      tot.dias += dias.length;
+      tot.presentes += c.presentes;
+      tot.ausentes += c.ausentes;
+      tot.otros += c.otros;
+      tot.cubiertas += c.cubiertas;
+      tot.hs += c.hs;
+      tot.h50 += c.h50;
+      tot.h100 += c.h100;
+    });
+    if (consolidado.length === 0) {
+      sweetAlert.info("Sin novedades", "Nadie de la tabla tiene partes en el período.");
+      return;
+    }
+
+    const encabezadoConsolidado = ["Colaborador", "Proyecto", "Áreas", "Turnos", "Días con parte", "Presentes", "Ausentes", "Detalle ausencias", "Ausencias con reemplazo", "Ausencias sin reemplazo", "Otros Presentes", "Hs. Exts.", "Hs 50%", "Hs 100%"];
+    consolidado.push([`TOTALES (${consolidado.length} personas)`, "", "", "", tot.dias, tot.presentes, tot.ausentes, "", tot.cubiertas, tot.ausentes - tot.cubiertas, tot.otros, Number(tot.hs.toFixed(2)), Number(tot.h50.toFixed(2)), Number(tot.h100.toFixed(2))]);
+
+    const periodo = `${dateFrom.split("-").reverse().join("/")} al ${dateTo.split("-").reverse().join("/")}`;
+    const intro = (titulo: string) => [[titulo], ["Período:", periodo], ["Exportado el:", format(new Date(), "dd/MM/yyyy HH:mm")], []];
+
+    const hojaPersona = XLSX.utils.aoa_to_sheet([...intro("NOVEDADES POR PERSONA"), encabezadoPersona, ...filasPersona]);
+    hojaPersona["!cols"] = [28, 20, 11, 6, 9, 22, 18, 26, 9, 9, 9, 8, 8, 12, 12, 28, 40].map((wch) => ({ wch }));
+    hojaPersona["!autofilter"] = { ref: XLSX.utils.encode_range({ s: { r: 4, c: 0 }, e: { r: 4 + filasPersona.length, c: encabezadoPersona.length - 1 } }) };
+
+    const hojaConsolidado = XLSX.utils.aoa_to_sheet([...intro("NOVEDADES CONSOLIDADO"), encabezadoConsolidado, ...consolidado]);
+    hojaConsolidado["!cols"] = [32, 20, 20, 30, 10, 10, 10, 40, 12, 12, 10, 10, 9, 9].map((wch) => ({ wch }));
+    hojaConsolidado["!autofilter"] = { ref: XLSX.utils.encode_range({ s: { r: 4, c: 0 }, e: { r: 4 + consolidado.length - 1, c: encabezadoConsolidado.length - 1 } }) };
+
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, hojaPersona, "Por persona");
+    XLSX.utils.book_append_sheet(wb, hojaConsolidado, "Consolidado");
+    XLSX.writeFile(wb, `Novedades_${dateFrom}_a_${dateTo}.xlsx`);
+  };
+
+  /*
     EL CONSOLIDADO PARA LIQUIDAR (20/11/2026): cinco hojas, por proyecto y período.
 
     Reemplaza al «Detalle Diario» (una fila por persona y día: 5.301 filas para LN+ en noviembre, 3.980
@@ -2244,6 +2365,10 @@ export const NewsReportsModal: React.FC<NewsReportsModalProps> = ({ isOpen, onCl
             <button onClick={handleDailyExportXLS} disabled={statsByEmployee.length === 0} className="px-5 py-2 bg-green-600 dark:bg-green-700 text-white rounded-lg hover:bg-green-700 transition-colors flex items-center gap-2 text-sm font-semibold disabled:opacity-50 disabled:cursor-not-allowed shadow-sm">
               <FontAwesomeIcon icon={faClipboardList} />
               Exportar Detalle Diario
+            </button>
+            <button onClick={handleExportNovedades} disabled={statsByEmployee.length === 0} title="Lo que muestra el detalle de cada novedad, de todo el período: una pestaña por persona y día, y otra con el consolidado por persona" className="px-5 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition-colors flex items-center gap-2 text-sm font-semibold disabled:opacity-50 disabled:cursor-not-allowed shadow-sm">
+              <FontAwesomeIcon icon={faFileExcel} />
+              Novedades
             </button>
             {/*
               EL CONSOLIDADO EMPRESAS (20/11/2026): una hoja por empresa del contrato con las 34 columnas de la
