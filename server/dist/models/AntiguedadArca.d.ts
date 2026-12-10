@@ -38,17 +38,6 @@ export interface IAntiguedadArca extends Document {
     tieneRelacionAbierta: boolean;
     /** En la fila global: los CUIT de las empleadoras que aportan. En la fila por empleadora, sólo ella. */
     empresas: string[];
-    /**
-     * El corte (10/12/2026): la última relación por tiempo indeterminado que terminó. Lo anterior no cuenta
-     * (ver `aplicarCorte` en utils/antiguedadArca.ts). `null` = sin corte.
-     */
-    corte: {
-        fecha: Date;
-        modalidad: string;
-        motivo: string;
-        diasDescontados: number;
-        contratosDescontados: number;
-    } | null;
     calculadoEl: Date;
     createdAt: Date;
     updatedAt: Date;

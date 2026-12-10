@@ -19,34 +19,7 @@ export interface RelacionParaAntiguedad {
     /** ISO, o `null` si sigue abierta. */
     fechaFin: string | null;
     apellidoNombre?: string;
-    /** El texto de ARCA («A tiempo completo indeterminado/Trabajo permanente»): decide si la relación corta la antigüedad. */
-    modalidadContrato?: string;
-    /** El motivo de la baja según ARCA («Renuncia del trabajador / ART.240…»): sólo para explicar el corte. */
-    situacionBaja?: string;
 }
-/**
- * EL CORTE DE ANTIGÜEDAD (10/12/2026, pedido del usuario). Cuando termina una relación por tiempo
- * INDETERMINADO (renuncia, acuerdo, despido), la persona se fue: si vuelve, la antigüedad arranca de nuevo.
- * Los plazos fijos que vencen no cortan (son los contratos cortos de siempre, con la misma empresa).
- *
- * Por empleadora: el corte es la última relación indeterminada que ya terminó (fin antes de hoy); no
- * cuentan ni ella ni ninguna que haya empezado hasta ese día. `null` si no hay corte.
- */
-export interface CorteDeAntiguedad {
-    /** ISO: el último día de la relación indeterminada que terminó. La antigüedad cuenta desde el día siguiente. */
-    fecha: string;
-    modalidad: string;
-    motivo: string;
-    /** Los días trabajados que dejan de contar (fusionados, como `diasTrabajados`). */
-    diasDescontados: number;
-    contratosDescontados: number;
-}
-export declare const esIndeterminada: (modalidad: string | undefined) => boolean;
-/** Las relaciones de UNA empleadora que cuentan después del corte, y el corte. */
-export declare function aplicarCorte(relaciones: RelacionParaAntiguedad[], hoy: string): {
-    cuentan: RelacionParaAntiguedad[];
-    corte: CorteDeAntiguedad | null;
-};
 export interface MetricasAntiguedad {
     apellidoNombre: string;
     primeraAlta: string;
@@ -94,7 +67,6 @@ export declare function antiguedadDe(relaciones: RelacionParaAntiguedad[], hoy: 
 export declare function antiguedadesDe(relaciones: RelacionParaAntiguedad[], hoy: string): Array<{
     empleadoraCuit: string | null;
     metricas: MetricasAntiguedad;
-    corte: CorteDeAntiguedad | null;
 }>;
 /** Lo mínimo de cada empleadora para elegir: sale de las filas de `AntiguedadArca` o de los contratos de WeProdu. */
 export interface FilaEmpresaParaComputo {

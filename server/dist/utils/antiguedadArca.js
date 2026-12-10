@@ -11,21 +11,6 @@
  *
  * Fechas como "YYYY-MM-DD"; los días se cuentan en UTC para que ningún cambio de hora reste uno.
  */
-export const esIndeterminada = (modalidad) => /indeterminad/i.test(modalidad || "");
-/** Las relaciones de UNA empleadora que cuentan después del corte, y el corte. */
-export function aplicarCorte(relaciones, hoy) {
-    const cortes = relaciones.filter((r) => esIndeterminada(r.modalidadContrato) && r.fechaFin !== null && r.fechaFin < hoy);
-    if (cortes.length === 0)
-        return { cuentan: relaciones, corte: null };
-    const ultimo = cortes.reduce((m, r) => (r.fechaFin > m.fechaFin ? r : m));
-    const fecha = ultimo.fechaFin;
-    const descontadas = relaciones.filter((r) => r.fechaInicio <= fecha);
-    const tramos = fusionarTramos(descontadas.map((r) => tramoTrabajado(r, hoy)).filter((t) => t !== null));
-    return {
-        cuentan: relaciones.filter((r) => r.fechaInicio > fecha),
-        corte: { fecha, modalidad: ultimo.modalidadContrato || "", motivo: ultimo.situacionBaja || "", diasDescontados: tramos.reduce((s, t) => s + diasDeTramo(t), 0), contratosDescontados: descontadas.length },
-    };
-}
 const MS_DIA = 86_400_000;
 const utc = (iso) => Date.parse(`${iso}T00:00:00.000Z`);
 /** Días corridos de `a` a `b` (b − a). Negativo si `b` es anterior. */
@@ -96,39 +81,12 @@ export function antiguedadDe(relaciones, hoy) {
  * empleadora (`empresaDeComputo`), no la suma de todas.
  */
 export function antiguedadesDe(relaciones, hoy) {
-    if (relaciones.length === 0)
+    const global = antiguedadDe(relaciones, hoy);
+    if (!global)
         return [];
-    /*
-      El corte va por empleadora (ver `aplicarCorte`); la global suma lo que quedó de cada una. Una empleadora
-      sin nada después del corte queda con 0 días —y no se borra— para que la pantalla pueda explicar por qué.
-    */
-    const cuits = [...new Set(relaciones.map((r) => r.empleadoraCuit))].sort();
-    const porEmpresa = cuits.map((cuit) => {
-        const propias = relaciones.filter((r) => r.empleadoraCuit === cuit);
-        const { cuentan, corte } = aplicarCorte(propias, hoy);
-        return { cuit, propias, cuentan, corte };
-    });
-    const sinNada = (propias, corte) => ({
-        ...antiguedadDe(propias, hoy),
-        primeraAlta: corte.fecha,
-        ultimaFecha: corte.fecha,
-        antiguedadDesdePrimeraAlta: { dias: 0, anios: 0 },
-        diasTrabajados: 0,
-        aniosTrabajados: 0,
-        cantidadContratos: 0,
-        tieneRelacionAbierta: false,
-    });
-    const quedan = porEmpresa.flatMap((e) => e.cuentan);
-    const cortes = porEmpresa.map((e) => e.corte).filter((c) => c !== null);
-    // El corte de la global: el más reciente, con los descuentos de todas las empleadoras.
-    const corteGlobal = cortes.length
-        ? { ...cortes.reduce((m, c) => (c.fecha > m.fecha ? c : m)), diasDescontados: cortes.reduce((s, c) => s + c.diasDescontados, 0), contratosDescontados: cortes.reduce((s, c) => s + c.contratosDescontados, 0) }
-        : null;
-    const global = quedan.length ? antiguedadDe(quedan, hoy) : sinNada(relaciones, corteGlobal);
-    // Las empresas de la global son todas las que la persona tuvo, aunque alguna haya quedado en cero.
-    const out = [{ empleadoraCuit: null, metricas: { ...global, empresas: cuits }, corte: corteGlobal }];
-    for (const e of porEmpresa)
-        out.push({ empleadoraCuit: e.cuit, metricas: e.cuentan.length ? antiguedadDe(e.cuentan, hoy) : sinNada(e.propias, e.corte), corte: e.corte });
+    const out = [{ empleadoraCuit: null, metricas: global }];
+    for (const cuit of global.empresas)
+        out.push({ empleadoraCuit: cuit, metricas: antiguedadDe(relaciones.filter((r) => r.empleadoraCuit === cuit), hoy) });
     return out;
 }
 /** Fecha guardada (Date o string) a "YYYY-MM-DD"; "" si no hay. */

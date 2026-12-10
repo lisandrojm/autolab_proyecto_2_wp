@@ -15,10 +15,6 @@ const antiguedadArcaSchema = new Schema({
     cantidadContratos: { type: Number, required: true },
     tieneRelacionAbierta: { type: Boolean, default: false },
     empresas: { type: [String], default: [] },
-    corte: {
-        type: new Schema({ fecha: Date, modalidad: String, motivo: String, diasDescontados: Number, contratosDescontados: Number }, { _id: false }),
-        default: null,
-    },
     calculadoEl: { type: Date, required: true },
 }, { timestamps: true, collection: "antiguedad_arca" });
 // Una fila por persona y empleadora, más la global (empleadoraCuit null). Único para que el recálculo
