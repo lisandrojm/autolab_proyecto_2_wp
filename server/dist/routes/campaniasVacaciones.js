@@ -3,7 +3,7 @@ import { authenticateToken } from "../middleware/auth.js";
 import { requireTenant } from "../middleware/tenant.js";
 import { requirePermission } from "../middleware/permissions.js";
 import { ErrorVacacion } from "../services/vacaciones/crearVacacion.js";
-import { acusarInvitacion, acusarOtorgamiento, cancelarPropuesta, cargarCampania, cerrarCampania, cambiarFechaLimite, cambiarDiasDeInicio, cambiarVentana, cambiarAnticipacion, eliminarCampania, cambiarTiposContrato, rearmarTurnos, confirmarAsignaciones, crearCampania, editarAsignacion, eliminarInvitacion, resetearAcuse, tiposDeContratoDeLaCampania, equipoDeLaCampania, guardarTiposContrato, lanzarCampania, listarCampanias, miInvitacion, proponerFechas, recordar, reporteCsv, sugerirAsignaciones, tablero, vistaPreviaDeInvitacion, } from "../services/vacaciones/campaniaVacaciones.js";
+import { acusarInvitacion, acusarOtorgamiento, cancelarPropuesta, cargarCampania, cerrarCampania, cambiarFechaLimite, cambiarDiasDeInicio, cambiarVentana, cambiarAnticipacion, eliminarCampania, cambiarTiposContrato, rearmarTurnos, confirmarAsignaciones, crearCampania, editarAsignacion, eliminarInvitacion, resetearAcuse, cambiarEleccionLibre, tiposDeContratoDeLaCampania, equipoDeLaCampania, guardarTiposContrato, lanzarCampania, listarCampanias, miInvitacion, proponerFechas, recordar, reporteCsv, sugerirAsignaciones, tablero, vistaPreviaDeInvitacion, } from "../services/vacaciones/campaniaVacaciones.js";
 const manejar = (fn) => async (req, res) => {
     try {
         const r = await fn(req, res);
@@ -71,6 +71,8 @@ campaniasVacacionesRoutes.post("/:id/turnos", soloAdmin, manejar(async (req) => 
 campaniasVacacionesRoutes.delete("/:id/invitaciones/:invId", soloAdmin, manejar(async (req) => eliminarInvitacion(tid(req), String(req.params.id), String(req.params.invId), yo(req))));
 // Resetear el recibo de la invitación (vuelve a «No» y se le reenvía el aviso). Sólo mientras todavía puede elegir.
 campaniasVacacionesRoutes.post("/:id/invitaciones/:invId/resetear-acuse", soloAdmin, manejar(async (req) => resetearAcuse(tid(req), String(req.params.id), String(req.params.invId), yo(req))));
+// «Elige libre» de una persona (10/12/2026): cualquier día de inicio y sin tramo mínimo.
+campaniasVacacionesRoutes.put("/:id/invitaciones/:invId/eleccion-libre", soloAdmin, manejar(async (req) => cambiarEleccionLibre(tid(req), String(req.params.id), String(req.params.invId), req.body?.eleccionLibre, yo(req))));
 campaniasVacacionesRoutes.post("/:id/cerrar", soloAdmin, manejar(async (req) => cerrarCampania(tid(req), String(req.params.id), yo(req))));
 campaniasVacacionesRoutes.get("/:id/reporte.csv", soloAdmin, manejar(async (req, res) => {
     const { nombre, csv } = await reporteCsv(tid(req), String(req.params.id));

@@ -8,6 +8,20 @@ export declare function cargarCampania(tid: Types.ObjectId, id: string): Promise
     __v: number;
 }>;
 /**
+ * LAS REGLAS DE ELECCIÓN QUE RIGEN PARA UNA PERSONA (10/12/2026): las de la campaña, salvo que el administrador le
+ * haya prendido «Elige libre» (`eleccionLibre`): entonces empieza cualquier día y sin tramo mínimo ni módulos.
+ * Todo lo que valida o arma tramos de la persona pasa por acá.
+ */
+export declare function reglasDeEleccion(c: {
+    minDiasPorTramo: number;
+    diasDeInicio?: number[] | null;
+}, inv: {
+    eleccionLibre?: boolean | null;
+}): {
+    minDiasPorTramo: number;
+    diasDeInicio: number[];
+};
+/**
  * UN BORRADOR NUEVO. Desde el 07/12/2026 se pueden crear todos los que se quiera en una temporada, aunque haya una
  * lanzada (sólo no se repite el nombre entre las no cerradas: sin nombre, «Vacaciones 2026/27», «… (2)», …). Con
  * `copiarDe`, los parámetros (ventana, plazos, anticipación, días de inicio, tipos) salen de esa campaña y no de
@@ -249,6 +263,7 @@ export declare function miInvitacion(tid: Types.ObjectId, userId: string): Promi
                 fin: string;
             }[];
         };
+        eleccionLibre?: boolean;
         fechaLimite: string;
         estado: import("../../compartido/vacaciones/campania.js").EstadoInvitacion;
         invitadoAt?: Date;
@@ -298,17 +313,18 @@ export declare function miInvitacion(tid: Types.ObjectId, userId: string): Promi
         __v: number;
     };
     campania: {
+        eleccionLibre: boolean;
+        feriados: string[];
+        anticipacionDias: number;
+        fechaLimite: string;
+        minDiasPorTramo: number;
+        diasDeInicio: number[];
         _id: Types.ObjectId;
         nombre: string;
         anio: number;
         ventanaDesde: string;
         ventanaHasta: string;
         avisoMinimoDias: number;
-        minDiasPorTramo: number;
-        diasDeInicio: number[];
-        feriados: string[];
-        anticipacionDias: number;
-        fechaLimite: string;
     };
     estadoVisible: import("../../compartido/vacaciones/campania.js").EstadoVisible;
     diasDisponibles: number;
@@ -343,6 +359,7 @@ export declare function acusarInvitacion(tid: Types.ObjectId, userId: string): P
                 fin: string;
             }[];
         };
+        eleccionLibre?: boolean;
         fechaLimite: string;
         estado: import("../../compartido/vacaciones/campania.js").EstadoInvitacion;
         invitadoAt?: Date;
@@ -392,17 +409,18 @@ export declare function acusarInvitacion(tid: Types.ObjectId, userId: string): P
         __v: number;
     };
     campania: {
+        eleccionLibre: boolean;
+        feriados: string[];
+        anticipacionDias: number;
+        fechaLimite: string;
+        minDiasPorTramo: number;
+        diasDeInicio: number[];
         _id: Types.ObjectId;
         nombre: string;
         anio: number;
         ventanaDesde: string;
         ventanaHasta: string;
         avisoMinimoDias: number;
-        minDiasPorTramo: number;
-        diasDeInicio: number[];
-        feriados: string[];
-        anticipacionDias: number;
-        fechaLimite: string;
     };
     estadoVisible: import("../../compartido/vacaciones/campania.js").EstadoVisible;
     diasDisponibles: number;
@@ -441,6 +459,7 @@ export declare function proponerFechas(tid: Types.ObjectId, userId: string, tram
                 fin: string;
             }[];
         };
+        eleccionLibre?: boolean;
         fechaLimite: string;
         estado: import("../../compartido/vacaciones/campania.js").EstadoInvitacion;
         invitadoAt?: Date;
@@ -490,17 +509,18 @@ export declare function proponerFechas(tid: Types.ObjectId, userId: string, tram
         __v: number;
     };
     campania: {
+        eleccionLibre: boolean;
+        feriados: string[];
+        anticipacionDias: number;
+        fechaLimite: string;
+        minDiasPorTramo: number;
+        diasDeInicio: number[];
         _id: Types.ObjectId;
         nombre: string;
         anio: number;
         ventanaDesde: string;
         ventanaHasta: string;
         avisoMinimoDias: number;
-        minDiasPorTramo: number;
-        diasDeInicio: number[];
-        feriados: string[];
-        anticipacionDias: number;
-        fechaLimite: string;
     };
     estadoVisible: import("../../compartido/vacaciones/campania.js").EstadoVisible;
     diasDisponibles: number;
@@ -539,6 +559,7 @@ export declare function cancelarPropuesta(tid: Types.ObjectId, userId: string): 
                 fin: string;
             }[];
         };
+        eleccionLibre?: boolean;
         fechaLimite: string;
         estado: import("../../compartido/vacaciones/campania.js").EstadoInvitacion;
         invitadoAt?: Date;
@@ -588,17 +609,18 @@ export declare function cancelarPropuesta(tid: Types.ObjectId, userId: string): 
         __v: number;
     };
     campania: {
+        eleccionLibre: boolean;
+        feriados: string[];
+        anticipacionDias: number;
+        fechaLimite: string;
+        minDiasPorTramo: number;
+        diasDeInicio: number[];
         _id: Types.ObjectId;
         nombre: string;
         anio: number;
         ventanaDesde: string;
         ventanaHasta: string;
         avisoMinimoDias: number;
-        minDiasPorTramo: number;
-        diasDeInicio: number[];
-        feriados: string[];
-        anticipacionDias: number;
-        fechaLimite: string;
     };
     estadoVisible: import("../../compartido/vacaciones/campania.js").EstadoVisible;
     diasDisponibles: number;
@@ -633,6 +655,7 @@ export declare function acusarOtorgamiento(tid: Types.ObjectId, userId: string):
                 fin: string;
             }[];
         };
+        eleccionLibre?: boolean;
         fechaLimite: string;
         estado: import("../../compartido/vacaciones/campania.js").EstadoInvitacion;
         invitadoAt?: Date;
@@ -682,17 +705,18 @@ export declare function acusarOtorgamiento(tid: Types.ObjectId, userId: string):
         __v: number;
     };
     campania: {
+        eleccionLibre: boolean;
+        feriados: string[];
+        anticipacionDias: number;
+        fechaLimite: string;
+        minDiasPorTramo: number;
+        diasDeInicio: number[];
         _id: Types.ObjectId;
         nombre: string;
         anio: number;
         ventanaDesde: string;
         ventanaHasta: string;
         avisoMinimoDias: number;
-        minDiasPorTramo: number;
-        diasDeInicio: number[];
-        feriados: string[];
-        anticipacionDias: number;
-        fechaLimite: string;
     };
     estadoVisible: import("../../compartido/vacaciones/campania.js").EstadoVisible;
     diasDisponibles: number;
@@ -766,6 +790,10 @@ export declare function eliminarInvitacion(tid: Types.ObjectId, campaniaId: stri
 export declare function resetearAcuse(tid: Types.ObjectId, campaniaId: string, invId: string, actorId: string | null): Promise<{
     reseteado: boolean;
     nombre: string;
+}>;
+export declare function cambiarEleccionLibre(tid: Types.ObjectId, campaniaId: string, invId: string, valor: unknown, actorId: string | null): Promise<{
+    eleccionLibre: boolean;
+    aplicado: boolean;
 }>;
 /**
  * Lo que hace el reloj en cada campaña lanzada: la fecha límite vencida pasa a «venció sin elegir» y se

@@ -38,6 +38,7 @@ const invitacionSchema = new Schema({
     diasDisponibles: { type: Number, default: 0 },
     diasCorridos: { type: Boolean, default: true },
     ventanaPersona: { enabled: Boolean, tramos: [{ _id: false, inicio: String, fin: String }] },
+    eleccionLibre: { type: Boolean, default: false },
     fechaLimite: { type: String, required: true },
     estado: {
         type: String,

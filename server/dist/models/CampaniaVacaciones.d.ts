@@ -110,6 +110,11 @@ export interface IInvitacionVacaciones extends Document {
             fin: string;
         }[];
     };
+    /**
+     * ELIGE LIBRE (10/12/2026, pedido del usuario): excepción para esta persona. Puede empezar cualquier día de la
+     * semana y sin el tramo mínimo ni los módulos de la campaña. Lo prende el administrador desde el tablero.
+     */
+    eleccionLibre?: boolean;
     fechaLimite: string;
     estado: EstadoInvitacion;
     invitadoAt?: Date;

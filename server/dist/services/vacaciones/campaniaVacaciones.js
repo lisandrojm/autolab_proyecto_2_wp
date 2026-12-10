@@ -95,6 +95,16 @@ export async function cargarCampania(tid, id) {
         throw new ErrorVacacion("Campaña no encontrada", 404);
     return c;
 }
+/**
+ * LAS REGLAS DE ELECCIÓN QUE RIGEN PARA UNA PERSONA (10/12/2026): las de la campaña, salvo que el administrador le
+ * haya prendido «Elige libre» (`eleccionLibre`): entonces empieza cualquier día y sin tramo mínimo ni módulos.
+ * Todo lo que valida o arma tramos de la persona pasa por acá.
+ */
+export function reglasDeEleccion(c, inv) {
+    if (inv?.eleccionLibre)
+        return { minDiasPorTramo: 1, diasDeInicio: [] };
+    return { minDiasPorTramo: c.minDiasPorTramo, diasDeInicio: normalizarDiasDeInicio(c.diasDeInicio) };
+}
 async function cargarInvitacion(tid, campaniaId, invId) {
     if (!Types.ObjectId.isValid(invId))
         throw new ErrorVacacion("Invitación inválida", 400);
@@ -627,7 +637,7 @@ export async function sugerirAsignacion(tid, c, inv) {
     for (const v of propias)
         for (let d = iso(v.startDate), guarda = 0; d <= iso(v.endDate) && guarda < 400; d = sumarDias(d, 1), guarda++)
             bloqueadas.add(d);
-    const t = sugerirTramoUnico({ dias, ventana: ventanaDe(c), desdeMinimo: primerInicioPosible(hoy, c.avisoMinimoDias), diasCorridos: inv.diasCorridos, ventanaPersona: inv.ventanaPersona?.enabled ? inv.ventanaPersona : null, bloqueadas, diasDeInicio: c.diasDeInicio, feriados });
+    const t = sugerirTramoUnico({ dias, ventana: ventanaDe(c), desdeMinimo: primerInicioPosible(hoy, c.avisoMinimoDias), diasCorridos: inv.diasCorridos, ventanaPersona: inv.ventanaPersona?.enabled ? inv.ventanaPersona : null, bloqueadas, diasDeInicio: reglasDeEleccion(c, inv).diasDeInicio, feriados });
     inv.asignacion = t
         ? { desde: t.desde, hasta: t.hasta, dias, sugeridaAt: new Date(), problema: null }
         : { desde: "", hasta: "", dias, sugeridaAt: new Date(), problema: `No entra un tramo continuo de ${dias} días antes del cierre de la ventana (${fechaCorta(c.ventanaHasta)}) respetando el aviso y los topes del área. Elegí las fechas a mano.` };
@@ -909,7 +919,7 @@ export async function miInvitacion(tid, userId) {
     const { historial: _h, ...resto } = inv.toObject();
     return {
         invitacion: resto,
-        campania: { _id: c._id, nombre: c.nombre, anio: c.anio, ventanaDesde: c.ventanaDesde, ventanaHasta: c.ventanaHasta, avisoMinimoDias: c.avisoMinimoDias, minDiasPorTramo: c.minDiasPorTramo, diasDeInicio: normalizarDiasDeInicio(c.diasDeInicio), feriados, anticipacionDias, fechaLimite: inv.fechaLimite },
+        campania: { _id: c._id, nombre: c.nombre, anio: c.anio, ventanaDesde: c.ventanaDesde, ventanaHasta: c.ventanaHasta, avisoMinimoDias: c.avisoMinimoDias, ...reglasDeEleccion(c, inv), eleccionLibre: !!inv.eleccionLibre, feriados, anticipacionDias, fechaLimite: inv.fechaLimite },
         estadoVisible: estadoVisible(inv.estado, fechasDe(inv), hoy),
         diasDisponibles,
         diasParaLaFechaLimite: diasHasta(hoy, inv.fechaLimite),
@@ -969,7 +979,7 @@ export async function proponerFechas(tid, userId, tramos) {
     const dias = await diasAhora(tid, userId, c.anio);
     if (otroTramo && dias <= 0)
         throw new ErrorVacacion("Ya propusiste todos tus días: esperá la aprobación.");
-    const errores = validarPropuesta({ tramos: limpios, diasDisponibles: dias, ventana: ventanaDe(c), ventanaPersona: inv.ventanaPersona?.enabled ? inv.ventanaPersona : null, hoy, avisoDias: c.avisoMinimoDias, minPorTramo: c.minDiasPorTramo, diasCorridos: inv.diasCorridos, diasDeInicio: c.diasDeInicio, feriados: await feriadosDeLaCampania(tid, c), anticipacionDias: await anticipacionQueRige(tid, c) });
+    const errores = validarPropuesta({ tramos: limpios, diasDisponibles: dias, ventana: ventanaDe(c), ventanaPersona: inv.ventanaPersona?.enabled ? inv.ventanaPersona : null, hoy, avisoDias: c.avisoMinimoDias, minPorTramo: reglasDeEleccion(c, inv).minDiasPorTramo, diasCorridos: inv.diasCorridos, diasDeInicio: reglasDeEleccion(c, inv).diasDeInicio, feriados: await feriadosDeLaCampania(tid, c), anticipacionDias: await anticipacionQueRige(tid, c) });
     if (errores.length)
         throw new ErrorVacacion(errores.join(" "));
     const creadas = [];
@@ -1276,6 +1286,23 @@ export async function resetearAcuse(tid, campaniaId, invId, actorId) {
     await inv.save();
     await avisarInvitacion(tid, c, [{ userId: inv.userId, diasDisponibles: inv.diasDisponibles }], inv.fechaLimite);
     return { reseteado: true, nombre: inv.nombre || String(inv.userId) };
+}
+/*
+  ELIGE LIBRE (10/12/2026, pedido del usuario): el switch de la fila prende o apaga la excepción para esa persona.
+  Rige para lo que proponga desde ahora; lo ya propuesto o aprobado no se toca.
+*/
+export async function cambiarEleccionLibre(tid, campaniaId, invId, valor, actorId) {
+    const c = await cargarCampania(tid, campaniaId);
+    if (c.estado === "cerrada")
+        throw new ErrorVacacion("La campaña está cerrada.");
+    const inv = await cargarInvitacion(tid, campaniaId, invId);
+    const nuevo = valor === true;
+    if (!!inv.eleccionLibre === nuevo)
+        return { eleccionLibre: nuevo, aplicado: false };
+    inv.eleccionLibre = nuevo;
+    inv.historial.push(paso("eleccion_libre", actorId, nuevo ? "El administrador le habilitó elegir libre: cualquier día de inicio (lunes a domingo) y sin tramo mínimo." : "El administrador le sacó la elección libre: vuelven las reglas de la campaña."));
+    await inv.save();
+    return { eleccionLibre: nuevo, aplicado: true };
 }
 /* ─────────────────────────── El barrido ─────────────────────────── */
 /**
