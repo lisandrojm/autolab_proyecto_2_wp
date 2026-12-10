@@ -60,6 +60,8 @@ interface UserVacationBalance {
   diasEmpresa?: { antiguedadDias: number; texto: string; proyectaAl31: boolean; ley: number } | null;
   /** Si su total anual sale de «Días Empresa» (switch de la persona, 10/12/2026). */
   usarDiasEmpresa?: boolean;
+  /** El total por la empresa de cómputo (la configuración), aunque rija Días Empresa. */
+  totalAnualComputo?: number;
   /** De dónde salió la antigüedad y cómo se llegó a los días por ley (ver el modal de la celda). */
   antiguedad?: {
     fuente: "arca" | "contratos" | "ingreso" | "ninguna";
@@ -384,11 +386,11 @@ export const UserVacationManagementTab: React.FC = () => {
   const [cambiandoDiasEmpresa, setCambiandoDiasEmpresa] = useState<string | null>(null);
   const cambiarUsarDiasEmpresa = async (b: UserVacationBalance, usar: boolean) => {
     const r = await sweetAlert.confirm(
-      usar ? "¿Usar Días Empresa como total anual?" : "¿Volver a la empresa de cómputo?",
+      usar ? "¿Forzar Días Empresa como total anual?" : "¿Volver a la empresa de cómputo?",
       usar
         ? `El total anual de ${b.firstName} ${b.lastName} pasa a salir de la antigüedad de todas las empresas sumada (${b.diasEmpresa?.ley ?? 0} días por ley). Cambia lo que puede pedir en todos lados.`
         : `El total anual de ${b.firstName} ${b.lastName} vuelve a salir de la empresa de cómputo.`,
-      usar ? "Usar Días Empresa" : "Volver",
+      usar ? "Forzar" : "Volver",
     );
     if (!r.isConfirmed) return;
     setCambiandoDiasEmpresa(b.userId);
@@ -1096,10 +1098,17 @@ export const UserVacationManagementTab: React.FC = () => {
                           {balance.diasEmpresa.ley} {balance.diasEmpresa.ley === 1 ? 'día' : 'días'}
                         </span>
                         <p className="mt-1 text-[11px]">{balance.diasEmpresa.texto}</p>
-                        <label className="mt-1.5 inline-flex items-center gap-1.5 cursor-pointer select-none" title="Usar Días Empresa como total anual de esta persona">
+                        <label className="mt-1.5 inline-flex items-center gap-1.5 cursor-pointer select-none" title="Forzar Días Empresa como total anual de esta persona">
                           <input type="checkbox" className="sr-only peer" checked={!!balance.usarDiasEmpresa} disabled={cambiandoDiasEmpresa === balance.userId} onChange={(e) => void cambiarUsarDiasEmpresa(balance, e.target.checked)} />
                           <span className="relative w-8 h-4 rounded-full bg-gray-300 dark:bg-gray-600 peer-checked:bg-emerald-600 peer-disabled:opacity-50 transition-colors after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:w-3 after:h-3 after:rounded-full after:bg-white after:transition-transform peer-checked:after:translate-x-4" />
-                          <span className={`text-[11px] font-semibold ${balance.usarDiasEmpresa ? 'text-emerald-700 dark:text-emerald-300' : 'text-gray-500'}`}>{balance.usarDiasEmpresa ? 'Total anual' : 'Usar como total'}</span>
+                          {cambiandoDiasEmpresa === balance.userId ? (
+                            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-gray-500 dark:text-gray-400">
+                              <FontAwesomeIcon icon={faSpinner} spin className="h-3 w-3" />
+                              Guardando…
+                            </span>
+                          ) : (
+                            <span className={`text-[11px] font-semibold ${balance.usarDiasEmpresa ? 'text-emerald-700 dark:text-emerald-300' : 'text-gray-500'}`}>{balance.usarDiasEmpresa ? 'Total anual' : 'Forzar como total'}</span>
+                          )}
                         </label>
                       </div>
                     ) : (
@@ -1113,11 +1122,12 @@ export const UserVacationManagementTab: React.FC = () => {
                       <input
                         type="number"
                         min="0"
-                        value={totalValue}
+                        // Apagado (Días Empresa rige): el de la configuración, por la empresa de cómputo (10/12/2026, pedido del usuario).
+                        value={balance.usarDiasEmpresa ? balance.totalAnualComputo ?? totalValue : totalValue}
                         onChange={(e) => handleFieldChange(balance.userId, "totalAnnual", e.target.value)}
                         // Con «Días Empresa» prendido, el total sale de ahí: el campo se apaga (10/12/2026, pedido del usuario).
                         disabled={!!balance.usarDiasEmpresa}
-                        title={balance.usarDiasEmpresa ? "El total anual sale de Días Empresa (switch prendido)" : undefined}
+                        title={balance.usarDiasEmpresa ? `Por la empresa de cómputo serían ${balance.totalAnualComputo ?? "—"}; rige Días Empresa (${balance.display.totalAnnual} con extras y beneficio)` : undefined}
                         className={`${claseCampo("total", edits.totalAnnual !== undefined && edits.totalAnnual !== balance.display.totalAnnual)} ${balance.usarDiasEmpresa ? "opacity-40 cursor-not-allowed" : ""}`}
                       />
                       {balance.antiguedad?.empresaComputo && (

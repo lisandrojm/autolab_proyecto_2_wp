@@ -605,6 +605,8 @@ export async function saldosDeVacaciones(tenantId: any, tenantObjectId: any, sel
       solicitud, campaña), así que el switch cambia lo que puede pedir. Sin empresas, no hay de dónde sacarlo: sigue igual.
     */
     const usaDiasEmpresa = !!user.usarDiasEmpresa && !!diasEmpresa;
+    // El total como sería por la empresa de cómputo (la configuración): se sigue mostrando, apagado, con el switch prendido.
+    const totalAnualComputo = calculatedTotalAnnual;
     const leyDelTotal = usaDiasEmpresa ? diasEmpresa!.ley : lawDays;
     if (usaDiasEmpresa) {
       calculatedTotalAnnual = leyDelTotal + extraDays + globalBenefitDays + (isArrastreEnabled ? carryOverDays : 0);
@@ -632,6 +634,7 @@ export async function saldosDeVacaciones(tenantId: any, tenantObjectId: any, sel
       porEmpresa,
       diasEmpresa,
       usarDiasEmpresa: !!user.usarDiasEmpresa,
+      totalAnualComputo,
       // De dónde salió la antigüedad y cómo se llegó a los días por ley: es lo que explica el modal de la grilla.
       antiguedad: {
         fuente: fuenteAntiguedad,
