@@ -2,7 +2,6 @@ import { Router } from "express";
 import { llevarVentanaALosPlanes, ventanaDelProyecto } from "../services/vacaciones/ventanaYPlanes.js";
 import { sumarAlConteo } from "../services/conteoUsuariosTenant.js";
 import { faltaDefinirDias } from "../compartido/diasDeTrabajo.js";
-import { alcanceDeResponsable } from "../utils/visibilidadResponsable.js";
 import { z } from "zod";
 import { esMesDia } from "../compartido/ventanaGoce.js";
 import multer from "multer";
@@ -20,6 +19,7 @@ import { valoracionParaMargen } from "../services/valoracionDelTenant.js";
 import { excepcionDelRol, idDeValoracion, normalizarValoracionesPorRol } from "../compartido/valoracionPorRol.js";
 import { ContratoFrame } from "../models/ContratoFrame.js";
 import { User } from "../models/User.js";
+import { proyectosAlAlcance } from "../services/vinculos.js";
 import { actualizarCuentas } from "../services/cuentas.js";
 import { Info } from "../models/Info.js";
 import { estadoDirectoAContratado } from "../services/contratadoDirecto.js";
@@ -113,6 +113,15 @@ async function filtroBusquedaProyecto(q: string): Promise<Record<string, unknown
  * Asignarle otro `$or` encima lo reemplazaría en silencio y el listado pasaría a devolver los
  * proyectos de todos los clientes.
  */
+/**
+ * Limita un filtro a los proyectos que alcanza la cuenta (`services/vinculos.ts`). Va en `$and` para no
+ * pisar un `_id` o un `$or` que el filtro ya traiga.
+ */
+async function restringirAlAlcance(filter: any, req: AuthenticatedRequest & TenantRequest): Promise<void> {
+  const alcance = await proyectosAlAlcance(req.tenantObjectId, req.user!.userId);
+  filter.$and = [...(filter.$and || []), { _id: { $in: alcance } }];
+}
+
 function sumarAlFiltro(filter: any, condicion: Record<string, unknown>): void {
   if (filter.$or) {
     filter.$and = [...(filter.$and || []), { $or: filter.$or }, condicion];
@@ -465,12 +474,8 @@ router.get("/projects", requireTenant, authenticateToken, requireAnyRole, async 
     const isAdmin = userRoles.includes("admin") || userRoles.includes("superadmin") || primaryRole === "admin" || primaryRole === "superadmin";
 
     if (!isAdmin) {
-      // Lo asignado MÁS los proyectos que la persona tiene a cargo como Responsable de Proyecto
-      // (ver `alcanceDeResponsable`). `sumarAlFiltro` se encarga de no pisar un `$or` que ya venga
-      // de la búsqueda por texto.
-      const { proyectos } = await alcanceDeResponsable(req.tenantObjectId, req.user!.userId);
-      if (proyectos.length > 0) sumarAlFiltro(filter, { $or: [{ assignedUsers: new Types.ObjectId(req.user!.userId) }, { _id: { $in: proyectos } }] });
-      else filter.assignedUsers = new Types.ObjectId(req.user!.userId);
+      // Los proyectos de sus vínculos, los que coordina y los que tiene a cargo (D1, D8).
+      await restringirAlAlcance(filter, req);
     }
 
     console.log(`[PROJECTS] List for tenant ${req.tenantId}, isAdmin=${isAdmin}, limit=${limit}`);
@@ -772,9 +777,7 @@ router.get(
       const isAdmin = userRoles.includes("admin") || userRoles.includes("superadmin") || primaryRole === "admin" || primaryRole === "superadmin";
 
       if (!isAdmin) {
-        const { proyectos } = await alcanceDeResponsable(req.tenantObjectId, req.user!.userId);
-        if (proyectos.length > 0) sumarAlFiltro(filter, { $or: [{ assignedUsers: new Types.ObjectId(req.user!.userId) }, { _id: { $in: proyectos } }] });
-        else filter.assignedUsers = new Types.ObjectId(req.user!.userId);
+        await restringirAlAlcance(filter, req);
       }
 
       console.log(`[PROJECTS] List for client ${clientId} (externalId: ${externalId}), tenant ${req.tenantId}, isAdmin=${isAdmin}, limit=${limit}`);
@@ -995,9 +998,7 @@ router.get("/projects/count", requireTenant, authenticateToken, requireAnyRole, 
     const isAdmin = userRoles.includes("admin") || userRoles.includes("superadmin");
 
     if (!isAdmin) {
-      const { proyectos } = await alcanceDeResponsable(req.tenantObjectId, req.user!.userId);
-      if (proyectos.length > 0) filter.$or = [{ assignedUsers: req.user!.userId }, { _id: { $in: proyectos } }];
-      else filter.assignedUsers = req.user!.userId;
+      await restringirAlAlcance(filter, req);
     }
 
     const count = await Project.countDocuments(filter);
@@ -1068,9 +1069,7 @@ router.get("/projects/:projectId", requireTenant, authenticateToken, requireAnyR
     const isAdmin = userRoles.includes("admin") || userRoles.includes("superadmin");
 
     if (!isAdmin) {
-      const { proyectos } = await alcanceDeResponsable(req.tenantObjectId, req.user!.userId);
-      if (proyectos.length > 0) filter.$or = [{ assignedUsers: req.user!.userId }, { _id: { $in: proyectos } }];
-      else filter.assignedUsers = req.user!.userId;
+      await restringirAlAlcance(filter, req);
     }
 
     /**
