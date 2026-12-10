@@ -362,7 +362,8 @@ export const UserVacationManagementTab: React.FC = () => {
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedProject, setSelectedProject] = useState<string>("");
   const [selectedRoleFrame, setSelectedRoleFrame] = useState<string>("");
-  const [selectedContract, setSelectedContract] = useState<string>("");
+  // Varios tipos a la vez, con badges (10/12/2026, pedido del usuario); vacío = todos.
+  const [selectedContract, setSelectedContract] = useState<string[]>([]);
   const [selectedStatus, setSelectedStatus] = useState<string>("active");
   // Vigencia del contrato que se muestra en la columna «Contrato» (09/12/2026): "" = todas.
   const [selectedVigencia, setSelectedVigencia] = useState<string>("");
@@ -548,9 +549,10 @@ export const UserVacationManagementTab: React.FC = () => {
       });
     }
 
-    if (selectedContract) {
+    if (selectedContract.length > 0) {
       result = result.filter((b) => {
-        return getActiveContractType(b) === selectedContract;
+        const tipo = getActiveContractType(b);
+        return !!tipo && selectedContract.includes(tipo);
       });
     }
 
@@ -806,16 +808,6 @@ export const UserVacationManagementTab: React.FC = () => {
               options: roleFrames.map((rf) => ({ value: rf._id, label: rf.name })),
             },
             {
-              label: "Contrato",
-              value: selectedContract,
-              onChange: setSelectedContract,
-              placeholder: "Todos los Contratos",
-              // Sólo los tipos activos; el elegido se conserva aunque no lo esté, para no cambiarlo por debajo.
-              options: contractTypes
-                .filter((c) => !tiposActivos || tiposActivos.has(normalizarTipo(c)) || c === selectedContract)
-                .map((c) => ({ value: c, label: c })),
-            },
-            {
               label: "Vigencia del contrato",
               value: selectedVigencia,
               onChange: setSelectedVigencia,
@@ -825,6 +817,18 @@ export const UserVacationManagementTab: React.FC = () => {
                 { value: "no_vigente", label: "No vigente" },
                 { value: "sin", label: "Sin contrato" },
               ],
+            },
+          ]}
+          multiSelectFilters={[
+            {
+              label: "Contrato",
+              values: selectedContract,
+              onChange: setSelectedContract,
+              placeholder: "Todos los Contratos",
+              // Sólo los tipos activos; los elegidos se conservan aunque no lo estén, para no cambiarlos por debajo.
+              options: contractTypes
+                .filter((c) => !tiposActivos || tiposActivos.has(normalizarTipo(c)) || selectedContract.includes(c))
+                .map((c) => ({ value: c, label: c })),
             },
           ]}
           radioFilters={[
