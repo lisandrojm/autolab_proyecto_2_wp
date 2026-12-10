@@ -3,6 +3,7 @@ import jwt from "jsonwebtoken";
 import { env } from "../config/env.js";
 import { Types } from "mongoose";
 import { enContexto } from "../utils/contextoAuditoria.js";
+import { sesionDeCuenta, type Sesion } from "../services/cuentas.js";
 
 export interface AuthenticatedRequest extends Request {
   user?: {
@@ -31,7 +32,12 @@ type JWTPayload = {
   exp?: number;
 };
 
-export function authenticateToken(req: AuthenticatedRequest, res: Response, next: NextFunction): void {
+/*
+  El token dice QUIÉN es; lo que puede hacer se lee de su cuenta en cada pedido (con una caché corta,
+  ver `services/cuentas.ts`). Una cuenta deshabilitada o borrada deja de entrar aunque su token siga
+  vigente, y un cambio de roles o de clientes llega a las sesiones ya abiertas.
+*/
+export async function authenticateToken(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
   const h = req.header("Authorization") ?? "";
   const token = h.startsWith("Bearer ") ? h.slice(7) : "";
   if (!token) {
@@ -39,15 +45,34 @@ export function authenticateToken(req: AuthenticatedRequest, res: Response, next
     return;
   }
 
+  let payload: JWTPayload;
   try {
-    const payload = jwt.verify(token, env.JWT_SECRET) as JWTPayload;
+    payload = jwt.verify(token, env.JWT_SECRET) as JWTPayload;
+  } catch {
+    res.status(401).json({ error: "Invalid token" });
+    return;
+  }
+
+  let sesion: Sesion | null;
+  try {
+    sesion = await sesionDeCuenta(payload.sub);
+  } catch (error) {
+    next(error);
+    return;
+  }
+  if (!sesion || !sesion.activo || sesion.tenantId !== payload.tenantId) {
+    res.status(401).json({ error: "Session revoked" });
+    return;
+  }
+
+  try {
     req.user = {
       userId: payload.sub,
-      email: payload.email,
-      primaryRole: payload.primaryRole || null,
-      role: payload.primaryRole || null, // Alias para compatibilidad
-      roles: payload.roles || [],
-      clientIds: payload.clientIds || [],
+      email: sesion.email,
+      primaryRole: sesion.roles[0] || null,
+      role: sesion.roles[0] || null, // Alias para compatibilidad
+      roles: sesion.roles,
+      clientIds: sesion.clientIds,
       tenantId: payload.tenantId,
       scopes: payload.scopes ?? [],
     };
@@ -55,10 +80,10 @@ export function authenticateToken(req: AuthenticatedRequest, res: Response, next
     req.tenantId = payload.tenantId;
     req.tenantObjectId = new Types.ObjectId(payload.tenantId);
     // Todo lo que escriba este request queda a nombre de esta persona en la auditoría de contratos.
-    enContexto({ origen: "app", por: { userId: payload.sub, email: payload.email }, detalle: `${req.method} ${req.originalUrl.split("?")[0]}` }, () => next());
+    enContexto({ origen: "app", por: { userId: payload.sub, email: sesion.email }, detalle: `${req.method} ${req.originalUrl.split("?")[0]}` }, () => next());
     return;
-  } catch {
-    res.status(401).json({ error: "Invalid token" });
+  } catch (error) {
+    next(error);
     return;
   }
 }

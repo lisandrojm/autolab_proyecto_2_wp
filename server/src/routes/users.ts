@@ -32,6 +32,8 @@ import { ObraSocial } from "../models/ObraSocial.js";
 import { CategoriaSat } from "../models/CategoriaSat.js";
 import { Convenio } from "../models/Convenio.js";
 import bcrypt from "bcryptjs";
+import { Usuario } from "../models/Usuario.js";
+import { cambiarAcceso, cambiarPassword, crearCuentaDesdeFicha, ErrorDeCuenta, habilitarAcceso, olvidarSesiones } from "../services/cuentas.js";
 
 // Side-effect imports to be extra sure they are registered
 import "../models/User.js";
@@ -2682,6 +2684,18 @@ router.post("/", requireTenant, authenticateToken, permisoParaCrearUsuario, asyn
 
     await user.save();
 
+    /*
+      ¿CUENTA O SÓLO PADRÓN? (D8)
+
+      Un alta con sólo el rol por defecto es una persona del padrón: si después necesita entrar, se le
+      habilita el acceso (POST /users/:id/acceso). Si se le asignan otros roles, es alguien que va a
+      operar la plataforma, y la cuenta se crea con el alta.
+    */
+    if ((user.metadata as any)?.isSolicitud !== true) {
+      const porDefecto = new Set((await Role.find({ tenantId: req.tenantObjectId, isDefault: true }).select("_id").lean()).map((r) => String(r._id)));
+      if ((user.roles ?? []).some((r) => !porDefecto.has(String(r)))) await crearCuentaDesdeFicha(user._id, { conPersona: true });
+    }
+
     // Los efectos de una solicitud nueva (renovación, aviso a quien aprueba): `services/solicitudes.ts`.
     if ((user.metadata as any)?.isSolicitud === true) await efectosDeSolicitudNueva(req.tenantObjectId!, req.user!.userId, user);
 
@@ -3484,6 +3498,22 @@ router.patch("/:id", requireTenant, authenticateToken, permisoSobreSolicitudProp
       res.status(404).json({ error: "User not found" });
       return;
     }
+
+    /*
+      LA CUENTA SIGUE A LA FICHA EN LO QUE ES DE ACCESO (D8, transición).
+
+      Correo, contraseña, roles, clientes y la marca de responsable se editan acá sobre `users`; si la persona tiene cuenta, el
+      mismo cambio va a `usuarios`, que es lo que lee el ingreso. Desactivar la ficha desde el panel
+      sigue cortando el ingreso, como antes: el estado de acceso de la cuenta acompaña cada cambio de
+      `metadata.activo`.
+    */
+    const deCuenta = Object.fromEntries((["email", "password", "roles", "clientIds", "isProjectResponsible"] as const).filter((campo) => updateData.$set?.[campo] !== undefined).map((campo) => [campo, updateData.$set[campo]]));
+    const activoAntes = (currentUser.metadata as any)?.activo === true;
+    const activoDespues = (user.metadata as any)?.activo === true;
+    if (Object.keys(deCuenta).length) await Usuario.updateOne({ _id: user._id, tenantId: targetTenantId }, { $set: deCuenta });
+    if (activoAntes !== activoDespues) await cambiarAcceso(user._id as Types.ObjectId, targetTenantId, activoDespues);
+    else olvidarSesiones([user._id as Types.ObjectId]);
+
     if ((data as any).metadata?.isSolicitud === true) efectosDeSolicitudEditada(req.tenantObjectId!, user, (currentUser.metadata as any)?.fullName);
 
     /*
@@ -3530,15 +3560,15 @@ router.patch("/:id/password", requireTenant, authenticateToken, requirePermissio
       query.tenantId = req.tenantObjectId;
     }
 
-    const user = await User.findOne(query);
+    const user = await User.findOne(query).select("_id tenantId");
 
     if (!user) {
       res.status(404).json({ error: "User not found" });
       return;
     }
 
-    user.password = password;
-    await user.save();
+    // La misma contraseña en la ficha y en la cuenta, si la tiene (ver services/cuentas.ts).
+    await cambiarPassword(user._id as Types.ObjectId, user.tenantId, password);
 
     res.json({ message: "Password updated successfully" });
   } catch (error) {
@@ -3552,6 +3582,70 @@ router.patch("/:id/password", requireTenant, authenticateToken, requirePermissio
 });
 
 // PATCH /users/:id/confirmar-cuenta-bancaria - Confirmar que la cuenta fue creada y los datos cargados
+/*
+  ACCESO A LA PLATAFORMA (D8).
+
+  Tener ficha en el padrón ya no habilita el ingreso: la persona entra si tiene una cuenta habilitada.
+  GET dice si la tiene, POST la crea (o la vuelve a habilitar) y DELETE corta el acceso, incluidas
+  las sesiones abiertas. Borrar la cuenta no se ofrece: conserva la autoría de lo que hizo.
+*/
+const habilitarAccesoSchema = z.object({ email: z.string().email().optional(), password: z.string().min(6).optional() });
+
+router.get("/:id/acceso", requireTenant, authenticateToken, requirePermission("admin_users:view"), async (req: AuthenticatedRequest & TenantRequest, res) => {
+  try {
+    if (!Types.ObjectId.isValid(req.params.id)) {
+      res.status(404).json({ error: "User not found" });
+      return;
+    }
+    const cuenta = await Usuario.findOne({ _id: req.params.id, tenantId: req.tenantObjectId }).select("email activo lastLoginAt roles").populate("roles", "name").lean();
+    res.json({ tieneCuenta: !!cuenta, cuenta: cuenta ? { email: cuenta.email, activo: cuenta.activo, lastLoginAt: cuenta.lastLoginAt ?? null, roles: (cuenta.roles as any[]).map((r) => r?.name).filter(Boolean) } : null });
+  } catch (error) {
+    console.error("Get acceso error:", error);
+    res.status(500).json({ error: "Internal server error" });
+  }
+});
+
+router.post("/:id/acceso", requireTenant, authenticateToken, requirePermission("admin_users:view"), async (req: AuthenticatedRequest & TenantRequest, res) => {
+  try {
+    const { email, password } = habilitarAccesoSchema.parse(req.body ?? {});
+    const resultado = await habilitarAcceso({ tenantId: req.tenantObjectId!, fichaId: req.params.id, email, password });
+    res.status(resultado.creada ? 201 : 200).json(resultado);
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      res.status(400).json({ error: "Invalid data", details: error.errors });
+      return;
+    }
+    if (error instanceof ErrorDeCuenta) {
+      res.status(error.status).json({ error: error.message, codigo: error.codigo });
+      return;
+    }
+    console.error("Habilitar acceso error:", error);
+    res.status(500).json({ error: "Internal server error" });
+  }
+});
+
+router.delete("/:id/acceso", requireTenant, authenticateToken, requirePermission("admin_users:view"), async (req: AuthenticatedRequest & TenantRequest, res) => {
+  try {
+    if (!Types.ObjectId.isValid(req.params.id)) {
+      res.status(404).json({ error: "User not found" });
+      return;
+    }
+    if (String(req.params.id) === String(req.user!.userId)) {
+      res.status(409).json({ error: "No se puede cortar el acceso de la propia cuenta.", codigo: "propia_cuenta" });
+      return;
+    }
+    const existia = await cambiarAcceso(req.params.id, req.tenantObjectId!, false);
+    if (!existia) {
+      res.status(404).json({ error: "La persona no tiene cuenta.", codigo: "sin_cuenta" });
+      return;
+    }
+    res.json({ activo: false });
+  } catch (error) {
+    console.error("Deshabilitar acceso error:", error);
+    res.status(500).json({ error: "Internal server error" });
+  }
+});
+
 router.patch("/:id/confirmar-cuenta-bancaria", requireTenant, authenticateToken, requirePermission("admin_users:view"), async (req: AuthenticatedRequest & TenantRequest, res) => {
   try {
     const userId = req.params.id;

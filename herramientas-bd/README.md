@@ -18,6 +18,9 @@ La conexión va **siempre por variable de entorno**: ningún script tiene creden
 | `auditar-identidades.mts` | Cruza CUIT duplicados, faltantes e inválidos con fichas, roles, accesos y referencias para conciliación manual. | No |
 | `aplicar-resoluciones-identidad.mts` | Carga en la copia las unificaciones aprobadas de fichas con el mismo CUIT y las cuentas de sistema que se conservan sin persona. | Sólo con `--aplicar` |
 | `unificar-fichas-arca.mts` | Transfiere el CUIL y el vínculo de Histórico ARCA a cada ficha activa aprobada. | Sólo con `--aplicar` |
+| `migrar-personas-usuarios.mts` | Parte cada ficha de `users` en persona y, si corresponde, cuenta (D8), conservando el `_id`. Verifica las referencias. | Sólo con `--aplicar` |
+| `proponer-cuits.mts` | Para las fichas que no pueden pasar a `personas`, junta la evidencia de ARCA y calcula el CUIL desde el DNI. | No |
+| `corregir-cuits.mts` | Aplica en la copia las correcciones de CUIT aprobadas, guardando el valor anterior. | Sólo con `--aplicar` |
 | `copiar-base.mjs` | Clona `ORIGEN` en `DESTINO` (colecciones con sus opciones, documentos e índices) y deja `_copia_meta`. **No pisa:** aborta si el destino ya tiene colecciones. | Solo en `DESTINO` |
 
 ```bash
@@ -77,3 +80,24 @@ El origen requiere acceso de lectura y el destino requiere `readWrite`. `MONGO_U
 El plan actual de Atlas no permite `$indexStats`, así que no se puede medir el uso de los índices.
 
 **Ojo con el tope de colecciones.** Atlas Free/Flex admite **500 colecciones en todo el cluster**, sumando todas las bases. La base de producción ocupa 103, así que una copia en el mismo cluster necesita al menos 103 lugares libres. Si el cluster llega a 500, ni producción ni desarrollo pueden crear colecciones nuevas. El 27/11/2026 una copia se cortó en 82 de 103 por ese motivo y se borró para liberar el cluster.
+
+## Personas y cuentas (D8)
+
+El migrador necesita la copia con `_copia_meta` y la colección `solicitudes` ya cargada. Lee con snapshot, así que requiere una réplica. Arma cada persona y cada cuenta con [`compartido/identidadDeFicha.ts`](../server/src/compartido/identidadDeFicha.ts), la misma regla que usa el servidor. Respeta las personas unificadas y las cuentas de sistema que cargaron las herramientas anteriores, y completa en esas personas los datos que esas herramientas no copiaban.
+
+```bash
+umask 077
+DB=weprodu_propuesta node migrar-personas-usuarios.mts --detalles > informe-privado.json
+DB=weprodu_propuesta node migrar-personas-usuarios.mts --aplicar
+```
+
+Una ficha pasa a `personas` si tiene un CUIT válido que no usa otra ficha del tenant. Tiene cuenta si muestra alguna de estas señales: ingreso registrado, registro por link, un rol además del automático, autoría, conducción, acceso a clientes, invitación vigente a una campaña de vacaciones o cuenta de sistema. El informe cuenta, por tenant, las personas y cuentas creadas o pendientes, las señales y las fichas activas que quedan sin cuenta. También clasifica cada referencia según dónde resuelve. `--detalles` agrega los IDs de los casos pendientes. Los partes de novedades que anotaron como asistente el documento de una solicitud aprobada pasan a la persona de esa solicitud. La reejecución reconstruye y compara lo que creó la etapa. Una diferencia indica que la ficha o la cuenta cambió después de la carga.
+
+Para los casos pendientes, `proponer-cuits.mts` lista candidatos con su nivel de evidencia: `fuerte` (documento y nombre en ARCA), `documento`, `derivado` (sólo el cálculo desde el DNI y el género) o `nombre`. Marca los candidatos que ya usa otra ficha. El informe tiene nombres y documentos: guardarlo fuera de Git. Con las decisiones tomadas se arma un archivo privado `[{ "id", "cuit", "evidencia" }]` y se aplica con `corregir-cuits.mts`, primero en simulación. Rechaza un CUIT inválido o que ya tenga otra ficha o persona del tenant, porque ese caso es una unificación. Después se vuelve a correr el migrador.
+
+```bash
+DB=weprodu_propuesta node proponer-cuits.mts > propuestas-privadas.json
+DB=weprodu_propuesta node corregir-cuits.mts aprobadas.json
+DB=weprodu_propuesta node corregir-cuits.mts aprobadas.json --aplicar
+```
+

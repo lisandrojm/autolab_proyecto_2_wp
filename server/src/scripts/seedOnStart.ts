@@ -3,6 +3,7 @@ import { connectDB, disconnectDB } from "../config/db.js";
 import { env } from "../config/env.js";
 import bcrypt from "bcryptjs";
 import { User } from "../models/User.js";
+import { crearCuentaDesdeFicha } from "../services/cuentas.js";
 import { Tenant } from "../models/Tenant.js";
 import { Role } from "../models/Role.js";
 import { UserProfile } from "../models/UserProfile.js";
@@ -322,6 +323,8 @@ async function ensureUser(params: {
       console.log(`✔️ ensureUser: exists ${email}`);
     }
   }
+  // Las cuentas de la semilla entran: su acceso se copia a `usuarios` tal como quedó en la ficha.
+  await crearCuentaDesdeFicha(user!._id, { conPersona: false, sincronizar: true });
   return user!;
 }
 

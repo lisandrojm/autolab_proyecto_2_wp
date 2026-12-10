@@ -1,4 +1,6 @@
 import { ObjectId, type Db, type Document } from 'mongodb';
+import { cuitEsValido, PREFIJOS_CUIT } from '../server/src/compartido/cuit.ts';
+import { CAMPOS_PERSONALES, CAMPOS_PERSONALES_AGREGADOS } from '../server/src/compartido/identidadDeFicha.ts';
 
 export type Referencia = { coleccion: string; campo: string; documento: ObjectId | string };
 
@@ -7,13 +9,62 @@ export const id = (v: unknown) => v instanceof ObjectId ? v.toHexString() :
 export const digitos = (v: unknown) => String(v ?? '').replace(/\D/g, '');
 export const seleccionar = (origen: Document, campos: string[]) => Object.fromEntries(campos.filter((campo) => Object.hasOwn(origen, campo)).map((campo) => [campo, origen[campo]]));
 
-const camposPersonales = [
-  'generoId', 'tipoDocumentoId', 'documento', 'estadoCivil', 'calle', 'altura', 'pisoDepto', 'codigoPostal',
-  'localidad', 'paisId', 'nacionalidadId', 'nacionalizado', 'paisNacimientoId', 'nivelEstudioId', 'fechaNac',
-  'fechaAlta', 'telefono', 'telefono2', 'visa', 'bancoId', 'cbu', 'tipoDeCuentaBancaria', 'nroDeCuentaBancaria',
-  'aliasBancario', 'bancoReceptor', 'swift', 'informacionBancariaAdicional', 'numeroLegajoTango', 'afiliadoAlSindicato',
-  'sindicatoIds', 'rutaImagen', 'roles_frame', 'nombreValidadoArcaAt', 'terminosAceptados', 'registro',
-];
+export type TipoCuit = 'válido' | 'faltante' | 'relleno' | 'longitud' | 'prefijo' | 'dígito verificador';
+
+export function clasificarCuit(original: unknown): TipoCuit {
+  if (!String(original ?? '').trim()) return 'faltante';
+  const normalizado = digitos(original);
+  if (cuitEsValido(normalizado)) return 'válido';
+  if (normalizado.length !== 11) return 'longitud';
+  if (/^(\d)\1{10}$/.test(normalizado)) return 'relleno';
+  return PREFIJOS_CUIT.includes(normalizado.slice(0, 2)) ? 'dígito verificador' : 'prefijo';
+}
+
+/** Recorre una ruta con puntos y aplana los arrays que encuentra en el camino. */
+export function valoresEn(origen: unknown, ruta: string[]): unknown[] {
+  if (Array.isArray(origen)) return origen.flatMap((item) => valoresEn(item, ruta));
+  if (!ruta.length) return [origen];
+  if (!origen || typeof origen !== 'object') return [];
+  const [campo, ...resto] = ruta;
+  return valoresEn((origen as Document)[campo], resto);
+}
+
+export type Uso = 'persona' | 'autoría' | 'conducción' | 'accesoCliente' | 'avisos';
+
+// Los campos `userId` tienen significados distintos en cada colección.
+export const referenciasPorColeccion: Record<string, Partial<Record<Uso, string[]>>> = {
+  'users_&_projects': { persona: ['userId'], autoría: ['contracts.obraSocialAplicadaPor', 'contracts.contenidoCustomEditadoPor', 'contracts.sinCuitValidacion.documentos.cargadoPor', 'contracts.sinCuitValidacion.validadoPor'] },
+  contratos_anulados: { persona: ['userId'], autoría: ['anuladoPor', 'contrato.obraSocialAplicadaPor', 'contrato.contenidoCustomEditadoPor'] },
+  solicitudes: { persona: ['personaId', 'contratoPropuesto.replacedUserId'], autoría: ['historial.creadaPor', 'historial.rechazadaPor'] },
+  projects: { persona: ['assignedUsers', 'teamConfig.userId'], conducción: ['coordinatorAssignments.userId'], autoría: ['createdBy', 'teamConfig.updatedBy'] },
+  clients: { accesoCliente: ['assignedUsers', 'usuarios.userId'], autoría: ['createdBy'] },
+  requests: { persona: ['attendance.employeeId', 'attendance.replacementId'], autoría: ['userId'] },
+  orders: { persona: ['userId'], autoría: ['preApprovedBy', 'approvedBy', 'signedBy', 'documents.uploadedBy'] },
+  vacations: { persona: ['userId'], autoría: ['approvedBy', 'preApprovedBy', 'signedBy', 'aprobaciones.supervisor.userId', 'aprobaciones.coordinador.userId', 'rechazo.userId', 'recordatorios.porUserId'], conducción: ['cadena.proyectos.supervisores', 'cadena.proyectos.coordinadores'] },
+  users_profiles: { persona: ['userId'] },
+  user_order_balances: { persona: ['userId'] },
+  user_vacation_balances: { persona: ['userId'] },
+  recibos_sueldo_enviados: { persona: ['userId'], autoría: ['enviadoPor'] },
+  recibos_sueldo_lotes: { persona: ['recibos.userId'], autoría: ['subidoPor'] },
+  campanias_vacaciones: { autoría: ['creadaPor', 'lanzadaPor', 'cerradaPor', 'cambiosDeTipos.porUserId'] },
+  invitaciones_vacaciones: { persona: ['userId'], autoría: ['historial.porUserId', 'recordatorios.porUserId'] },
+  planes_vacaciones: { persona: ['equipo.userId', 'items.userId', 'reemplazos.userId', 'reemplazos.cubreA.userId'], autoría: ['creadoPor', 'enviadoPor', 'items.aprobadoPor', 'items.rechazadoPor', 'reemplazos.creadoPor'] },
+  lotes_contratacion: { autoría: ['creadoPor'] },
+  calificaciones: { persona: ['userId'], autoría: ['calificadoPor'] },
+  renovaciones_contrato: { persona: ['userId'], autoría: ['decididoPor'] },
+  documentos_generados: { persona: ['userId'] },
+  historial_equipo: { persona: ['userId'], autoría: ['por'] },
+  constancias_arca: { persona: ['userId'] },
+  arca_altas_logs: { autoría: ['usuarioId'] },
+  arca_verificaciones_altas: { autoría: ['usuarioId'] },
+  arca_obras_sociales_logs: { autoría: ['usuarioId'] },
+  notifications: { avisos: ['userId'] },
+  'registro-links': { autoría: ['createdBy'] },
+  users: { autoría: ['metadata.registro.invitadoPor', 'metadata.solicitudCreadaPor', 'metadata.solicitudRechazadaPor'] },
+};
+
+export const camposPersonales = CAMPOS_PERSONALES;
+export const camposPersonalesAgregados = CAMPOS_PERSONALES_AGREGADOS;
 
 export function construirPersona(principal: Document, duplicadoId: ObjectId, cuit: string) {
   const m = principal.metadata ?? {};

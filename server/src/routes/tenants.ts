@@ -7,6 +7,7 @@ import { authenticateToken, AuthenticatedRequest } from "../middleware/auth.js";
 import { requireSuperAdmin } from "../middleware/permissions.js";
 import { requirePlatform } from "../middleware/requirePlatform.js";
 import { ensureDefaultRoles } from "../services/roleInitService.js";
+import { cambiarPassword, crearCuentaDesdeFicha } from "../services/cuentas.js";
 import { env } from "../config/env.js";
 import { Types } from "mongoose";
 import { createFuzzySearchRegex } from "../utils/searchHelpers.js";
@@ -193,6 +194,7 @@ router.post("/",
       });
 
       await adminUser.save();
+      await crearCuentaDesdeFicha(adminUser._id, { conPersona: false });
 
       // Agregar usuario al tenant
       await Tenant.findByIdAndUpdate(tenant._id, {
@@ -286,8 +288,7 @@ router.patch("/:id",
         });
 
         if (adminUser) {
-          adminUser.password = data.contact.password;
-          await adminUser.save();
+          await cambiarPassword(adminUser._id as Types.ObjectId, adminUser.tenantId, data.contact.password);
         }
       }
 

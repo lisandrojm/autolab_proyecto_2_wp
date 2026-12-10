@@ -1,0 +1,85 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { correoDeRelleno, cuentaDesdeFicha, personaDesdeFicha } from "./identidadDeFicha.js";
+
+const ficha = {
+  _id: "f1",
+  tenantId: "t1",
+  email: "ana@correo.com",
+  password: "$2a$12$hash",
+  roles: ["r1", "r2"],
+  clientIds: [],
+  firstName: "Ana",
+  lastName: "Pérez",
+  lastLoginAt: new Date("2026-12-01T10:00:00Z"),
+  hireDate: new Date("2020-01-01T00:00:00Z"),
+  createdAt: new Date("2020-01-01T00:00:00Z"),
+  updatedAt: new Date("2026-12-01T10:00:00Z"),
+  metadata: {
+    id: 135,
+    nombre: "ANA",
+    apellido: "PÉREZ",
+    cuit: "27-12345678-0",
+    documento: "12345678",
+    cbu: "123",
+    activo: true,
+    sinCuit: false,
+    osId: 7, // deprecado: no pasa
+    isSolicitud: false, // de la solicitud: no pasa
+    registro: { linkId: "l1", registradoAt: new Date("2026-11-01T00:00:00Z"), invitadoPor: "u9" },
+  },
+};
+
+test("la persona toma los datos personales y deja afuera los de cuenta y los deprecados", () => {
+  const p = personaDesdeFicha(ficha);
+  assert.equal(p._id, "f1");
+  assert.equal(p.cuit, "27123456780");
+  assert.equal(p.nombre, "ANA");
+  assert.equal(p.apellido, "PÉREZ");
+  assert.equal(p.emailContacto, "ana@correo.com");
+  assert.equal(p.legajoFrame, 135);
+  assert.equal(p.activo, true);
+  assert.deepEqual(p.origenIds, ["f1"]);
+  assert.equal(p.perfil.cbu, "123");
+  assert.equal(p.perfil.sinCuit, false);
+  assert.equal("osId" in p.perfil, false);
+  assert.equal("isSolicitud" in p.perfil, false);
+  assert.equal("password" in p, false);
+  assert.equal("roles" in p, false);
+});
+
+test("un correo inventado no se guarda como contacto", () => {
+  assert.equal(correoDeRelleno("x@sin-email.invalid"), true);
+  assert.equal(correoDeRelleno("solicitud_1@pending.com"), true);
+  assert.equal(correoDeRelleno("ana@correo.com"), false);
+  const p = personaDesdeFicha({ ...ficha, email: "123@sin-email.invalid", metadata: { ...ficha.metadata, email: undefined } });
+  assert.equal(p.emailContacto, null);
+});
+
+test("sin nombre en metadata usa el de la ficha", () => {
+  const p = personaDesdeFicha({ ...ficha, metadata: { ...ficha.metadata, nombre: "", apellido: undefined } });
+  assert.equal(p.nombre, "Ana");
+  assert.equal(p.apellido, "Pérez");
+});
+
+test("la cuenta con persona no repite el nombre y conserva el hash", () => {
+  const c = cuentaDesdeFicha(ficha, "f1") as Record<string, unknown>;
+  assert.equal(c.personaId, "f1");
+  assert.equal(c.password, "$2a$12$hash");
+  assert.deepEqual(c.roles, ["r1", "r2"]);
+  assert.equal(c.activo, true);
+  assert.equal(c.isSystem, false);
+  assert.equal("firstName" in c, false);
+  assert.deepEqual(c.registro, { linkId: "l1", registradoAt: ficha.metadata.registro.registradoAt });
+  assert.equal("isProjectResponsible" in c, false);
+});
+
+test("la cuenta sin persona guarda su nombre visible", () => {
+  const c = cuentaDesdeFicha({ ...ficha, isSystem: true, isProjectResponsible: true, metadata: { activo: false } }, null) as Record<string, unknown>;
+  assert.equal(c.personaId, null);
+  assert.equal(c.firstName, "Ana");
+  assert.equal(c.isSystem, true);
+  assert.equal(c.activo, false);
+  assert.equal(c.isProjectResponsible, true);
+  assert.equal("registro" in c, false);
+});

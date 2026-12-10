@@ -20,6 +20,7 @@ import { valoracionParaMargen } from "../services/valoracionDelTenant.js";
 import { excepcionDelRol, idDeValoracion, normalizarValoracionesPorRol } from "../compartido/valoracionPorRol.js";
 import { ContratoFrame } from "../models/ContratoFrame.js";
 import { User } from "../models/User.js";
+import { actualizarCuentas } from "../services/cuentas.js";
 import { Info } from "../models/Info.js";
 import { estadoDirectoAContratado } from "../services/contratadoDirecto.js";
 import { CentroCosto } from "../models/CentroCosto.js";
@@ -1457,7 +1458,7 @@ router.patch("/projects/:projectId", requireTenant, authenticateToken, requireAn
       const ids = [...new Set(((updateData as any).coordinatorAssignments as any[]).map((a) => String(a?.userId || "")).filter((id) => Types.ObjectId.isValid(id)))];
       if (ids.length > 0) {
         const rolSupervisor: any = await Role.findOne({ tenantId: req.tenantObjectId, name: /^supervisor$/i }).select("_id").lean();
-        if (rolSupervisor) await User.updateMany({ _id: { $in: ids }, tenantId: req.tenantObjectId }, { $addToSet: { roles: rolSupervisor._id } });
+        if (rolSupervisor) await actualizarCuentas({ _id: { $in: ids }, tenantId: req.tenantObjectId }, { $addToSet: { roles: rolSupervisor._id } });
       }
     }
 

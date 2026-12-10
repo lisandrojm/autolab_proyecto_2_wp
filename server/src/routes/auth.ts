@@ -1,6 +1,8 @@
 import { Router } from "express";
 import jwt from "jsonwebtoken";
 import { User } from "../models/User.js";
+import { Usuario } from "../models/Usuario.js";
+import { crearCuentaDesdeFicha, cuentasHabilitadasPorEmail, esPrimerIngreso, nombreDeCuenta, normalizarEmail, registrarIngreso } from "../services/cuentas.js";
 import { Role } from "../models/Role.js";
 import { Client } from "../models/Client.js";
 import { Tenant } from "../models/Tenant.js";
@@ -58,7 +60,7 @@ router.post("/check-tenants", async (req, res) => {
       return;
     }
 
-    const users = await User.find({ email, "metadata.activo": true }).select("tenantId").populate("tenantId", "name slug");
+    const users = await Usuario.find({ email: normalizarEmail(email), activo: true }).select("tenantId").populate("tenantId", "name slug");
 
     if (users.length === 0) {
       res.status(404).json({ error: "No account found with this email" });
@@ -91,27 +93,12 @@ router.post("/check-status", async (req, res) => {
       return;
     }
 
-    const users = await User.find({ email: email.toLowerCase(), "metadata.activo": true }).select("lastLoginAt metadata.registro.linkId metadata.registro.registradoAt");
-
-    if (users.length === 0) {
-      res.json({ exists: false, isFirstLogin: false });
-      return;
-    }
-
-    // Si el usuario existe pero nunca se ha logueado (lastLoginAt es nulo o undefined)
-    // Verificamos si CUALQUIERA de las cuentas asociadas a este email nunca se ha logueado.
-    // O mejor, si TODAS las cuentas tienen lastLoginAt null/undefined.
-    // Asumiremos que si no se ha logueado en ninguna, es first login.
     /*
       QUIEN SE REGISTRÓ POR UN LINK DE REGISTRO ELIGIÓ SU CONTRASEÑA: el aviso «tu contraseña es tu DNI»
-      le mentiría. Ese aviso es para las cuentas que se crearon por otro lado (sync de FRAME, alta
-      desde el panel), cuya contraseña inicial es el DNI. El registro por link deja su marca en
-      `metadata.registro` (ver POST /registro).
+      le mentiría. Ese aviso es para las cuentas creadas por otro lado, cuya contraseña inicial es el DNI.
+      La regla está en `esPrimerIngreso` (services/cuentas.ts).
     */
-    const registradoPorLink = (u: any) => !!(u.metadata?.registro?.linkId || u.metadata?.registro?.registradoAt);
-    const isFirstLogin = users.every((u) => !u.lastLoginAt && !registradoPorLink(u));
-
-    res.json({ exists: true, isFirstLogin });
+    res.json(await esPrimerIngreso(email));
   } catch (error) {
     console.error("Check status error:", error);
     res.status(500).json({ error: "Internal server error" });
@@ -123,7 +110,8 @@ router.post("/login", validate(loginWithClientSchema), async (req, res) => {
     const { email, password, tenantSlug, clientId } = req.body;
 
     // Buscar usuarios con este email
-    const users = await User.find({ email, "metadata.activo": true }).populate("roles", "name permissions").populate("tenantId", "_id name slug");
+    // Entra quien tiene una cuenta habilitada: tener ficha en el padrón ya no alcanza (D8).
+    const users = await cuentasHabilitadasPorEmail(email);
 
     if (users.length === 0) {
       res.status(401).json({ error: "Credenciales inválidas" });
@@ -165,8 +153,8 @@ router.post("/login", validate(loginWithClientSchema), async (req, res) => {
     const tenantId = (user.tenantId as any)._id;
 
     // Actualizar último login
-    user.lastLoginAt = new Date();
-    await user.save();
+    await registrarIngreso(user._id);
+    const { firstName, lastName } = await nombreDeCuenta(user);
 
     // Obtener el nombre del primer rol para compatibilidad
     const primaryRoleName = user.roles && user.roles.length > 0 ? (user.roles[0] as any).name || "" : "";
@@ -217,8 +205,8 @@ router.post("/login", validate(loginWithClientSchema), async (req, res) => {
     const payload = {
       sub: String(user._id),
       email: user.email,
-      firstName: user.firstName,
-      lastName: user.lastName,
+      firstName,
+      lastName,
       primaryRole: primaryRoleName || null,
       roles: user.roles ? user.roles.map((r: any) => r.name || "user") : [],
       clientIds: user.clientIds ? user.clientIds.map((c: any) => c.toString()) : [],
@@ -234,8 +222,8 @@ router.post("/login", validate(loginWithClientSchema), async (req, res) => {
       user: {
         id: user._id,
         email: user.email,
-        firstName: user.firstName,
-        lastName: user.lastName,
+        firstName,
+        lastName,
         roles: user.roles ? user.roles.map((r: any) => r.name || "user") : [],
         primaryRole: primaryRoleName || null,
         clientIds: user.clientIds ? user.clientIds.map((c: any) => c.toString()) : [],
@@ -268,7 +256,7 @@ router.get("/me", requireTenant, authenticateToken, async (req: AuthenticatedReq
       return;
     }
 
-    const user = await User.findOne({ _id: userId, tenantId, "metadata.activo": true }).populate("roles", "name permissions").populate("tenantId", "_id name slug");
+    const user = await Usuario.findOne({ _id: userId, tenantId, activo: true }).populate("roles", "name permissions").populate("tenantId", "_id name slug");
 
     if (!user) {
       res.status(404).json({ error: "User not found" });
@@ -281,13 +269,14 @@ router.get("/me", requireTenant, authenticateToken, async (req: AuthenticatedReq
 
     // Obtener nombre del primer rol
     const primaryRoleName = user.roles && user.roles.length > 0 ? (user.roles[0] as any).name || "" : "";
+    const { firstName, lastName } = await nombreDeCuenta(user);
 
     res.json({
       user: {
         id: user._id,
         email: user.email,
-        firstName: user.firstName,
-        lastName: user.lastName,
+        firstName,
+        lastName,
         roles: user.roles ? user.roles.map((r: any) => r.name || "user") : [],
         primaryRole: primaryRoleName || null,
         clientIds: user.clientIds ? user.clientIds.map((c: any) => c.toString()) : [],
@@ -309,11 +298,11 @@ router.get("/demo-users", async (req, res) => {
     const seedEmails = ["superadmin@example.com", env.SEED_ADMIN_EMAIL, "user@example.com", "colaborador@mobile.com", "coordinador@mobile.com"];
 
     // Traer usuarios de todos los tenants filtering by seed emails
-    const users = await User.find({
-      "metadata.activo": true,
+    const users = await Usuario.find({
+      activo: true,
       email: { $in: seedEmails },
     })
-      .select("email firstName lastName role metadata tenantId")
+      .select("email firstName lastName activo tenantId roles")
       .populate("roles", "name description")
       .populate("tenantId", "name slug")
       .sort({ "tenantId.name": 1, email: 1 })
@@ -328,7 +317,7 @@ router.get("/demo-users", async (req, res) => {
         lastName: user.lastName,
         roles: user.roles || [],
         metadata: {
-          activo: user.metadata?.activo ?? true,
+          activo: user.activo,
         },
         tenant: {
           _id: tenant?._id || "",
@@ -356,7 +345,7 @@ router.get("/clients-for-email", requireTenant, async (req: TenantRequest, res) 
       return;
     }
 
-    const user = await User.findOne({ email, tenantId, "metadata.activo": true }).populate("clientIds", "name slug").populate("roles", "name");
+    const user = await Usuario.findOne({ email: normalizarEmail(email), tenantId, activo: true }).populate("clientIds", "name slug").populate("roles", "name");
 
     const primaryRoleName = user?.roles && user.roles.length > 0 ? (user.roles[0] as any).name : "";
     if (!user || primaryRoleName !== "client") {
@@ -423,6 +412,9 @@ router.post("/register-client", requireTenant, validate(registerClientSchema), a
     });
 
     // Vincular usuario con cliente en Client.usuarios
+    // La cuenta del cliente: entra, pero no es una persona del padrón.
+    await crearCuentaDesdeFicha(user._id, { conPersona: false });
+
     await addUserToClientUsuarios({
       tenantId,
       clientId: client._id as any,
@@ -522,6 +514,7 @@ router.post("/register", async (req, res) => {
       metadata: { activo: true },
       hireDate: new Date(),
     });
+    await crearCuentaDesdeFicha(user._id, { conPersona: false });
 
     // Obtener permisos
     const rolePermissions = defaultRole?.permissions || [];
@@ -1062,6 +1055,8 @@ router.post("/registro", async (req, res) => {
     });
 
     await user.save();
+    // Quien se registra con un link eligió su contraseña para entrar: tiene cuenta, vinculada a su persona.
+    await crearCuentaDesdeFicha(user._id, { conPersona: true });
 
     // Copia en Dropbox: lo que respondió ARCA al registrar y con qué nombre quedó (sin la contraseña).
     guardarRespuestaDeRegistro({
@@ -1257,6 +1252,7 @@ router.post("/register-tenant", async (req, res) => {
     });
 
     await adminUser.save();
+    await crearCuentaDesdeFicha(adminUser._id, { conPersona: false });
 
     // Agregar usuario al tenant
     await Tenant.findByIdAndUpdate(tenant._id, {
@@ -1272,9 +1268,7 @@ router.post("/register-tenant", async (req, res) => {
       tenantSlug: tenant.slug,
     });
 
-    await User.findByIdAndUpdate(adminUser._id, {
-      lastLoginAt: new Date(),
-    });
+    await registrarIngreso(adminUser._id);
 
     res.status(201).json({
       message: "Tenant and admin user created successfully",

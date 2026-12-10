@@ -2,6 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { Role } from "../models/Role.js";
 import { User } from "../models/User.js";
+import { actualizarCuentas } from "../services/cuentas.js";
 import { authenticateToken, AuthenticatedRequest } from "../middleware/auth.js";
 import { requireTenant, TenantRequest } from "../middleware/tenant.js";
 import { requirePermission } from "../middleware/permissions.js";
@@ -306,7 +307,7 @@ router.delete("/:id", requireTenant, authenticateToken, requirePermission("admin
     // Si es force delete y hay usuarios, desasignar el rol primero
     if (force && usersWithRole > 0) {
       console.log(`[DELETE Role] Force deleting role ${roleId} - Unassigning from ${usersWithRole} users`);
-      await User.updateMany({ roles: roleId, tenantId: req.tenantObjectId }, { $pull: { roles: roleId } });
+      await actualizarCuentas({ roles: roleId, tenantId: req.tenantObjectId }, { $pull: { roles: roleId } });
     }
 
     const role = await Role.findOneAndDelete({

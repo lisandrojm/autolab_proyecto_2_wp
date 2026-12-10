@@ -1,5 +1,6 @@
 import { MongoClient, ObjectId, type Db, type Document } from 'mongodb';
-import { cuitEsValido, PREFIJOS_CUIT } from '../server/src/compartido/cuit.ts';
+import { cuitEsValido } from '../server/src/compartido/cuit.ts';
+import { clasificarCuit, referenciasPorColeccion, valoresEn, type Uso } from './identidades.mts';
 
 const { MONGO_URI, DB } = process.env;
 if (!MONGO_URI || !DB || DB === 'weprodu_production_integration' || process.argv.length !== 2) {
@@ -7,43 +8,9 @@ if (!MONGO_URI || !DB || DB === 'weprodu_production_integration' || process.argv
   process.exit(1);
 }
 
-type Uso = 'persona' | 'autoría' | 'conducción' | 'accesoCliente' | 'avisos';
-type TipoCuit = 'válido' | 'faltante' | 'relleno' | 'longitud' | 'prefijo' | 'dígito verificador';
 type Referencia = {
   uso: Uso; coleccion: string; campo: string; id: string; tenant: string | null;
   mismoTenant: boolean | null; proyecto?: string; detalle?: unknown;
-};
-
-// Los campos `userId` tienen significados distintos en cada colección.
-const referenciasPorColeccion: Record<string, Partial<Record<Uso, string[]>>> = {
-  'users_&_projects': { persona: ['userId'], autoría: ['contracts.obraSocialAplicadaPor', 'contracts.contenidoCustomEditadoPor', 'contracts.sinCuitValidacion.documentos.cargadoPor', 'contracts.sinCuitValidacion.validadoPor'] },
-  contratos_anulados: { persona: ['userId'], autoría: ['anuladoPor', 'contrato.obraSocialAplicadaPor', 'contrato.contenidoCustomEditadoPor'] },
-  solicitudes: { persona: ['personaId', 'contratoPropuesto.replacedUserId'], autoría: ['historial.creadaPor', 'historial.rechazadaPor'] },
-  projects: { persona: ['assignedUsers', 'teamConfig.userId'], conducción: ['coordinatorAssignments.userId'], autoría: ['createdBy', 'teamConfig.updatedBy'] },
-  clients: { accesoCliente: ['assignedUsers', 'usuarios.userId'], autoría: ['createdBy'] },
-  requests: { persona: ['attendance.employeeId', 'attendance.replacementId'], autoría: ['userId'] },
-  orders: { persona: ['userId'], autoría: ['preApprovedBy', 'approvedBy', 'signedBy', 'documents.uploadedBy'] },
-  vacations: { persona: ['userId'], autoría: ['approvedBy', 'preApprovedBy', 'signedBy', 'aprobaciones.supervisor.userId', 'aprobaciones.coordinador.userId', 'rechazo.userId', 'recordatorios.porUserId'], conducción: ['cadena.proyectos.supervisores', 'cadena.proyectos.coordinadores'] },
-  users_profiles: { persona: ['userId'] },
-  user_order_balances: { persona: ['userId'] },
-  user_vacation_balances: { persona: ['userId'] },
-  recibos_sueldo_enviados: { persona: ['userId'], autoría: ['enviadoPor'] },
-  recibos_sueldo_lotes: { persona: ['recibos.userId'], autoría: ['subidoPor'] },
-  campanias_vacaciones: { autoría: ['creadaPor', 'lanzadaPor', 'cerradaPor', 'cambiosDeTipos.porUserId'] },
-  invitaciones_vacaciones: { persona: ['userId'], autoría: ['historial.porUserId', 'recordatorios.porUserId'] },
-  planes_vacaciones: { persona: ['equipo.userId', 'items.userId', 'reemplazos.userId', 'reemplazos.cubreA.userId'], autoría: ['creadoPor', 'enviadoPor', 'items.aprobadoPor', 'items.rechazadoPor', 'reemplazos.creadoPor'] },
-  lotes_contratacion: { autoría: ['creadoPor'] },
-  calificaciones: { persona: ['userId'], autoría: ['calificadoPor'] },
-  renovaciones_contrato: { persona: ['userId'], autoría: ['decididoPor'] },
-  documentos_generados: { persona: ['userId'] },
-  historial_equipo: { persona: ['userId'], autoría: ['por'] },
-  constancias_arca: { persona: ['userId'] },
-  arca_altas_logs: { autoría: ['usuarioId'] },
-  arca_verificaciones_altas: { autoría: ['usuarioId'] },
-  arca_obras_sociales_logs: { autoría: ['usuarioId'] },
-  notifications: { avisos: ['userId'] },
-  'registro-links': { autoría: ['createdBy'] },
-  users: { autoría: ['metadata.registro.invitadoPor', 'metadata.solicitudCreadaPor', 'metadata.solicitudRechazadaPor'] },
 };
 
 const lista = <T,>(valor: T[] | undefined) => Array.isArray(valor) ? valor : [];
@@ -54,23 +21,6 @@ const id = (valor: unknown) => valor instanceof ObjectId ? valor.toHexString() :
 const clave = (tenant: unknown, valor: string) => `${id(tenant)}/${valor}`;
 const nombreDe = (u: Document) => u.metadata?.fullName || [u.firstName || u.metadata?.nombre, u.lastName || u.metadata?.apellido].filter(Boolean).join(' ') || u.name || '';
 const compararNombre = (nombre: string) => String(nombre).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(' ').sort().join(' ');
-
-function clasificarCuit(original: unknown): TipoCuit {
-  if (!String(original ?? '').trim()) return 'faltante';
-  const normalizado = digitos(original);
-  if (cuitEsValido(normalizado)) return 'válido';
-  if (normalizado.length !== 11) return 'longitud';
-  if (/^(\d)\1{10}$/.test(normalizado)) return 'relleno';
-  return PREFIJOS_CUIT.includes(normalizado.slice(0, 2)) ? 'dígito verificador' : 'prefijo';
-}
-
-function valoresEn(origen: unknown, ruta: string[]): unknown[] {
-  if (Array.isArray(origen)) return origen.flatMap((item) => valoresEn(item, ruta));
-  if (!ruta.length) return [origen];
-  if (!origen || typeof origen !== 'object') return [];
-  const [campo, ...resto] = ruta;
-  return valoresEn((origen as Document)[campo], resto);
-}
 
 async function leerReferencias(db: Db, candidatos: Document[], usuarios: Document[], proyectos: Map<string | null, Document>) {
   const porId = new Map<string | null, { usuario: Document; refs: Referencia[] }>(candidatos.map((usuario) => [id(usuario._id), { usuario, refs: [] }]));
