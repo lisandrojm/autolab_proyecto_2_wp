@@ -78,6 +78,8 @@ export interface Invitacion {
   nombre: string;
   diasDisponibles: number;
   diasCorridos: boolean;
+  /** «Elige libre» (10/12/2026): cualquier día de inicio y sin tramo mínimo, sólo para esta persona. */
+  eleccionLibre?: boolean;
   fechaLimite: string;
   estado: EstadoInvitacion;
   estadoVisible: EstadoVisible;
@@ -276,6 +278,11 @@ class CampaniasVacacionesAPI {
   /** Resetea el recibo de la invitación (vuelve a «No») y le reenvía el aviso. Sólo mientras todavía puede elegir. */
   async resetearAcuse(id: string, invId: string): Promise<{ reseteado: boolean; nombre: string }> {
     const { data } = await axios.post(`${BASE}/${id}/invitaciones/${invId}/resetear-acuse`);
+    return data;
+  }
+  /** Prende o apaga «Elige libre» de una persona: cualquier día de inicio y sin tramo mínimo. */
+  async cambiarEleccionLibre(id: string, invId: string, eleccionLibre: boolean): Promise<{ eleccionLibre: boolean; aplicado: boolean }> {
+    const { data } = await axios.put(`${BASE}/${id}/invitaciones/${invId}/eleccion-libre`, { eleccionLibre });
     return data;
   }
   async cerrar(id: string): Promise<Campania> {

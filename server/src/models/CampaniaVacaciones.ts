@@ -129,6 +129,11 @@ export interface IInvitacionVacaciones extends Document {
   diasCorridos: boolean;
   /** Su ventana efectiva (área > proyectos > global), si tiene; vacía = la de la campaña. */
   ventanaPersona?: { enabled: boolean; tramos: { inicio: string; fin: string }[] };
+  /**
+   * ELIGE LIBRE (10/12/2026, pedido del usuario): excepción para esta persona. Puede empezar cualquier día de la
+   * semana y sin el tramo mínimo ni los módulos de la campaña. Lo prende el administrador desde el tablero.
+   */
+  eleccionLibre?: boolean;
   fechaLimite: string;
   estado: EstadoInvitacion;
   invitadoAt?: Date;
@@ -165,6 +170,7 @@ const invitacionSchema = new Schema<IInvitacionVacaciones>(
     diasDisponibles: { type: Number, default: 0 },
     diasCorridos: { type: Boolean, default: true },
     ventanaPersona: { enabled: Boolean, tramos: [{ _id: false, inicio: String, fin: String }] },
+    eleccionLibre: { type: Boolean, default: false },
     fechaLimite: { type: String, required: true },
     estado: {
       type: String,

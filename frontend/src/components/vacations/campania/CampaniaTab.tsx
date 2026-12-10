@@ -814,6 +814,17 @@ const TableroCampania: React.FC<{ id: string; onVolver: () => void; onCantidad?:
     });
   };
 
+  /*
+    ELIGE LIBRE (10/12/2026, pedido del usuario): excepción para una persona. Puede empezar cualquier día (lunes a
+    domingo) y sin el tramo mínimo ni los módulos de la campaña. Rige para lo que proponga desde ahora.
+  */
+  const cambiarEleccionLibre = async (i: Invitacion) => {
+    const prender = !i.eleccionLibre;
+    await accion(`libre-${i._id}`, async () => {
+      await campaniasVacacionesAPI.cambiarEleccionLibre(id, i._id, prender);
+    });
+  };
+
   const accion = async (clave: string, fn: () => Promise<string | void>) => {
     setOcupado(clave);
     try {
@@ -1117,6 +1128,23 @@ const TableroCampania: React.FC<{ id: string; onVolver: () => void; onCantidad?:
               <tr key={i._id} className="group border-b border-gray-100 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700/50 align-top">
                 <td className={`py-3 px-3 sticky -left-px z-[5] bg-white dark:bg-[#1b2637] group-hover:bg-gray-50 dark:group-hover:bg-[#293344] ${COL_COLABORADOR}`}>
                   <p className="font-medium text-gray-900 dark:text-white text-sm">{i.nombre}</p>
+                  {c.estado !== "cerrada" && (
+                    <label className="mt-2 inline-flex items-center gap-2 cursor-pointer select-none" title={`Elige libre: puede empezar cualquier día, de lunes a domingo, y sin el tramo mínimo de ${c.minDiasPorTramo} días. Sólo para esta persona.`}>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={!!i.eleccionLibre}
+                        aria-label={`Elige libre: ${i.nombre}`}
+                        disabled={!!ocupado}
+                        onClick={() => cambiarEleccionLibre(i)}
+                        className={`relative inline-flex h-4 w-7 shrink-0 items-center rounded-full transition-colors disabled:opacity-50 ${i.eleccionLibre ? "bg-indigo-600" : "bg-gray-300 dark:bg-gray-600"}`}
+                      >
+                        <span className={`inline-block h-3 w-3 rounded-full bg-white shadow transition-transform ${i.eleccionLibre ? "translate-x-3.5" : "translate-x-0.5"}`} />
+                      </button>
+                      <span className={`text-[11px] ${i.eleccionLibre ? "font-semibold text-indigo-700 dark:text-indigo-300" : "text-gray-500 dark:text-gray-400"}`}>Elige libre (L a D)</span>
+                    </label>
+                  )}
+                  {c.estado === "cerrada" && i.eleccionLibre && <p className="mt-1 text-[11px] font-semibold text-indigo-700 dark:text-indigo-300">Eligió libre (L a D)</p>}
                 </td>
                 <td className={`py-3 px-3 sticky z-[5] bg-white dark:bg-[#1b2637] group-hover:bg-gray-50 dark:group-hover:bg-[#293344] ${COL_DIAS} ${BORDES_DIAS}`}>
                   <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 whitespace-nowrap">{i.asignacion?.dias || i.diasDisponibles} d</span>
