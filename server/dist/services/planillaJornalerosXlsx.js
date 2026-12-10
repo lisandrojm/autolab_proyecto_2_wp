@@ -141,7 +141,7 @@ function hojaSubtotal(xml, p) {
 }
 function hojaLiquidacion(xml, p) {
     const ultimaReporte = Math.max(p.reporte.length + 1, 2);
-    const total = 5 + p.liquidacion.length;
+    const total = 4 + p.liquidacion.length;
     const hasta = total + FILAS_LIBRES_LIQUIDACION;
     const finEscala = 3 + Math.max(p.escala.length, 1);
     const rep = (col) => `Reporte!$${col}$2:$${col}$${ultimaReporte}`;
@@ -150,7 +150,7 @@ function hojaLiquidacion(xml, p) {
     const escalaDe = (r, k) => ({ f: `IF(${sinFila(r)},"",IFERROR(VLOOKUP($F${r},$AI$4:$AL$${finEscala},${k},FALSE),0))` });
     const filas = [];
     for (let r = 4; r <= hasta; r++) {
-        const dato = r >= 5 && r < total ? p.liquidacion[r - 5] : null;
+        const dato = r < total ? p.liquidacion[r - 4] : null;
         const esTotal = r === total;
         const esc_ = p.escala[r - 4];
         const [sB, sCD, sE] = dato ? [116, 117, 118] : esTotal ? [35, 88, 118] : [32, 34, 81];
@@ -180,13 +180,13 @@ function hojaLiquidacion(xml, p) {
     /*
       LOS TÍTULOS EN LA FILA 3 (10/12/2026, bug que vio el usuario). La plantilla era una tabla dinámica: en
       C3 quedaba su rótulo «Valores» y los títulos de B:E iban en la fila 4, debajo de los botones del
-      filtro de la fila 3. Ahora van en la fila 3, como LEGAJO y N° Categoria, y la fila 4 queda vacía.
+      filtro de la fila 3. Ahora van en la fila 3, como LEGAJO y N° Categoria, y los datos empiezan en la 4 (sin fila en blanco).
     */
     const TITULOS_B_E = [["B", "APELLIDO & NOMBRE"], ["C", "Q PERSONAS"], ["D", "Q JORNADAS"], ["E", "NETO PACTADO"]];
     for (const [col, t] of TITULOS_B_E) {
         out = out.replace(new RegExp(`<c r="${col}3"[^>]*?(/>|>[\\s\\S]*?</c>)`), `<c r="${col}3" s="${col === "B" ? 20 : 21}" t="inlineStr"><is><t>${esc(t)}</t></is></c>`);
     }
-    out = out.replace(/<c r="C1"([^>]*)><f>[^<]*<\/f>(<v>[^<]*<\/v>)?<\/c>/, `<c r="C1"$1><f>${esc(`SUMPRODUCT((B5:B${total - 1}<>"")/COUNTIF(B5:B${total - 1},B5:B${total - 1}&""))`)}</f></c>`);
+    out = out.replace(/<c r="C1"([^>]*)><f>[^<]*<\/f>(<v>[^<]*<\/v>)?<\/c>/, `<c r="C1"$1><f>${esc(`SUMPRODUCT((B4:B${total - 1}<>"")/COUNTIF(B4:B${total - 1},B4:B${total - 1}&""))`)}</f></c>`);
     out = out.replace(/<dimension ref="[^"]*"\/>/, `<dimension ref="A1:AL${hasta}"/>`);
     out = conRef(out, "autoFilter", `A3:J${total - 1}`);
     // La tabla dinámica y los comentarios de septiembre (eran sobre filas de ese mes) no van.
