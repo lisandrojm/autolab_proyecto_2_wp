@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faBellConcierge, faBriefcase, faCartShopping, faCalendarAlt, faCheck, faEye, faCircleCheck, faCircleXmark, faClock, faClockRotateLeft, faHourglassHalf, faUmbrellaBeach, faUserCheck, faXmark } from "@fortawesome/free-solid-svg-icons";
+import { faBellConcierge, faBriefcase, faCartShopping, faCalendarAlt, faCheck, faEye, faCircleCheck, faCircleXmark, faClock, faClockRotateLeft, faHourglassHalf, faMagnifyingGlass, faUmbrellaBeach, faUserCheck, faXmark } from "@fortawesome/free-solid-svg-icons";
 import { LoadingSpinner } from "../../../../components/ui/LoadingSpinner";
 import { vacationsAPI, type ItemDeAprobacion, type ItemDeHistorial } from "../../../../api/vacations";
 import { fechaCorta } from "@compartido/planVacaciones/fechas";
@@ -73,6 +73,26 @@ export default function Aprobaciones({ onNavigate, soloVacaciones = false, volve
   */
   const [seccion, setSeccion] = useState<Seccion | "menu">(soloVacaciones ? "vacaciones" : "menu");
   const [parte, setParte] = useState<ParteVacaciones | "menu">("menu");
+  // Buscador por nombre (10/12/2026): filtra la lista que se está viendo; sin tildes ni mayúsculas.
+  const [busqueda, setBusqueda] = useState("");
+  const normalizar = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const coincide = (nombre: string) => {
+    const palabras = normalizar(busqueda).split(/\s+/).filter(Boolean);
+    const n = normalizar(nombre || "");
+    return palabras.every((p) => n.includes(p));
+  };
+  const buscador = (
+    <div className="flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 dark:border-slate-600 dark:bg-slate-900">
+      <FontAwesomeIcon icon={faMagnifyingGlass} className="h-3.5 w-3.5 text-slate-400" />
+      <input value={busqueda} onChange={(e) => setBusqueda(e.target.value)} placeholder="Buscar por nombre…" className="w-full bg-transparent text-sm text-slate-900 outline-none dark:text-slate-100" />
+      {busqueda && (
+        <button type="button" onClick={() => setBusqueda("")} aria-label="Borrar búsqueda" className="text-slate-400">
+          <FontAwesomeIcon icon={faXmark} className="h-3.5 w-3.5" />
+        </button>
+      )}
+    </div>
+  );
+  const sinResultados = <p className="rounded-xl border p-6 text-center text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400">Nadie con «{busqueda}» en esta lista.</p>;
 
   const cargar = useCallback(() => {
     vacationsAPI
@@ -292,7 +312,13 @@ export default function Aprobaciones({ onNavigate, soloVacaciones = false, volve
           <p className="mt-1 text-xs text-slate-400 dark:text-slate-500">Cuando apruebes o rechaces una solicitud, como supervisor o como coordinador, queda registrada acá.</p>
         </div>
       );
-    return <div className="space-y-3">{historial.map(renglonDeHistorial)}</div>;
+    const filtrado = historial.filter((h) => coincide(h.persona.nombre));
+    return (
+      <div className="space-y-3">
+        {buscador}
+        {filtrado.length === 0 ? sinResultados : filtrado.map(renglonDeHistorial)}
+      </div>
+    );
   };
 
   const lista = () => {
@@ -308,7 +334,13 @@ export default function Aprobaciones({ onNavigate, soloVacaciones = false, volve
           <p className="mt-1 text-xs text-slate-400 dark:text-slate-500">Cuando alguien de tu equipo pida vacaciones y te toque aprobarlas, aparecen acá.</p>
         </div>
       );
-    return <div className="space-y-3">{items.map((i) => tarjeta(i, accionesDe(i)))}</div>;
+    const filtrados = items.filter((i) => coincide(i.persona.nombre));
+    return (
+      <div className="space-y-3">
+        {buscador}
+        {filtrados.length === 0 ? sinResultados : filtrados.map((i) => tarjeta(i, accionesDe(i)))}
+      </div>
+    );
   };
 
   const accionesDe = (i: ItemDeAprobacion) =>
