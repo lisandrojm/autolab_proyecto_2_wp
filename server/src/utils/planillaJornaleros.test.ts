@@ -66,12 +66,13 @@ test("avisa sin legajo (una sola vez por persona) y fechas fuera del mes", () =>
   assert.equal(p.reporte[0].legajo, "");
 });
 
-test("el Resumen toma hasta 9 categorías por nombre, de mayor a menor neto, y avisa si quedan afuera", () => {
+test("el Resumen toma todas las categorías por nombre, de mayor a menor neto", () => {
   const sols = Array.from({ length: 11 }, (_, i) => sol({ id: String(i), categoriaNombre: `Cat ${i}`, categoriaNumero: 10, fechas: Array.from({ length: i + 1 }, (_, d) => `2026-10-${String(d + 1).padStart(2, "0")}`) }));
   const p = armarPlanilla("2026-10", sols);
-  assert.equal(p.categoriasResumen.length, 9);
+  assert.equal(p.categoriasResumen.length, 11);
   assert.equal(p.categoriasResumen[0].nombre, "Cat 10");
-  assert.ok(p.advertencias.some((a) => a.includes("Cat 1,") && a.includes("Cat 0")));
+  assert.equal(p.categoriasResumen[10].nombre, "Cat 0");
+  assert.ok(!p.advertencias.some((a) => a.includes("quedan afuera")));
 });
 
 test("mes y nombre de archivo", () => {
