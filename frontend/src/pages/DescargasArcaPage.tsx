@@ -249,6 +249,14 @@ export const DescargasArcaPage: React.FC = () => {
   const seleccionadas = useMemo(() => pendientes.filter((p) => seleccion.has(claveDe(p))), [pendientes, seleccion]);
   // Validadas cuyo documento se perdió (07/11/2026): no esperan constancia, se «Vuelven a bajar» y pasan a la cola de abajo.
   const noUbicadas = estado?.noUbicadas || [];
+  // Buscador de personas de «Documento fuera del circuito» (10/12/2026, pedido del usuario): nombre, CUIL, empresa o código del documento.
+  const [buscarFuera, setBuscarFuera] = useState("");
+  const noUbicadasVisibles = useMemo(() => {
+    const q = buscarFuera.trim().toLowerCase();
+    if (!q) return noUbicadas;
+    const digitos = q.replace(/\D/g, "");
+    return noUbicadas.filter((k) => k.nombre.toLowerCase().includes(q) || (/\d/.test(q) && String(k.cuil || "").includes(digitos)) || String(k.empresaRazonSocial || "").toLowerCase().includes(q) || String(k.documento?.codigo || "").toLowerCase().includes(q));
+  }, [noUbicadas, buscarFuera]);
   const [tildadasNoUbicadas, setTildadasNoUbicadas] = useState<Set<string>>(new Set());
   const noUbicadasTildadas = noUbicadas.filter((k) => tildadasNoUbicadas.has(k.clave));
   const tildadasPerdidas = noUbicadasTildadas.filter((k) => !esFueraDelCircuito(k));
@@ -444,10 +452,11 @@ export const DescargasArcaPage: React.FC = () => {
             <section className="space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h2 className="text-sm font-bold uppercase tracking-wide text-gray-500">Documento fuera del circuito ({noUbicadas.length})</h2>
+                  <h2 className="text-sm font-bold uppercase tracking-wide text-gray-500">Documento fuera del circuito ({buscarFuera.trim() ? `${noUbicadasVisibles.length} de ${noUbicadas.length}` : noUbicadas.length})</h2>
                   <p className="text-xs text-gray-500 dark:text-gray-400">Se bajaron y validaron, pero el PDF no siguió a firma. Si se borró, «Volver a bajar» las pone en la cola de abajo como «Re-descarga»; si se movió a otra carpeta, «Retomar el circuito» lo copia al Outbox.</p>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <input value={buscarFuera} onChange={(e) => setBuscarFuera(e.target.value)} placeholder="Buscar por persona, CUIL, empresa o ID…" className="input-field text-sm w-72" />
                   {tildadasPerdidas.length > 0 && <BotonVolverABajar ciclos={tildadasPerdidas} onHecho={trasVolverABajar} texto={`Volver a bajar ${tildadasPerdidas.length}`} disabled={enCurso} />}
                   {tildadasFuera.length > 0 && <BotonRetomarCircuito ciclos={tildadasFuera} onHecho={trasVolverABajar} texto={`Retomar el circuito de ${tildadasFuera.length}`} disabled={enCurso} />}
                 </div>
@@ -457,7 +466,7 @@ export const DescargasArcaPage: React.FC = () => {
                   <thead>
                     <tr>
                       <th className={`${th} w-8`}>
-                        <input type="checkbox" className="rounded border-gray-300 text-violet-600 focus:ring-violet-500" checked={noUbicadasTildadas.length === noUbicadas.length} onChange={() => setTildadasNoUbicadas(noUbicadasTildadas.length === noUbicadas.length ? new Set() : new Set(noUbicadas.map((k) => k.clave)))} title="Tildar todas" />
+                        <input type="checkbox" className="rounded border-gray-300 text-violet-600 focus:ring-violet-500" checked={noUbicadasVisibles.length > 0 && noUbicadasVisibles.every((k) => tildadasNoUbicadas.has(k.clave))} onChange={() => setTildadasNoUbicadas(noUbicadasVisibles.length > 0 && noUbicadasVisibles.every((k) => tildadasNoUbicadas.has(k.clave)) ? new Set() : new Set(noUbicadasVisibles.map((k) => k.clave)))} title="Tildar todas las que se ven" />
                       </th>
                       <th className={th}>Persona</th>
                       <th className={th}>Empresa</th>
@@ -467,7 +476,12 @@ export const DescargasArcaPage: React.FC = () => {
                     </tr>
                   </thead>
                   <tbody>
-                    {noUbicadas.map((k) => (
+                    {noUbicadasVisibles.length === 0 && (
+                      <tr>
+                        <td colSpan={6} className="px-4 py-8 text-center text-sm text-gray-500">Nadie coincide con «{buscarFuera.trim()}».</td>
+                      </tr>
+                    )}
+                    {noUbicadasVisibles.map((k) => (
                       <tr key={k.clave} className={`border-t border-gray-100 dark:border-gray-800 align-top ${tildadasNoUbicadas.has(k.clave) ? "bg-violet-50/60 dark:bg-violet-900/10" : ""}`}>
                         <td className="px-3 py-3 w-8">
                           <input type="checkbox" className="rounded border-gray-300 text-violet-600 focus:ring-violet-500" checked={tildadasNoUbicadas.has(k.clave)} onChange={() => setTildadasNoUbicadas((prev) => { const t = new Set(prev); if (t.has(k.clave)) t.delete(k.clave); else t.add(k.clave); return t; })} />
