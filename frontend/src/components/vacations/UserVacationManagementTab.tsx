@@ -58,6 +58,8 @@ interface UserVacationBalance {
   porEmpresa?: Array<{ cuit: string; nombre: string; fuente: "arca" | "contratos"; dias: number; texto: string; tieneRelacionAbierta: boolean; totalAnnual: number; taken: number; pending: number; available: number; contratos?: Array<{ tipo: string; alta: string; baja: string; proyecto: string }> }>;
   /** «Días Empresa» (10/12/2026): la antigüedad de todas las empresas sumada, con la escala de la LCT. */
   diasEmpresa?: { antiguedadDias: number; texto: string; proyectaAl31: boolean; ley: number } | null;
+  /** Si su total anual sale de «Días Empresa» (switch de la persona, 10/12/2026). */
+  usarDiasEmpresa?: boolean;
   /** De dónde salió la antigüedad y cómo se llegó a los días por ley (ver el modal de la celda). */
   antiguedad?: {
     fuente: "arca" | "contratos" | "ingreso" | "ninguna";
@@ -374,6 +376,33 @@ export const UserVacationManagementTab: React.FC = () => {
   const [editedValues, setEditedValues] = useState<Record<string, { totalAnnual?: number; taken?: number; pending?: number; available?: number }>>({});
   // Los días extra viven en el usuario (no en el balance del año), así que se editan y se guardan aparte.
   const [editedExtras, setEditedExtras] = useState<Record<string, number>>({});
+  /*
+    EL SWITCH «USAR DÍAS EMPRESA» (10/12/2026, pedido del usuario): por persona, el total anual sale de «Días Empresa»
+    en vez de la empresa de cómputo. Se guarda al tocarlo (es un dato de la persona, como los días extra) y se
+    vuelven a leer los saldos, que los calcula el server.
+  */
+  const [cambiandoDiasEmpresa, setCambiandoDiasEmpresa] = useState<string | null>(null);
+  const cambiarUsarDiasEmpresa = async (b: UserVacationBalance, usar: boolean) => {
+    const r = await sweetAlert.confirm(
+      usar ? "¿Usar Días Empresa como total anual?" : "¿Volver a la empresa de cómputo?",
+      usar
+        ? `El total anual de ${b.firstName} ${b.lastName} pasa a salir de la antigüedad de todas las empresas sumada (${b.diasEmpresa?.ley ?? 0} días por ley). Cambia lo que puede pedir en todos lados.`
+        : `El total anual de ${b.firstName} ${b.lastName} vuelve a salir de la empresa de cómputo.`,
+      usar ? "Usar Días Empresa" : "Volver",
+    );
+    if (!r.isConfirmed) return;
+    setCambiandoDiasEmpresa(b.userId);
+    try {
+      await usersAPI.update(b.userId, { usarDiasEmpresa: usar } as any);
+      // Sólo los saldos: sin borrar lo que se esté editando en otras filas (loadBalances lo limpia).
+      setBalances(await vacationsAPI.getUsersBalance(selectedYear));
+    } catch (e) {
+      console.error("Error al guardar usarDiasEmpresa:", e);
+      sweetAlert.error("No se pudo", "No se pudo guardar el cambio. Probá de nuevo.");
+    } finally {
+      setCambiandoDiasEmpresa(null);
+    }
+  };
   const [submitting, setSubmitting] = useState(false);
   const [openInfo, setOpenInfo] = useState(false);
   /**
@@ -1026,6 +1055,11 @@ export const UserVacationManagementTab: React.FC = () => {
                           {balance.diasEmpresa.ley} {balance.diasEmpresa.ley === 1 ? 'día' : 'días'}
                         </span>
                         <p className="mt-1 text-[11px]">{balance.diasEmpresa.texto}</p>
+                        <label className="mt-1.5 inline-flex items-center gap-1.5 cursor-pointer select-none" title="Usar Días Empresa como total anual de esta persona">
+                          <input type="checkbox" className="sr-only peer" checked={!!balance.usarDiasEmpresa} disabled={cambiandoDiasEmpresa === balance.userId} onChange={(e) => void cambiarUsarDiasEmpresa(balance, e.target.checked)} />
+                          <span className="relative w-8 h-4 rounded-full bg-gray-300 dark:bg-gray-600 peer-checked:bg-indigo-600 peer-disabled:opacity-50 transition-colors after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:w-3 after:h-3 after:rounded-full after:bg-white after:transition-transform peer-checked:after:translate-x-4" />
+                          <span className={`text-[11px] font-semibold ${balance.usarDiasEmpresa ? 'text-indigo-700 dark:text-indigo-300' : 'text-gray-500'}`}>{balance.usarDiasEmpresa ? 'Total anual' : 'Usar como total'}</span>
+                        </label>
                       </div>
                     ) : (
                       <span className="text-gray-400 dark:text-gray-500">—</span>

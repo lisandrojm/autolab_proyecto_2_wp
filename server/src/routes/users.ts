@@ -224,6 +224,7 @@ const updateUserSchema = z
       .transform((val) => new Date(val))
       .optional(),
     extraVacationDays: z.number().optional(),
+    usarDiasEmpresa: z.boolean().optional(),
     clientIds: z.array(z.string()).optional(),
     projectIds: z.array(z.string()).optional(),
     name: z.string().optional(),

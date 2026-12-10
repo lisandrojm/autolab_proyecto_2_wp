@@ -98,7 +98,7 @@ export async function saldosDeVacaciones(tenantId: any, tenantObjectId: any, sel
   const filtroUsuarios: Record<string, unknown> = { tenantId, isSystem: { $ne: true } };
   if (opciones.userIds) filtroUsuarios._id = { $in: opciones.userIds.map((id) => new Types.ObjectId(String(id))) };
   const users = await User.find(filtroUsuarios)
-    .select("firstName lastName email hireDate extraVacationDays carryOverVacationDays metadata.activo metadata.cuit metadata.roles_frame projectIds")
+    .select("firstName lastName email hireDate extraVacationDays usarDiasEmpresa carryOverVacationDays metadata.activo metadata.cuit metadata.roles_frame projectIds")
     .lean();
 
   /*
@@ -511,7 +511,7 @@ export async function saldosDeVacaciones(tenantId: any, tenantObjectId: any, sel
     // D. Total Dynamic allowed days
     const extraDays = user.extraVacationDays || 0;
     const carryOverDays = user.carryOverVacationDays || 0;
-    const calculatedTotalAnnual = lawDays + extraDays + globalBenefitDays + (isArrastreEnabled ? carryOverDays : 0);
+    let calculatedTotalAnnual = lawDays + extraDays + globalBenefitDays + (isArrastreEnabled ? carryOverDays : 0);
 
     // E. Taken / Pending from vacations list
     let calculatedTaken = 0;
@@ -528,7 +528,7 @@ export async function saldosDeVacaciones(tenantId: any, tenantObjectId: any, sel
       }
     }
 
-    const calculatedAvailable = Math.max(0, calculatedTotalAnnual - calculatedTaken - calculatedPending);
+    let calculatedAvailable = Math.max(0, calculatedTotalAnnual - calculatedTaken - calculatedPending);
 
     /*
       POR EMPRESA: antigüedad, días por ley y vacaciones de ESA empleadora (ver arriba).
@@ -599,6 +599,17 @@ export async function saldosDeVacaciones(tenantId: any, tenantObjectId: any, sel
     const diasEmpresaAntiguedad = conEmpresa.reduce((acc, e) => acc + (e.dias || 0), 0);
     const diasEmpresaAbierta = conEmpresa.some((e) => e.tieneRelacionAbierta) && user.metadata?.activo !== false;
     const diasEmpresa = conEmpresa.length > 0 ? { antiguedadDias: diasEmpresaAntiguedad, texto: textoAntiguedad(diasEmpresaAntiguedad), proyectaAl31: diasEmpresaAbierta, ley: diasPorLeyDe(diasEmpresaAntiguedad, diasEmpresaAbierta ? yearEndDeProyeccion : null) } : null;
+    /*
+      EL SWITCH DE LA PERSONA (10/12/2026, pedido del usuario): con `usarDiasEmpresa`, los días por ley de su total
+      anual son los de «Días Empresa» en vez de los de la empresa de cómputo. Este saldo es el de todos lados (app,
+      solicitud, campaña), así que el switch cambia lo que puede pedir. Sin empresas, no hay de dónde sacarlo: sigue igual.
+    */
+    const usaDiasEmpresa = !!user.usarDiasEmpresa && !!diasEmpresa;
+    const leyDelTotal = usaDiasEmpresa ? diasEmpresa!.ley : lawDays;
+    if (usaDiasEmpresa) {
+      calculatedTotalAnnual = leyDelTotal + extraDays + globalBenefitDays + (isArrastreEnabled ? carryOverDays : 0);
+      calculatedAvailable = Math.max(0, calculatedTotalAnnual - calculatedTaken - calculatedPending);
+    }
 
     // F. Fetch overrides
     const override = overridesMap.get(uIdStr);
@@ -620,6 +631,7 @@ export async function saldosDeVacaciones(tenantId: any, tenantObjectId: any, sel
       empresas,
       porEmpresa,
       diasEmpresa,
+      usarDiasEmpresa: !!user.usarDiasEmpresa,
       // De dónde salió la antigüedad y cómo se llegó a los días por ley: es lo que explica el modal de la grilla.
       antiguedad: {
         fuente: fuenteAntiguedad,
@@ -659,8 +671,8 @@ export async function saldosDeVacaciones(tenantId: any, tenantObjectId: any, sel
         Suman `calculated.totalAnnual`; si hay un ajuste manual (`override`), `display` puede no coincidir.
       */
       composicion: {
-        ley: lawDays,
-        empresa: empresaComputo?.nombre || "",
+        ley: leyDelTotal,
+        empresa: usaDiasEmpresa ? "Días Empresa (todas las empresas)" : empresaComputo?.nombre || "",
         extra: extraDays,
         beneficio: globalBenefitDays,
         arrastre: isArrastreEnabled ? carryOverDays : 0,
