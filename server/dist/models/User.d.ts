@@ -321,6 +321,8 @@ export interface IUser extends Document {
     lastLoginAt?: Date;
     hireDate: Date;
     extraVacationDays: number;
+    /** Su total anual sale de «Días Empresa» (antigüedad de todas las empresas sumada) y no de la empresa de cómputo (10/12/2026). */
+    usarDiasEmpresa?: boolean;
     carryOverVacationDays: number;
     createdAt: Date;
     updatedAt: Date;

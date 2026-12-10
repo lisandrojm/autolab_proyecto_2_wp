@@ -20,6 +20,7 @@ const userSchema = new Schema({
     },
     hireDate: { type: Date, required: true },
     extraVacationDays: { type: Number, default: 0 },
+    usarDiasEmpresa: { type: Boolean, default: false },
     carryOverVacationDays: { type: Number, default: 0 },
     lastLoginAt: { type: Date },
     isSystem: { type: Boolean, default: false },
