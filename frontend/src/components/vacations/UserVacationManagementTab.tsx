@@ -1013,6 +1013,26 @@ export const UserVacationManagementTab: React.FC = () => {
                     */}
                     {(() => {
                       const empresas = (balance.porEmpresa || []).filter((e) => e.nombre !== "Sin empresa");
+                      /*
+                        SIEMPRE DICE DE DÓNDE SALE (10/12/2026, pedido del usuario): sin contratos ni ARCA la antigüedad
+                        es la fecha de ingreso de la ficha y no hay empresa; con una sola empresa, se nombra igual.
+                      */
+                      if (balance.antiguedad?.fuente === "ingreso" && empresas.length === 0) {
+                        return (
+                          <div className="mt-1 text-gray-400 dark:text-gray-500" title="No tiene contratos en WeProdu ni relaciones laborales de ARCA: la antigüedad se cuenta desde la fecha de ingreso de la ficha. Cuando tenga contrato o se lea ARCA, sale de la empresa.">
+                            Sin empresa: sale de la fecha de ingreso de la ficha (no tiene contratos ni ARCA)
+                          </div>
+                        );
+                      }
+                      if (empresas.length === 1) {
+                        const e = empresas[0];
+                        return (
+                          <div className="mt-1" title="La única empresa: es la que cuenta para las vacaciones">
+                            <span className="font-semibold text-violet-600 dark:text-violet-300">{e.nombre}</span>
+                            <span className="text-gray-700 dark:text-gray-300">: {e.texto}</span>
+                          </div>
+                        );
+                      }
                       if (empresas.length < 2) return null;
                       const computo = balance.antiguedad?.empresaComputo?.cuit || "";
                       const total = balance.antiguedad?.arca?.diasTrabajados ?? null;
