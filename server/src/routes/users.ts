@@ -33,7 +33,7 @@ import { CategoriaSat } from "../models/CategoriaSat.js";
 import { Convenio } from "../models/Convenio.js";
 import bcrypt from "bcryptjs";
 import { Usuario } from "../models/Usuario.js";
-import { conProyectosRelacionados, conVinculos, personasRelacionadas } from "../services/vinculos.js";
+import { conProyectosRelacionados, conVinculos, fichaConProyectos, personasRelacionadas, vinculosDePersonas } from "../services/vinculos.js";
 import { cambiarAcceso, cambiarPassword, crearCuentaDesdeFicha, ErrorDeCuenta, habilitarAcceso, olvidarSesiones } from "../services/cuentas.js";
 
 // Side-effect imports to be extra sure they are registered
@@ -588,7 +588,7 @@ router.get("/", requireTenant, authenticateToken, requireAnyPermission("admin_us
       ? User.find(filter).select("firstName lastName email metadata.id metadata.activo metadata.isSolicitud roles").populate({ path: "roles", select: "name permissions", model: Role })
       : picker
         ? User.find(filter)
-            .select("firstName lastName email metadata.id metadata.activo metadata.documento metadata.fullName metadata.projects metadata.roles_frame")
+            .select("firstName lastName email metadata.id metadata.activo metadata.documento metadata.fullName metadata.roles_frame")
             /*
               SIN NINGÚN CONTRATO. Traía las fechas de todos los de cada persona para que el front
               calculara cuál rige: 4592 contratos y 638 KB en una página de 1000 personas, 11 s contra
@@ -2685,10 +2685,10 @@ router.post("/", requireTenant, authenticateToken, permisoParaCrearUsuario, asyn
       .select("-password")
       .populate("roles", "name description permissions")
       .populate("clientIds", "name")
-      .populate("projectIds", "name")
       .populate({ path: "metadata.roles_frame", select: "name", model: RoleFrame });
 
-    res.status(201).json(userResponse);
+    // Sus proyectos relacionados en `projectIds`, de los vínculos (D1).
+    res.status(201).json(await fichaConProyectos(userResponse));
   } catch (error) {
     if (error instanceof z.ZodError) {
       res.status(400).json({ error: "Invalid data", details: error.errors });
@@ -3436,7 +3436,6 @@ router.patch("/:id", requireTenant, authenticateToken, permisoSobreSolicitudProp
       .select("-password")
       .populate("roles", "name description permissions")
       .populate("clientIds", "name")
-      .populate("projectIds", "name")
       .populate({ path: "metadata.roles_frame", select: "name", model: RoleFrame });
 
     // Sincronizar proyectos si hubo cambio
@@ -3498,7 +3497,7 @@ router.patch("/:id", requireTenant, authenticateToken, permisoSobreSolicitudProp
       });
     }
 
-    res.json(user);
+    res.json(await fichaConProyectos(user));
   } catch (error) {
     if (error instanceof z.ZodError) {
       res.status(400).json({ error: "Invalid data", details: error.errors });
@@ -3642,10 +3641,9 @@ router.patch("/:id/confirmar-cuenta-bancaria", requireTenant, authenticateToken,
       .select("-password")
       .populate("roles", "name description permissions")
       .populate("clientIds", "name")
-      .populate("projectIds", "name")
       .populate({ path: "metadata.roles_frame", select: "name", model: RoleFrame });
 
-    res.json(user);
+    res.json(await fichaConProyectos(user));
   } catch (error) {
     console.error("Confirm bank account error:", error);
     res.status(500).json({ error: "Internal server error" });
@@ -3688,10 +3686,9 @@ router.patch("/:id/confirmar-cambio-cuenta", requireTenant, authenticateToken, r
       .select("-password")
       .populate("roles", "name description permissions")
       .populate("clientIds", "name")
-      .populate("projectIds", "name")
       .populate({ path: "metadata.roles_frame", select: "name", model: RoleFrame });
 
-    res.json(user);
+    res.json(await fichaConProyectos(user));
   } catch (error) {
     console.error("Confirm bank change error:", error);
     res.status(500).json({ error: "Internal server error" });
@@ -4084,11 +4081,12 @@ router.put("/:id/approve-solicitud", requireTenant, authenticateToken, requirePe
       .select("-password")
       .populate("roles", "name description permissions")
       .populate("clientIds", "name")
-      .populate("projectIds", "name")
-      .populate({ path: "metadata.projects", model: UserProject })
       .populate({ path: "metadata.roles_frame", select: "name", model: RoleFrame });
 
-    res.json(updatedUser);
+    // Sus proyectos relacionados en `projectIds` y sus vínculos enteros en `metadata.projects`, de `users_&_projects` (D1).
+    const respuesta = await fichaConProyectos(updatedUser);
+    if (respuesta) respuesta.metadata = { ...(respuesta.metadata ?? {}), projects: (await vinculosDePersonas([respuesta._id], { conEsquema: "toJSON" })).get(String(respuesta._id)) ?? [] };
+    res.json(respuesta);
   } catch (error) {
     console.error("Approve solicitud error:", error);
     res.status(500).json({ error: "Error al aprobar la solicitud." });

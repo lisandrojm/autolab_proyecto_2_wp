@@ -557,7 +557,24 @@ Si la copia histórica ya está restaurada, usarla y registrar qué datos e índ
       - 16 personas de fichas unificadas, que ahora ven los vínculos que se les trasladaron;
       - las listas por proyecto: suman 37 responsables por legajo que la copia no tenía y 12 personas con vínculo que la copia no listaba, y dejan 14 entradas que sólo estaban en la copia.
     - El conteo por rol dio los mismos nombres y cantidades.
-  - **Qué sigue.** Quedan las respuestas de las rutas que escriben fichas, que todavía pueblan `projectIds`, dos lecturas de diagnóstico en proyectos, la ficha de RR. HH. y el registro por link. El acceso a clientes es otra relación (D2) y sigue en `clients.assignedUsers`. Los escritores siguen manteniendo las copias hasta que no quede ningún lector.
+  - **Últimas lecturas de `users.projectIds` y `users.metadata.projects`.**
+    - **Qué pasó.** Leen los vínculos:
+      - las respuestas del alta, la edición, las dos confirmaciones bancarias y la aprobación de una solicitud (`fichaConProyectos`);
+      - la lista y la ficha de RR. HH.;
+      - el chequeo que impide borrar un registro por link de alguien que está en un proyecto.
+    - **El diagnóstico de contratos desalineados.** Ya no busca por la copia a la persona de un vínculo sin `userId`. La migración de D1 les puso el `userId` que indicaba la copia (en la copia de trabajo no queda ninguno sin él) y el modelo lo exige. Por eso esa migración tiene que correr antes de desplegar este código.
+    - **Comparación.**
+      - RR. HH.: 56 de 58 respuestas son idénticas. Las otras 2 son de personas cuya relación cambia a propósito.
+      - Ediciones: 20 de 20 idénticas.
+      - Respuesta de la aprobación, armada con la copia y con los vínculos: 287 de 289 fichas idénticas y 2 que solo difieren en el orden.
+      - Selector de personas y diagnóstico de los 53 proyectos: todo idéntico.
+    - **Lo que queda en esas dos copias son escrituras.** Lo único que todavía se lee son los `projectIds` en la raíz de una solicitud, que son datos de la solicitud y no una copia de vínculos: ninguna de las 20 solicitudes los tiene, y van con D5.
+  - **Qué sigue.** Faltan los lectores de la tercera copia, `projects.assignedUsers`:
+    - los miembros poblados de un proyecto;
+    - los filtros de alcance al editar o borrar un proyecto;
+    - el chequeo del middleware de permisos.
+    
+    Después, los escritores pueden dejar de mantener las tres copias. El acceso a clientes es otra relación (D2) y sigue en `clients.assignedUsers`.
 - **Entorno del ensayo.** Durante las pruebas, Mongo se detuvo por superar el límite de 1.024 archivos abiertos del contenedor. Se recuperó desde su último punto de control y las colecciones de la etapa validaron sin errores. El contenedor `weprodu-propuesta-mongo` se recreó con los mismos volúmenes y un límite de 65.536 archivos. El anterior quedó detenido como `weprodu-propuesta-mongo-anterior`.
 - **Seguridad en paralelo.** Gestionar con quien administra Atlas la rotación de la credencial versionada (S1), verificar qué conexiones la usan y pasar los scripts a configuración externa.
 - **Cierre de cada etapa.** Registrar tiempo, conteos por tenant y excepciones. Verificar que las referencias conservadas resuelvan al mismo tenant o queden en un listado de excepciones históricas revisadas, y que la etapa no genere huérfanos nuevos. Repetir sobre la misma copia para verificar la idempotencia y desde el respaldo inicial para verificar la reproducibilidad y la reversión.

@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { z } from "zod";
 import { User } from "../models/User.js";
+import { conProyectosRelacionados, conVinculos } from "../services/vinculos.js";
 import { UserProfile } from "../models/UserProfile.js";
 import { Vacation } from "../models/Vacation.js";
 import { Order } from "../models/Order.js";
@@ -99,13 +100,14 @@ router.get("/users", async (req: AuthenticatedRequest & TenantRequest, res) => {
       User.find(filter)
         .select("-password")
         .populate("roles", "name")
-        .populate("projectIds", "name")
         .sort({ createdAt: -1 })
         .skip(skip)
         .limit(limitNum)
         .lean(),
       User.countDocuments(filter),
     ]);
+    // Los proyectos relacionados de cada persona, de los vínculos (D1).
+    await conProyectosRelacionados(users as any[], { select: "name" });
 
     const userIds = users.map((u) => u._id);
     const profiles = await UserProfile.find({
@@ -154,12 +156,6 @@ router.get("/users/:id", async (req: AuthenticatedRequest & TenantRequest, res) 
     })
       .select("-password")
       .populate("roles", "name description")
-      .populate("projectIds", "name")
-      
-      .populate({
-        path: "metadata.projects",
-        populate: { path: "projectId", select: "name status" },
-      })
       .lean();
 
     if (!user) {
@@ -168,6 +164,9 @@ router.get("/users/:id", async (req: AuthenticatedRequest & TenantRequest, res) 
     }
 
     const userObj = user as any;
+    // Sus vínculos, de `users_&_projects` (D1), y los proyectos con los que se relaciona.
+    await conVinculos([userObj], { populate: { path: "projectId", select: "name status" } });
+    await conProyectosRelacionados([userObj], { select: "name" });
     if (userObj.metadata && Array.isArray(userObj.metadata.projects)) {
       userObj.metadata.projects = userObj.metadata.projects.filter((up: any) => up && up.projectId);
     }

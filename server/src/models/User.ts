@@ -569,7 +569,6 @@ userSchema.index({ tenantId: 1, "metadata.activo": 1, createdAt: -1 });
 userSchema.index({ tenantId: 1, "metadata.cuit": 1 });
 userSchema.index({ tenantId: 1, clientIds: 1 });
 userSchema.index({ tenantId: 1, projectIds: 1 });
-// Soporta el filtro por proyecto en GET /users ($or sobre metadata.projects.projectId)
 // Soporta GET /users/eligible-responsables, que lista los candidatos a responsable de un proyecto.
 userSchema.index({ tenantId: 1, isProjectResponsible: 1 });
 

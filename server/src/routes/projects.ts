@@ -2063,33 +2063,16 @@ router.get("/projects/:projectId/contratos-desalineados", requireTenant, authent
     const nombrePersona = new Map((usuarios as any[]).map((u) => [String(u._id), `${u.firstName || ""} ${u.lastName || ""}`.trim() || u.email]));
 
     /*
-      EL VÍNCULO TAMBIÉN VA AL REVÉS: `User.metadata.projects` apunta al `_id` del UserProject.
-
-      Hay vínculos con `userId` vacío (en la base de desarrollo, los 214 de 426_LN+) y la persona se
-      encuentra por el otro lado. Sin este respaldo la columna «Persona» salía en blanco, que es
-      justo el dato que hace falta para ir a revisar el contrato.
-
-      Se busca SÓLO por los desalineados, no por todos los vínculos del proyecto: `metadata.projects`
-      no tiene índice, y con los 214 la consulta recorría la colección de usuarios entera y la ruta
-      tardaba ~30 s. Los desalineados son un puñado; la mayoría de las veces, ninguno.
+      Antes, a los vínculos sin `userId` (los 214 de 426_LN+ en la base de desarrollo) se les buscaba la
+      persona por la copia `User.metadata.projects`. Ya no hay: la migración de D1 les puso el `userId`
+      que la copia indicaba y el modelo lo exige (ver documentation/propuesta-mejoras-mongo.md §8.4).
     */
-    const upSinUsuario = vinculos.filter((up) => !up.userId).map((up) => up._id);
-    const nombrePorUp = new Map<string, string>();
-    if (upSinUsuario.length > 0) {
-      const porElOtroLado = await User.find({ tenantId: req.tenantObjectId, "metadata.projects": { $in: upSinUsuario } })
-        .select("firstName lastName email metadata.projects")
-        .lean();
-      for (const u of porElOtroLado as any[]) {
-        const nombre = `${u.firstName || ""} ${u.lastName || ""}`.trim() || u.email;
-        for (const ref of u.metadata?.projects || []) nombrePorUp.set(String(ref), nombre);
-      }
-    }
 
     const contratos = desalineados.map(({ up, contrato: c, indice, delContrato, delRol }) => ({
       // El UserProject siempre existe; el `userId`, no (ver arriba). Es lo que identifica la fila.
       userProjectId: String(up._id),
       userId: up.userId ? String(up.userId) : null,
-      persona: (up.userId ? nombrePersona.get(String(up.userId)) : nombrePorUp.get(String(up._id))) || "",
+      persona: (up.userId ? nombrePersona.get(String(up.userId)) : "") || "",
       contratoIndex: indice,
       categoria: c.nombre_categoria_sat || "",
       funcion: c.nombre_rol_frame || "",

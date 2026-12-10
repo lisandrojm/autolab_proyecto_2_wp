@@ -201,3 +201,16 @@ export async function conProyectosRelacionados<T extends { _id: unknown }>(ficha
   for (const f of fichas as any[]) f.projectIds = (relacionados.get(String(f._id)) ?? []).map((id) => proyectos.get(String(id))).filter(Boolean);
   return fichas;
 }
+
+/**
+ * Una ficha lista para responder, con sus proyectos relacionados en `projectIds` como los dejaba
+ * `populate("projectIds", "name")` sobre la copia. Convierte igual que `res.json`.
+ */
+export async function fichaConProyectos(doc: any, select = "name"): Promise<any> {
+  if (!doc) return doc;
+  const plano = typeof doc.toJSON === "function" ? doc.toJSON() : doc;
+  const relacionados = (await proyectosRelacionados([plano._id])).get(String(plano._id)) ?? [];
+  const proyectos = new Map((await Project.find({ _id: { $in: relacionados } }).select(select)).map((p: any) => [String(p._id), p.toJSON()]));
+  plano.projectIds = relacionados.map((id) => proyectos.get(String(id))).filter(Boolean);
+  return plano;
+}

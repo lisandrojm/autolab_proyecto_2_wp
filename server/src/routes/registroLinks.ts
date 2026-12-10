@@ -5,6 +5,7 @@ import { Types } from "mongoose";
 import { RegistroLink, getRegistroLinkExpiry } from "../models/RegistroLink.js";
 import { Client } from "../models/Client.js";
 import { User } from "../models/User.js";
+import { proyectosRelacionados } from "../services/vinculos.js";
 import { Project } from "../models/Project.js";
 import { Area } from "../models/Area.js";
 import { Shift } from "../models/Shift.js";
@@ -519,7 +520,8 @@ router.delete("/mis-registrados/:userId", requireTenant, authenticateToken, requ
       res.status(409).json({ error: "Hay una solicitud de contratación para esta persona. Cancelá la solicitud y después borrá el registro." });
       return;
     }
-    if ((persona.projectIds || []).length > 0 || (persona.metadata?.projects || []).length > 0) {
+    // Relacionada con algún proyecto: vínculo, coordinación o responsabilidad (`services/vinculos.ts`).
+    if (((await proyectosRelacionados([persona._id])).get(String(persona._id)) ?? []).length > 0) {
       res.status(409).json({ error: "Esta persona está asignada a un proyecto. Sacala del equipo antes de borrar el registro." });
       return;
     }
