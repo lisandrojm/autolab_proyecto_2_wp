@@ -4,7 +4,7 @@ import { resolverPuesto } from "../../compartido/puestosDesempenados.js";
 import { actividadesDeSucursalParaEmpresa, codigoDeSucursalParaEmpresa } from "../../compartido/sucursalesDeEmpresa.js";
 import UserProject from "../../models/UserProject.js";
 import { Project } from "../../models/Project.js";
-import { User } from "../../models/User.js";
+import { fichasDePersonas } from "../personas.js";
 import { Company } from "../../models/Company.js";
 import { Convenio } from "../../models/Convenio.js";
 import { ObraSocial } from "../../models/ObraSocial.js";
@@ -118,9 +118,7 @@ export async function validarLoteAltas(o: { tenantObjectId: any; modo: ModoAltas
         .lean()
     ).map((p: any) => String(p._id)),
   );
-  const usuarios: any[] = await User.find({ _id: { $in: ups.map((u) => u.userId) } })
-    .select("firstName lastName metadata.cuit")
-    .lean();
+  const usuarios: any[] = [...(await fichasDePersonas(ups.map((u) => u.userId))).values()];
   const userPorId = new Map(usuarios.map((u) => [String(u._id), u]));
   // Lo que estas personas ya tienen activo con esta empleadora —presentado desde WeProdu o según las
   // Relaciones Laborales de ARCA—: mientras tanto ARCA rechaza otra alta (ver `secuenciaPorPersona.ts`).
@@ -313,7 +311,7 @@ export async function bloqueadasPorVigencia(tenantObjectId: any, empresaId: stri
   const proyectos = new Set(
     ((await Project.find({ _id: { $in: ups.map((u) => u.projectId) }, tenantId: tenantObjectId }).select("_id").lean()) as any[]).map((p) => String(p._id)),
   );
-  const usuarios: any[] = await User.find({ _id: { $in: ups.map((u) => u.userId) } }).select("metadata.cuit").lean();
+  const usuarios: any[] = [...(await fichasDePersonas(ups.map((u) => u.userId))).values()];
   const cuilDe = new Map(usuarios.map((u) => [String(u._id), digitos(u.metadata?.cuit)]));
   const [presentadas, relaciones] = await Promise.all([
     altasPresentadasDe([...proyectos], ups.map((u) => String(u.userId)), tenantObjectId),

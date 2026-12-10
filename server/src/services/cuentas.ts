@@ -287,3 +287,23 @@ export async function habilitarAccesoPorInvitacion(tenantId: Types.ObjectId, per
   }
   return resumen;
 }
+
+/**
+ * Nombre y correo de quien actuó con una cuenta (aprobó, envió, cargó). La autoría es de la cuenta: el
+ * nombre sale de su persona, o el propio si no tiene. Si el ID no es de una cuenta, se lee la ficha
+ * de `users` mientras exista.
+ */
+export async function datosDeCuentas(ids: unknown[]): Promise<Map<string, { _id: Types.ObjectId; firstName?: string; lastName?: string; email?: string }>> {
+  const oids = [...new Set(ids.map(String))].filter((id) => Types.ObjectId.isValid(id)).map((id) => new Types.ObjectId(id));
+  const resultado = new Map<string, { _id: Types.ObjectId; firstName?: string; lastName?: string; email?: string }>();
+  if (!oids.length) return resultado;
+  const cuentas = await Usuario.find({ _id: { $in: oids } }).select("email personaId firstName lastName").lean();
+  const personas = new Map((await Persona.find({ _id: { $in: cuentas.map((c) => c.personaId).filter(Boolean) } }).select("nombre apellido").lean()).map((p) => [String(p._id), p]));
+  for (const c of cuentas) {
+    const p = c.personaId ? personas.get(String(c.personaId)) : null;
+    resultado.set(String(c._id), { _id: c._id as Types.ObjectId, firstName: p ? p.nombre || undefined : c.firstName, lastName: p ? p.apellido || undefined : c.lastName, email: c.email });
+  }
+  const faltan = oids.filter((id) => !resultado.has(String(id)));
+  if (faltan.length) for (const f of await User.find({ _id: { $in: faltan } }).select("firstName lastName email").lean()) resultado.set(String(f._id), f as any);
+  return resultado;
+}

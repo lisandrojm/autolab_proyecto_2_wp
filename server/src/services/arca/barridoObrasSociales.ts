@@ -1,6 +1,6 @@
 import { Types } from "mongoose";
 import { Project } from "../../models/Project.js";
-import { User } from "../../models/User.js";
+import { fichasDePersonas as datosDePersonas, fichasDelTenant } from "../personas.js";
 import UserProject from "../../models/UserProject.js";
 import { Tenant } from "../../models/Tenant.js";
 import { yaConstatadaEnArca } from "../obrasSocialesLoteService.js";
@@ -124,7 +124,7 @@ export async function contratosSinValidar(tenantObjectId: Types.ObjectId, diasAt
     { $match: { "c.0": { $exists: true } } },
   ]);
   if (filas.length === 0) return [];
-  const usuarios: any[] = await User.find({ _id: { $in: filas.map((f) => f.userId) }, tenantId: tenantObjectId }).select("firstName lastName metadata.cuit").lean();
+  const usuarios: any[] = [...(await datosDePersonas(filas.map((f) => f.userId), { tenantId: tenantObjectId })).values()];
   const porId = new Map(usuarios.map((u) => [String(u._id), u]));
   const out: Array<ContratoSinValidar & { userId: string; nombre: string; fechaCarga: string; projectId: string; proyecto: string } & ContratoDeLaFicha> = [];
   for (const f of filas) {
@@ -162,7 +162,7 @@ export async function fichasDePersonas(tenantObjectId: Types.ObjectId, cuils: st
   const out = new Map<string, { nombre: string; porEmpresa: Map<string, ContratoDeLaFicha>; ultimo: ContratoDeLaFicha | null }>();
   const buscados = new Set(cuils.map((c) => String(c || "").replace(/\D/g, "")).filter((c) => c.length === 11));
   if (buscados.size === 0) return out;
-  const usuarios: any[] = await User.find({ tenantId: tenantObjectId, "metadata.cuit": { $exists: true, $ne: "" } }).select("firstName lastName metadata.cuit").lean();
+  const usuarios: any[] = await fichasDelTenant(tenantObjectId, { cuits: [...buscados] });
   const porUserId = new Map<string, { cuil: string; nombre: string }>();
   for (const u of usuarios) {
     const cuil = String(u.metadata?.cuit || "").replace(/\D/g, "");

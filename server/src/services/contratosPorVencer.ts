@@ -3,6 +3,7 @@ import { claveAreaTurno, clavesDelMiembro, sedePrincipalDe } from "../compartido
 import UserProject from "../models/UserProject.js";
 import { Project } from "../models/Project.js";
 import { User } from "../models/User.js";
+import { fichasDePersonas } from "./personas.js";
 import { Area } from "../models/Area.js";
 import { Shift } from "../models/Shift.js";
 import { RoleFrame } from "../models/RoleFrame.js";
@@ -223,7 +224,7 @@ async function calcular(tenantId: Types.ObjectId | string, userId: string, hoy: 
   const idsPersonas = [...new Set(candidatos.map((x) => String(x.up.userId)))];
   const [decisiones, personas, proyectos, areas, turnos, roles, solicitudesPendientes] = await Promise.all([
     RenovacionContrato.find({ tenantId: tenant, userProjectId: { $in: candidatos.map((x) => x.up._id) } }).lean() as Promise<any[]>,
-    User.find({ _id: { $in: candidatos.map((x) => x.up.userId) } }).select("firstName lastName metadata.fullName metadata.roles_frame").lean(),
+    fichasDePersonas(candidatos.map((x) => x.up.userId)).then((m) => [...m.values()]),
     Project.find({ _id: { $in: candidatos.map((x) => x.up.projectId) } }).select("name clientId").populate("clientId", "name").lean(),
     Area.find({ _id: { $in: combos.filter(Boolean).map((a) => a!.areaId) } }).select("name").lean(),
     Shift.find({ _id: { $in: combos.filter(Boolean).map((a) => a!.shiftIds[0]) } }).select("name").lean(),

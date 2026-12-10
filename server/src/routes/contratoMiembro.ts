@@ -4,7 +4,7 @@ import { authenticateToken, AuthenticatedRequest } from "../middleware/auth.js";
 import { requireTenant, TenantRequest } from "../middleware/tenant.js";
 import UserProject from "../models/UserProject.js";
 import { Project } from "../models/Project.js";
-import { User } from "../models/User.js";
+import { fichaDePersona, fichasDelTenant } from "../services/personas.js";
 import { Area } from "../models/Area.js";
 import { Shift } from "../models/Shift.js";
 import { RoleFrame } from "../models/RoleFrame.js";
@@ -63,7 +63,7 @@ router.get("/projects/:projectId/miembros/:userId/contrato", requireTenant, auth
 
     const [asignacion, persona]: any[] = await Promise.all([
       UserProject.findOne({ projectId, userId }).select("contracts").lean(),
-      User.findOne({ _id: userId, tenantId }).select("firstName lastName email metadata.fullName metadata.cuit").lean(),
+      fichaDePersona(userId, { tenantId }),
     ]);
     if (!persona) {
       res.status(404).json({ error: "Persona no encontrada." });
@@ -92,7 +92,7 @@ router.get("/projects/:projectId/miembros/:userId/contrato", requireTenant, auth
       idValido(c.sucursalArcaId) ? ArcaSucursal.findById(c.sucursalArcaId).select("codigo domicilio localidad").lean().exec() : nada,
       c.obraSocialId != null ? Info.findOne({ type: "obra-social", "data.id": Number(c.obraSocialId) }).select("name").lean().exec() : nada,
       !c.nombre_rol_frame && Number(c.rol_frame_id) > 0 ? RoleFrame.findOne({ "data.rol.id": Number(c.rol_frame_id) }).select("name").lean().exec() : nada,
-      c.reemplazo && Number(c.empleado_id_reemplezado) > 0 ? User.findOne({ tenantId, "metadata.id": Number(c.empleado_id_reemplezado) }).select("firstName lastName metadata.fullName").lean().exec() : nada,
+      c.reemplazo && Number(c.empleado_id_reemplezado) > 0 ? fichasDelTenant(tenantId, { legajo: Number(c.empleado_id_reemplezado) }).then((l) => l[0] ?? null) : nada,
     ])) as any[];
 
     // El convenio sale de la categoría: es a la que pertenece la categoría del contrato.

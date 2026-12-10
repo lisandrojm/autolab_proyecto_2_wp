@@ -182,3 +182,71 @@ export async function retirarPersonas(ids: unknown[], opciones: { session?: Clie
     console.error(`[Personas] no se pudieron retirar ${oids.length} persona(s):`, (error as Error)?.message || error);
   }
 }
+
+/* ─── Lectura (transición) ─────────────────────────────────────────────── */
+
+/**
+ * Los datos de una persona con la forma de su ficha de `users`: `firstName`, `lastName`, `email` y
+ * `metadata` (el perfil más nombre, apellido, CUIT, legajo y estado). Sirve para pasar un lector de
+ * `users` a `personas` sin reescribir lo que hace con el resultado.
+ *
+ * `_id` es el ID que se pidió (puede ser el de una ficha unificada) y `personaId` el de la persona.
+ * `desde` dice de dónde salió: las fichas que no tienen persona (las excluidas por identidad y las
+ * solicitudes) se leen de `users` mientras exista.
+ */
+export type FichaDePersona = {
+  _id: Types.ObjectId; personaId: Types.ObjectId | null; tenantId: Types.ObjectId;
+  firstName?: string; lastName?: string; email?: string; hireDate?: Date;
+  metadata: Record<string, any>; desde: "personas" | "users";
+};
+
+function fichaDesdePersona(p: any, id: Types.ObjectId): FichaDePersona {
+  return {
+    _id: id, personaId: p._id, tenantId: p.tenantId,
+    firstName: p.nombre || undefined, lastName: p.apellido || undefined, email: p.emailContacto ?? undefined, hireDate: p.hireDate,
+    metadata: {
+      ...(p.perfil ?? {}), nombre: p.nombre, apellido: p.apellido, cuit: p.cuit ?? undefined, ...(p.sinCuit === true ? { sinCuit: true } : {}),
+      id: p.legajoFrame ?? undefined, activo: p.activo, email: p.emailContacto ?? undefined,
+    },
+    desde: "personas",
+  };
+}
+
+const aObjectIds = (ids: unknown[]) => [...new Set(ids.map((id) => String(id)))].filter((id) => Types.ObjectId.isValid(id)).map((id) => new Types.ObjectId(id));
+
+/** Las personas de esos IDs (de persona o de una ficha unificada), con la forma de su ficha. */
+export async function fichasDePersonas(ids: unknown[], opciones: { tenantId?: unknown } = {}): Promise<Map<string, FichaDePersona>> {
+  const pedidos = aObjectIds(ids);
+  const resultado = new Map<string, FichaDePersona>();
+  if (!pedidos.length) return resultado;
+  const deTenant = opciones.tenantId ? { tenantId: new Types.ObjectId(String(opciones.tenantId)) } : {};
+  const personas = await Persona.find({ ...deTenant, $or: [{ _id: { $in: pedidos } }, { origenIds: { $in: pedidos } }] }).lean();
+  const pedido = new Set(pedidos.map(String));
+  for (const p of personas) {
+    for (const id of [p._id, ...(p.origenIds ?? [])]) if (pedido.has(String(id)) && !resultado.has(String(id))) resultado.set(String(id), fichaDesdePersona(p, id as Types.ObjectId));
+  }
+  const faltan = pedidos.filter((id) => !resultado.has(String(id)));
+  if (faltan.length) {
+    const fichas: any[] = await User.find({ ...deTenant, _id: { $in: faltan } }).select("-password").lean();
+    for (const f of fichas) resultado.set(String(f._id), { ...f, metadata: f.metadata ?? {}, personaId: null, desde: "users" });
+  }
+  return resultado;
+}
+
+export async function fichaDePersona(id: unknown, opciones: { tenantId?: unknown } = {}): Promise<FichaDePersona | null> {
+  return (await fichasDePersonas([id], opciones)).get(String(id)) ?? null;
+}
+
+/**
+ * Las personas de un tenant, con la forma de su ficha. Para búsquedas por CUIT, legajo o correo. Las
+ * fichas sin identidad válida no están en `personas` y no aparecen: quedaron fuera por decisión.
+ */
+export async function fichasDelTenant(tenantId: unknown, filtro: { conCuit?: boolean; cuits?: string[]; legajo?: number; email?: string } = {}): Promise<FichaDePersona[]> {
+  const consulta: Record<string, unknown> = { tenantId: new Types.ObjectId(String(tenantId)) };
+  if (filtro.conCuit) consulta.cuit = { $type: "string" };
+  if (filtro.cuits) consulta.cuit = { $in: [...new Set(filtro.cuits.map((c) => String(c).replace(/\D/g, "")))] };
+  if (filtro.legajo != null) consulta.legajoFrame = filtro.legajo;
+  if (filtro.email) consulta.emailContacto = new RegExp(`^${filtro.email.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i");
+  const personas = await Persona.find(consulta).lean();
+  return personas.map((p) => fichaDesdePersona(p, p._id as Types.ObjectId));
+}

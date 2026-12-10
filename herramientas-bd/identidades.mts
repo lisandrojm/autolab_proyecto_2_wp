@@ -70,8 +70,8 @@ export function construirPersona(principal: Document, duplicadoId: ObjectId, cui
   const m = principal.metadata ?? {};
   const principalId = principal._id;
   return {
-    _id: principalId, tenantId: principal.tenantId, cuit, nombre: m.nombre || principal.firstName || '',
-    apellido: m.apellido || principal.lastName || '', emailContacto: m.email || principal.email || null,
+    _id: principalId, tenantId: principal.tenantId, cuit, nombre: principal.firstName || m.nombre || '',
+    apellido: principal.lastName || m.apellido || '', emailContacto: principal.email || m.email || null,
     legajoFrame: m.id ?? null, activo: m.activo === true,
     perfil: seleccionar(m, camposPersonales), origenIds: [principalId, duplicadoId],
     ...seleccionar(principal, ['hireDate', 'createdAt', 'updatedAt']),

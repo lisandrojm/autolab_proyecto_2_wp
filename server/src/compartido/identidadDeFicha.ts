@@ -58,15 +58,21 @@ export const documentoIdentifica = (d: { tipoId: number | null; numero: string }
 
 export const declaraSinCuit = (u: Doc) => u.metadata?.sinCuit === true;
 
+/*
+  NOMBRE Y CORREO: los mismos que usa la aplicación. El nombre es el de `firstName`/`lastName`, que es
+  el que muestran las pantallas y el que se valida contra el Padrón de ARCA; `metadata.nombre` es el
+  que vino de FRAME y sólo se usa si falta el otro. El correo es el de la ficha, al que hoy se mandan
+  recibos y firmas; el de `metadata` sólo si falta. Ninguno de relleno.
+*/
 export function personaDesdeFicha(u: Doc) {
   const m = u.metadata ?? {};
-  const email = m.email || u.email || null;
+  const email = [u.email, m.email].find((e) => e && !correoDeRelleno(e)) || null;
   const sinCuit = declaraSinCuit(u);
   return {
     _id: u._id, tenantId: u.tenantId, cuit: sinCuit ? null : String(m.cuit ?? "").replace(/\D/g, ""),
     ...(sinCuit ? { sinCuit: true, documento: documentoDeFicha(u) } : {}),
-    nombre: m.nombre || u.firstName || "",
-    apellido: m.apellido || u.lastName || "", emailContacto: email && !correoDeRelleno(email) ? email : null,
+    nombre: u.firstName || m.nombre || "",
+    apellido: u.lastName || m.apellido || "", emailContacto: email,
     legajoFrame: m.id ?? null, activo: m.activo === true,
     perfil: seleccionar(m, [...CAMPOS_PERSONALES, ...CAMPOS_PERSONALES_AGREGADOS]), origenIds: [u._id],
     ...seleccionar(u, ["hireDate", "createdAt", "updatedAt"]),

@@ -6,6 +6,8 @@ import { PDFDocument } from "pdf-lib";
 import { PDFParse } from "pdf-parse";
 import { LoteRecibosSueldo, type ILoteRecibosSueldo, type IReciboDelLote } from "../models/LoteRecibosSueldo.js";
 import { User } from "../models/User.js";
+import { fichaDePersona, fichasDelTenant } from "./personas.js";
+import { datosDeCuentas } from "./cuentas.js";
 import UserProject from "../models/UserProject.js";
 import { Project } from "../models/Project.js";
 import { Tenant } from "../models/Tenant.js";
@@ -152,7 +154,7 @@ export async function completarContratos(lote: ILoteRecibosSueldo): Promise<bool
 /** Las personas del tenant por CUIL normalizado (el guardado puede traer guiones). */
 async function usuariosPorCuil(tenantId: Types.ObjectId, cuils: string[]): Promise<Map<string, any>> {
   if (cuils.length === 0) return new Map();
-  const usuarios: any[] = await User.find({ tenantId, "metadata.cuit": { $exists: true, $ne: "" }, "metadata.sinCuit": { $ne: true } }).select("firstName lastName email metadata.cuit").lean();
+  const usuarios: any[] = await fichasDelTenant(tenantId, { cuits: cuils });
   const m = new Map<string, any>();
   for (const u of usuarios) {
     const c = normalizarCuit(u.metadata?.cuit);
@@ -172,7 +174,7 @@ async function usuarioPorNombre(tenantId: Types.ObjectId, nombreLeido: string): 
   const apellido = m[1].trim();
   const primerNombre = m[2].trim().split(" ")[0];
   if (!apellido || !primerNombre) return null;
-  const candidatos: any[] = await User.find({ tenantId, "metadata.isSolicitud": { $ne: true } }).select("firstName lastName email metadata.cuit").lean();
+  const candidatos: any[] = await fichasDelTenant(tenantId);
   const mismoNombre = (u: any) => normalizarNombre(u.firstName).split(" ")[0] === primerNombre;
   const iguales = candidatos.filter((u) => normalizarNombre(u.lastName) === apellido && mismoNombre(u));
   if (iguales.length === 1) return iguales[0];
@@ -473,7 +475,7 @@ export async function asignarPersona(lote: ILoteRecibosSueldo, reciboId: string,
   if (!r) throw new ErrorRecibos("Recibo no encontrado.", 404);
   if (r.estado === "enviando" || r.estado === "enviado" || r.estado === "firmado") throw new ErrorRecibos("Ese recibo ya se envió a firmar: no se cambia la persona.", 409);
   if (!Types.ObjectId.isValid(userId)) throw new ErrorRecibos("Persona inválida.");
-  const u: any = await User.findOne({ _id: userId, tenantId: lote.tenantId }).select("firstName lastName email").lean();
+  const u: any = await fichaDePersona(userId, { tenantId: lote.tenantId });
   if (!u) throw new ErrorRecibos("Persona no encontrada.", 404);
   const contrato = await personaYContrato(lote.tenantId, u._id, sabanaDe(lote));
   r.userId = u._id;
@@ -516,7 +518,8 @@ export async function enviarAFirmar(lote: ILoteRecibosSueldo, reciboIds?: string
 
   const elegidos: any[] = (lote.recibos as any[]).filter((r) => (!reciboIds || reciboIds.includes(String(r._id))) && r.estado === "listo" && !reciboSinImportes(lote, r));
   if (elegidos.length === 0) throw new ErrorRecibos("No hay recibos listos para enviar entre los elegidos (los que vienen con el bruto o el neto en cero no se envían).");
-  const quien: any = enviadoPor && Types.ObjectId.isValid(enviadoPor) ? await User.findById(enviadoPor).select("firstName lastName email").lean() : null;
+  // Quien envía actúa con su cuenta (D8).
+  const quien: any = enviadoPor && Types.ObjectId.isValid(enviadoPor) ? (await datosDeCuentas([enviadoPor])).get(String(enviadoPor)) ?? null : null;
 
   // Marcar todo de una, condicionado a que siga «listo»: si otra pestaña los tomó, no salen dos veces.
   const ids = elegidos.map((r) => r._id);
@@ -553,6 +556,7 @@ async function enviarEnSegundoPlano(lote: ILoteRecibosSueldo, elegidos: any[], c
     const set: Record<string, any> = {};
     let ok = false;
     try {
+      // Todavía de `users`: el nombre del archivo lleva el correo, y `personas` no guarda los de relleno (propuesta §9.5).
       const [user, up] = await Promise.all([User.findOne({ _id: r.userId, tenantId: lote.tenantId }).lean(), r.userProjectId ? UserProject.findById(r.userProjectId).lean() : null]);
       // Sin contrato también sale (ver `personaYContrato`): el nombre queda sin proyecto ni fechas.
       // Etapa 2c: por la clave si el recibo la tiene (la posición, para lo viejo sin backfill).

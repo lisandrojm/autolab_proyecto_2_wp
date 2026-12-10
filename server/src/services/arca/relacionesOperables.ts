@@ -20,7 +20,7 @@
  */
 import { Types } from "mongoose";
 import UserProject from "../../models/UserProject.js";
-import { User } from "../../models/User.js";
+import { fichasDelTenant } from "../personas.js";
 import { Company } from "../../models/Company.js";
 import { RelacionLaboralArca } from "../../models/RelacionLaboralArca.js";
 import { fechaISO, hoyArgentina } from "../../utils/contratoVigencia.js";
@@ -31,25 +31,17 @@ import { claveDeRelacion, marcasDeRegistro, SIN_MARCAS, type MarcasDeRegistro } 
 
 const dig = (v: unknown) => String(v ?? "").replace(/\D/g, "");
 const iso = (d: unknown) => (d ? new Date(d as any).toISOString().slice(0, 10) : "");
-const conGuiones = (c: string) => `${c.slice(0, 2)}-${c.slice(2, 10)}-${c.slice(10)}`;
 const menosDias = (f: string, n: number) => new Date(Date.parse(`${f}T00:00:00Z`) - n * 86_400_000).toISOString().slice(0, 10);
 const diasEntre = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
 
 /**
- * Las personas de esos CUIL. El CUIL está guardado de varias formas (11 dígitos, con guiones y, en 17 fichas al
- * 22/11/2026, con otros separadores): para pocas personas se busca con un patrón que ignora los separadores; para
- * muchas se traen las fichas con CUIL (tres campos) y se compara por los dígitos. Una persona que no se encontrara
- * haría pasar por «sin contrato» una relación que sí lo tiene.
+ * Las personas de esos CUIL. En `users` el CUIL estaba guardado de varias formas (con guiones y otros
+ * separadores) y había que buscar por patrón; `personas` lo guarda en 11 dígitos. Una persona que no se
+ * encontrara haría pasar por «sin contrato» una relación que sí lo tiene.
  */
 async function usuariosDeCuils(tid: Types.ObjectId, cuils: string[]): Promise<any[]> {
   if (!cuils.length) return [];
-  if (cuils.length <= 3) {
-    const patron = (c: string) => new RegExp("^\\D*" + c.split("").join("\\D*") + "\\D*$");
-    return User.find({ tenantId: tid, $or: cuils.flatMap((c) => [{ "metadata.cuit": { $in: [c, conGuiones(c)] } }, { "metadata.cuit": patron(c) }]) }).select("firstName lastName metadata.cuit").lean();
-  }
-  const buscados = new Set(cuils);
-  const todos: any[] = await User.find({ tenantId: tid, "metadata.cuit": { $exists: true, $nin: ["", null] } }).select("firstName lastName metadata.cuit").lean();
-  return todos.filter((u) => buscados.has(dig(u.metadata?.cuit)));
+  return fichasDelTenant(tid, { cuits: cuils });
 }
 
 /** Hasta cuántos días atrás una relación cerrada cuenta como «cerrada hace poco» (`estadoDeRelacion`). */

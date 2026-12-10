@@ -34,8 +34,9 @@ test("la persona toma los datos personales y deja afuera los de cuenta y los dep
   const p = personaDesdeFicha(ficha);
   assert.equal(p._id, "f1");
   assert.equal(p.cuit, "27123456780");
-  assert.equal(p.nombre, "ANA");
-  assert.equal(p.apellido, "PÉREZ");
+  // El nombre que muestra la app (firstName/lastName), no el que vino de FRAME.
+  assert.equal(p.nombre, "Ana");
+  assert.equal(p.apellido, "Pérez");
   assert.equal(p.emailContacto, "ana@correo.com");
   assert.equal(p.legajoFrame, 135);
   assert.equal(p.activo, true);
@@ -56,10 +57,15 @@ test("un correo inventado no se guarda como contacto", () => {
   assert.equal(p.emailContacto, null);
 });
 
-test("sin nombre en metadata usa el de la ficha", () => {
-  const p = personaDesdeFicha({ ...ficha, metadata: { ...ficha.metadata, nombre: "", apellido: undefined } });
-  assert.equal(p.nombre, "Ana");
-  assert.equal(p.apellido, "Pérez");
+test("sin nombre en la ficha usa el de metadata", () => {
+  const p = personaDesdeFicha({ ...ficha, firstName: undefined, lastName: "" });
+  assert.equal(p.nombre, "ANA");
+  assert.equal(p.apellido, "PÉREZ");
+});
+
+test("el correo de contacto es el de la ficha; el de metadata sólo si falta", () => {
+  assert.equal(personaDesdeFicha({ ...ficha, metadata: { ...ficha.metadata, email: "otro@correo.com" } }).emailContacto, "ana@correo.com");
+  assert.equal(personaDesdeFicha({ ...ficha, email: "1@sin-email.invalid", metadata: { ...ficha.metadata, email: "otro@correo.com" } }).emailContacto, "otro@correo.com");
 });
 
 test("la cuenta con persona no repite el nombre y conserva el hash", () => {

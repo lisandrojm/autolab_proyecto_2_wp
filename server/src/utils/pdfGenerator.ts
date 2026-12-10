@@ -4,7 +4,8 @@ import fs from "fs";
 import { IOrder } from "../models/Order.js";
 import { IOrderConfig } from "../models/OrderConfig.js";
 import { IPdf } from "../models/Pdf.js";
-import { IUser, User } from "../models/User.js";
+import { IUser } from "../models/User.js";
+import { fichaDePersona } from "../services/personas.js";
 import { IVacation } from "../models/Vacation.js";
 import { savePdfToStorage, savePdfVacationToStorage } from "./pdfStorage.js";
 import { buildIdentidadTag, emailNomenclatura } from "./employeeDocData.js";
@@ -25,7 +26,7 @@ async function resolverIdentidadTag(user: any): Promise<string> {
   const userId = user?._id || user?.id;
   if (!userId) return "";
   try {
-    const fresco = await User.findById(userId).select("metadata.cuit metadata.documento metadata.tipoDocumentoId").lean();
+    const fresco = await fichaDePersona(userId);
     return buildIdentidadTag(fresco);
   } catch (e) {
     console.warn("[PDF GENERATOR] No se pudo resolver CUIL/documento para el nombre del archivo:", (e as any)?.message || e);

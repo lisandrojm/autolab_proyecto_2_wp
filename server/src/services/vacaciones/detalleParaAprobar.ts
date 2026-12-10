@@ -1,6 +1,6 @@
 import { Types } from "mongoose";
 import { Vacation } from "../../models/Vacation.js";
-import { User } from "../../models/User.js";
+import { fichaDePersona, fichasDePersonas } from "../personas.js";
 import { UserProfile } from "../../models/UserProfile.js";
 import { Project } from "../../models/Project.js";
 import UserProject from "../../models/UserProject.js";
@@ -61,7 +61,7 @@ export async function detalleParaAprobar(o: { tenantId: any; tenantObjectId: Typ
   const idsSolapadas = [...new Set(solapadas.map((s) => String(s.userId)))];
 
   const [usuario, perfil, proyectos, asignaciones, asignacionesOtros, otrasDelAnio, campania, saldos]: any[] = await Promise.all([
-    User.findById(persona).select("firstName lastName email metadata.fullName metadata.cuit").lean(),
+    fichaDePersona(persona),
     UserProfile.findOne({ tenantId: o.tenantObjectId, userId: oid(persona) }).select("profilePhotoUrl").lean(),
     idsProyecto.length ? Project.find({ _id: { $in: idsProyecto }, tenantId: o.tenantObjectId }).select("name teamConfig areasConfig metadata.sedeIds metadata.sedeId").lean() : [],
     idsProyecto.length ? UserProject.find({ projectId: { $in: idsProyecto }, userId: oid(persona) }).select("projectId contracts").lean() : [],
@@ -99,7 +99,7 @@ export async function detalleParaAprobar(o: { tenantId: any; tenantObjectId: Typ
   }
   const valido = (ids: Set<string>) => [...ids].filter((x) => Types.ObjectId.isValid(x)).map(oid);
   const [personas, areas, turnos, roles]: any[][] = await Promise.all([
-    idsPersonas.size ? User.find({ _id: { $in: valido(idsPersonas) } }).select("firstName lastName metadata.fullName").lean() : [],
+    idsPersonas.size ? fichasDePersonas(valido(idsPersonas)).then((m) => [...m.values()]) : [],
     idsArea.size ? Area.find({ _id: { $in: valido(idsArea) } }).select("name").lean() : [],
     idsTurno.size ? Shift.find({ _id: { $in: valido(idsTurno) } }).select("name").lean() : [],
     rolesFrame.size ? RoleFrame.find({ "data.rol.id": { $in: [...rolesFrame] } }).select("name data.rol.id").lean() : [],
