@@ -912,9 +912,9 @@ export const UserVacationManagementTab: React.FC = () => {
               <th key={e.cuit} title={`Días que le corresponden por su antigüedad en ${e.nombre}`} className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider whitespace-nowrap bg-gray-50 dark:bg-gray-900 text-violet-600 dark:text-violet-400"><BotonOrden columna={`emp:${e.cuit}`} orden={ordenAcumulado.orden} onAlternar={ordenAcumulado.alternar}>{e.nombre}</BotonOrden></th>
             ))}
             {hayOtrasEmpresas && <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider whitespace-nowrap bg-gray-50 dark:bg-gray-900">Otras empresas</th>}
-            <th title="Los días por la Escala Legal (LCT N° 20.744) con la antigüedad de todas las empresas sumada" className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider whitespace-nowrap bg-gray-50 dark:bg-gray-900 text-indigo-600 dark:text-indigo-400"><BotonOrden columna="diasEmpresa" orden={ordenAcumulado.orden} onAlternar={ordenAcumulado.alternar}>Días Empresa</BotonOrden></th>
             <th className="px-6 py-3 text-left text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider bg-gray-50 dark:bg-gray-900"><BotonOrden columna="rol" orden={ordenAcumulado.orden} onAlternar={ordenAcumulado.alternar}>Rol Empresa</BotonOrden></th>
             <th className="px-6 py-3 text-left text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider bg-gray-50 dark:bg-gray-900"><BotonOrden columna="contrato" orden={ordenAcumulado.orden} onAlternar={ordenAcumulado.alternar}>Contrato</BotonOrden></th>
+            <th title="Los días por la Escala Legal (LCT N° 20.744) con la antigüedad de todas las empresas sumada" className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider whitespace-nowrap bg-gray-50 dark:bg-gray-900 text-indigo-600 dark:text-indigo-400"><BotonOrden columna="diasEmpresa" orden={ordenAcumulado.orden} onAlternar={ordenAcumulado.alternar}>Días Empresa</BotonOrden></th>
             <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider w-24 bg-gray-50 dark:bg-gray-900 text-violet-600 dark:text-violet-400"><BotonOrden columna="total" orden={ordenAcumulado.orden} onAlternar={ordenAcumulado.alternar}>Total Anual</BotonOrden></th>
             <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider w-24 bg-gray-50 dark:bg-gray-900 text-red-600 dark:text-red-400"><BotonOrden columna="tomados" orden={ordenAcumulado.orden} onAlternar={ordenAcumulado.alternar}>Tomados (Gozados)</BotonOrden></th>
             <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider w-24 bg-gray-50 dark:bg-gray-900 text-amber-600 dark:text-amber-400"><BotonOrden columna="pendientes" orden={ordenAcumulado.orden} onAlternar={ordenAcumulado.alternar}>Pendientes</BotonOrden></th>
@@ -1047,24 +1047,6 @@ export const UserVacationManagementTab: React.FC = () => {
                       {otrasEmpresasDe(balance).length > 0 ? otrasEmpresasDe(balance).map((e) => `${e.nombre} (${e.totalAnnual})`).join(' | ') : <span className="text-gray-400 dark:text-gray-500">—</span>}
                     </td>
                   )}
-                  {/* Días Empresa: la escala de la LCT con la antigüedad de todas las empresas sumada (10/12/2026). */}
-                  <td className="px-4 py-4 whitespace-nowrap text-xs text-gray-500 dark:text-gray-400">
-                    {balance.diasEmpresa ? (
-                      <div title={`Antigüedad sumando todas las empresas: ${balance.diasEmpresa.texto}${balance.diasEmpresa.proyectaAl31 ? ` (proyectada al 31/12/${selectedYear})` : ''}. Escala Legal (LCT N° 20.744).`}>
-                        <span className="inline-flex w-fit items-center px-2 py-1 rounded border font-bold text-sm bg-indigo-50 dark:bg-indigo-900/20 border-indigo-200 dark:border-indigo-800 text-indigo-700 dark:text-indigo-300">
-                          {balance.diasEmpresa.ley} {balance.diasEmpresa.ley === 1 ? 'día' : 'días'}
-                        </span>
-                        <p className="mt-1 text-[11px]">{balance.diasEmpresa.texto}</p>
-                        <label className="mt-1.5 inline-flex items-center gap-1.5 cursor-pointer select-none" title="Usar Días Empresa como total anual de esta persona">
-                          <input type="checkbox" className="sr-only peer" checked={!!balance.usarDiasEmpresa} disabled={cambiandoDiasEmpresa === balance.userId} onChange={(e) => void cambiarUsarDiasEmpresa(balance, e.target.checked)} />
-                          <span className="relative w-8 h-4 rounded-full bg-gray-300 dark:bg-gray-600 peer-checked:bg-indigo-600 peer-disabled:opacity-50 transition-colors after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:w-3 after:h-3 after:rounded-full after:bg-white after:transition-transform peer-checked:after:translate-x-4" />
-                          <span className={`text-[11px] font-semibold ${balance.usarDiasEmpresa ? 'text-indigo-700 dark:text-indigo-300' : 'text-gray-500'}`}>{balance.usarDiasEmpresa ? 'Total anual' : 'Usar como total'}</span>
-                        </label>
-                      </div>
-                    ) : (
-                      <span className="text-gray-400 dark:text-gray-500">—</span>
-                    )}
-                  </td>
                   {/*
                     ROL EMPRESA: badge como en Usuarios. Con varios (los de la ficha, cuando no hay un
                     equipo que fije uno) iban todos seguidos en un renglón y la columna se llevaba media
@@ -1106,6 +1088,24 @@ export const UserVacationManagementTab: React.FC = () => {
                       );
                     })()}
                   </td>
+                  {/* Días Empresa: la escala de la LCT con la antigüedad de todas las empresas sumada (10/12/2026). */}
+                  <td className="px-4 py-4 whitespace-nowrap text-xs text-gray-500 dark:text-gray-400">
+                    {balance.diasEmpresa ? (
+                      <div title={`Antigüedad sumando todas las empresas: ${balance.diasEmpresa.texto}${balance.diasEmpresa.proyectaAl31 ? ` (proyectada al 31/12/${selectedYear})` : ''}. Escala Legal (LCT N° 20.744).`}>
+                        <span className={`inline-flex w-fit items-center px-2 py-1 rounded border font-bold text-sm ${balance.usarDiasEmpresa ? "bg-emerald-50 dark:bg-emerald-900/30 border-emerald-400 dark:border-emerald-600 text-emerald-700 dark:text-emerald-300 ring-1 ring-emerald-400/50" : "bg-indigo-50 dark:bg-indigo-900/20 border-indigo-200 dark:border-indigo-800 text-indigo-700 dark:text-indigo-300"}`}>
+                          {balance.diasEmpresa.ley} {balance.diasEmpresa.ley === 1 ? 'día' : 'días'}
+                        </span>
+                        <p className="mt-1 text-[11px]">{balance.diasEmpresa.texto}</p>
+                        <label className="mt-1.5 inline-flex items-center gap-1.5 cursor-pointer select-none" title="Usar Días Empresa como total anual de esta persona">
+                          <input type="checkbox" className="sr-only peer" checked={!!balance.usarDiasEmpresa} disabled={cambiandoDiasEmpresa === balance.userId} onChange={(e) => void cambiarUsarDiasEmpresa(balance, e.target.checked)} />
+                          <span className="relative w-8 h-4 rounded-full bg-gray-300 dark:bg-gray-600 peer-checked:bg-emerald-600 peer-disabled:opacity-50 transition-colors after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:w-3 after:h-3 after:rounded-full after:bg-white after:transition-transform peer-checked:after:translate-x-4" />
+                          <span className={`text-[11px] font-semibold ${balance.usarDiasEmpresa ? 'text-emerald-700 dark:text-emerald-300' : 'text-gray-500'}`}>{balance.usarDiasEmpresa ? 'Total anual' : 'Usar como total'}</span>
+                        </label>
+                      </div>
+                    ) : (
+                      <span className="text-gray-400 dark:text-gray-500">—</span>
+                    )}
+                  </td>
                   {/* Total Annual */}
                   <td className="px-4 py-4 text-center">
                     {/* DE QUÉ EMPRESA SALE EL TOTAL (15/11/2026): sólo la (i) a la derecha del input; el texto al pasar el mouse, el click abre la cuenta. */}
@@ -1115,7 +1115,10 @@ export const UserVacationManagementTab: React.FC = () => {
                         min="0"
                         value={totalValue}
                         onChange={(e) => handleFieldChange(balance.userId, "totalAnnual", e.target.value)}
-                        className={claseCampo("total", edits.totalAnnual !== undefined && edits.totalAnnual !== balance.display.totalAnnual)}
+                        // Con «Días Empresa» prendido, el total sale de ahí: el campo se apaga (10/12/2026, pedido del usuario).
+                        disabled={!!balance.usarDiasEmpresa}
+                        title={balance.usarDiasEmpresa ? "El total anual sale de Días Empresa (switch prendido)" : undefined}
+                        className={`${claseCampo("total", edits.totalAnnual !== undefined && edits.totalAnnual !== balance.display.totalAnnual)} ${balance.usarDiasEmpresa ? "opacity-40 cursor-not-allowed" : ""}`}
                       />
                       {balance.antiguedad?.empresaComputo && (
                         <button
