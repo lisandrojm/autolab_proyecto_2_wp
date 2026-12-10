@@ -2,7 +2,10 @@ export declare const PROPORCION_NETO = 0.81;
 export declare const FACTOR_PRESENTISMO = 1.1;
 /** Montos que son datos de prueba cargados en producción: se avisan, no se corrigen. */
 export declare const RATES_DE_PRUEBA: number[];
-/** La tabla 1 del Resumen tiene 9 filas fijas (los gráficos apuntan a ellas). */
+/**
+  Filas de la tabla 1 del Resumen en la plantilla. Con más categorías en el mes, el libro corre lo de abajo
+  y agrega filas (10/12/2026, pedido del usuario: «todas las categorías»); con menos, sobran vacías.
+*/
 export declare const FILAS_CATEGORIAS_RESUMEN = 9;
 /** % de Adicional Sattsaid sobre el básico, por grupo (escala 131/75; G2 no aparece en ninguna planilla). */
 export declare const PCT_SATTSAID_POR_GRUPO: Record<number, number>;
@@ -51,7 +54,7 @@ export interface PlanillaJornaleros {
     reporte: FilaReporte[];
     liquidacion: FilaLiquidacion[];
     escala: FilaEscala[];
-    /** Nombre de categoría + número, de mayor a menor neto: las que entran en la tabla 1 del Resumen. */
+    /** Nombre de categoría + número, de mayor a menor neto: todas las del mes, en la tabla 1 del Resumen. */
     categoriasResumen: {
         numero: number | null;
         nombre: string;

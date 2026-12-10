@@ -1,5 +1,5 @@
 import JSZip from "jszip";
-import { MESES } from "../utils/planillaJornaleros.js";
+import { FILAS_CATEGORIAS_RESUMEN, MESES } from "../utils/planillaJornaleros.js";
 /*
   LA PLANILLA DE JORNALEROS SOBRE SU PLANTILLA, A NIVEL XML.
 
@@ -18,7 +18,10 @@ import { MESES } from "../utils/planillaJornaleros.js";
       categoría— y las columnas calculadas siguen siendo las fórmulas del archivo, con los rangos del
       mes. N° y nombre de categoría van como valor: buscarlos por nombre de persona (como hacía la
       planilla) le daría a quien trabajó en dos categorías la escala de la primera.
-    · Resumen Ejecutivo: el mes (D4) y las categorías de la tabla 1. Lo demás son fórmulas.
+    · Resumen Ejecutivo: el mes (D4) y las categorías de la tabla 1. Lo demás son fórmulas. La tabla 1
+      tiene 9 filas en la plantilla; con más categorías se corre todo lo de abajo (filas, fórmulas de
+      la hoja, celdas combinadas, formato condicional, gráficos y área de impresión) y se agregan las
+      que faltan (10/12/2026, pedido del usuario: «todas las categorías»).
   Excel recalcula todo al abrir (`fullCalcOnLoad`); los valores en caché se borran para que ningún
   visor muestre los de septiembre.
 
@@ -183,15 +186,84 @@ function hojaLiquidacion(xml, p) {
     out = out.replace(/<legacyDrawing [^>]*\/>/, "");
     return { xml: out, total };
 }
+/** Primera fila de la tabla 1 del Resumen y la del TOTAL en la plantilla. */
+const PRIMERA_CATEGORIA = 14;
+const FILA_TOTAL_CATEGORIAS = PRIMERA_CATEGORIA + FILAS_CATEGORIAS_RESUMEN;
+/** Filas que se agregan a la tabla 1 del Resumen: las categorías que no entran en las 9 de la plantilla. */
+const filasExtraResumen = (p) => Math.max(0, p.categoriasResumen.length - FILAS_CATEGORIAS_RESUMEN);
+/**
+  Corre `k` filas las referencias A1 de la propia hoja desde la fila `desde` (las de otra hoja, `Reporte!…`,
+  quedan). Un rango que empieza antes y termina justo arriba de `desde` (`E14:E22`, la tabla 1) se estira.
+  Lo que está entre comillas (textos de las fórmulas) no se toca.
+*/
+export const correrRefs = (expr, desde, k) => expr
+    .split(/("[^"]*")/)
+    .map((parte, i) => i % 2 === 1
+    ? parte
+    : parte.replace(/(?<![\w$.!'])((?:'[^']+'|[A-Za-z_][\w.]*)!)?(\$?[A-Z]{1,3}\$?)(\d+)(?::(\$?[A-Z]{1,3}\$?)(\d+))?(?![\w(])/g, (m, hoja, c1, f1, c2, f2) => {
+        if (hoja && !/Resumen Ejecutivo/.test(hoja))
+            return m;
+        const mover = (f) => (Number(f) >= desde ? Number(f) + k : Number(f));
+        const fin = f2 === undefined ? "" : `:${c2}${Number(f2) === desde - 1 && Number(f1) < desde ? Number(f2) + k : mover(f2)}`;
+        return `${hoja || ""}${c1}${mover(f1)}${fin}`;
+    }))
+    .join("");
+/** Corre en la hoja del Resumen todo lo que está en la fila `desde` o más abajo. */
+function correrHoja(xml, desde, k) {
+    const ref = (m) => m.replace(/ (ref|sqref)="([^"]*)"/, (_r, at, v) => ` ${at}="${correrRefs(v, desde, k)}"`);
+    let out = xml.replace(/<row r="(\d+)"/g, (m, r) => (Number(r) >= desde ? `<row r="${Number(r) + k}"` : m));
+    out = out.replace(/<c r="([A-Z]+)(\d+)"/g, (m, c, r) => (Number(r) >= desde ? `<c r="${c}${Number(r) + k}"` : m));
+    out = out.replace(/(<f\b[^>]*>)([\s\S]*?)(<\/f>)/g, (_m, a, f, z) => ref(a) + correrRefs(f, desde, k) + z);
+    out = out.replace(/<f\b[^>]*\/>/g, ref);
+    out = out.replace(/<mergeCell [^>]*>/g, ref);
+    out = out.replace(/<conditionalFormatting [^>]*>/g, ref);
+    out = out.replace(/(<formula>)([\s\S]*?)(<\/formula>)/g, (_m, a, f, z) => a + correrRefs(f, desde, k) + z);
+    out = out.replace(/<dimension [^>]*\/>/, ref);
+    return out;
+}
+/** Una fila más de la tabla 1, igual a las de la plantilla; `total` es la fila del TOTAL ya corrida. */
+const filaCategoria = (r, total) => fila(r, ` spans="2:8" x14ac:dyDescent="0.3"`, [
+    ["B", 44, null],
+    ["C", 45, null],
+    ["D", 46, { f: `IFERROR(SUMIFS(Reporte!$J$2:$J$1000,Reporte!$G$2:$G$1000,$C${r})/SUMIFS(Reporte!$H$2:$H$1000,Reporte!$G$2:$G$1000,$C${r}),0)` }],
+    ["E", 47, { f: `SUMPRODUCT((Reporte!$G$2:$G$1000=$C${r})/COUNTIFS(Reporte!$E$2:$E$1000,Reporte!$E$2:$E$1000&"",Reporte!$G$2:$G$1000,Reporte!$G$2:$G$1000&""))` }],
+    ["F", 47, { f: `SUMIFS(Reporte!$H$2:$H$1000,Reporte!$G$2:$G$1000,$C${r})` }],
+    ["G", 46, { f: `SUMIFS(Reporte!$J$2:$J$1000,Reporte!$G$2:$G$1000,$C${r})` }],
+    ["H", 48, { f: `IFERROR(G${r}/$G$${total},0)` }],
+]);
 function hojaResumen(xml, p) {
     let out = xml.replace(/(<c r="D4"[^>]*>)<v>[^<]*<\/v>/, `$1<v>${serial(`${p.mes}-01`)}</v>`);
-    for (let i = 0; i < 9; i++) {
-        const r = 14 + i;
+    const extra = filasExtraResumen(p);
+    if (extra > 0) {
+        const nuevas = Array.from({ length: extra }, (_, i) => filaCategoria(FILA_TOTAL_CATEGORIAS + i, FILA_TOTAL_CATEGORIAS + extra)).join("");
+        out = correrHoja(out, FILA_TOTAL_CATEGORIAS, extra);
+        // Van después de la última fila de la plantilla (la 22), antes del TOTAL ya corrido.
+        out = out.replace(new RegExp(`(<row r="${FILA_TOTAL_CATEGORIAS - 1}"[^>]*>[\\s\\S]*?</row>)`), (m) => m + nuevas);
+    }
+    for (let i = 0; i < FILAS_CATEGORIAS_RESUMEN + extra; i++) {
+        const r = PRIMERA_CATEGORIA + i;
         const cat = p.categoriasResumen[i];
         out = out.replace(new RegExp(`<c r="B${r}"( s="\\d+")?[^>]*?(/>|>[\\s\\S]*?</c>)`), `<c r="B${r}"$1${cat?.numero != null ? `><v>${cat.numero}</v></c>` : "/>"}`);
         out = out.replace(new RegExp(`<c r="C${r}"( s="\\d+")?[^>]*?(/>|>[\\s\\S]*?</c>)`), cat ? `<c r="C${r}"$1 t="inlineStr"><is><t>${esc(cat.nombre)}</t></is></c>` : `<c r="C${r}"$1/>`);
     }
     return out;
+}
+/** Los gráficos y el dibujo del Resumen, corridos igual que la hoja (ver `correrHoja`). */
+async function correrGraficos(zip, k) {
+    if (k <= 0)
+        return;
+    for (const n of Object.keys(zip.files)) {
+        if (!/^xl\/charts\/chart\d+\.xml$/.test(n))
+            continue;
+        const x = await zip.file(n).async("string");
+        zip.file(n, x.replace(/(<c:f>)([^<]*)(<\/c:f>)/g, (_m, a, f, z) => a + correrRefs(f.replace(/&apos;/g, "'"), FILA_TOTAL_CATEGORIAS, k).replace(/'/g, "&apos;") + z));
+    }
+    const dib = "xl/drawings/drawing1.xml";
+    if (!zip.file(dib))
+        return;
+    // Las filas del dibujo cuentan desde 0: la fila 23 de la hoja es la 22.
+    const x = await zip.file(dib).async("string");
+    zip.file(dib, x.replace(/<xdr:row>(\d+)<\/xdr:row>/g, (m, r) => (Number(r) >= FILA_TOTAL_CATEGORIAS - 1 ? `<xdr:row>${Number(r) + k}</xdr:row>` : m)));
 }
 // ── Libro ──────────────────────────────────────────────────────────────────
 /** Quita los valores en caché de las celdas con fórmula: se recalculan al abrir. */
@@ -227,6 +299,7 @@ export async function generarXlsxJornaleros(plantilla, p) {
     zip.file(HOJA.subtotal, sinCache(subtotal.xml));
     zip.file(HOJA.liquidacion, sinCache(liquidacion.xml));
     zip.file(HOJA.resumen, sinCache(resumen));
+    await correrGraficos(zip, filasExtraResumen(p));
     // Fuera: la tabla dinámica, su caché (con los datos de septiembre), los comentarios y la cadena de cálculo.
     for (const n of Object.keys(zip.files))
         if (/^xl\/(pivotTables|pivotCache)\/|^xl\/comments\d*\.xml$|^xl\/drawings\/vmlDrawing\d*\.vml$|^xl\/calcChain\.xml$/.test(n))
@@ -251,6 +324,8 @@ export async function generarXlsxJornaleros(plantilla, p) {
     filtro(3, `LIQUIDACION!$A$3:$J$${liquidacion.total - 1}`);
     filtro(1, `Reporte!$A$1:$L$${ultimaReporte}`);
     filtro(2, `SUBTOTAL!$A$1:$L$${subtotal.ultima - 1}`);
+    // El área de impresión del Resumen termina más abajo si la tabla 1 creció.
+    wb = wb.replace(/(<definedName name="_xlnm\.Print_Area" localSheetId="0">)([^<]*)/, (_m, abre, rango) => abre + correrRefs(rango.replace(/&apos;/g, "'"), FILA_TOTAL_CATEGORIAS, filasExtraResumen(p)).replace(/'/g, "&apos;"));
     wb = wb.replace(/<calcPr([^>]*?)\/>/, (_m, a) => `<calcPr${a.replace(/ fullCalcOnLoad="\d"/, "")} fullCalcOnLoad="1"/>`);
     // Abre en el Resumen.
     wb = wb.replace(/ activeTab="\d+"/, "");

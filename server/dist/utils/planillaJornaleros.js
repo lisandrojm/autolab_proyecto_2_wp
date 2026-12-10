@@ -17,7 +17,10 @@ export const PROPORCION_NETO = 0.81;
 export const FACTOR_PRESENTISMO = 1.1;
 /** Montos que son datos de prueba cargados en producción: se avisan, no se corrigen. */
 export const RATES_DE_PRUEBA = [123456.79, 98765.43];
-/** La tabla 1 del Resumen tiene 9 filas fijas (los gráficos apuntan a ellas). */
+/**
+  Filas de la tabla 1 del Resumen en la plantilla. Con más categorías en el mes, el libro corre lo de abajo
+  y agrega filas (10/12/2026, pedido del usuario: «todas las categorías»); con menos, sobran vacías.
+*/
 export const FILAS_CATEGORIAS_RESUMEN = 9;
 /** % de Adicional Sattsaid sobre el básico, por grupo (escala 131/75; G2 no aparece en ninguna planilla). */
 export const PCT_SATTSAID_POR_GRUPO = { 1: 62.5, 3: 38, 4: 35, 5: 32, 6: 29, 7: 26.5, 8: 23.5, 9: 21.5, 10: 21, 11: 18.5, 12: 16 };
@@ -131,16 +134,12 @@ export function armarPlanilla(mes, solicitudes) {
     }
     // El número es el más repetido para ese nombre: una solicitud mal cargada no le cambia el número a todas.
     const categoriasResumen = [...netoPorNombre.entries()].sort(([, a], [, b]) => b.neto - a.neto).map(([nombre, v]) => ({ numero: moda(v.numeros), nombre }));
-    if (categoriasResumen.length > FILAS_CATEGORIAS_RESUMEN) {
-        const afuera = categoriasResumen.slice(FILAS_CATEGORIAS_RESUMEN).map((c) => c.nombre);
-        advertencias.push(`El Resumen muestra ${FILAS_CATEGORIAS_RESUMEN} categorías y el mes tiene ${categoriasResumen.length}: quedan afuera ${afuera.join(", ")} (la tabla avisa que no cuadra).`);
-    }
     return {
         mes,
         reporte,
         liquidacion: liquidacion.sort((a, b) => cmp(a.clave, b.clave) || (a.categoriaNumero ?? 0) - (b.categoriaNumero ?? 0)),
         escala,
-        categoriasResumen: categoriasResumen.slice(0, FILAS_CATEGORIAS_RESUMEN),
+        categoriasResumen,
         totales: {
             contratos: new Set(reporte.map((f) => f.solicitudId)).size,
             jornadas: reporte.length,
