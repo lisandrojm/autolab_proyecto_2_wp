@@ -1,4 +1,4 @@
-import { Schema, model, type Document, type HydratedDocument, Types, Model } from "mongoose";
+import { Schema, model, type Document, type HydratedDocument, type MongooseQueryMiddleware, Types, Model } from "mongoose";
 import bcrypt from "bcryptjs";
 import { differenceInYears, differenceInMonths, differenceInDays, endOfYear } from "date-fns";
 import UserProject from "./UserProject.js";
@@ -600,5 +600,51 @@ userSchema.methods.closeYear = async function (this: IUser, remainingDays: numbe
   this.carryOverVacationDays = newCarryOver;
   await this.save();
 };
+
+/*
+  TRANSICIÓN D8: CADA ESCRITURA EN UNA FICHA SE REFLEJA EN SU PERSONA.
+
+  Mientras la aplicación siga escribiendo en `users`, `personas` se mantiene al día desde acá (ver
+  `services/personas.ts`). Cubre todas las formas de escribir del modelo: guardar un documento, crear,
+  actualizar y borrar. Las actualizaciones que no tocan datos de la persona (roles, contraseña,
+  solicitudes) no disparan nada. Con una transacción, la persona se escribe en la misma sesión.
+  Cuando todos los escritores pasen a `personas`, esto se borra.
+*/
+const sincronizar = async (ids: unknown[], session: unknown) => {
+  if (!ids.length) return;
+  const { sincronizarPersonas } = await import("../services/personas.js");
+  await sincronizarPersonas(ids, { session: (session as any) ?? null });
+};
+const ESCRITURAS_POR_CONSULTA: MongooseQueryMiddleware[] = ["updateOne", "updateMany", "findOneAndUpdate", "replaceOne"];
+const BORRADOS_POR_CONSULTA: MongooseQueryMiddleware[] = ["deleteOne", "deleteMany", "findOneAndDelete"];
+
+userSchema.post("save", async function (doc: HydratedDocument<IUser>) {
+  await sincronizar([doc._id], doc.$session());
+});
+userSchema.post("insertMany", async function (docs: HydratedDocument<IUser>[]) {
+  await sincronizar((docs ?? []).map((d) => d._id), null);
+});
+userSchema.pre(ESCRITURAS_POR_CONSULTA, async function (this: any) {
+  const { cambioAfectaPersona } = await import("../services/personas.js");
+  if (!cambioAfectaPersona(this.getUpdate())) return;
+  const afectadas = await this.model.find(this.getFilter()).select("_id").session(this.getOptions().session ?? null).lean();
+  this._fichasASincronizar = afectadas.map((d: any) => d._id);
+});
+userSchema.post(ESCRITURAS_POR_CONSULTA, async function (this: any, resultado: any) {
+  const ids = [...(this._fichasASincronizar ?? [])];
+  if (!ids.length) return;
+  if (resultado?.upsertedId) ids.push(resultado.upsertedId);
+  await sincronizar(ids, this.getOptions().session);
+});
+userSchema.pre(BORRADOS_POR_CONSULTA, async function (this: any) {
+  const afectadas = await this.model.find(this.getFilter()).select("_id").session(this.getOptions().session ?? null).lean();
+  this._fichasARetirar = afectadas.map((d: any) => d._id);
+});
+userSchema.post(BORRADOS_POR_CONSULTA, async function (this: any) {
+  const ids = this._fichasARetirar ?? [];
+  if (!ids.length) return;
+  const { retirarPersonas } = await import("../services/personas.js");
+  await retirarPersonas(ids, { session: this.getOptions().session ?? null });
+});
 
 export const User: Model<IUser> = model<IUser>("User", userSchema);

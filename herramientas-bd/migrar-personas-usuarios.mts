@@ -206,9 +206,11 @@ async function compararDestino(db: Db, coleccion: string, documentos: Document[]
     for (const doc of lote) {
       const existente = existentes.get(id(doc._id));
       // Se compara como queda guardado: un número armado acá se guarda como Int32, igual que el de origen.
-      const comoSeGuarda = BSON.deserialize(BSON.serialize(doc), { promoteValues: false });
+      const { updatedAt: _a, ...comoSeGuarda } = BSON.deserialize(BSON.serialize(doc), { promoteValues: false });
+      // La fecha de modificación no se compara: la aplicación la mueve cada vez que sincroniza.
+      const { updatedAt: _b, ...guardado } = existente ?? {};
       if (!existente) faltantes.push(doc);
-      else if (!isDeepStrictEqual(comoSeGuarda, existente)) conflictos.push({ motivo: `${coleccion}_distinto`, id: doc._id });
+      else if (!isDeepStrictEqual(comoSeGuarda, guardado)) conflictos.push({ motivo: `${coleccion}_distinto`, id: doc._id });
     }
   }
   return { faltantes, conflictos };

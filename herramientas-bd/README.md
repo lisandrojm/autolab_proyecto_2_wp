@@ -18,6 +18,7 @@ La conexión va **siempre por variable de entorno**: ningún script tiene creden
 | `auditar-identidades.mts` | Cruza CUIT duplicados, faltantes e inválidos con fichas, roles, accesos y referencias para conciliación manual. | No |
 | `aplicar-resoluciones-identidad.mts` | Carga en la copia las unificaciones aprobadas de fichas con el mismo CUIT y las cuentas de sistema que se conservan sin persona. | Sólo con `--aplicar` |
 | `unificar-fichas-arca.mts` | Transfiere el CUIL y el vínculo de Histórico ARCA a cada ficha activa aprobada. | Sólo con `--aplicar` |
+| [`sincronizarPersonas.ts`](../server/src/scripts/sincronizarPersonas.ts) | Reconcilia `personas` con las fichas de `users` durante la transición (la aplicación ya lo hace en cada escritura). | Sólo con `--aplicar` |
 | `migrar-personas-usuarios.mts` | Parte cada ficha de `users` en persona y, si corresponde, cuenta (D8), conservando el `_id`. Verifica las referencias. | Sólo con `--aplicar` |
 | `proponer-cuits.mts` | Para las fichas que no pueden pasar a `personas`, junta la evidencia de ARCA y calcula el CUIL desde el DNI. | No |
 | `corregir-cuits.mts` | Aplica en la copia las correcciones de CUIT aprobadas, guardando el valor anterior. | Sólo con `--aplicar` |
