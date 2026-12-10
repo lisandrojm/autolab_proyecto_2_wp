@@ -590,6 +590,15 @@ export async function saldosDeVacaciones(tenantId: any, tenantObjectId: any, sel
       porEmpresa.sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
     }
     const empresas = porEmpresa.filter((e) => e.nombre !== "Sin empresa").map((e) => e.nombre);
+    /*
+      «DÍAS EMPRESA» (10/12/2026, pedido del usuario): la antigüedad de TODAS las empresas sumada, con la escala de la
+      LCT (la misma `diasPorLeyDe` de cada columna), proyectada al 31/12 si alguna relación sigue abierta. Es una
+      columna para mirar: el total anual sigue saliendo de la empresa de cómputo.
+    */
+    const conEmpresa = porEmpresa.filter((e) => e.nombre !== "Sin empresa");
+    const diasEmpresaAntiguedad = conEmpresa.reduce((acc, e) => acc + (e.dias || 0), 0);
+    const diasEmpresaAbierta = conEmpresa.some((e) => e.tieneRelacionAbierta) && user.metadata?.activo !== false;
+    const diasEmpresa = conEmpresa.length > 0 ? { antiguedadDias: diasEmpresaAntiguedad, texto: textoAntiguedad(diasEmpresaAntiguedad), proyectaAl31: diasEmpresaAbierta, ley: diasPorLeyDe(diasEmpresaAntiguedad, diasEmpresaAbierta ? yearEndDeProyeccion : null) } : null;
 
     // F. Fetch overrides
     const override = overridesMap.get(uIdStr);
@@ -610,6 +619,7 @@ export async function saldosDeVacaciones(tenantId: any, tenantObjectId: any, sel
       // Las empleadoras para las que trabajó («FZERO S.R.L | GRINI S.R.L.») y la cuenta por cada una (pestaña «Por empresa»).
       empresas,
       porEmpresa,
+      diasEmpresa,
       // De dónde salió la antigüedad y cómo se llegó a los días por ley: es lo que explica el modal de la grilla.
       antiguedad: {
         fuente: fuenteAntiguedad,

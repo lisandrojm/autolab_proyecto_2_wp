@@ -56,6 +56,8 @@ interface UserVacationBalance {
   empresas?: string[];
   /** La cuenta por cada empleadora (pestaña «Por empresa»): antigüedad en esa empresa, días por ley y las vacaciones tomadas estando contratado por ella. */
   porEmpresa?: Array<{ cuit: string; nombre: string; fuente: "arca" | "contratos"; dias: number; texto: string; tieneRelacionAbierta: boolean; totalAnnual: number; taken: number; pending: number; available: number; contratos?: Array<{ tipo: string; alta: string; baja: string; proyecto: string }> }>;
+  /** «Días Empresa» (10/12/2026): la antigüedad de todas las empresas sumada, con la escala de la LCT. */
+  diasEmpresa?: { antiguedadDias: number; texto: string; proyectaAl31: boolean; ley: number } | null;
   /** De dónde salió la antigüedad y cómo se llegó a los días por ley (ver el modal de la celda). */
   antiguedad?: {
     fuente: "arca" | "contratos" | "ingreso" | "ninguna";
@@ -680,6 +682,7 @@ export const UserVacationManagementTab: React.FC = () => {
   const ordenAcumulado = useOrdenTabla(filteredBalances, {
     ...Object.fromEntries(empresasTabs.map((e) => [`emp:${e.cuit}`, (b: UserVacationBalance) => deLaEmpresa(b, e.cuit)?.totalAnnual ?? -1])),
     usuario: (b: UserVacationBalance) => `${b.lastName || ''} ${b.firstName || ''}`.trim(),
+    diasEmpresa: (b: UserVacationBalance) => b.diasEmpresa?.ley ?? -1,
     cuit: (b: UserVacationBalance) => b.cuil || '',
     ingreso: (b: UserVacationBalance) => b.hireDate || '',
     antiguedad: (b: UserVacationBalance) => b.antiguedad?.dias ?? 0,
@@ -880,6 +883,7 @@ export const UserVacationManagementTab: React.FC = () => {
               <th key={e.cuit} title={`Días que le corresponden por su antigüedad en ${e.nombre}`} className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider whitespace-nowrap bg-gray-50 dark:bg-gray-900 text-violet-600 dark:text-violet-400"><BotonOrden columna={`emp:${e.cuit}`} orden={ordenAcumulado.orden} onAlternar={ordenAcumulado.alternar}>{e.nombre}</BotonOrden></th>
             ))}
             {hayOtrasEmpresas && <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider whitespace-nowrap bg-gray-50 dark:bg-gray-900">Otras empresas</th>}
+            <th title="Los días por la Escala Legal (LCT N° 20.744) con la antigüedad de todas las empresas sumada" className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider whitespace-nowrap bg-gray-50 dark:bg-gray-900 text-indigo-600 dark:text-indigo-400"><BotonOrden columna="diasEmpresa" orden={ordenAcumulado.orden} onAlternar={ordenAcumulado.alternar}>Días Empresa</BotonOrden></th>
             <th className="px-6 py-3 text-left text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider bg-gray-50 dark:bg-gray-900"><BotonOrden columna="rol" orden={ordenAcumulado.orden} onAlternar={ordenAcumulado.alternar}>Rol Empresa</BotonOrden></th>
             <th className="px-6 py-3 text-left text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider bg-gray-50 dark:bg-gray-900"><BotonOrden columna="contrato" orden={ordenAcumulado.orden} onAlternar={ordenAcumulado.alternar}>Contrato</BotonOrden></th>
             <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider w-24 bg-gray-50 dark:bg-gray-900 text-violet-600 dark:text-violet-400"><BotonOrden columna="total" orden={ordenAcumulado.orden} onAlternar={ordenAcumulado.alternar}>Total Anual</BotonOrden></th>
@@ -1014,6 +1018,19 @@ export const UserVacationManagementTab: React.FC = () => {
                       {otrasEmpresasDe(balance).length > 0 ? otrasEmpresasDe(balance).map((e) => `${e.nombre} (${e.totalAnnual})`).join(' | ') : <span className="text-gray-400 dark:text-gray-500">—</span>}
                     </td>
                   )}
+                  {/* Días Empresa: la escala de la LCT con la antigüedad de todas las empresas sumada (10/12/2026). */}
+                  <td className="px-4 py-4 whitespace-nowrap text-xs text-gray-500 dark:text-gray-400">
+                    {balance.diasEmpresa ? (
+                      <div title={`Antigüedad sumando todas las empresas: ${balance.diasEmpresa.texto}${balance.diasEmpresa.proyectaAl31 ? ` (proyectada al 31/12/${selectedYear})` : ''}. Escala Legal (LCT N° 20.744).`}>
+                        <span className="inline-flex w-fit items-center px-2 py-1 rounded border font-bold text-sm bg-indigo-50 dark:bg-indigo-900/20 border-indigo-200 dark:border-indigo-800 text-indigo-700 dark:text-indigo-300">
+                          {balance.diasEmpresa.ley} {balance.diasEmpresa.ley === 1 ? 'día' : 'días'}
+                        </span>
+                        <p className="mt-1 text-[11px]">{balance.diasEmpresa.texto}</p>
+                      </div>
+                    ) : (
+                      <span className="text-gray-400 dark:text-gray-500">—</span>
+                    )}
+                  </td>
                   {/*
                     ROL EMPRESA: badge como en Usuarios. Con varios (los de la ficha, cuando no hay un
                     equipo que fije uno) iban todos seguidos en un renglón y la columna se llevaba media
@@ -1125,7 +1142,7 @@ export const UserVacationManagementTab: React.FC = () => {
             })
           ) : (
             <tr>
-              <td colSpan={10 + empresasTabs.length + (hayOtrasEmpresas ? 1 : 0)} className="px-6 py-8 text-center text-gray-500">
+              <td colSpan={11 + empresasTabs.length + (hayOtrasEmpresas ? 1 : 0)} className="px-6 py-8 text-center text-gray-500">
                 No se encontraron usuarios con los filtros seleccionados
               </td>
             </tr>
