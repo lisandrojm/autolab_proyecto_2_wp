@@ -33,6 +33,7 @@ import { CategoriaSat } from "../models/CategoriaSat.js";
 import { Convenio } from "../models/Convenio.js";
 import bcrypt from "bcryptjs";
 import { Usuario } from "../models/Usuario.js";
+import { conProyectosRelacionados, conVinculos, personasRelacionadas } from "../services/vinculos.js";
 import { cambiarAcceso, cambiarPassword, crearCuentaDesdeFicha, ErrorDeCuenta, habilitarAcceso, olvidarSesiones } from "../services/cuentas.js";
 
 // Side-effect imports to be extra sure they are registered
@@ -350,23 +351,14 @@ router.get("/", requireTenant, authenticateToken, requireAnyPermission("admin_us
     if (req.query.clientId) {
       const cid = req.query.clientId;
       const clientProjectIds = await Project.find({ clientId: cid }).distinct("_id");
-      andConditions.push({
-        $or: [
-          { clientIds: cid },
-          { projectIds: { $in: clientProjectIds } },
-          { "metadata.projects.projectId": { $in: clientProjectIds } }
-        ]
-      });
+      // Con acceso al cliente o relacionadas con alguno de sus proyectos (vínculo, coordinación o responsabilidad).
+      andConditions.push({ $or: [{ clientIds: cid }, { _id: { $in: await personasRelacionadas(clientProjectIds) } }] });
     }
 
     if (req.query.projectId) {
       const pid = req.query.projectId;
-      andConditions.push({
-        $or: [
-          { projectIds: pid },
-          { "metadata.projects.projectId": pid }
-        ]
-      });
+      // Las relacionadas con el proyecto: vínculo, coordinación o responsabilidad (`services/vinculos.ts`).
+      andConditions.push({ _id: { $in: await personasRelacionadas([pid]) } });
     }
 
     if (req.query.roleId) {
@@ -550,31 +542,21 @@ router.get("/", requireTenant, authenticateToken, requireAnyPermission("admin_us
       "altaDocumentoNombre",
     ];
 
-    const projectsPopulate: any = teamTable
-      ? {
-          path: "metadata.projects",
-          model: UserProject,
-          // Sólo el proyecto abierto, y SIN contratos: el que rige llega aparte, ya elegido.
-          match: { projectId: String(req.query.projectId) },
-          select: "projectId nombre_rol_frame",
-        }
+    // Los vínculos de cada persona salen de `users_&_projects` (D1), con lo mismo que se poblaba sobre la copia.
+    const opcionesVinculos: { select?: string; populate?: any; projectId?: unknown } = teamTable
+      ? // Sólo el proyecto abierto, y SIN contratos: el que rige llega aparte, ya elegido.
+        { projectId: String(req.query.projectId), select: "projectId nombre_rol_frame" }
       : slimProjects
-        ? {
-            path: "metadata.projects",
-            model: UserProject,
-            select: "projectId nombre_rol_frame nombre_proyecto nombre_sede",
-          }
+        ? { select: "projectId nombre_rol_frame nombre_proyecto nombre_sede" }
         : {
-          path: "metadata.projects",
-          model: UserProject,
-          select: "projectId areaId nombre_rol_frame nombre_proyecto contracts",
-          populate: [
-            { path: "areaId", select: "name", model: Area },
-            // NOTA: no traer teamConfig/coordinatorAssignments aquí: son arrays
-            // potencialmente enormes que no se usan en esta lista y disparan timeouts.
-            { path: "projectId", select: "name status clientId", model: Project },
-          ],
-        };
+            select: "projectId areaId nombre_rol_frame nombre_proyecto contracts",
+            populate: [
+              { path: "areaId", select: "name", model: Area },
+              // NOTA: no traer teamConfig/coordinatorAssignments aquí: son arrays
+              // potencialmente enormes que no se usan en esta lista y disparan timeouts.
+              { path: "projectId", select: "name status clientId", model: Project },
+            ],
+          };
 
     /*
       MODO SELECTOR (`?picker=true`): para buscar a una persona en una lista y elegirla.
@@ -613,7 +595,6 @@ router.get("/", requireTenant, authenticateToken, requireAnyPermission("admin_us
               Atlas. Cuál rige lo elige ahora Mongo y viaja en `contratoQueRige` (más abajo), que son
               dos fechas por fila. Del vínculo quedan el proyecto y el rol, que es lo que se filtra.
             */
-            .populate({ path: "metadata.projects", model: UserProject, select: "projectId nombre_rol_frame nombre_sede" })
             .populate({ path: "metadata.roles_frame", select: "name", model: RoleFrame })
       : User.find(filter)
           /*
@@ -623,19 +604,8 @@ router.get("/", requireTenant, authenticateToken, requireAnyPermission("admin_us
           */
           .select(teamTable ? "-password -metadata.cbu -metadata.nroDeCuentaBancaria -metadata.aliasBancario -metadata.tipoDeCuentaBancaria -metadata.cuit -metadata.fechaNac" : "-password")
           .populate({ path: "roles", select: "name permissions", model: Role })
-          .populate({
-            path: "projectIds",
-            select: "name clientId",
-            model: Project,
-            populate: {
-              path: "clientId",
-              select: "name",
-              model: Client,
-            },
-          })
           .populate({ path: "clientIds", select: "name", model: Client })
           .populate({ path: "tenantId", select: "name", model: Tenant })
-          .populate(projectsPopulate)
           .populate({ path: "metadata.roles_frame", select: "name", model: RoleFrame });
 
     // Orden: por defecto _id desc (más nuevos primero). Con ?sort=<columna>&order=asc|desc se ordena
@@ -667,8 +637,8 @@ router.get("/", requireTenant, authenticateToken, requireAnyPermission("admin_us
             $lookup: {
               // Ojo: la colección no es la pluralización por defecto, está fijada en el modelo.
               from: UserProject.collection.name,
-              localField: "metadata.projects",
-              foreignField: "_id",
+              localField: "_id",
+              foreignField: "userId",
               as: "_ups",
               pipeline: [{ $project: { n: { $size: { $filter: { input: { $ifNull: ["$contracts", []] }, as: "c", cond: { $ne: ["$$c.estadoContrato", "ANULADO"] } } } } } }],
             },
@@ -756,6 +726,9 @@ router.get("/", requireTenant, authenticateToken, requireAnyPermission("admin_us
     query = query.lean();
 
     const [users, total] = await Promise.all([query.exec(), User.countDocuments(filter).exec()]);
+    // Los vínculos (D1) y, en el listado completo, los proyectos relacionados de cada persona.
+    if (!lightweight) await conVinculos(users as any[], picker ? { select: "projectId nombre_rol_frame nombre_sede" } : opcionesVinculos);
+    if (!lightweight && !picker) await conProyectosRelacionados(users as any[], { select: "name clientId", populate: { path: "clientId", select: "name", model: Client } });
 
     // `find({_id: {$in: [...]}})` no respeta el orden del array: hay que reaplicarlo.
     if (idsOrdenados) {
@@ -1040,8 +1013,8 @@ router.get("/roles-frame-counts", requireTenant, authenticateToken, requireAnyPe
       {
         $lookup: {
           from: UserProject.collection.name,
-          localField: "metadata.projects",
-          foreignField: "_id",
+          localField: "_id",
+          foreignField: "userId",
           as: "_ups",
           pipeline: [{ $project: { _id: 0, r: "$nombre_rol_frame", cr: { $map: { input: { $ifNull: ["$contracts", []] }, as: "c", in: "$c.nombre_rol_frame" } } } }],
         },
@@ -2786,39 +2759,28 @@ const consultarDirectorio = async (tenantObjectId: any, status?: string) => {
     roster, no la ficha de nadie.
   */
   const users = await User.find(filter)
-    .select("firstName lastName email projectIds roles metadata.activo metadata.id metadata.fullName metadata.projects")
+    .select("firstName lastName email roles metadata.activo metadata.id metadata.fullName")
     // `roles` con nombre y permisos: mobile los necesita para distinguir a los coordinadores al
     // armar el roster de novedades —hoy por permiso, antes por el nombre del rol—. Es un array chico
     // de refs con unos pocos strings, cuesta bastante menos que lo de arriba.
     .populate({ path: "roles", select: "name permissions", model: Role })
-    .populate("projectIds", "name")
-    .populate({
-      path: "metadata.projects",
-      model: UserProject,
-      /*
-        EL TIPO DE CONTRATO TIENE QUE VIAJAR, aunque cueste.
-
-        Al recortar los contratos quedaron afuera `nombre_contrato` y `tipo_contrato_id`, y con
-        ellos el filtro "Tipo de contrato" del modal de Reportes: la lista de tipos se arma
-        leyendo esos dos campos de cada contrato, así que quedaba SIEMPRE vacía y la pantalla
-        decía "Ningún contrato del período tiene tipo cargado" con 7.462 contratos que sí lo
-        tienen. No fallaba nada: simplemente el filtro no existía.
-
-        Medido contra la base: los dos campos suman 454 KB y 4,4 s sobre los 2,2 MB y 22,7 s que
-        este endpoint ya costaba. Es caro y se paga igual, porque un filtro que miente es peor que
-        uno lento. Lo que hay que atacar es el tamaño del directorio entero, no seguir sacándole
-        campos que la pantalla necesita.
-      */
-      select:
+    .sort({ firstName: 1, lastName: 1 })
+    .lean();
+  /*
+    Los vínculos de cada persona, de `users_&_projects` (D1). EL TIPO DE CONTRATO TIENE QUE VIAJAR,
+    aunque cueste: sin `nombre_contrato` y `tipo_contrato_id`, el filtro «Tipo de contrato» del modal
+    de Reportes quedaba siempre vacío.
+  */
+  await conVinculos(users as any[], {
+    select:
         "projectId areaId nombre_proyecto nombre_rol_frame " +
         "contracts.fecha_alta_contrato contracts.fecha_baja_contrato contracts.fecha_carga " +
         "contracts.hora_inicio contracts.hora_fin contracts.areaId contracts.shiftId contracts.areaShiftAssignments " +
         "contracts.nombre_contrato contracts.tipo_contrato_id contracts.estadoContrato " +
         // La modalidad (Presencial/Remoto/Híbrido) para el filtro «Modalidad» de Reportes (25/11/2026); vacía = la por defecto.
         "contracts.nombre_modalidad",
-    })
-    .sort({ firstName: 1, lastName: 1 })
-    .lean();
+  });
+  await conProyectosRelacionados(users as any[], { select: "name" });
   return users;
 };
 
@@ -3004,15 +2966,6 @@ router.get("/:id", requireTenant, authenticateToken, requirePermission("admin_us
       .select("-password")
       .populate("roles", "name description permissions")
       .populate("clientIds", "name")
-      .populate("projectIds", "name")
-      .populate({
-        path: "metadata.projects",
-        model: UserProject,
-        populate: [
-          { path: "areaId", select: "name description", model: Area },
-          { path: "projectId", select: "name status teamConfig coordinatorAssignments clientId", model: "Project" },
-        ],
-      })
       .populate({ path: "metadata.roles_frame", select: "name", model: RoleFrame })
       .lean();
 
@@ -3020,6 +2973,14 @@ router.get("/:id", requireTenant, authenticateToken, requirePermission("admin_us
       res.status(404).json({ error: "User not found" });
       return;
     }
+    // Sus vínculos, de `users_&_projects` (D1), y los proyectos con los que se relaciona.
+    await conVinculos([user as any], {
+      populate: [
+        { path: "areaId", select: "name description", model: Area },
+        { path: "projectId", select: "name status teamConfig coordinatorAssignments clientId", model: Project },
+      ],
+    });
+    await conProyectosRelacionados([user as any], { select: "name" });
 
     const userObj = user as any;
     if (userObj.metadata && Array.isArray(userObj.metadata.projects)) {

@@ -80,11 +80,12 @@ export async function tieneVinculo(tenantId: unknown, personaId: unknown, projec
  * Los vínculos de cada persona, como objetos planos, con el `select` y el `populate` que se pidan sobre
  * `UserProject`. Reemplaza a poblar `metadata.projects`, la copia de la relación que guardaba la ficha.
  */
-export async function vinculosDePersonas(personaIds: unknown[], opciones: { select?: string; populate?: any; conEsquema?: boolean | "toJSON" } = {}): Promise<Map<string, any[]>> {
+export async function vinculosDePersonas(personaIds: unknown[], opciones: { select?: string; populate?: any; conEsquema?: boolean | "toJSON"; projectId?: unknown } = {}): Promise<Map<string, any[]>> {
   const ids = [...new Set(personaIds.map(String))].filter((id) => Types.ObjectId.isValid(id)).map(aObjectId);
   const resultado = new Map<string, any[]>(ids.map((id) => [String(id), []]));
   if (!ids.length) return resultado;
-  let consulta: any = UserProject.find({ userId: { $in: ids } });
+  // `projectId`: sólo el vínculo con ese proyecto.
+  let consulta: any = UserProject.find({ userId: { $in: ids }, ...(opciones.projectId ? { projectId: aObjectId(opciones.projectId) } : {}) });
   if (opciones.select) consulta = consulta.select(`userId ${opciones.select}`);
   if (opciones.populate) consulta = consulta.populate(opciones.populate);
   // `conEsquema`: como un `populate` sobre la ficha, sólo los campos que declara el modelo (sin los
@@ -106,7 +107,7 @@ export async function vinculosDePersonas(personaIds: unknown[], opciones: { sele
  * que recorría esa lista siga igual mientras pasa a leer la fuente (D1). Sólo para objetos planos
  * (`lean` o `toObject`): sobre un documento de Mongoose, un `save` posterior escribiría la copia.
  */
-export async function conVinculos<T extends { _id: unknown; metadata?: any }>(fichas: T[], opciones: { select?: string; populate?: any } = {}): Promise<T[]> {
+export async function conVinculos<T extends { _id: unknown; metadata?: any }>(fichas: T[], opciones: { select?: string; populate?: any; projectId?: unknown } = {}): Promise<T[]> {
   const vinculos = await vinculosDePersonas(fichas.map((f) => f._id), opciones);
   for (const f of fichas) f.metadata = { ...(f.metadata ?? {}), projects: vinculos.get(String(f._id)) ?? [] };
   return fichas;
@@ -142,4 +143,61 @@ export async function conVinculosDeLaPersona(docs: any, opciones: { campo?: stri
     if (propios) p.projectIds = [...new Set((propios.get(String(p._id)) ?? []).map((v: any) => String(v.projectId)))].map((id) => proyectos.get(id)).filter(Boolean);
   }
   return Array.isArray(docs) ? planos : planos[0];
+}
+
+/*
+  PERSONAS RELACIONADAS CON UN PROYECTO: con vínculo, que lo coordinan o que lo tienen a cargo. Es lo
+  que mostraban las pantallas de usuarios con la copia (`projectIds`/`assignedUsers`), que mezclaba a
+  los miembros con el personal. Los cálculos que dependen de contratos usan sólo los vínculos.
+*/
+
+/** Los proyectos con los que se relaciona cada persona (ver arriba). */
+export async function proyectosRelacionados(personaIds: unknown[]): Promise<Map<string, Types.ObjectId[]>> {
+  const ids = [...new Set(personaIds.map(String))].filter((id) => Types.ObjectId.isValid(id)).map(aObjectId);
+  const resultado = new Map<string, Map<string, Types.ObjectId>>(ids.map((id) => [String(id), new Map()]));
+  if (!ids.length) return new Map();
+  const sumar = (persona: unknown, proyecto: unknown) => resultado.get(String(persona))?.set(String(proyecto), proyecto as Types.ObjectId);
+  const [vinculos, coordinados, personas] = await Promise.all([
+    UserProject.find({ userId: { $in: ids } }).select("userId projectId").lean(),
+    Project.find({ "coordinatorAssignments.userId": { $in: ids } }).select("_id coordinatorAssignments.userId").lean(),
+    Persona.find({ _id: { $in: ids }, legajoFrame: { $ne: null } }).select("legajoFrame").lean(),
+  ]);
+  for (const v of vinculos) sumar(v.userId, v.projectId);
+  for (const p of coordinados) for (const a of (p as any).coordinatorAssignments ?? []) if (resultado.has(String(a.userId))) sumar(a.userId, p._id);
+  const porLegajo = new Map(personas.map((p) => [Number(p.legajoFrame), String(p._id)]));
+  if (porLegajo.size) {
+    for (const p of await Project.find({ "metadata.responsableId": { $in: [...porLegajo.keys()] } }).select("_id metadata.responsableId").lean()) {
+      sumar(porLegajo.get(Number((p as any).metadata?.responsableId)), p._id);
+    }
+  }
+  return new Map([...resultado.entries()].map(([id, m]) => [id, [...m.values()]]));
+}
+
+/** Las personas relacionadas con cada proyecto (ver arriba). */
+export async function personasRelacionadas(projectIds: unknown[]): Promise<Types.ObjectId[]> {
+  const ids = [...new Set(projectIds.map(String))].filter((id) => Types.ObjectId.isValid(id)).map(aObjectId);
+  if (!ids.length) return [];
+  const [vinculos, proyectos] = await Promise.all([
+    UserProject.find({ projectId: { $in: ids } }).distinct("userId"),
+    Project.find({ _id: { $in: ids } }).select("coordinatorAssignments.userId metadata.responsableId").lean(),
+  ]);
+  const legajos = proyectos.map((p: any) => Number(p.metadata?.responsableId)).filter((n) => Number.isFinite(n) && n > 0);
+  const responsables = legajos.length ? await Persona.find({ legajoFrame: { $in: legajos } }).distinct("_id") : [];
+  const todos = new Map<string, Types.ObjectId>();
+  for (const id of [...vinculos, ...proyectos.flatMap((p: any) => (p.coordinatorAssignments ?? []).map((a: any) => a.userId)), ...responsables]) if (id) todos.set(String(id), id as Types.ObjectId);
+  return [...todos.values()];
+}
+
+/**
+ * Pone en `projectIds` de cada ficha los proyectos con los que se relaciona, con el `select` y el
+ * `populate` que se pidan, como cuando se poblaba la copia. Sólo para objetos planos.
+ */
+export async function conProyectosRelacionados<T extends { _id: unknown }>(fichas: T[], opciones: { select: string; populate?: any }): Promise<T[]> {
+  const relacionados = await proyectosRelacionados(fichas.map((f) => f._id));
+  const ids = [...new Set([...relacionados.values()].flat().map(String))];
+  let consulta: any = Project.find({ _id: { $in: ids } }).select(opciones.select);
+  if (opciones.populate) consulta = consulta.populate(opciones.populate);
+  const proyectos = new Map((await consulta.lean()).map((p: any) => [String(p._id), p]));
+  for (const f of fichas as any[]) f.projectIds = (relacionados.get(String(f._id)) ?? []).map((id) => proyectos.get(String(id))).filter(Boolean);
+  return fichas;
 }
