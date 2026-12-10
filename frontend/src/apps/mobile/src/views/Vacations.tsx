@@ -1,3 +1,4 @@
+import { diaDeLaSemana } from '../utils/orderHelpers';
 import { useState, useEffect, useMemo } from 'react';
 import { LoadingSpinner } from "../../../../components/ui/LoadingSpinner";
 import Swal from 'sweetalert2';
@@ -654,7 +655,7 @@ export default function Vacations({ onNavigate }: VacationsProps) {
                 <FontAwesomeIcon icon={faCheckCircle} className="w-5 h-5 text-green-600 dark:text-green-400 mt-0.5" />
                 <div className="flex-1">
                   <p className="text-sm font-semibold text-green-800 dark:text-green-300">
-                    Vacaciones Entregadas: {format(getLocalDate(v.startDate), 'd MMM', { locale: es })} - {format(getLocalDate(v.endDate), 'd MMM', { locale: es })}
+                    Vacaciones Entregadas: {diaDeLaSemana(getLocalDate(v.startDate))}{format(getLocalDate(v.startDate), 'd MMM', { locale: es })} - {diaDeLaSemana(getLocalDate(v.endDate))}{format(getLocalDate(v.endDate), 'd MMM', { locale: es })}
                   </p>
                   <p className="text-xs text-green-700 dark:text-green-400 mt-1">
                     Regreso: <span className="font-bold capitalize">{format(returnDate, "EEEE d 'de' MMMM", { locale: es })}</span>
@@ -752,7 +753,7 @@ export default function Vacations({ onNavigate }: VacationsProps) {
                   <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">Fechas</label>
                   {textoVentanaGoce && <p className="text-xs text-slate-500 dark:text-slate-400 -mt-1 mb-2">Podés solicitar vacaciones {textoVentanaGoce}.</p>}
                   <div onClick={() => !hasNoDays && setCalendarOpen('start')} className={`relative ${hasNoDays ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'}`}>
-                    <input type="text" value={startDate && endDate ? `Desde ${format(getLocalDate(startDate), 'dd/MM/yyyy')} Hasta ${format(getLocalDate(endDate), 'dd/MM/yyyy')}` : startDate ? `Desde ${format(getLocalDate(startDate), 'dd/MM/yyyy')} ...` : ''} readOnly disabled={hasNoDays} placeholder="Seleccionar rango de fechas" className="w-full rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-4 py-2 text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-primary/50 focus:outline-none cursor-pointer disabled:cursor-not-allowed" />
+                    <input type="text" value={startDate && endDate ? `Desde ${diaDeLaSemana(getLocalDate(startDate))}${format(getLocalDate(startDate), 'dd/MM/yyyy')} Hasta ${diaDeLaSemana(getLocalDate(endDate))}${format(getLocalDate(endDate), 'dd/MM/yyyy')}` : startDate ? `Desde ${diaDeLaSemana(getLocalDate(startDate))}${format(getLocalDate(startDate), 'dd/MM/yyyy')} ...` : ''} readOnly disabled={hasNoDays} placeholder="Seleccionar rango de fechas" className="w-full rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-4 py-2 text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-primary/50 focus:outline-none cursor-pointer disabled:cursor-not-allowed" />
                     <FontAwesomeIcon icon={faCalendar} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400" />
                   </div>
                 </div>
@@ -804,14 +805,14 @@ export default function Vacations({ onNavigate }: VacationsProps) {
                         <div className="flex items-center w-full">
                           <div className="flex flex-wrap gap-1.5">
                             <span className="inline-flex items-center px-2.5 py-0.5 rounded text-sm font-medium bg-gray-50 dark:bg-gray-600/50">
-                              {format(getLocalDate(vacation.startDate), 'd MMM', { locale: es })} - {format(getLocalDate(vacation.endDate), 'd MMM', { locale: es })}
+                              {diaDeLaSemana(getLocalDate(vacation.startDate))}{format(getLocalDate(vacation.startDate), 'd MMM', { locale: es })} - {diaDeLaSemana(getLocalDate(vacation.endDate))}{format(getLocalDate(vacation.endDate), 'd MMM', { locale: es })}
                             </span>
                             <span className="inline-flex items-center px-2 py-0.5 rounded text-sm bg-gray-50 dark:bg-gray-600/20 text-slate-700 dark:text-slate-300">{vacation.daysRequested} días</span>
                           </div>
                         </div>
                       </div>
 
-                      <p className="text-xs text-slate-400">{format(parseISO(vacation.createdAt), 'dd/MM/yyyy')}</p>
+                      <p className="text-xs text-slate-400">{diaDeLaSemana(parseISO(vacation.createdAt))}{format(parseISO(vacation.createdAt), 'dd/MM/yyyy')}</p>
                     </div>
                   </div>
                 </div>

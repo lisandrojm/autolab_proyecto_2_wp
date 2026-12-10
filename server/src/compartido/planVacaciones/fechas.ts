@@ -74,8 +74,10 @@ export function rangoDelMesEnVentana(mes: string, ventanaDesde: string, ventanaH
   return { desde, hasta, dias: diasEntre(desde, hasta) };
 }
 
-/** "DD/MM/YYYY" para mostrar. */
-export const fechaCorta = (iso: string): string => (esISO(iso) ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : iso || "—");
+/** Las dos primeras letras del día de la semana (0 = domingo). */
+export const DIA_DOS_LETRAS = ["Do", "Lu", "Ma", "Mi", "Ju", "Vi", "Sá"];
+/** "Lu 18/01/2027" para mostrar (10/12/2026, pedido del usuario: el día de la semana en todas las fechas). */
+export const fechaCorta = (iso: string): string => (esISO(iso) ? `${DIA_DOS_LETRAS[new Date(`${iso.slice(0, 10)}T12:00:00Z`).getUTCDay()]} ${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : iso || "—");
 
 const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
 /** «diciembre 2026» para un "YYYY-MM". */
