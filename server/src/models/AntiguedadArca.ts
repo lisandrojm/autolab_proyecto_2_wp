@@ -36,11 +36,6 @@ export interface IAntiguedadArca extends Document {
   tieneRelacionAbierta: boolean;
   /** En la fila global: los CUIT de las empleadoras que aportan. En la fila por empleadora, sólo ella. */
   empresas: string[];
-  /**
-   * El corte (10/12/2026): la última relación por tiempo indeterminado que terminó. Lo anterior no cuenta
-   * (ver `aplicarCorte` en utils/antiguedadArca.ts). `null` = sin corte.
-   */
-  corte: { fecha: Date; modalidad: string; motivo: string; diasDescontados: number; contratosDescontados: number } | null;
   calculadoEl: Date;
   createdAt: Date;
   updatedAt: Date;
@@ -63,10 +58,6 @@ const antiguedadArcaSchema = new Schema<IAntiguedadArca>(
     cantidadContratos: { type: Number, required: true },
     tieneRelacionAbierta: { type: Boolean, default: false },
     empresas: { type: [String], default: [] },
-    corte: {
-      type: new Schema({ fecha: Date, modalidad: String, motivo: String, diasDescontados: Number, contratosDescontados: Number }, { _id: false }),
-      default: null,
-    },
     calculadoEl: { type: Date, required: true },
   },
   { timestamps: true, collection: "antiguedad_arca" },

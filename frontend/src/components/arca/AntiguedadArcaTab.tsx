@@ -504,20 +504,9 @@ export const AntiguedadArcaTab: React.FC<{ onCountChange?: (n: number | undefine
                   {dato("Primera alta", fechaCorta(abierto.primeraAlta))}
                   {dato("Antigüedad por empresa", porEmpresaDetalle.length ? (
                     <div className="space-y-1.5">
-                      {porEmpresaDetalle.map((e) => {
-                        const corte = (e as { corte?: { fecha: string; motivo: string; diasDescontados: number; contratosDescontados: number } | null }).corte;
-                        return (
-                          <div key={e.cuit}>
-                            <LineaAntiguedad empresa={corta(razonSocialDe(e.cuit))} anios={e.anios} dias={e.dias} abierta={e.abierta} title={`${razonSocialDe(e.cuit)} · desde ${fechaCorta(e.primeraAlta)}${e.abierta ? " · sigue abierta" : ` · hasta ${fechaCorta(e.ultimaFecha)}`}`} />
-                            {/* El corte (10/12/2026): terminó un contrato indeterminado y lo anterior no cuenta. */}
-                            {corte && (
-                              <p className="mt-0.5 max-w-[16rem] whitespace-normal text-[11px] leading-snug text-amber-600 dark:text-amber-400" title={corte.motivo}>
-                                Cuenta desde el {fechaCorta(new Date(Date.parse(`${corte.fecha}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10))}: el {fechaCorta(corte.fecha)} terminó un contrato indeterminado. No cuentan {dias(corte.diasDescontados)} ({corte.contratosDescontados} contrato{corte.contratosDescontados === 1 ? "" : "s"}).
-                              </p>
-                            )}
-                          </div>
-                        );
-                      })}
+                      {porEmpresaDetalle.map((e) => (
+                        <LineaAntiguedad key={e.cuit} empresa={corta(razonSocialDe(e.cuit))} anios={e.anios} dias={e.dias} abierta={e.abierta} title={`${razonSocialDe(e.cuit)} · desde ${fechaCorta(e.primeraAlta)}${e.abierta ? " · sigue abierta" : ` · hasta ${fechaCorta(e.ultimaFecha)}`}`} />
+                      ))}
                     </div>
                   ) : <span className="text-gray-500">Cargando…</span>)}
                   {dato("Trabajados · contratos", `${dias(abierto.diasTrabajados)} · ${abierto.cantidadContratos}`)}
