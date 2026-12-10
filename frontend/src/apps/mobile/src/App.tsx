@@ -154,6 +154,9 @@ function App() {
       // Las vacaciones de su gente que esperan su aprobación (supervisor y coordinador, 15/11/2026).
       case "approvals":
         return puede(MOBILE_APPROVALS) ? <Aprobaciones onNavigate={setCurrentView} /> : inicio;
+      // Desde Vacaciones (10/12/2026): directo a «Aprobaciones · Vacaciones», sin pasar por el menú, y vuelve a Vacaciones.
+      case "approvals_vacaciones":
+        return puede(MOBILE_APPROVALS) ? <Aprobaciones onNavigate={setCurrentView} soloVacaciones volverA="campania" /> : inicio;
       // «Elegí tus vacaciones»: la campaña de goce (15/11/2026), con el mismo permiso que Vacaciones.
       case "campania":
         return puede(MOBILE_VACATIONS) ? <Campania onNavigate={setCurrentView} /> : inicio;

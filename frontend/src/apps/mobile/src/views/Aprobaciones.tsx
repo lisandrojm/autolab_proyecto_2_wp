@@ -53,7 +53,7 @@ const fechaYHora = (iso: string) => new Date(iso).toLocaleString("es-AR", { day:
 
 const periodo = (i: { startDate: string; endDate: string }) => `${fechaCorta(String(i.startDate).slice(0, 10))} → ${fechaCorta(String(i.endDate).slice(0, 10))}`;
 
-export default function Aprobaciones({ onNavigate }: { onNavigate: (view: ViewType) => void }) {
+export default function Aprobaciones({ onNavigate, soloVacaciones = false, volverA = "home" }: { onNavigate: (view: ViewType) => void; soloVacaciones?: boolean; volverA?: ViewType }) {
   const [datos, setDatos] = useState<{
     paraAprobar: ItemDeAprobacion[];
     esperandoSupervisor: ItemDeAprobacion[];
@@ -71,7 +71,7 @@ export default function Aprobaciones({ onNavigate }: { onNavigate: (view: ViewTy
     Contratos o Registro en la home) y, dentro de Vacaciones, «Para aprobar» / «Esperando al supervisor»
     cuando hay algo en la segunda. Pedidos se ve apagada: su aprobación todavía no existe.
   */
-  const [seccion, setSeccion] = useState<Seccion | "menu">("menu");
+  const [seccion, setSeccion] = useState<Seccion | "menu">(soloVacaciones ? "vacaciones" : "menu");
   const [parte, setParte] = useState<ParteVacaciones | "menu">("menu");
 
   const cargar = useCallback(() => {
@@ -359,7 +359,7 @@ export default function Aprobaciones({ onNavigate }: { onNavigate: (view: ViewTy
   if (seccion === "menu")
     return (
       <div className="flex-1 pb-24">
-        <SectionHeader icon={faCircleCheck} titulo="Aprobaciones" onBack={() => onNavigate("home")} info={INFO.menu} />
+        <SectionHeader icon={faCircleCheck} titulo="Aprobaciones" onBack={() => onNavigate(volverA)} info={INFO.menu} />
         <div className="space-y-3 px-4 pt-4">
           {error && <p className="rounded-xl border p-3 text-center text-sm text-red-600 dark:border-slate-700 dark:text-red-400">{error}</p>}
           <MenuDeTarjetas
@@ -380,7 +380,7 @@ export default function Aprobaciones({ onNavigate }: { onNavigate: (view: ViewTy
       <SectionHeader
         icon={enLista ? (opcionActiva?.icon ?? faUmbrellaBeach) : faUmbrellaBeach}
         titulo={enLista ? (opcionActiva?.label ?? "Vacaciones") : "Aprobaciones · Vacaciones"}
-        onBack={() => (enLista ? setParte("menu") : setSeccion("menu"))}
+        onBack={() => (enLista ? setParte("menu") : soloVacaciones ? onNavigate(volverA) : setSeccion("menu"))}
         info={INFO.vacaciones}
       />
       <div className="space-y-3 px-4 pt-4">{enMenu ? <MenuDeTarjetas opciones={opciones} onElegir={setParte} /> : lista()}</div>

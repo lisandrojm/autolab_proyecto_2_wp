@@ -33,4 +33,4 @@ export interface Notification {
   type: "info" | "success" | "warning";
 }
 
-export type ViewType = "home" | "calendar" | "documents" | "profile" | "vacations" | "orders" | "requests" | "activity_logs" | "user_history" | "my_teams" | "activity_compliance" | "registro" | "proyectos" | "notifications" | "approvals" | "campania" | "contratos" | "pruebas" | "vencimientos";
+export type ViewType = "home" | "calendar" | "documents" | "profile" | "vacations" | "orders" | "requests" | "activity_logs" | "user_history" | "my_teams" | "activity_compliance" | "registro" | "proyectos" | "notifications" | "approvals" | "approvals_vacaciones" | "campania" | "contratos" | "pruebas" | "vencimientos";

@@ -344,7 +344,8 @@ export default function Campania({ onNavigate }: { onNavigate: (view: ViewType) 
   // Las acciones, como las tarjetas del menú de cada sección (pedido del 27/11/2026).
   // «Saldo y Solicitudes» (28/11/2026, pedido del usuario): va segunda; primero «Solicitar».
   const misSolicitudes = { id: "vacations" as const, label: "Saldo y Solicitudes", icon: faUmbrellaBeach };
-  const elegir = (id: "vacations" | "solicitar" | "approvals") => (id === "solicitar" ? void solicitar() : onNavigate(id));
+  // Aprobaciones desde acá va directo a las de vacaciones (10/12/2026): el menú Vacaciones/Pedidos es de la home.
+  const elegir = (id: "vacations" | "solicitar" | "approvals") => (id === "solicitar" ? void solicitar() : onNavigate(id === "approvals" ? "approvals_vacaciones" : id));
 
   // Lo propuesto o lo asignado, con su estado (A: lo que quedó de una propuesta rechazada en parte; C: la propuesta).
   const listaDeVacaciones = datos.vacaciones.length > 0 && (
