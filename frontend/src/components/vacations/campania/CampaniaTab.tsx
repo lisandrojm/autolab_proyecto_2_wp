@@ -816,7 +816,7 @@ const TableroCampania: React.FC<{ id: string; onVolver: () => void; onCantidad?:
 
   /*
     ELIGE LIBRE (10/12/2026, pedido del usuario): excepción para una persona. Puede empezar cualquier día (lunes a
-    domingo) y sin el tramo mínimo ni los módulos de la campaña. Rige para lo que proponga desde ahora.
+    domingo). Los tramos siguen en módulos de la campaña (7, 14, …). Rige para lo que proponga desde ahora.
   */
   const cambiarEleccionLibre = async (i: Invitacion) => {
     const prender = !i.eleccionLibre;
@@ -1129,7 +1129,7 @@ const TableroCampania: React.FC<{ id: string; onVolver: () => void; onCantidad?:
                 <td className={`py-3 px-3 sticky -left-px z-[5] bg-white dark:bg-[#1b2637] group-hover:bg-gray-50 dark:group-hover:bg-[#293344] ${COL_COLABORADOR}`}>
                   <p className="font-medium text-gray-900 dark:text-white text-sm">{i.nombre}</p>
                   {c.estado !== "cerrada" && (
-                    <label className="mt-2 inline-flex items-center gap-2 cursor-pointer select-none" title={`Elige libre: puede empezar cualquier día, de lunes a domingo, y sin el tramo mínimo de ${c.minDiasPorTramo} días. Sólo para esta persona.`}>
+                    <label className="mt-2 inline-flex items-center gap-2 cursor-pointer select-none" title={`Elige libre: puede empezar cualquier día, de lunes a domingo, con tramos en módulos de ${c.minDiasPorTramo} días como el resto. Sólo para esta persona.`}>
                       <button
                         type="button"
                         role="switch"

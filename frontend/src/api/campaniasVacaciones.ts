@@ -78,7 +78,7 @@ export interface Invitacion {
   nombre: string;
   diasDisponibles: number;
   diasCorridos: boolean;
-  /** «Elige libre» (10/12/2026): cualquier día de inicio y sin tramo mínimo, sólo para esta persona. */
+  /** «Elige libre» (10/12/2026): cualquier día de inicio, con los módulos de la campaña, sólo para esta persona. */
   eleccionLibre?: boolean;
   fechaLimite: string;
   estado: EstadoInvitacion;
@@ -280,7 +280,7 @@ class CampaniasVacacionesAPI {
     const { data } = await axios.post(`${BASE}/${id}/invitaciones/${invId}/resetear-acuse`);
     return data;
   }
-  /** Prende o apaga «Elige libre» de una persona: cualquier día de inicio y sin tramo mínimo. */
+  /** Prende o apaga «Elige libre» de una persona: cualquier día de inicio, con los módulos de la campaña. */
   async cambiarEleccionLibre(id: string, invId: string, eleccionLibre: boolean): Promise<{ eleccionLibre: boolean; aplicado: boolean }> {
     const { data } = await axios.put(`${BASE}/${id}/invitaciones/${invId}/eleccion-libre`, { eleccionLibre });
     return data;

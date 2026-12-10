@@ -141,12 +141,12 @@ export async function cargarCampania(tid: Types.ObjectId, id: string) {
 
 /**
  * LAS REGLAS DE ELECCIÓN QUE RIGEN PARA UNA PERSONA (10/12/2026): las de la campaña, salvo que el administrador le
- * haya prendido «Elige libre» (`eleccionLibre`): entonces empieza cualquier día y sin tramo mínimo ni módulos.
+ * haya prendido «Elige libre» (`eleccionLibre`): entonces empieza cualquier día de la semana. El tramo mínimo y
+ * los módulos de la campaña le siguen rigiendo (10/12/2026, pedido del usuario), también en el calendario de la app.
  * Todo lo que valida o arma tramos de la persona pasa por acá.
  */
 export function reglasDeEleccion(c: { minDiasPorTramo: number; diasDeInicio?: number[] | null }, inv: { eleccionLibre?: boolean | null }): { minDiasPorTramo: number; diasDeInicio: number[] } {
-  if (inv?.eleccionLibre) return { minDiasPorTramo: 1, diasDeInicio: [] };
-  return { minDiasPorTramo: c.minDiasPorTramo, diasDeInicio: normalizarDiasDeInicio(c.diasDeInicio) };
+  return { minDiasPorTramo: c.minDiasPorTramo, diasDeInicio: inv?.eleccionLibre ? [] : normalizarDiasDeInicio(c.diasDeInicio) };
 }
 
 async function cargarInvitacion(tid: Types.ObjectId, campaniaId: string, invId: string) {
@@ -1335,7 +1335,7 @@ export async function cambiarEleccionLibre(tid: Types.ObjectId, campaniaId: stri
   const nuevo = valor === true;
   if (!!inv.eleccionLibre === nuevo) return { eleccionLibre: nuevo, aplicado: false };
   inv.eleccionLibre = nuevo;
-  inv.historial.push(paso("eleccion_libre", actorId, nuevo ? "El administrador le habilitó elegir libre: cualquier día de inicio (lunes a domingo) y sin tramo mínimo." : "El administrador le sacó la elección libre: vuelven las reglas de la campaña."));
+  inv.historial.push(paso("eleccion_libre", actorId, nuevo ? "El administrador le habilitó elegir libre: cualquier día de inicio (lunes a domingo); los tramos siguen en módulos de la campaña." : "El administrador le sacó la elección libre: vuelven las reglas de la campaña."));
   await inv.save();
   return { eleccionLibre: nuevo, aplicado: true };
 }
