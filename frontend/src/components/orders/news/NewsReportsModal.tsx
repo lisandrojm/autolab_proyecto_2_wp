@@ -2,7 +2,7 @@ import React, { useMemo, useState, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import { format, startOfMonth, endOfMonth, isWithinInterval, parseISO, eachDayOfInterval } from "date-fns";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faFileExport, faCalendar, faBriefcase, faUser, faClock, faUserSlash, faMoneyBillWave, faSearch, faFileContract, faTimes, faIdBadge, faCalendarDays, faHourglassHalf, faDollarSign, faClipboardList, faLocationDot, faStar, faFileExcel, faCircleInfo, faChartSimple, faFileLines, faChevronLeft, faChevronRight, faFilter, faSpinner, faLayerGroup, faTableList } from "@fortawesome/free-solid-svg-icons";
+import { faCalendar, faBriefcase, faUser, faClock, faUserSlash, faMoneyBillWave, faSearch, faFileContract, faTimes, faIdBadge, faCalendarDays, faHourglassHalf, faDollarSign, faClipboardList, faLocationDot, faStar, faFileExcel, faCircleInfo, faChartSimple, faFileLines, faChevronLeft, faChevronRight, faFilter, faSpinner, faLayerGroup, faTableList } from "@fortawesome/free-solid-svg-icons";
 import { Modal } from "../../ui/Modal";
 import { SelectorBadges } from "../../ui/SelectorBadges";
 import { User, UserProjectMetadata } from "../../../api/users";
@@ -2001,80 +2001,6 @@ export const NewsReportsModal: React.FC<NewsReportsModalProps> = ({ isOpen, onCl
     return hoja;
   };
 
-  const handleExport = () => {
-    const headers = ["Empleado", "Tipo de Contrato", "Sueldo Jornada", "Sueldo Mano", "Precio Hora", "Hora Base Ex.", "Hora 50% Ex.", "Hora 100% Ex.", "Jornadas", "Proyectos", "Áreas", "Turnos", "Días Presente", "Ausencias", "Detalle Ausencias", "Hs. 50%", "Hs. 100%", "Detalle Hs. Extras", "Monto Extras", "Monto Total", "Observaciones", "Comentarios del parte"];
-    const rows = statsByEmployee.map((s) => {
-      const salaryDivisor = glossary.salaryDivisorPercentage || 150;
-      const baseHour = s.sueldoMano / salaryDivisor;
-      const vExtra50 = baseHour * (1 + glossary.pct50 / 100);
-      const vExtra100 = baseHour * (1 + glossary.pct100 / 100);
-      const m50 = s.overtime50 * vExtra50;
-      const normalHora = s.sueldoJornada / s.contractHoursPerDay;
-      const m100 = s.overtime100 * vExtra100;
-      const otDetail = s.overtimeEntries
-        .map((e) => {
-          if ((e.h50 || 0) > 0 || (e.h100 || 0) > 0) {
-            const parts: string[] = [];
-            if ((e.h100 || 0) > 0) parts.push(`+${e.h100}h (100%)`);
-            if ((e.h50 || 0) > 0) parts.push(`+${e.h50}h (50%)`);
-            return `${e.date}: ${e.schedule} [${parts.join(" / ")}]`;
-          }
-          return `${e.date} (${e.pct}%): ${e.schedule}`;
-        })
-        .join("; ");
-      const salaryMonto = s.sueldoJornada * (s.cantidadJornadasLaborales - s.absences);
-      return [
-        `"${s.employeeName}"`,
-        // Va segundo, pegado al nombre: contesta "¿y este cómo cobra?" antes de mirar la plata.
-        `"${s.contractType || ""}"`,
-        s.sueldoJornada,
-        s.sueldoMano,
-        normalHora.toFixed(2),
-        baseHour.toFixed(2),
-        vExtra50.toFixed(2),
-        vExtra100.toFixed(2),
-        s.cantidadJornadasLaborales,
-        `"${s.rowProjectName}"`,
-        /* En dos columnas y no en una como la pantalla: en una planilla cada una se filtra y se
-           ordena sola, y «Técnica | Noche (18:00 - 00:00)» en una sola celda no deja hacer ninguna
-           de las dos. */
-        `"${s.areas.join(", ")}"`,
-        `"${s.turnos.join(", ")}"`,
-        s.daysPresent,
-        s.absences,
-        `"${Object.entries(s.absenceDetails)
-          .map(([r, c]) => `${r}: ${c}`)
-          .join("; ")}"`,
-        s.overtime50,
-        s.overtime100,
-        `"${otDetail}"`,
-        (m50 + m100).toFixed(2),
-        (salaryMonto + m50 + m100).toFixed(2),
-        /* Al final y no al lado del nombre: son texto largo y en el medio empujan fuera de la
-           pantalla las columnas que se leen de un vistazo. */
-        `"${comentariosDelPeriodo(s, "nota").replace(/"/g, '""')}"`,
-        `"${comentariosDelPeriodo(s, "comentarioParte").replace(/"/g, '""')}"`,
-      ];
-    });
-
-    const csvIntro = [
-      `"Fecha Desde","${dateFrom}"`,
-      `"Fecha Hasta","${dateTo}"`,
-      "", // Empty line
-    ];
-    const csvContent = "\uFEFF" + [...csvIntro, headers.join(","), ...rows.map((r) => r.join(","))].join("\n");
-    // ... rest same
-    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.setAttribute("href", url);
-    link.setAttribute("download", `reporte_novedades_${dateFrom}_a_${dateTo}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-  };
-
   const handleExportXLS = () => {
     const headers = ["Empleado", "Tipo de Contrato", "Sueldo Jornada", "Sueldo Mano", "Precio Hora", "Hora Base Ex.", "Hora 50% Ex.", "Hora 100% Ex.", "Jornadas", "Proyectos", "Áreas", "Turnos", "Días Presente", "Ausencias", "Detalle Ausencias", "Hs. 50%", "Hs. 100%", "Detalle Hs. Extras", "Monto Extras", "Monto Total", "Observaciones", "Comentarios del parte"];
 
@@ -2110,7 +2036,7 @@ export const NewsReportsModal: React.FC<NewsReportsModalProps> = ({ isOpen, onCl
         Number(vExtra100.toFixed(2)),
         s.cantidadJornadasLaborales,
         s.rowProjectName,
-        // Ídem el CSV: área y turno en columnas separadas, para que la planilla pueda filtrarlas.
+        // Área y turno en columnas separadas, para que la planilla pueda filtrarlas.
         s.areas.join(", "),
         s.turnos.join(", "),
         s.daysPresent,
@@ -2123,7 +2049,7 @@ export const NewsReportsModal: React.FC<NewsReportsModalProps> = ({ isOpen, onCl
         otDetail,
         Number((m50 + m100).toFixed(2)),
         Number((salaryMonto + m50 + m100).toFixed(2)),
-        // Ídem el CSV: al final, que es donde el texto largo no estorba.
+        // Al final, que es donde el texto largo no estorba.
         comentariosDelPeriodo(s, "nota"),
         comentariosDelPeriodo(s, "comentarioParte"),
       ];
@@ -2311,10 +2237,6 @@ export const NewsReportsModal: React.FC<NewsReportsModalProps> = ({ isOpen, onCl
         footer={
           <div className="flex justify-end gap-2 w-full flex-wrap">
             {errorConsolidado && <span className="text-xs text-red-600 dark:text-red-400 self-center mr-auto">{errorConsolidado}</span>}
-            <button onClick={handleExport} disabled={statsByEmployee.length === 0} className="px-5 py-2 bg-gray-600 text-white rounded-lg hover:bg-gray-700 transition-colors flex items-center gap-2 text-sm font-semibold disabled:opacity-50 disabled:cursor-not-allowed shadow-sm">
-              <FontAwesomeIcon icon={faFileExport} />
-              Exportar CSV
-            </button>
             <button onClick={handleExportXLS} disabled={statsByEmployee.length === 0} className="px-5 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors flex items-center gap-2 text-sm font-semibold disabled:opacity-50 disabled:cursor-not-allowed shadow-sm">
               <FontAwesomeIcon icon={faFileExcel} />
               Exportar Consolidado Mes
