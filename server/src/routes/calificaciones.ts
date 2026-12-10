@@ -4,6 +4,7 @@ import { authenticateToken, AuthenticatedRequest } from "../middleware/auth.js";
 import { requireTenant, TenantRequest } from "../middleware/tenant.js";
 import { requirePermission } from "../middleware/permissions.js";
 import { User } from "../models/User.js";
+import { personasDeProyectos } from "../services/vinculos.js";
 import { MOBILE_TEAMS } from "../utils/permisosMobile.js";
 import { crearCalificacion, esDelProyecto, historialDeCalificaciones, leerCalificacion, resumenDeCalificaciones, tieneAlCargoElProyecto } from "../services/calificaciones.js";
 
@@ -103,8 +104,9 @@ const aCargo = async (req: AuthenticatedRequest & TenantRequest, res: any): Prom
 router.get("/equipo/:projectId/resumen", ...equipos, async (req: AuthenticatedRequest & TenantRequest, res) => {
   try {
     if (!(await aCargo(req, res))) return;
-    const miembros = await User.find({ tenantId: req.tenantObjectId, projectIds: req.params.projectId }).select("_id").lean();
-    res.json({ resumen: await resumenDeCalificaciones(req.tenantObjectId!, miembros.map((m) => String(m._id))) });
+    // Los miembros son las personas con vínculo en el proyecto (D1).
+    const miembros = (await personasDeProyectos([req.params.projectId])).get(String(req.params.projectId)) ?? [];
+    res.json({ resumen: await resumenDeCalificaciones(req.tenantObjectId!, miembros.map(String)) });
   } catch (error) {
     console.error("Resumen de calificaciones (equipo) error:", error);
     res.status(500).json({ error: "No se pudieron cargar las calificaciones." });

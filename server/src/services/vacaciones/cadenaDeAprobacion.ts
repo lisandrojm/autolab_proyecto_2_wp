@@ -4,6 +4,7 @@ import type { CadenaDeAprobacion, ProyectoDeLaCadena } from "../../compartido/va
 import UserProject from "../../models/UserProject.js";
 import { Project } from "../../models/Project.js";
 import { User } from "../../models/User.js";
+import { proyectosDePersonas } from "../vinculos.js";
 import { esContratoVigente, hoyArgentina } from "../../utils/contratoVigencia.js";
 import { filaSegunContratos } from "../equipoSegunContratos.js";
 
@@ -27,8 +28,7 @@ export async function cadenaDeAprobacion(tenantId: Types.ObjectId | string, user
     Por `projectId` + `userId`, que es el índice que tiene `users_&_projects`: buscar sólo por `userId`
     recorre la colección entera con los contratos adentro (ver memoria de índices / latencia de Atlas).
   */
-  const persona: any = await User.findById(yo).select("projectIds").lean();
-  const misProyectos = ((persona?.projectIds || []) as any[]).map((p) => new Types.ObjectId(String(p)));
+  const misProyectos = (await proyectosDePersonas([yo])).get(String(yo)) ?? [];
   if (misProyectos.length === 0) return { proyectos: [], calculadaAt: new Date() };
   const asignaciones: any[] = await UserProject.find({ projectId: { $in: misProyectos }, userId: new Types.ObjectId(yo) }).select("projectId contracts").lean();
   // Los proyectos donde tiene algún contrato vigente, con TODOS sus contratos ahí (`filaSegunContratos` elige).

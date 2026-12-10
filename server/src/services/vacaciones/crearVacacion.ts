@@ -2,6 +2,7 @@ import { Types } from "mongoose";
 import { Vacation, type IVacation } from "../../models/Vacation.js";
 import { VacationConfig } from "../../models/VacationConfig.js";
 import { User } from "../../models/User.js";
+import { proyectosDePersonas } from "../vinculos.js";
 import { UserProfile } from "../../models/UserProfile.js";
 import { Project } from "../../models/Project.js";
 import { Area } from "../../models/Area.js";
@@ -90,7 +91,9 @@ export interface ConfigEfectiva {
 }
 
 export async function configEfectivaDe(tenantId: any, user: any, globalConfig: any, opciones: { areaNombre?: string | null } = {}): Promise<ConfigEfectiva> {
-  const projects: any[] = user.projectIds && user.projectIds.length > 0 ? await Project.find({ _id: { $in: user.projectIds }, tenantId }) : [];
+  // Los proyectos de la persona, por sus vínculos (D1).
+  const propios = (await proyectosDePersonas([user._id])).get(String(user._id)) ?? [];
+  const projects: any[] = propios.length > 0 ? await Project.find({ _id: { $in: propios }, tenantId }) : [];
   const area: any = opciones.areaNombre ? await Area.findOne({ tenantId, name: opciones.areaNombre }).select("vacationConfig").lean() : null;
   return combinarConfigEfectiva(globalConfig, projects, area);
 }

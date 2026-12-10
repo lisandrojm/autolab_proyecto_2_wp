@@ -46,6 +46,7 @@ import { aprobarComoAdmin, iniciarAprobacion } from "./aprobacionPorEtapas.js";
 import { fechasBloqueadas } from "./solapamiento.js";
 import { estadoDelTurnoDe, recalcularTurnos } from "./turnosDeEleccion.js";
 import { habilitarAccesoPorInvitacion } from "../cuentas.js";
+import { proyectosDePersonas } from "../vinculos.js";
 
 /**
  * ═══════════════════════════════════════════════════════════════════════
@@ -203,7 +204,9 @@ export async function tablero(tid: Types.ObjectId, id: string): Promise<{ campan
 async function proyectosYClientesDe(tid: Types.ObjectId, userIds: string[]): Promise<Map<string, { proyectos: { nombre: string; centroCosto: string; cliente: string }[]; clientes: string[] }>> {
   const out = new Map<string, { proyectos: { nombre: string; centroCosto: string; cliente: string }[]; clientes: string[] }>();
   if (userIds.length === 0) return out;
-  const usuarios: any[] = await User.find({ _id: { $in: userIds }, tenantId: tid }).select("projectIds").lean();
+  // Los proyectos de cada persona, por sus vínculos (D1).
+  const proyectosDe = await proyectosDePersonas(userIds);
+  const usuarios: any[] = userIds.map((id) => ({ _id: id, projectIds: proyectosDe.get(String(id)) ?? [] }));
   const idsProyectos = [...new Set(usuarios.flatMap((u) => (u.projectIds || []).map(String)))];
   const proyectos: any[] = idsProyectos.length ? await Project.find({ _id: { $in: idsProyectos } }).select("name clientId metadata.centroCostoId metadata.centroCostoEmpresaTangoId").lean() : [];
   await resolverCentroCostoDeProyectos(proyectos);

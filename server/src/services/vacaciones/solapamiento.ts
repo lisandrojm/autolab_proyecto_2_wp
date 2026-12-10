@@ -2,6 +2,7 @@ import { Types } from "mongoose";
 import { Vacation } from "../../models/Vacation.js";
 import { VacationConfig, type IEmbeddedOverlap } from "../../models/VacationConfig.js";
 import { User } from "../../models/User.js";
+import { proyectosDePersonas } from "../vinculos.js";
 import { UserProfile } from "../../models/UserProfile.js";
 import { Area } from "../../models/Area.js";
 import UserProject from "../../models/UserProject.js";
@@ -45,7 +46,8 @@ export async function perfilDeSolapamiento(tenantId: any, userId: string): Promi
     const area = await Area.findOne({ tenantId, name: profile.department });
     if (area) userAreaId = String(area._id);
   }
-  return { userId: String(userId), user, userAreaId, projectIds: user.projectIds || [] };
+  // Los proyectos de la persona, por sus vínculos (D1).
+  return { userId: String(userId), user, userAreaId, projectIds: (await proyectosDePersonas([userId])).get(String(userId)) ?? [] };
 }
 
 /**

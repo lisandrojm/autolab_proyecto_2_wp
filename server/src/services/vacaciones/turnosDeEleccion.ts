@@ -2,6 +2,8 @@ import { Types } from "mongoose";
 import { CampaniaVacaciones, InvitacionVacaciones, type ICampaniaVacaciones, type IInvitacionVacaciones } from "../../models/CampaniaVacaciones.js";
 import { VacationConfig, type IEmbeddedOverlap } from "../../models/VacationConfig.js";
 import { User } from "../../models/User.js";
+import { personasDeProyectos } from "../vinculos.js";
+import { Persona } from "../../models/Persona.js";
 import UserProject from "../../models/UserProject.js";
 import { RoleFrame } from "../../models/RoleFrame.js";
 import { Project } from "../../models/Project.js";
@@ -60,9 +62,11 @@ export async function gruposDeLaRegla(tid: Types.ObjectId, regla: IEmbeddedOverl
     const enArea = new Set((await UserProject.find({ areaId: regla.areaId }).distinct("userId")).map(String));
     ids = ids.filter((u) => enArea.has(u));
   }
-  const query: any = { tenantId: tid, "metadata.activo": true, _id: { $in: ids.map(oid) } };
-  if (regla.projectId) query.projectIds = regla.projectId;
-  const candidatos = ids.length ? (await User.find(query).select("_id").lean()).map((u: any) => String(u._id)) : [];
+  if (regla.projectId) {
+    const miembros = new Set(((await personasDeProyectos([regla.projectId])).get(String(regla.projectId)) ?? []).map(String));
+    ids = ids.filter((u) => miembros.has(u));
+  }
+  const candidatos = ids.length ? (await Persona.find({ tenantId: tid, activo: true, _id: { $in: ids.map(oid) } }).select("_id").lean()).map((p: any) => String(p._id)) : [];
   for (const uid of candidatos) {
     const perfil = await perfilDeSolapamiento(tid, uid);
     if (!perfil) continue;

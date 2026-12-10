@@ -10,6 +10,7 @@ import { Order } from "../models/Order.js";
 import { OrderConfig } from "../models/OrderConfig.js";
 import { Notification } from "../models/Notification.js";
 import { User } from "../models/User.js";
+import { proyectosDePersonas } from "../services/vinculos.js";
 import { Role } from "../models/Role.js";
 import { UserOrderBalance } from "../models/UserOrderBalance.js";
 import { Holiday } from "../models/Holiday.js";
@@ -189,7 +190,7 @@ router.get("/users-balance", async (req: any, res) => {
 
     // 1. Get all active, non-system users in the tenant
     const users = await User.find({ tenantId, isSystem: { $ne: true } })
-      .select("firstName lastName email hireDate extraVacationDays carryOverVacationDays metadata projectIds")
+      .select("firstName lastName email hireDate extraVacationDays carryOverVacationDays metadata")
       .populate({
         path: "metadata.projects",
         populate: {
@@ -197,6 +198,8 @@ router.get("/users-balance", async (req: any, res) => {
           select: "name",
         }
       });
+    // Los proyectos de cada persona, por sus vínculos (D1): son los filtros por proyecto de la pantalla.
+    const proyectosDe = await proyectosDePersonas(users.map((u: any) => u._id));
 
     // 2. Fetch all overrides for the selected year and category/subtype
     const overrideQuery: any = { tenantId, year: selectedYear, orderConfigId: categoryId };
@@ -457,7 +460,7 @@ router.get("/users-balance", async (req: any, res) => {
         },
         installmentsInfo,
         // Meta field for filters in frontend
-        projectIds: user.projectIds?.map((p: any) => (p._id || p).toString()) || [],
+        projectIds: (proyectosDe.get(String(user._id)) ?? []).map(String),
         metadata: user.metadata,
       });
     }

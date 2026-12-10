@@ -2,6 +2,7 @@ import { mongo, Types } from "mongoose";
 import { Calificacion, ESTRELLAS_VALIDAS, OrigenCalificacion } from "../models/Calificacion.js";
 import { User } from "../models/User.js";
 import { datosDeCuentas } from "./cuentas.js";
+import { tieneVinculo } from "./vinculos.js";
 import { Project } from "../models/Project.js";
 import { alcanceDeResponsable } from "../utils/visibilidadResponsable.js";
 
@@ -129,5 +130,5 @@ export async function tieneAlCargoElProyecto(tenantId: Types.ObjectId, userId: s
 /** ¿La persona es del proyecto? Se califica a la gente del equipo, no a cualquiera del tenant. */
 export async function esDelProyecto(tenantId: Types.ObjectId, userId: string, projectId: string): Promise<boolean> {
   if (!Types.ObjectId.isValid(userId) || !Types.ObjectId.isValid(projectId)) return false;
-  return !!(await User.exists({ _id: new Types.ObjectId(userId), tenantId, projectIds: new Types.ObjectId(projectId) }));
+  return tieneVinculo(tenantId, userId, projectId);
 }

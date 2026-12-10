@@ -54,3 +54,24 @@ export async function proyectosAlAlcance(tenantId: unknown, usuarioId: unknown):
   for (const p of [...(vinculos as any[]).map((v) => v.projectId), ...coordina.map((p) => p._id), ...aCargo.map((p) => p._id)]) ids.set(String(p), p as Types.ObjectId);
   return [...ids.values()];
 }
+
+/** Las personas con vínculo en cada proyecto. */
+export async function personasDeProyectos(projectIds: unknown[]): Promise<Map<string, Types.ObjectId[]>> {
+  const ids = [...new Set(projectIds.map(String))].filter((id) => Types.ObjectId.isValid(id)).map(aObjectId);
+  const resultado = new Map<string, Types.ObjectId[]>(ids.map((id) => [String(id), []]));
+  if (!ids.length) return resultado;
+  for (const v of await UserProject.find({ projectId: { $in: ids } }).select("userId projectId").lean()) {
+    resultado.get(String(v.projectId))?.push(v.userId as Types.ObjectId);
+  }
+  return resultado;
+}
+
+/** ¿La persona tiene vínculo con el proyecto (de ese tenant)? */
+export async function tieneVinculo(tenantId: unknown, personaId: unknown, projectId: unknown): Promise<boolean> {
+  if (!Types.ObjectId.isValid(String(personaId)) || !Types.ObjectId.isValid(String(projectId))) return false;
+  const [proyecto, vinculo] = await Promise.all([
+    Project.exists({ _id: aObjectId(projectId), tenantId: aObjectId(tenantId) }),
+    UserProject.exists({ userId: aObjectId(personaId), projectId: aObjectId(projectId) }),
+  ]);
+  return !!proyecto && !!vinculo;
+}

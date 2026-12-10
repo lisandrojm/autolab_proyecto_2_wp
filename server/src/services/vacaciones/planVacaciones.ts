@@ -2,6 +2,8 @@ import { Types } from "mongoose";
 import { PlanVacaciones, type IPlanVacaciones, type IMiembroDelPlan, type IItemDelPlan } from "../../models/PlanVacaciones.js";
 import { Project } from "../../models/Project.js";
 import { User } from "../../models/User.js";
+import { personasDeProyectos } from "../vinculos.js";
+import { fichasDePersonas } from "../personas.js";
 import UserProject from "../../models/UserProject.js";
 import { Area } from "../../models/Area.js";
 import { Shift } from "../../models/Shift.js";
@@ -90,7 +92,8 @@ export async function equipoParaPlan(tenantObjectId: Types.ObjectId, tenantId: s
   if (!project) throw new ErrorPlan("Proyecto no encontrado.", 404);
   const hoy = hoyArgentina();
   const [members, contratoDe] = await Promise.all([
-    User.find({ tenantId: tenantObjectId, projectIds: project._id, "metadata.activo": true }).select("firstName lastName email metadata.fullName").lean(),
+    // Las personas activas con vínculo en el proyecto (D1).
+    personasDeProyectos([project._id]).then(async (m) => [...(await fichasDePersonas(m.get(String(project._id)) ?? [], { tenantId: tenantObjectId })).values()].filter((f) => f.metadata?.activo === true)),
     contratosQueRigenDelProyecto(String(project._id), hoy, ["nombre_rol_frame", "rol_frame_id", "hora_inicio", "hora_fin", "empresaContratoId", "tipo_contrato_id"]),
   ]);
   // El área de cada miembro, del contrato que rige (12/11/2026).

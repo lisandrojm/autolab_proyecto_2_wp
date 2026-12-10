@@ -3,6 +3,7 @@ import { rolDelMiembroHoy } from "../../compartido/configDelEquipo.js";
 import { Vacation } from "../../models/Vacation.js";
 import { VacationConfig } from "../../models/VacationConfig.js";
 import { User } from "../../models/User.js";
+import { proyectosDePersonas } from "../vinculos.js";
 import UserProject from "../../models/UserProject.js";
 import { AntiguedadArca } from "../../models/AntiguedadArca.js";
 import { Company } from "../../models/Company.js";
@@ -42,8 +43,10 @@ export async function saldosDeVacaciones(tenantId: any, tenantObjectId: any, sel
   const filtroUsuarios: Record<string, unknown> = { tenantId, isSystem: { $ne: true } };
   if (opciones.userIds) filtroUsuarios._id = { $in: opciones.userIds.map((id) => new Types.ObjectId(String(id))) };
   const users = await User.find(filtroUsuarios)
-    .select("firstName lastName email hireDate extraVacationDays carryOverVacationDays metadata.activo metadata.cuit metadata.roles_frame projectIds")
+    .select("firstName lastName email hireDate extraVacationDays carryOverVacationDays metadata.activo metadata.cuit metadata.roles_frame")
     .lean();
+  // Los proyectos de cada persona, por sus vínculos (D1): son los filtros por proyecto de la pantalla.
+  const proyectosDe = await proyectosDePersonas(users.map((u) => u._id));
 
   /*
     LOS ROLES EMPRESA PROPIOS DE LA FICHA (`metadata.roles_frame`), POR NOMBRE.
@@ -627,7 +630,7 @@ export async function saldosDeVacaciones(tenantId: any, tenantObjectId: any, sel
         available: displayAvailable,
       },
       // Meta field for filters in frontend
-      projectIds: user.projectIds?.map((p: any) => (p._id || p).toString()) || [],
+      projectIds: (proyectosDe.get(String(user._id)) ?? []).map(String),
       metadata: user.metadata,
       /*
         LO QUE LA PANTALLA SACABA DE LOS VÍNCULOS, YA RESUELTO.

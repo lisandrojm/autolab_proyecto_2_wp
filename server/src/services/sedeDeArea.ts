@@ -1,5 +1,6 @@
 import { Types } from "mongoose";
 import { User } from "../models/User.js";
+import { personasDeProyectos } from "./vinculos.js";
 import { idDe, sedeDe } from "../compartido/areaTurno.js";
 import { contratosQueRigenDelProyecto } from "../utils/contratosQueRigen.js";
 import { hoyArgentina } from "../utils/contratoVigencia.js";
@@ -30,7 +31,7 @@ export async function ponerSedeEnArea(
 ): Promise<number> {
   const ids = opciones.userIds
     ? opciones.userIds.filter((id) => Types.ObjectId.isValid(id))
-    : ((await User.find({ tenantId: tenantObjectId, projectIds: project._id }).select("_id").lean()) as any[]).map((u) => String(u._id));
+    : ((await personasDeProyectos([project._id])).get(String(project._id)) ?? []).map(String);
   if (ids.length === 0) return 0;
 
   const config: any[] = project.teamConfig || [];
