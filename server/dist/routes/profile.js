@@ -259,7 +259,7 @@ router.get('/', async (req, res) => {
             const anio = Number(hoyArgentina().slice(0, 4));
             const [s] = await saldosDeVacaciones(req.tenantId, req.tenantObjectId, anio, { userIds: [String(user._id)] });
             if (s)
-                saldoVacaciones = { anio, totalAnnual: s.display.totalAnnual, calculado: s.calculated.totalAnnual, diasLey: s.antiguedad.diasLey, antiguedad: s.seniority, empresaComputo: s.antiguedad.empresaComputo, sumaEntreEmpresas: s.antiguedad.sumaEntreEmpresas };
+                saldoVacaciones = { anio, totalAnnual: s.display.totalAnnual, disponibles: s.display.available, usaDiasEmpresa: !!(s.usarDiasEmpresa && s.diasEmpresa), calculado: s.calculated.totalAnnual, diasLey: s.antiguedad.diasLey, antiguedad: s.seniority, empresaComputo: s.antiguedad.empresaComputo, sumaEntreEmpresas: s.antiguedad.sumaEntreEmpresas };
         }
         catch (e) {
             console.error("[PERFIL] No se pudo calcular el saldo de vacaciones:", e?.message || e);
