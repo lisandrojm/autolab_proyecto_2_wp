@@ -21,6 +21,8 @@ import { useRefrescoEnFoco } from "../hooks/useRefrescoEnFoco";
 import Swal from "sweetalert2";
 import { sweetAlert } from "../utils/sweetAlert";
 import { ViewType } from "../types";
+import { useAuthStore } from "../../../../stores/authStore";
+import { MOBILE_APPROVALS } from "../../../../utils/permisosMobile";
 
 /**
  * ═══════════════════════════════════════════════════════════════════════
@@ -93,6 +95,26 @@ export default function Campania({ onNavigate }: { onNavigate: (view: ViewType) 
       sweetAlert.error("No se pudo", errorDeCampania(e));
     }
   };
+
+  /*
+    APROBACIONES TAMBIÉN DENTRO DE VACACIONES (10/12/2026, pedido del usuario): quien aprueba las vacaciones de su gente
+    (permiso de la app «Aprobaciones») tiene la tarjeta acá, con el mismo número que en la home.
+  */
+  const { user } = useAuthStore();
+  const puedeAprobar = (user?.permissions || []).includes(MOBILE_APPROVALS);
+  const [paraAprobar, setParaAprobar] = useState(0);
+  const contarParaAprobar = useCallback(() => {
+    if (!puedeAprobar) return;
+    vacationsAPI
+      .contarParaAprobar()
+      .then(setParaAprobar)
+      .catch(() => undefined);
+  }, [puedeAprobar]);
+  useEffect(() => {
+    contarParaAprobar();
+  }, [contarParaAprobar]);
+  useRefrescoEnFoco(contarParaAprobar);
+  const tarjetasDeAprobacion = puedeAprobar ? [{ id: "approvals" as const, label: "Aprobaciones", icon: faCircleCheck, contador: paraAprobar }] : [];
 
   const cargar = useCallback(() => {
     campaniasVacacionesAPI
@@ -269,8 +291,9 @@ export default function Campania({ onNavigate }: { onNavigate: (view: ViewType) 
             opciones={[
               { id: "solicitar" as const, label: "Solicitar", icon: faCalendarAlt, disabled: true },
               { id: "vacations" as const, label: "Saldo y Solicitudes", icon: faUmbrellaBeach },
+              ...tarjetasDeAprobacion,
             ]}
-            onElegir={(id) => id === "vacations" && onNavigate("vacations")}
+            onElegir={(id) => id !== "solicitar" && onNavigate(id)}
           />
         </div>
       </div>
@@ -321,7 +344,7 @@ export default function Campania({ onNavigate }: { onNavigate: (view: ViewType) 
   // Las acciones, como las tarjetas del menú de cada sección (pedido del 27/11/2026).
   // «Saldo y Solicitudes» (28/11/2026, pedido del usuario): va segunda; primero «Solicitar».
   const misSolicitudes = { id: "vacations" as const, label: "Saldo y Solicitudes", icon: faUmbrellaBeach };
-  const elegir = (id: "vacations" | "solicitar") => (id === "vacations" ? onNavigate("vacations") : void solicitar());
+  const elegir = (id: "vacations" | "solicitar" | "approvals") => (id === "solicitar" ? void solicitar() : onNavigate(id));
 
   // Lo propuesto o lo asignado, con su estado (A: lo que quedó de una propuesta rechazada en parte; C: la propuesta).
   const listaDeVacaciones = datos.vacaciones.length > 0 && (
@@ -406,7 +429,7 @@ export default function Campania({ onNavigate }: { onNavigate: (view: ViewType) 
             </div>
           )}
 
-          <MenuDeTarjetas opciones={[{ id: "solicitar", label: "Solicitar", icon: faCalendarAlt, disabled: !datos.puedeProponer || enviando }, misSolicitudes]} onElegir={elegir} />
+          <MenuDeTarjetas opciones={[{ id: "solicitar", label: "Solicitar", icon: faCalendarAlt, disabled: !datos.puedeProponer || enviando }, misSolicitudes, ...tarjetasDeAprobacion]} onElegir={elegir} />
         </div>
       )}
 
@@ -580,7 +603,7 @@ export default function Campania({ onNavigate }: { onNavigate: (view: ViewType) 
             </div>
           )}
 
-          <MenuDeTarjetas opciones={[misSolicitudes]} onElegir={elegir} />
+          <MenuDeTarjetas opciones={[misSolicitudes, ...tarjetasDeAprobacion]} onElegir={elegir} />
         </div>
       )}
 
