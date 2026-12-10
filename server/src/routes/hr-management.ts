@@ -15,6 +15,18 @@ import { Notification } from "../models/Notification.js";
 import { Tenant } from "../models/Tenant.js";
 import { Pdf } from "../models/Pdf.js";
 import { User } from "../models/User.js";
+import { conVinculosDeLaPersona } from "../services/vinculos.js";
+
+/*
+  La persona de cada pedido lleva sus vínculos de `users_&_projects` (D1) en `metadata.projects`, con
+  el rol, el proyecto y su cliente, como cuando se poblaba la copia de la ficha. En la lista, también
+  sus proyectos en `projectIds`.
+*/
+const VINCULOS_DEL_PEDIDO = {
+  select: "nombre_rol_frame nombre_proyecto projectId",
+  populate: { path: "projectId", model: "Project", select: "clientId", populate: { path: "clientId", select: "name", model: "Client" } },
+};
+const PROYECTOS_DEL_PEDIDO = { select: "clientId name", populate: { path: "clientId", select: "name", model: "Client" } };
 import { Project } from "../models/Project.js";
 import { Client } from "../models/Client.js";
 import UserProject from "../models/UserProject.js";
@@ -256,23 +268,6 @@ router.get("/orders", async (req: AuthenticatedRequest & TenantRequest, res) => 
           select: "firstName lastName email metadata clientIds projectIds",
           populate: [
             { path: "clientIds", select: "name", model: "Client" },
-            {
-              path: "projectIds",
-              model: "Project",
-              select: "clientId name",
-              populate: { path: "clientId", select: "name", model: "Client" },
-            },
-            {
-              path: "metadata.projects",
-              model: "UserProject",
-              select: "nombre_rol_frame nombre_proyecto projectId",
-              populate: {
-                path: "projectId",
-                model: "Project",
-                select: "clientId",
-                populate: { path: "clientId", select: "name", model: "Client" },
-              },
-            },
           ],
         })
         .populate("approvedBy", "firstName lastName email")
@@ -281,7 +276,7 @@ router.get("/orders", async (req: AuthenticatedRequest & TenantRequest, res) => 
     ]);
 
     res.json({
-      orders,
+      orders: await conVinculosDeLaPersona(orders, { ...VINCULOS_DEL_PEDIDO, conProyectos: PROYECTOS_DEL_PEDIDO }),
       pagination: {
         page: Number(page),
         limit: Number(limit),
@@ -349,21 +344,12 @@ router.post("/orders", uploadOrderImage, async (req: AuthenticatedRequest & Tena
             select: "firstName lastName email metadata clientIds",
             populate: [
               { path: "clientIds", select: "name" },
-              {
-                path: "metadata.projects",
-                select: "nombre_rol_frame nombre_proyecto projectId",
-                populate: {
-                  path: "projectId",
-                  select: "clientId",
-                  populate: { path: "clientId", select: "name" },
-                },
-              },
             ],
           })
           .populate("approvedBy", "firstName lastName email")
           .populate("categoryId");
 
-        res.status(201).json(populatedOrder);
+        res.status(201).json(await conVinculosDeLaPersona(populatedOrder, VINCULOS_DEL_PEDIDO));
         return;
       } catch (saveError: any) {
         if (saveError.code === 11000 && attempt < MAX_RETRIES) {
@@ -501,23 +487,12 @@ router.put("/orders/:id", uploadOrderImage, async (req: AuthenticatedRequest & T
         select: "firstName lastName email metadata clientIds",
         populate: [
           { path: "clientIds", select: "name", model: "Client" },
-          {
-            path: "metadata.projects",
-            model: "UserProject",
-            select: "nombre_rol_frame nombre_proyecto projectId",
-            populate: {
-              path: "projectId",
-              model: "Project",
-              select: "clientId",
-              populate: { path: "clientId", select: "name", model: "Client" },
-            },
-          },
         ],
       })
       .populate("approvedBy", "firstName lastName email")
       .populate("categoryId");
 
-    res.json(populatedOrder);
+    res.json(await conVinculosDeLaPersona(populatedOrder, VINCULOS_DEL_PEDIDO));
   } catch (error) {
     if (error instanceof z.ZodError) {
       res.status(400).json({ error: "Invalid data", details: error.errors });
@@ -748,24 +723,13 @@ router.put("/orders/:id/pre-approve", async (req: AuthenticatedRequest & TenantR
         select: "firstName lastName email metadata clientIds",
         populate: [
           { path: "clientIds", select: "name", model: "Client" },
-          {
-            path: "metadata.projects",
-            model: "UserProject",
-            select: "nombre_rol_frame nombre_proyecto projectId",
-            populate: {
-              path: "projectId",
-              model: "Project",
-              select: "clientId",
-              populate: { path: "clientId", select: "name", model: "Client" },
-            },
-          },
         ],
       })
       .populate("categoryId")
       .populate("approvedBy", "firstName lastName email");
 
     console.log("[PDF DEBUG] Sending response with pdfPreAprobacionUrl:", finalOrder?.pdfPreAprobacionUrl || "undefined");
-    res.json(finalOrder);
+    res.json(await conVinculosDeLaPersona(finalOrder, VINCULOS_DEL_PEDIDO));
   } catch (error) {
     console.error("Pre-approve order error:", error);
     res.status(500).json({ error: "Internal server error" });
@@ -870,23 +834,12 @@ router.put("/orders/:id/approve", async (req: AuthenticatedRequest & TenantReque
         select: "firstName lastName email metadata clientIds",
         populate: [
           { path: "clientIds", select: "name", model: "Client" },
-          {
-            path: "metadata.projects",
-            model: "UserProject",
-            select: "nombre_rol_frame nombre_proyecto projectId",
-            populate: {
-              path: "projectId",
-              model: "Project",
-              select: "clientId",
-              populate: { path: "clientId", select: "name", model: "Client" },
-            },
-          },
         ],
       })
       .populate("categoryId")
       .populate("approvedBy", "firstName lastName email");
 
-    res.json(finalOrder);
+    res.json(await conVinculosDeLaPersona(finalOrder, VINCULOS_DEL_PEDIDO));
   } catch (error) {
     console.error("Approve order error:", error);
     res.status(500).json({ error: "Internal server error" });
@@ -945,23 +898,12 @@ router.put("/orders/:id/reject", async (req: AuthenticatedRequest & TenantReques
         select: "firstName lastName email metadata clientIds",
         populate: [
           { path: "clientIds", select: "name", model: "Client" },
-          {
-            path: "metadata.projects",
-            model: "UserProject",
-            select: "nombre_rol_frame nombre_proyecto projectId",
-            populate: {
-              path: "projectId",
-              model: "Project",
-              select: "clientId",
-              populate: { path: "clientId", select: "name", model: "Client" },
-            },
-          },
         ],
       })
       .populate("categoryId")
       .populate("approvedBy", "firstName lastName email");
 
-    res.json(finalOrder);
+    res.json(await conVinculosDeLaPersona(finalOrder, VINCULOS_DEL_PEDIDO));
   } catch (error) {
     console.error("Reject order error:", error);
     res.status(500).json({ error: "Internal server error" });
@@ -1009,23 +951,12 @@ router.put("/orders/:id/deliver", async (req: AuthenticatedRequest & TenantReque
         select: "firstName lastName email metadata clientIds",
         populate: [
           { path: "clientIds", select: "name", model: "Client" },
-          {
-            path: "metadata.projects",
-            model: "UserProject",
-            select: "nombre_rol_frame nombre_proyecto projectId",
-            populate: {
-              path: "projectId",
-              model: "Project",
-              select: "clientId",
-              populate: { path: "clientId", select: "name", model: "Client" },
-            },
-          },
         ],
       })
       .populate("categoryId")
       .populate("approvedBy", "firstName lastName email");
 
-    res.json(finalOrder);
+    res.json(await conVinculosDeLaPersona(finalOrder, VINCULOS_DEL_PEDIDO));
   } catch (error) {
     console.error("Deliver order error:", error);
     res.status(500).json({ error: "Internal server error" });
@@ -1066,23 +997,12 @@ router.put("/orders/:id/confirmar-cambio-bancario", async (req: AuthenticatedReq
         select: "firstName lastName email metadata clientIds",
         populate: [
           { path: "clientIds", select: "name", model: "Client" },
-          {
-            path: "metadata.projects",
-            model: "UserProject",
-            select: "nombre_rol_frame nombre_proyecto projectId",
-            populate: {
-              path: "projectId",
-              model: "Project",
-              select: "clientId",
-              populate: { path: "clientId", select: "name", model: "Client" },
-            },
-          },
         ],
       })
       .populate("categoryId")
       .populate("approvedBy", "firstName lastName email");
 
-    res.json(finalOrder);
+    res.json(await conVinculosDeLaPersona(finalOrder, VINCULOS_DEL_PEDIDO));
   } catch (error) {
     console.error("Confirm bank change (order) error:", error);
     res.status(500).json({ error: "Internal server error" });
@@ -1136,23 +1056,12 @@ router.put("/orders/:id/send-signature", async (req: AuthenticatedRequest & Tena
         select: "firstName lastName email metadata clientIds",
         populate: [
           { path: "clientIds", select: "name", model: "Client" },
-          {
-            path: "metadata.projects",
-            model: "UserProject",
-            select: "nombre_rol_frame nombre_proyecto projectId",
-            populate: {
-              path: "projectId",
-              model: "Project",
-              select: "clientId",
-              populate: { path: "clientId", select: "name", model: "Client" },
-            },
-          },
         ],
       })
       .populate("categoryId")
       .populate("approvedBy", "firstName lastName email");
 
-    res.json(finalOrder);
+    res.json(await conVinculosDeLaPersona(finalOrder, VINCULOS_DEL_PEDIDO));
   } catch (error) {
     console.error("Send signature error:", error);
     res.status(500).json({ error: "Internal server error" });
@@ -1209,24 +1118,13 @@ router.put("/orders/:id/mark-signed", async (req: AuthenticatedRequest & TenantR
         select: "firstName lastName email metadata clientIds",
         populate: [
           { path: "clientIds", select: "name", model: "Client" },
-          {
-            path: "metadata.projects",
-            model: "UserProject",
-            select: "nombre_rol_frame nombre_proyecto projectId",
-            populate: {
-              path: "projectId",
-              model: "Project",
-              select: "clientId",
-              populate: { path: "clientId", select: "name", model: "Client" },
-            },
-          },
         ],
       })
       .populate("categoryId")
       .populate("approvedBy", "firstName lastName email")
       .populate("signedBy", "firstName lastName email");
 
-    res.json(finalOrder);
+    res.json(await conVinculosDeLaPersona(finalOrder, VINCULOS_DEL_PEDIDO));
   } catch (error) {
     console.error("Mark signed error:", error);
     res.status(500).json({ error: "Internal server error" });

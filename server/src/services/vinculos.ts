@@ -80,7 +80,7 @@ export async function tieneVinculo(tenantId: unknown, personaId: unknown, projec
  * Los vínculos de cada persona, como objetos planos, con el `select` y el `populate` que se pidan sobre
  * `UserProject`. Reemplaza a poblar `metadata.projects`, la copia de la relación que guardaba la ficha.
  */
-export async function vinculosDePersonas(personaIds: unknown[], opciones: { select?: string; populate?: any; conEsquema?: boolean } = {}): Promise<Map<string, any[]>> {
+export async function vinculosDePersonas(personaIds: unknown[], opciones: { select?: string; populate?: any; conEsquema?: boolean | "toJSON" } = {}): Promise<Map<string, any[]>> {
   const ids = [...new Set(personaIds.map(String))].filter((id) => Types.ObjectId.isValid(id)).map(aObjectId);
   const resultado = new Map<string, any[]>(ids.map((id) => [String(id), []]));
   if (!ids.length) return resultado;
@@ -89,8 +89,15 @@ export async function vinculosDePersonas(personaIds: unknown[], opciones: { sele
   if (opciones.populate) consulta = consulta.populate(opciones.populate);
   // `conEsquema`: como un `populate` sobre la ficha, sólo los campos que declara el modelo (sin los
   // que se escribieron por fuera, como el HTML de los contratos personalizados).
-  const vinculos: any[] = opciones.conEsquema ? (await consulta.exec()).map((d: any) => d.toObject()) : await consulta.lean();
-  for (const v of vinculos) resultado.get(String(v.userId))?.push(v);
+  // `"toJSON"`: como lo que manda `res.json` de un documento poblado.
+  const vinculos: any[] = opciones.conEsquema
+    ? (await consulta.exec()).map((d: any) => (opciones.conEsquema === "toJSON" ? d.toJSON() : d.toObject()))
+    : await consulta.lean();
+  const pidioUserId = !opciones.select || /(^|\s)userId(\s|$)/.test(opciones.select);
+  for (const v of vinculos) {
+    resultado.get(String(v.userId))?.push(v);
+    if (!pidioUserId) delete v.userId;
+  }
   return resultado;
 }
 
@@ -108,3 +115,31 @@ export async function conVinculos<T extends { _id: unknown; metadata?: any }>(fi
 /** ¿Alguno de sus vínculos tiene un contrato con ese rol de FRAME? */
 export const tieneRolEnVinculos = (vinculos: any[], valores: unknown[]) =>
   vinculos.some((v) => (v?.contracts ?? []).some((c: any) => valores.some((x) => x != null && c?.rol_frame_id == x)));
+
+/**
+ * Un documento (o una lista) listo para responder, con la persona poblada en `campo` y sus vínculos de
+ * `users_&_projects` en `metadata.projects`, como cuando se poblaba la copia de la ficha. Con
+ * `conProyectos`, también los proyectos de esos vínculos en `projectIds`. Devuelve objetos planos,
+ * convertidos igual que lo haría `res.json`.
+ */
+export async function conVinculosDeLaPersona(docs: any, opciones: { campo?: string; select?: string; populate?: any; conProyectos?: { select: string; populate?: any } } = {}): Promise<any> {
+  if (!docs) return docs;
+  const campo = opciones.campo ?? "userId";
+  const lista: any[] = Array.isArray(docs) ? docs : [docs];
+  const planos = lista.map((d) => (typeof d?.toJSON === "function" ? d.toJSON() : d));
+  const personas = planos.map((d) => d?.[campo]).filter((u) => u && typeof u === "object" && u._id);
+  const vinculos = await vinculosDePersonas(personas.map((p) => p._id), { select: opciones.select, populate: opciones.populate, conEsquema: "toJSON" });
+  let proyectos = new Map<string, any>();
+  if (opciones.conProyectos) {
+    const ids = [...new Set((await vinculosDePersonas(personas.map((p) => p._id), { select: "projectId" })).values())].flat().map((v: any) => String(v.projectId));
+    let consulta: any = Project.find({ _id: { $in: [...new Set(ids)] } }).select(opciones.conProyectos.select);
+    if (opciones.conProyectos.populate) consulta = consulta.populate(opciones.conProyectos.populate);
+    proyectos = new Map((await consulta.exec()).map((d: any) => [String(d._id), d.toJSON()]));
+  }
+  const propios = opciones.conProyectos ? await vinculosDePersonas(personas.map((p) => p._id), { select: "projectId" }) : null;
+  for (const p of personas) {
+    p.metadata = { ...(p.metadata ?? {}), projects: vinculos.get(String(p._id)) ?? [] };
+    if (propios) p.projectIds = [...new Set((propios.get(String(p._id)) ?? []).map((v: any) => String(v.projectId)))].map((id) => proyectos.get(id)).filter(Boolean);
+  }
+  return Array.isArray(docs) ? planos : planos[0];
+}

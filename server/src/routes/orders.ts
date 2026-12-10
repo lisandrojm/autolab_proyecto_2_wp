@@ -10,7 +10,7 @@ import { Order } from "../models/Order.js";
 import { OrderConfig } from "../models/OrderConfig.js";
 import { Notification } from "../models/Notification.js";
 import { User } from "../models/User.js";
-import { proyectosDePersonas } from "../services/vinculos.js";
+import { conVinculosDeLaPersona, proyectosDePersonas, vinculosDePersonas } from "../services/vinculos.js";
 import { Role } from "../models/Role.js";
 import { UserOrderBalance } from "../models/UserOrderBalance.js";
 import { Holiday } from "../models/Holiday.js";
@@ -148,14 +148,11 @@ router.get("/", async (req: AuthenticatedRequest & TenantRequest, res) => {
       .populate({
         path: "userId",
         select: "firstName lastName email metadata",
-        populate: [
-          { path: "metadata.projects", model: "UserProject" },
-        ],
       })
       .populate("approvedBy", "firstName lastName email")
       .populate("categoryId");
 
-    res.json(orders);
+    res.json(await conVinculosDeLaPersona(orders));
   } catch (error: any) {
     console.error("Get orders error:", error);
     res.status(500).json({ error: error.message || "Internal server error" });
@@ -190,14 +187,9 @@ router.get("/users-balance", async (req: any, res) => {
 
     // 1. Get all active, non-system users in the tenant
     const users = await User.find({ tenantId, isSystem: { $ne: true } })
-      .select("firstName lastName email hireDate extraVacationDays carryOverVacationDays metadata")
-      .populate({
-        path: "metadata.projects",
-        populate: {
-          path: "projectId",
-          select: "name",
-        }
-      });
+      .select("firstName lastName email hireDate extraVacationDays carryOverVacationDays metadata");
+    // Los vínculos de cada persona, de `users_&_projects` (D1), con el nombre del proyecto.
+    const vinculosDe = await vinculosDePersonas(users.map((u: any) => u._id), { populate: { path: "projectId", select: "name" }, conEsquema: "toJSON" });
     // Los proyectos de cada persona, por sus vínculos (D1): son los filtros por proyecto de la pantalla.
     const proyectosDe = await proyectosDePersonas(users.map((u: any) => u._id));
 
@@ -276,8 +268,9 @@ router.get("/users-balance", async (req: any, res) => {
 
       // A. Calculate seniority days from contracts (if any)
       let contractsDays = 0;
-      if (user.metadata?.projects && Array.isArray(user.metadata.projects)) {
-        contractsDays = user.metadata.projects.reduce((acc: number, p: any) => {
+      const vinculosDeLaPersona = vinculosDe.get(String(user._id)) ?? [];
+      if (vinculosDeLaPersona.length) {
+        contractsDays = vinculosDeLaPersona.reduce((acc: number, p: any) => {
           if (!p || !p.contracts || !Array.isArray(p.contracts)) return acc;
           return (
             acc +
@@ -309,8 +302,8 @@ router.get("/users-balance", async (req: any, res) => {
           }
         } else if (effectiveLimitType === "porcentaje") {
           let sueldoMano = 0;
-          if (user.metadata?.projects && Array.isArray(user.metadata.projects)) {
-            for (const up of user.metadata.projects as any[]) {
+          if (vinculosDeLaPersona.length) {
+            for (const up of vinculosDeLaPersona as any[]) {
               if (up && Array.isArray(up.contracts)) {
                 const sortedContracts = [...up.contracts].sort((a, b) => {
                   const endA = a.fecha_baja_contrato ? new Date(a.fecha_baja_contrato).getTime() : Infinity;
@@ -461,7 +454,8 @@ router.get("/users-balance", async (req: any, res) => {
         installmentsInfo,
         // Meta field for filters in frontend
         projectIds: (proyectosDe.get(String(user._id)) ?? []).map(String),
-        metadata: user.metadata,
+        // Con sus vínculos en `metadata.projects`, como cuando se poblaba la copia.
+        metadata: user.metadata ? { ...(user.metadata as any).toJSON(), projects: vinculosDeLaPersona } : user.metadata,
       });
     }
 
@@ -642,9 +636,6 @@ router.get("/:id", async (req: AuthenticatedRequest & TenantRequest, res) => {
       .populate({
         path: "userId",
         select: "firstName lastName email metadata",
-        populate: [
-          { path: "metadata.projects", model: "UserProject" },
-        ],
       })
       .populate("approvedBy", "firstName lastName email")
       .populate("categoryId");
@@ -654,7 +645,7 @@ router.get("/:id", async (req: AuthenticatedRequest & TenantRequest, res) => {
       return;
     }
 
-    res.json(order);
+    res.json(await conVinculosDeLaPersona(order));
   } catch (error) {
     console.error("Get order error:", error);
     res.status(500).json({ error: "Internal server error" });
@@ -672,10 +663,11 @@ async function calculateDaysRequestedBackend(
   }
 
   // 1. Fetch user to find active contract
-  const user = await User.findById(userId).populate("metadata.projects").lean();
+  // Los vínculos de la persona, de `users_&_projects` (D1).
+  const vinculosPropios = (await vinculosDePersonas([userId])).get(String(userId)) ?? [];
   let userContractTypeId: number | null = null;
-  if (user?.metadata?.projects) {
-    for (const up of user.metadata.projects as any[]) {
+  if (vinculosPropios.length) {
+    for (const up of vinculosPropios as any[]) {
       if (up && Array.isArray(up.contracts)) {
         const sorted = [...up.contracts].sort((a, b) => {
           const endA = a.fecha_baja_contrato ? new Date(a.fecha_baja_contrato).getTime() : Infinity;
@@ -1014,9 +1006,9 @@ router.post("/", uploadOrderImage, async (req: AuthenticatedRequest & TenantRequ
             limit = category.montoMaximo || 0;
           } else if (effectiveLimitType === "porcentaje") {
             let sueldoMano = 0;
-            const user = await User.findById(userId).populate("metadata.projects").lean();
-            if (user?.metadata?.projects && Array.isArray(user.metadata.projects)) {
-              for (const up of user.metadata.projects) {
+            const vinculosPropios = (await vinculosDePersonas([userId])).get(String(userId)) ?? [];
+            if (vinculosPropios.length) {
+              for (const up of vinculosPropios) {
                 const typedUp = up as any;
                 if (typedUp && Array.isArray(typedUp.contracts)) {
                   for (const c of typedUp.contracts) {
@@ -1202,14 +1194,11 @@ router.post("/", uploadOrderImage, async (req: AuthenticatedRequest & TenantRequ
       .populate({
         path: "userId",
         select: "firstName lastName email metadata",
-        populate: [
-          { path: "metadata.projects", model: "UserProject" },
-        ],
       })
       .populate("approvedBy", "firstName lastName email")
       .populate("categoryId");
 
-    res.status(201).json(populatedOrder);
+    res.status(201).json(await conVinculosDeLaPersona(populatedOrder));
   } catch (error: any) {
     if (error instanceof z.ZodError) {
       res.status(400).json({ error: "Invalid data", details: error.errors });
@@ -1288,14 +1277,11 @@ router.put("/:id", uploadOrderImage, async (req: AuthenticatedRequest & TenantRe
       .populate({
         path: "userId",
         select: "firstName lastName email metadata",
-        populate: [
-          { path: "metadata.projects", model: "UserProject" },
-        ],
       })
       .populate("approvedBy", "firstName lastName email")
       .populate("categoryId");
 
-    res.json(populatedOrder);
+    res.json(await conVinculosDeLaPersona(populatedOrder));
   } catch (error) {
     if (error instanceof z.ZodError) {
       res.status(400).json({ error: "Invalid data", details: error.errors });
@@ -1346,14 +1332,11 @@ router.patch("/:id/upload-document", uploadDocument, async (req: AuthenticatedRe
       .populate({
         path: "userId",
         select: "firstName lastName email metadata",
-        populate: [
-          { path: "metadata.projects", model: "UserProject" },
-        ],
       })
       .populate("approvedBy", "firstName lastName email")
       .populate("categoryId");
 
-    res.json(populatedOrder);
+    res.json(await conVinculosDeLaPersona(populatedOrder));
   } catch (error) {
     console.error("Upload document error:", error);
     res.status(500).json({ error: "Internal server error" });
