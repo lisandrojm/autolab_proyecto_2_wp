@@ -11,6 +11,7 @@ import { LoadingSpinner } from "../ui/LoadingSpinner";
 import { sweetAlert } from "../../utils/sweetAlert";
 import { antiguedadPorEmpresa, fechaCortaArca, TablaRelacionesArca } from "./TablaRelacionesArca";
 import { TablaConEncabezadoFijo } from "../ui/TablaConEncabezadoFijo";
+import { traerTodas, useTodasLasFilas } from "../ui/useTodasLasFilas";
 import { EncabezadoSincronizacionArca } from "./EncabezadoSincronizacionArca";
 
 /*
@@ -90,21 +91,26 @@ export const AntiguedadArcaTab: React.FC<{ onCountChange?: (n: number | undefine
     llegaba después, pisaba el resultado filtrado y «SORIA REBORA» mostraba a todos con el texto en el buscador.
   */
   const pedidoVigente = useRef(0);
+  const filtrosDelListado = {
+    empresaCuit: empresaCuit || undefined,
+    q: qAplicada || undefined,
+    orden: orden?.columna,
+    direccion: orden?.direccion,
+    relacion: relacion || undefined,
+    contrato: contrato || undefined,
+    tipos: tipos.length ? tipos.join(",") : undefined,
+    liquidaciones: liquidaciones.length ? liquidaciones.join(",") : undefined,
+  };
+  const { filas: enTabla, todas } = useTodasLasFilas(filas, () =>
+    traerTodas(async (n) => {
+      const r = await arcaRelacionesAPI.antiguedad({ ...filtrosDelListado, pagina: n, porPagina: 500 });
+      return { filas: r.filas, total: r.total };
+    }),
+  );
   const cargarFilas = useCallback(async () => {
     const n = ++pedidoVigente.current;
     try {
-      const r = await arcaRelacionesAPI.antiguedad({
-        empresaCuit: empresaCuit || undefined,
-        q: qAplicada || undefined,
-        pagina,
-        porPagina: POR_PAGINA,
-        orden: orden?.columna,
-        direccion: orden?.direccion,
-        relacion: relacion || undefined,
-        contrato: contrato || undefined,
-        tipos: tipos.length ? tipos.join(",") : undefined,
-        liquidaciones: liquidaciones.length ? liquidaciones.join(",") : undefined,
-      });
+      const r = await arcaRelacionesAPI.antiguedad({ ...filtrosDelListado, pagina, porPagina: POR_PAGINA });
       if (r.opciones) setOpciones(r.opciones);
       if (n !== pedidoVigente.current) return;
       setEmpresas(r.empresas);
@@ -117,6 +123,8 @@ export const AntiguedadArcaTab: React.FC<{ onCountChange?: (n: number | undefine
     } finally {
       if (n === pedidoVigente.current) setCargando(false);
     }
+    // `filtrosDelListado` sale de estas mismas dependencias.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [empresaCuit, qAplicada, pagina, orden, relacion, contrato, tipos, liquidaciones, onCountChange]);
 
   useEffect(() => { void cargarFilas(); }, [cargarFilas]);
@@ -432,7 +440,7 @@ export const AntiguedadArcaTab: React.FC<{ onCountChange?: (n: number | undefine
         </p>
       ) : (
         <>
-        <TablaConEncabezadoFijo className="rounded-xl border border-gray-200 dark:border-gray-700" tabla="min-w-full">
+        <TablaConEncabezadoFijo todasLasFilas={todas} className="rounded-xl border border-gray-200 dark:border-gray-700" tabla="min-w-full">
           <thead>
             <tr>
               <th className={`${th} ${FIJA_COLABORADOR}`}><BotonOrden columna="colaborador" orden={orden} onAlternar={alternar}>Colaborador</BotonOrden></th>
@@ -451,7 +459,7 @@ export const AntiguedadArcaTab: React.FC<{ onCountChange?: (n: number | undefine
             </tr>
           </thead>
           <tbody>
-            {filas.map((f) => {
+            {enTabla.map((f) => {
               const clave = `${f.cuil}|${f.empleadoraCuit || ""}`;
               return (
                 <tr key={clave} className="group border-t border-gray-100 dark:border-gray-800 hover:bg-gray-50 dark:hover:bg-gray-800/50 cursor-pointer" onClick={() => void toggleFila(f.cuil)}>

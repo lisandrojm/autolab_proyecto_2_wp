@@ -19,6 +19,7 @@ import { roleFrameAPI, RoleFrameItem } from "../../api/roleFrames";
 import { contratosAPI, CLAVE_CACHE_TIPOS_CONTRATO } from "../../api/contratos";
 import { sweetAlert } from "../../utils/sweetAlert";
 import { TablaConEncabezadoFijo } from '../ui/TablaConEncabezadoFijo';
+import { useTodasLasFilas } from '../ui/useTodasLasFilas';
 import { CLASE_BARRA_FIJA, useBarraFija } from '../ui/BarraFija';
 import { formatCuit } from '../../utils/cuit';
 import { explicacionDeEmpresaComputo, porQueDeLaEmpresa, RUTA_CONFIG_ANTIGUEDAD, type EmpresaComputo } from "../../utils/explicacionAntiguedad";
@@ -231,7 +232,7 @@ const DetalleContratosEmpresa: React.FC<{ fila: FilaEmpresa; arca: RelacionResum
  * ella. Sólo lectura, ordenable por cualquier columna (como un datatables), y cada fila se despliega
  * con el detalle de los contratos.
  */
-const TablaPorEmpresa: React.FC<{ filas: FilaEmpresa[]; orden: Orden | null; onAlternar: (columna: string) => void; formatDate: (d: string | null) => string }> = ({ filas, orden, onAlternar, formatDate }) => {
+const TablaPorEmpresa: React.FC<{ filas: FilaEmpresa[]; /** Las de todas las páginas, para el Excel. */ filasCompletas: FilaEmpresa[]; orden: Orden | null; onAlternar: (columna: string) => void; formatDate: (d: string | null) => string }> = ({ filas, filasCompletas, orden, onAlternar, formatDate }) => {
   const [abierta, setAbierta] = useState<string | null>(null);
   /*
     LOS CONTRATOS DE ARCA DE TODA LA PÁGINA, EN UNA LLAMADA (`POST /arca/relaciones/personas`), por CUIL.
@@ -257,6 +258,18 @@ const TablaPorEmpresa: React.FC<{ filas: FilaEmpresa[]; orden: Orden | null; onA
     return () => { vivo = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clavePagina]);
+  // El Excel lleva todas las páginas: antes trae los contratos de quienes no pasaron por la pantalla.
+  const { filas: enTabla, todas } = useTodasLasFilas(filas, async () => {
+    const faltan = [...new Set(filasCompletas.map((f) => f.b.cuil || '').filter((x) => x.length === 11 && !(x in relPorCuil)))];
+    const nuevas: Record<string, RelacionResumida[]> = {};
+    for (let i = 0; i < faltan.length; i += 200) {
+      const tanda = faltan.slice(i, i + 200);
+      const r = await arcaRelacionesAPI.relacionesDePersonas(tanda);
+      for (const x of tanda) nuevas[x] = r.relaciones[x] || [];
+    }
+    if (faltan.length) flushSync(() => setRelPorCuil((prev) => ({ ...prev, ...nuevas })));
+    return filasCompletas;
+  });
   const relacionesDe = (f: FilaEmpresa): RelacionResumida[] | 'cargando' | 'error' => {
     if (!f.b.cuil || !f.e?.cuit) return [];
     if (errorRel && !(f.b.cuil in relPorCuil)) return 'error';
@@ -268,7 +281,7 @@ const TablaPorEmpresa: React.FC<{ filas: FilaEmpresa[]; orden: Orden | null; onA
   const num = (v: number, color: string) => <span className={`inline-flex min-w-[2.5rem] justify-center px-2 py-1 rounded border font-bold text-sm ${color}`}>{v}</span>;
   const claveDe = (f: FilaEmpresa) => `${f.b.userId}-${f.e?.cuit || f.e?.nombre || 'sin'}`;
   return (
-    <TablaConEncabezadoFijo className="rounded border border-gray-200 dark:border-gray-700 mb-6" tabla="min-w-full divide-y divide-gray-200 dark:divide-gray-700 relative">
+    <TablaConEncabezadoFijo todasLasFilas={todas} className="rounded border border-gray-200 dark:border-gray-700 mb-6" tabla="min-w-full divide-y divide-gray-200 dark:divide-gray-700 relative">
       <thead className="bg-gray-50 dark:bg-gray-800 shadow-sm">
         <tr>
           <th className={th()}><BotonOrden columna="empresa" orden={orden} onAlternar={onAlternar}>Empresa</BotonOrden></th>
@@ -287,7 +300,7 @@ const TablaPorEmpresa: React.FC<{ filas: FilaEmpresa[]; orden: Orden | null; onA
             <td colSpan={8} className="px-6 py-10 text-center text-sm text-gray-500">No hay filas para mostrar.</td>
           </tr>
         ) : (
-          filas.map((fila) => {
+          enTabla.map((fila) => {
             const { b, e } = fila;
             const clave = claveDe(fila);
             const desplegada = abierta === clave;
@@ -799,6 +812,7 @@ export const UserVacationManagementTab: React.FC = () => {
   const totalPaginas = Math.max(1, Math.ceil(totalItems / POR_PAGINA));
   const paginaActual = Math.min(pagina, totalPaginas);
   const balancesDeLaPagina = ordenAcumulado.ordenados.slice((paginaActual - 1) * POR_PAGINA, paginaActual * POR_PAGINA);
+  const { filas: balancesEnTabla, todas: todosLosBalances } = useTodasLasFilas(balancesDeLaPagina, () => ordenAcumulado.ordenados);
   const filasEmpresaDeLaPagina = ordenEmpresa.ordenados.slice((paginaActual - 1) * POR_PAGINA, paginaActual * POR_PAGINA);
 
   /*
@@ -926,9 +940,9 @@ export const UserVacationManagementTab: React.FC = () => {
       </div>
 
       {esPorEmpresa ? (
-        <TablaPorEmpresa filas={filasEmpresaDeLaPagina} orden={ordenEmpresa.orden} onAlternar={ordenEmpresa.alternar} formatDate={formatDate} />
+        <TablaPorEmpresa filas={filasEmpresaDeLaPagina} filasCompletas={ordenEmpresa.ordenados} orden={ordenEmpresa.orden} onAlternar={ordenEmpresa.alternar} formatDate={formatDate} />
       ) : (
-      <TablaConEncabezadoFijo className="rounded border border-gray-200 dark:border-gray-700 mb-6" tabla="min-w-full divide-y divide-gray-200 dark:divide-gray-700 relative">
+      <TablaConEncabezadoFijo todasLasFilas={todosLosBalances} className="rounded border border-gray-200 dark:border-gray-700 mb-6" tabla="min-w-full divide-y divide-gray-200 dark:divide-gray-700 relative">
         <thead className="bg-gray-50 dark:bg-gray-800 shadow-sm">
           <tr>
             {/* USUARIO FIJO A LA IZQUIERDA (10/12/2026, pedido del usuario): angosta y con el nombre en varias líneas. */}
@@ -963,7 +977,7 @@ export const UserVacationManagementTab: React.FC = () => {
         </thead>
         <tbody className="bg-white dark:bg-gray-900 divide-y divide-gray-200 dark:divide-gray-700">
           {filteredBalances.length > 0 ? (
-            balancesDeLaPagina.map((balance) => {
+            balancesEnTabla.map((balance) => {
               const edits = editedValues[balance.userId] || {};
               const isModified = hasRowChanges(balance) || hasExtraChange(balance);
 

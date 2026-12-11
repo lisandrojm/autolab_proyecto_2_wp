@@ -17,6 +17,7 @@ import { arrayMove, SortableContext, sortableKeyboardCoordinates, verticalListSo
 import { CSS } from '@dnd-kit/utilities';
 import { faEdit, faTrash, faPlus, faClock, faTable, faGrip, faGripVertical, faCheck, faMultiply, faLock, faLocationDot, faXmark } from '@fortawesome/free-solid-svg-icons';
 import { TablaConEncabezadoFijo } from '../components/ui/TablaConEncabezadoFijo';
+import { traerTodas, useTodasLasFilas } from '../components/ui/useTodasLasFilas';
 import { SelectorBadges } from '../components/ui/SelectorBadges';
 import { infoAPI } from '../api/info';
 
@@ -86,6 +87,13 @@ export const ShiftsPage: React.FC = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 8;
+
+  const { filas: turnosEnTabla, todas: todosLosTurnos } = useTodasLasFilas(shifts, () =>
+    traerTodas(async (n) => {
+      const r = await shiftsAPI.list({ page: n, limit: 500, name: searchTerm });
+      return { filas: r.shifts, total: r.pagination.total };
+    }),
+  );
 
   const [showModal, setShowModal] = useState(false);
   const [showInfoModal, setShowInfoModal] = useState(false);
@@ -500,7 +508,7 @@ export const ShiftsPage: React.FC = () => {
                 {canManage && !isReorderMode && <Card variant="create" onClick={openCreate} header={{ title: 'Nuevo Turno', subtitle: 'Definir horario', icon: faPlus }} />}
               </div>
             ) : (
-              <TablaConEncabezadoFijo className="rounded border dark:border-slate-800" tabla="w-full dark:bg-slate-800/80 table-auto">
+              <TablaConEncabezadoFijo todasLasFilas={todosLosTurnos} className="rounded border dark:border-slate-800" tabla="w-full dark:bg-slate-800/80 table-auto">
                 <thead>
                   <tr className="border-b dark:border-slate-700">
                     {isReorderMode && <th className="py-3 px-4 text-left font-semibold text-gray-700 dark:text-gray-300 w-16">Ordenar</th>}
@@ -514,7 +522,7 @@ export const ShiftsPage: React.FC = () => {
                 </thead>
                 <SortableContext items={shifts.map((s) => s._id)} strategy={verticalListSortingStrategy}>
                   <tbody>
-                    {shifts.map((shift, index) => (
+                    {turnosEnTabla.map((shift, index) => (
                       <SortableShiftRow key={shift._id} shift={shift} sedesCatalogo={sedesCatalogo} index={index} isReorderMode={isReorderMode} canManage={canManage} openEdit={openEdit} handleDelete={handleDelete} />
                     ))}
                   </tbody>

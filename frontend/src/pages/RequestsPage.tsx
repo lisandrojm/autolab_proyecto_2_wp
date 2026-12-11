@@ -234,6 +234,7 @@ import { useSearchParams } from "react-router-dom";
 import { useEffect } from "react";
 import { etiquetaCentroCosto, CLASE_BADGE_CENTRO_COSTO } from "../utils/centroCosto";
 import { TablaConEncabezadoFijo } from "../components/ui/TablaConEncabezadoFijo";
+import { traerTodas, useTodasLasFilas } from "../components/ui/useTodasLasFilas";
 
 /** «426 LN+»: el código del centro de costo delante del nombre del proyecto (si el nombre no lo trae ya). */
 const conCodigoDeCentro = (p: any): string => {
@@ -507,16 +508,26 @@ export const RequestsPage: React.FC = () => {
     `all` es el valor que usan los selectores para «sin filtrar»; el API espera que ese parámetro
     directamente no vaya.
   */
+  const filtrosDelListado = () => ({
+    search: searchTerm.trim() || undefined,
+    projectId: projectFilter.length ? projectFilter.join(",") : undefined,
+    areaId: areaFilter.length ? areaFilter.join(",") : undefined,
+    shiftId: shiftFilter.length ? shiftFilter.join(",") : undefined,
+  });
+  const { filas: partesEnTabla, todas: todosLosPartes } = useTodasLasFilas(reports, () =>
+    traerTodas(async (n) => {
+      const r = await activityReportsAPI.list({ page: n, limit: 200, ...filtrosDelListado() });
+      return { filas: r.rows.map(mapearParte), total: r.pagination.total };
+    }),
+  );
+
   const fetchReports = async (pagina = 1) => {
     try {
       setLoading(true);
       const resp = await activityReportsAPI.list({
         page: pagina,
         limit: REQUESTS_PAGE_SIZE,
-        search: searchTerm.trim() || undefined,
-        projectId: projectFilter.length ? projectFilter.join(",") : undefined,
-        areaId: areaFilter.length ? areaFilter.join(",") : undefined,
-        shiftId: shiftFilter.length ? shiftFilter.join(",") : undefined,
+        ...filtrosDelListado(),
       });
       setReports(resp.rows.map(mapearParte));
       setReqTotalPages(resp.pagination.totalPages);
@@ -1334,7 +1345,7 @@ export const RequestsPage: React.FC = () => {
             Es el mismo patrón que ya usan AttendanceTable y AbsenceBlock más arriba en este archivo.
             Los 260px son el título + los filtros + la paginación de abajo.
           */
-          <TablaConEncabezadoFijo className="rounded border dark:border-slate-800" tabla="w-full dark:bg-slate-800/80 table-auto">
+          <TablaConEncabezadoFijo todasLasFilas={todosLosPartes} className="rounded border dark:border-slate-800" tabla="w-full dark:bg-slate-800/80 table-auto">
             <thead>
               <tr>
                 <th className="bg-gray-50 dark:bg-slate-800 shadow-[inset_0_-1px_0_0_rgb(229_231_235)] dark:shadow-[inset_0_-1px_0_0_rgb(51_65_85)] text-left text-nowrap py-3 px-4 font-semibold text-gray-700 dark:text-gray-300">No Registro</th>
@@ -1365,7 +1376,7 @@ export const RequestsPage: React.FC = () => {
               </tr>
             </thead>
             <tbody>
-              {pagedReports.map((report) => (
+              {partesEnTabla.map((report) => (
                 <tr key={report.id} className="border-b border-gray-100 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700/50 cursor-pointer" onClick={() => handleViewDetail(report)}>
                   <td className="py-3 px-4">
                     <div className="flex flex-col gap-1 items-start">

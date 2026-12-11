@@ -1,4 +1,5 @@
 import { soloSeleccionables } from "@compartido/proyectoSeleccionable";
+import { traerTodas } from "../components/ui/useTodasLasFilas";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faUserPlus, faChevronLeft, faChevronRight, faTrash, faCheck, faXmark } from "@fortawesome/free-solid-svg-icons";
@@ -88,6 +89,11 @@ const gruposDeValidacion = (items: { nombre: string; os: ObraSocialDeSolicitud }
   }
   return [...grupos.values()];
 };
+
+const vistaDeFila = (r: SolicitudOverviewRow): SolicitudVista => ({
+  ...r,
+  proyectos: r.proyectos?.map((p) => ({ _id: p._id, name: p.name, clienteNombre: p.clienteNombre, centroCosto: p.centroCosto })),
+});
 
 export const SolicitudesPage: React.FC = () => {
   const catalogos = useCatalogosDeSolicitudes();
@@ -275,14 +281,16 @@ export const SolicitudesPage: React.FC = () => {
   };
 
   /** Las filas del server ya vienen con la forma que espera la tabla. */
-  const solicitudes: SolicitudVista[] = useMemo(
-    () =>
-      rows.map((r) => ({
-        ...r,
-        proyectos: r.proyectos?.map((p) => ({ _id: p._id, name: p.name, clienteNombre: p.clienteNombre, centroCosto: p.centroCosto })),
-      })),
-    [rows],
-  );
+  const solicitudes: SolicitudVista[] = useMemo(() => rows.map(vistaDeFila), [rows]);
+
+  /** Las de todas las páginas, con los filtros y el orden puestos: para el Excel. */
+  const traerTodasParaExcel = async (): Promise<SolicitudVista[]> =>
+    (
+      await traerTodas(async (n) => {
+        const r = await usersAPI.listSolicitudesOverview({ search: busqueda || undefined, estado: ESTADO_LISTADO, clientId: filtroCliente || undefined, projectId: filtroProyecto || undefined, solicitadoPor: filtroSolicito || undefined, orden, page: n, limit: 500 });
+        return { filas: r.rows, total: r.total };
+      })
+    ).map(vistaDeFila);
 
   const hayFiltros = !!(busqueda || filtroCliente || filtroProyecto || filtroSolicito);
   // El total sin filtros es el número de la bandeja: queda también en el menú lateral.
@@ -668,6 +676,7 @@ export const SolicitudesPage: React.FC = () => {
             onSeleccionarTodas={() => void seleccionarTodas()}
             totalSeleccionable={total}
             solicitudes={solicitudes}
+            traerTodasParaExcel={traerTodasParaExcel}
             catalogos={catalogos}
             mostrarProyectos
             onVerDetalle={setRevisando}

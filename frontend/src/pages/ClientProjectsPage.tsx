@@ -34,6 +34,7 @@ import { RotuloConInfo } from '../components/proyectos/RotuloConInfo';
 import { usePuedeAbrir } from '../hooks/usePuedeAbrir';
 import { fechaDeCalendario } from '../utils/fechas';
 import { TablaConEncabezadoFijo } from '../components/ui/TablaConEncabezadoFijo';
+import { traerTodas, useTodasLasFilas } from '../components/ui/useTodasLasFilas';
 import { BadgeCentroCosto } from '../components/ui/BadgeCentroCosto';
 
 const HELP_KEY = 'clientProjects' as const;
@@ -212,13 +213,13 @@ export const ClientProjectsPage: React.FC = () => {
   };
 
   // ---- Filtrado local por fechas (fallback si el backend todavía no filtra) ----
-  const visibleProjects = useMemo(() => {
-    if (!startDate && !endDate) return projects;
+  const entreLasFechas = useCallback((lista: typeof projects) => {
+    if (!startDate && !endDate) return lista;
 
     const startTs = startDate ? new Date(startDate).getTime() : null;
     const endTs = endDate ? new Date(endDate).setHours(23, 59, 59, 999) : null;
 
-    return projects.filter((p) => {
+    return lista.filter((p) => {
       // Usamos startDate del proyecto si existe, o createdAt
       const d = p.startDate ? p.startDate : p.createdAt;
       const t = d ? new Date(d).getTime() : NaN;
@@ -228,7 +229,16 @@ export const ClientProjectsPage: React.FC = () => {
       if (endTs !== null) ok = ok && t <= endTs;
       return ok;
     });
-  }, [projects, startDate, endDate]);
+  }, [startDate, endDate]);
+  const visibleProjects = useMemo(() => entreLasFechas(projects), [entreLasFechas, projects]);
+  const { filas: proyectosEnTabla, todas: todosLosProyectos } = useTodasLasFilas(visibleProjects, async () =>
+    entreLasFechas(
+      await traerTodas(async (n) => {
+        const r = await projectsAPI.getClientProjects(clientId!, { q: searchTerm || undefined, page: n, limit: 100, dateFrom: startDate || undefined, dateTo: endDate || undefined } as any);
+        return { filas: r.projects, total: r.pagination.total };
+      }),
+    ),
+  );
 
   // Removed defaultWorkSchedule
 
@@ -666,7 +676,7 @@ export const ClientProjectsPage: React.FC = () => {
       {loading ? (
         <LoadingSpinner message="Cargando proyectos..." />
       ) : effectiveViewMode === 'table' ? (
-        <TablaConEncabezadoFijo className="mt-6 rounded-xl border border-gray-100 dark:border-gray-800 bg-white dark:bg-gray-800/50 shadow-sm" tabla="w-full text-left border-collapse">
+        <TablaConEncabezadoFijo todasLasFilas={todosLosProyectos} className="mt-6 rounded-xl border border-gray-100 dark:border-gray-800 bg-white dark:bg-gray-800/50 shadow-sm" tabla="w-full text-left border-collapse">
           {/*
             LAS MISMAS COLUMNAS, EN EL MISMO ORDEN, QUE ADMIN › PROYECTOS (pedido del 16/10/2026): es el mismo
             listado acotado a un cliente, y tiene que leerse igual. Si cambia una, cambian las dos
@@ -693,7 +703,7 @@ export const ClientProjectsPage: React.FC = () => {
                 </td>
               </tr>
             ) : (
-              visibleProjects.map((p) => {
+              proyectosEnTabla.map((p) => {
                 /* «ID: n» y no un guion cuando el id no resuelve: distingue «no tiene centro de costo» de
                    «apunta a uno que no está en el catálogo». */
                 const centroCosto = nombreCentroCosto(p);

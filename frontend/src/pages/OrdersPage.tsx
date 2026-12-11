@@ -29,6 +29,7 @@ import { isBankingProposal } from "../config/personalDataFields";
 // 🔥 IMPORTAR HELP
 import { getHelp, hasHelp } from "../data/help/helpContent";
 import { TablaConEncabezadoFijo } from '../components/ui/TablaConEncabezadoFijo';
+import { traerTodas, useTodasLasFilas } from '../components/ui/useTodasLasFilas';
 
 export const OrdersPage: React.FC = () => {
   // 🔥 DECLARAR LA CLAVE
@@ -460,7 +461,7 @@ export const OrdersPage: React.FC = () => {
     }
   };
 
-  const filteredOrders = orders.filter((order) => {
+  const pasaFiltros = (order: Order) => {
     const categoryName = typeof order.categoryId === "object" && order.categoryId?.name ? order.categoryId.name : order.category;
     const subcategoryText = order.subcategories?.join(", ") || "";
     const orderDisplayName = `${categoryName} ${subcategoryText}`.toLowerCase();
@@ -481,7 +482,16 @@ export const OrdersPage: React.FC = () => {
     const matchesProject = projectFilter === "all" || orderProjectIdRaw === projectFilter;
 
     return matchesSearch && matchesStatus && matchesProject;
-  });
+  };
+  const filteredOrders = orders.filter(pasaFiltros);
+  const { filas: pedidosEnTabla, todas: todosLosPedidos } = useTodasLasFilas(filteredOrders, async () =>
+    (
+      await traerTodas(async (n) => {
+        const r = await hrManagementAPI.orders.list({ page: n, limit: 500 });
+        return { filas: r.orders, total: r.pagination.total };
+      })
+    ).filter(pasaFiltros),
+  );
 
   const uniqueProjects = React.useMemo(() => {
     const map = new Map<string, string>();
@@ -1067,7 +1077,7 @@ export const OrdersPage: React.FC = () => {
               {viewMode === "cards" ? (
                 renderCardsView()
               ) : (
-                <TablaConEncabezadoFijo className="rounded border dark:border-slate-800" tabla="w-full dark:bg-slate-800/80 table-auto">
+                <TablaConEncabezadoFijo todasLasFilas={todosLosPedidos} className="rounded border dark:border-slate-800" tabla="w-full dark:bg-slate-800/80 table-auto">
                   <thead>
                     <tr>
                       <th className="text-left text-nowrap py-3 px-4 font-semibold text-gray-700 dark:text-gray-300">N° Pedido</th>
@@ -1085,7 +1095,7 @@ export const OrdersPage: React.FC = () => {
                   </thead>
 
                   <tbody>
-                    {filteredOrders.map((order) => {
+                    {pedidosEnTabla.map((order) => {
                       return (
                         <tr
                           key={order._id}

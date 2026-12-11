@@ -46,6 +46,7 @@ import { calificacionesAPI, ResumenCalificacion } from '../api/calificaciones';
 import { CalificacionesModal, CalificacionesPanel } from '../components/calificaciones/CalificacionesModal';
 import { CalificacionPromedio } from '../components/calificaciones/Estrellas';
 import { TablaConEncabezadoFijo } from '../components/ui/TablaConEncabezadoFijo';
+import { traerTodas, useTodasLasFilas } from '../components/ui/useTodasLasFilas';
 import { horarioDelTurno, textoHorarioTurno } from "@compartido/horarioTurno";
 
 /** « (08:00 - 16:00 · de este proyecto)»: el horario que fija el proyecto para el turno en esa sede, o el del catálogo. */
@@ -720,6 +721,13 @@ export const UsersPage: React.FC = () => {
     if (filterUserStatus === 'inactive') params.metadataActivo = 'false';
     return params;
   };
+
+  const { filas: usuariosEnTabla, todas: todosLosUsuarios } = useTodasLasFilas(users, () =>
+    traerTodas(async (n) => {
+      const r = await usersAPI.list({ page: n, limit: 200, ...filtrosDelListado(), ...(sortBy ? { sort: sortBy, order: sortDir } : {}) } as any);
+      return { filas: r.users, total: r.pagination.total };
+    }),
+  );
 
   const fetchUsers = async ({ silent = false, page = currentPage }: { silent?: boolean; page?: number } = {}) => {
     try {
@@ -2212,7 +2220,7 @@ export const UsersPage: React.FC = () => {
                 {canManage && <Card variant="create" onClick={openCreate} header={{ title: 'Nuevo Usuario', subtitle: 'Crear un nuevo usuario', icon: faUser }} />}
               </div>
             ) : (
-              <TablaConEncabezadoFijo className="rounded-xl border border-gray-100 dark:border-gray-800 bg-white dark:bg-gray-800/50 shadow-sm" tabla="w-full text-left border-collapse">
+              <TablaConEncabezadoFijo todasLasFilas={todosLosUsuarios} className="rounded-xl border border-gray-100 dark:border-gray-800 bg-white dark:bg-gray-800/50 shadow-sm" tabla="w-full text-left border-collapse">
                 <thead>
                   <tr className="bg-gray-50/50 dark:bg-gray-900/30 border-b border-gray-100 dark:border-gray-800">
                     <th className="py-4 px-6 w-10">
@@ -2239,7 +2247,7 @@ export const UsersPage: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-50 dark:divide-gray-800">
-                  {users.map((user) => (
+                  {usuariosEnTabla.map((user) => (
                     <tr key={user._id} className="hover:bg-gray-50/50 dark:hover:bg-gray-900/20 transition-colors cursor-pointer" onClick={() => openView(user)}>
                       {/* `stopPropagation`: la fila entera abre la ficha, y tildar no es abrir. */}
                       <td className="py-4 px-6" onClick={(e) => e.stopPropagation()}>

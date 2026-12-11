@@ -4,6 +4,7 @@ import { faSpinner, faFileCsv, faMagnifyingGlass } from "@fortawesome/free-solid
 import { dropboxSignAPI, type FirmadoRescatado, type PaginaRescatados } from "../../api/dropboxSign";
 import { InfoModal } from "../ui/InfoModal";
 import { TablaConEncabezadoFijo } from "../ui/TablaConEncabezadoFijo";
+import { traerTodas } from "../ui/useTodasLasFilas";
 
 /*
   EL REGISTRO DE LOS FIRMADOS RESCATADOS DESDE EL EMAIL (23/10/2026): cada PDF firmado que la
@@ -51,8 +52,11 @@ export const RegistroRescatados: React.FC<{ onClose: () => void }> = ({ onClose 
 
   const exportar = async () => {
     // Todo lo que matchea el filtro, no sólo la página.
-    const todo = await dropboxSignAPI.rescates({ q: buscar || undefined, desde: desde || undefined, hasta: hasta || undefined, pagina: 1, porPagina: 500 });
-    const blob = new Blob([csvDe(todo.filas)], { type: "text/csv;charset=utf-8" });
+    const todo = await traerTodas(async (n) => {
+      const r = await dropboxSignAPI.rescates({ q: buscar || undefined, desde: desde || undefined, hasta: hasta || undefined, pagina: n, porPagina: 500 });
+      return { filas: r.filas, total: r.total };
+    });
+    const blob = new Blob([csvDe(todo)], { type: "text/csv;charset=utf-8" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
     a.download = `firmados-rescatados-${new Date().toISOString().slice(0, 10)}.csv`;

@@ -22,6 +22,7 @@ import { projectsAPI } from "../api/projects";
 import { cachedFetch } from "../utils/refCache";
 import { BotonOrden, useOrden } from "../components/ui/OrdenTabla";
 import { TablaConEncabezadoFijo } from "../components/ui/TablaConEncabezadoFijo";
+import { traerTodas, useTodasLasFilas } from "../components/ui/useTodasLasFilas";
 
 /*
   RENOVACIONES: el acceso simple para renovar contratos vencidos.
@@ -141,6 +142,25 @@ export const RenovacionesPage: React.FC = () => {
     setPagina(1);
   }, [busqueda, filterUserStatus, filterClientId, filterProjectId, tiposElegidos, orden, porPagina]);
 
+  const filtrosDelListado: Parameters<typeof usersAPI.listContractsOverview>[0] = {
+    search: busqueda.trim() || undefined,
+    vigencia: "novigente",
+    // Sólo lo que de verdad está sin renovar (sin contrato posterior, sin futuro, sin renovación pedida).
+    renovables: true,
+    metadataActivo: filterUserStatus ? String(filterUserStatus === "active") : undefined,
+    clientId: filterClientId || undefined,
+    projectId: filterProjectId || undefined,
+    tiposContrato: tiposElegidos.length > 0 ? tiposElegidos : undefined,
+    sort: orden ? orden.columna : "altaBaja",
+    dir: orden ? orden.direccion : "desc",
+  };
+  const { filas: enTabla, todas } = useTodasLasFilas(filas || [], () =>
+    traerTodas(async (n) => {
+      const r = await usersAPI.listContractsOverview({ page: n, limit: 1000, ...filtrosDelListado });
+      return { filas: r.rows, total: r.total };
+    }),
+  );
+
   useEffect(() => {
     let cancelado = false;
     setCargando(true);
@@ -149,16 +169,7 @@ export const RenovacionesPage: React.FC = () => {
         .listContractsOverview({
           page: pagina,
           limit: porPagina,
-          search: busqueda.trim() || undefined,
-          vigencia: "novigente",
-          // Sólo lo que de verdad está sin renovar (sin contrato posterior, sin futuro, sin renovación pedida).
-          renovables: true,
-          metadataActivo: filterUserStatus ? String(filterUserStatus === "active") : undefined,
-          clientId: filterClientId || undefined,
-          projectId: filterProjectId || undefined,
-          tiposContrato: tiposElegidos.length > 0 ? tiposElegidos : undefined,
-          sort: orden ? orden.columna : "altaBaja",
-          dir: orden ? orden.direccion : "desc",
+          ...filtrosDelListado,
         })
         .then((r) => {
           if (cancelado) return;
@@ -273,7 +284,7 @@ export const RenovacionesPage: React.FC = () => {
                 <LoadingSpinner message="Filtrando..." />
               </div>
             )}
-          <TablaConEncabezadoFijo className="rounded-xl border border-gray-100 bg-white shadow-sm dark:border-gray-800 dark:bg-gray-800/50" tabla="w-full text-left min-w-[1400px]">
+          <TablaConEncabezadoFijo todasLasFilas={todas} className="rounded-xl border border-gray-100 bg-white shadow-sm dark:border-gray-800 dark:bg-gray-800/50" tabla="w-full text-left min-w-[1400px]">
             <thead>
               <tr className="border-b border-gray-100 dark:border-gray-800">
                 <th className={`${th} sticky left-0 z-[15] ${FIJA_FECHA}`}>
@@ -322,7 +333,7 @@ export const RenovacionesPage: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
-              {filas.map((r) => (
+              {enTabla.map((r) => (
                 <tr key={`${r._id}:${r.contractIndex}`} className="group hover:bg-gray-50 dark:hover:bg-gray-900/20">
                   <td className={`${celdaFija} sticky left-0 text-sm text-gray-500 dark:text-gray-400 whitespace-nowrap ${FIJA_FECHA}`}>
                     {fechaDeCreacion(r.fecha_carga) || <span className="text-gray-300 dark:text-gray-600" title="Contrato importado sin fecha de carga">—</span>}

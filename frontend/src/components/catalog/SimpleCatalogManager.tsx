@@ -19,6 +19,7 @@ import { colorTextoBadge, conAlpha } from '../EstadoSelect';
 import { useThemeStore } from '../../stores/themeStore';
 import { SelectorPuestoDesempenado } from '../arca/SelectorPuestoDesempenado';
 import { TablaConEncabezadoFijo } from '../ui/TablaConEncabezadoFijo';
+import { useTodasLasFilas } from '../ui/useTodasLasFilas';
 
 /** Descriptor de un campo extra propio de un catálogo (además de nombre / ID externo). */
 export interface CatalogExtraField {
@@ -790,6 +791,7 @@ export const SimpleCatalogManager: React.FC<SimpleCatalogManagerProps> = ({ titl
   */
   const [pagina, setPagina] = useState(1);
   const visibles = filtered.slice((pagina - 1) * POR_PAGINA, pagina * POR_PAGINA);
+  const { filas: enTabla, todas } = useTodasLasFilas(visibles, () => filtered);
 
   /*
     Volver a la página 1 al cambiar lo que se está mirando.
@@ -1313,7 +1315,7 @@ export const SimpleCatalogManager: React.FC<SimpleCatalogManagerProps> = ({ titl
             ),
           })
         ) : (
-        <TablaConEncabezadoFijo className="border border-gray-200 dark:border-gray-700 rounded-lg" tabla="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
+        <TablaConEncabezadoFijo todasLasFilas={todas} className="border border-gray-200 dark:border-gray-700 rounded-lg" tabla="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
           <thead className="bg-gray-50 dark:bg-gray-900/50">
             <tr>
               {/* Con «Ordenar», las dos primeras columnas son las de Configuración → Estados: el
@@ -1360,7 +1362,7 @@ export const SimpleCatalogManager: React.FC<SimpleCatalogManagerProps> = ({ titl
             </tr>
           </thead>
           <tbody className="divide-y divide-gray-200 dark:divide-gray-700 bg-white dark:bg-gray-800">
-            {visibles.map((item) => (
+            {enTabla.map((item) => (
               <tr key={item._id} className="hover:bg-gray-50 dark:hover:bg-gray-900/20">
                 {ordenable && (
                   <>

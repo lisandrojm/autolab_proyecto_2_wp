@@ -12,6 +12,7 @@ import { cuitDisplay } from '../../components/contratos/ConstanciaBulk';
 import { usersAPI, ContractOverviewRow } from '../../api/users';
 import { Company } from '../../api/companies';
 import { TablaConEncabezadoFijo } from '../../components/ui/TablaConEncabezadoFijo';
+import { traerTodas, useTodasLasFilas } from '../../components/ui/useTodasLasFilas';
 
 const PAGE_SIZE = 25;
 
@@ -51,6 +52,13 @@ const ContratosBody: React.FC<{ empresa: Company }> = ({ empresa }) => {
       }
     },
     [empresa._id, search, vigencia],
+  );
+
+  const { filas: enTabla, todas } = useTodasLasFilas(rows, () =>
+    traerTodas(async (n) => {
+      const r = await usersAPI.listContractsOverview({ page: n, limit: 1000, empresaContratoId: empresa._id, search: search || undefined, vigencia: vigencia || undefined });
+      return { filas: r.rows, total: r.total };
+    }),
   );
 
   // Cualquier cambio de filtro vuelve a la página 1 (debounced, como la grilla global).
@@ -97,7 +105,7 @@ const ContratosBody: React.FC<{ empresa: Company }> = ({ empresa }) => {
         <EmptyState icon={faFileContract} title="Sin contratos" description={search || vigencia ? 'Ningún contrato de esta empleadora coincide con los filtros.' : `Todavía ningún contrato eligió a ${empresa.razonSocial} como empleadora.`} />
       ) : (
         <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 shadow-sm overflow-clip">
-          <TablaConEncabezadoFijo tabla="w-full text-left border-collapse">
+          <TablaConEncabezadoFijo todasLasFilas={todas} tabla="w-full text-left border-collapse">
             <thead>
               <tr className="bg-gray-50 dark:bg-gray-900/50 border-b border-gray-200 dark:border-gray-700">
                 <th className="px-4 py-3 text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Persona</th>
@@ -109,7 +117,7 @@ const ContratosBody: React.FC<{ empresa: Company }> = ({ empresa }) => {
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100 dark:divide-gray-700/50">
-              {rows.map((r) => {
+              {enTabla.map((r) => {
                 const vigente = isContractVigente(r.fecha_alta_contrato, r.fecha_baja_contrato, r.estadoContrato);
                 return (
                   <tr key={`${r._id}-${r.contractIndex}`} onClick={() => navigate(`/projects/${r.projectId}/team`)} title="Ir al equipo del proyecto" className="hover:bg-gray-50 dark:hover:bg-gray-700/30 transition-colors cursor-pointer">

@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { TablaConEncabezadoFijo } from "../ui/TablaConEncabezadoFijo";
+import { useTodasLasFilas } from "../ui/useTodasLasFilas";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faCheck, faTimes, faClock, faRotateLeft, faTrash, faCommentDots, faEdit, faTriangleExclamation } from "@fortawesome/free-solid-svg-icons";
 import { roleFrameAPI, RoleFrameItem } from "../../api/roleFrames";
@@ -315,12 +316,15 @@ interface SolicitudesTableProps {
    * para que se entienda que pasaron a Contratos. La pantalla las saca de la lista al terminar.
    */
   saliendo?: Set<string>;
+  /** La lista está paginada: trae las de todas las páginas para el Excel. */
+  traerTodasParaExcel?: () => Promise<SolicitudVista[]>;
 }
 
 /** Lo que dura la salida de una fila aprobada (la pantalla espera esto antes de sacarla). */
 export const MS_SALIDA_FILA = 700;
 
-export const SolicitudesTable: React.FC<SolicitudesTableProps> = ({ solicitudes, catalogos, mostrarProyectos = false, onAprobar, onRechazar, onReabrir, onEliminar, onEditarAprobada, onVerDetalle, seleccionadas, onCambiarSeleccion, renderObraSocial, onSeleccionarTodas, totalSeleccionable, saliendo }) => {
+export const SolicitudesTable: React.FC<SolicitudesTableProps> = ({ solicitudes, catalogos, mostrarProyectos = false, onAprobar, onRechazar, onReabrir, onEliminar, onEditarAprobada, onVerDetalle, seleccionadas, onCambiarSeleccion, renderObraSocial, onSeleccionarTodas, totalSeleccionable, saliendo, traerTodasParaExcel }) => {
+  const { filas: enTabla, todas } = useTodasLasFilas(solicitudes, traerTodasParaExcel || (() => solicitudes));
   const { estadoPendiente, resolverRolFrame, resolverTramite, resolverTipoContrato, resolverMotivoReemplazo } = catalogos;
   const conSeleccion = !!seleccionadas && !!onCambiarSeleccion;
   // La casilla del encabezado marca o desmarca las de ESTA página (la selección de otras páginas se conserva).
@@ -403,10 +407,10 @@ export const SolicitudesTable: React.FC<SolicitudesTableProps> = ({ solicitudes,
         El borde de las columnas fijas (Nombre y Acciones) es una sombra inset: con border-collapse el
         border-l/r es de la tabla, no de la celda, y se iba con el scroll lateral.
       */}
-      <TablaConEncabezadoFijo tabla="w-full text-left border-collapse">
+      <TablaConEncabezadoFijo todasLasFilas={todas} tabla="w-full text-left border-collapse">
         <thead>{filaDeEncabezados}</thead>
         <tbody>
-          {solicitudes.map((s) => {
+          {enTabla.map((s) => {
             const tramite = resolverTramite(s.tipoImpositivo);
             // Las que ya no están en juego se atenúan, para que la fila no se lea igual que una pendiente.
             const filaApagada = s.estado === "rechazada" || s.estado === "cancelada";

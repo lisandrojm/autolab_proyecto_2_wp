@@ -4,6 +4,7 @@ import { faCakeCandles } from '@fortawesome/free-solid-svg-icons';
 import { usersAPI, type PersonaCumple } from '../../api/users';
 import { LoadingSpinner } from '../ui/LoadingSpinner';
 import { TablaConEncabezadoFijo } from '../ui/TablaConEncabezadoFijo';
+import { useTodasLasFilas } from '../ui/useTodasLasFilas';
 import { SearchAndFilters } from '../ui/SearchAndFilters';
 import { PaginacionNumerada } from '../ui/PaginacionNumerada';
 import { textoDeDias, tituloDelMes } from '@compartido/cumpleanios';
@@ -106,13 +107,14 @@ export const ProximosCumpleanios: React.FC = () => {
   const paginaActual = Math.min(pagina, totalPaginas);
   const desdeFila = (paginaActual - 1) * POR_PAGINA;
   const enPagina = useMemo(() => filtradas.slice(desdeFila, desdeFila + POR_PAGINA), [filtradas, desdeFila]);
+  const { filas: enTabla, todas } = useTodasLasFilas(enPagina, () => filtradas);
 
   // Las filas de la página por mes, en el orden en que vienen (ya ordenadas por días): el título va una vez por mes,
   // con cuántos cumplen ese mes en TODA la lista filtrada (no sólo en la página).
   const conSeparadores = useMemo(() => {
     const out: ({ tipo: 'mes'; titulo: string; cantidad: number } | { tipo: 'persona'; p: PersonaCumple })[] = [];
     let ultimo = '';
-    for (const p of enPagina) {
+    for (const p of enTabla) {
       const mes = p.fecha.slice(0, 7);
       if (mes !== ultimo) {
         ultimo = mes;
@@ -121,7 +123,7 @@ export const ProximosCumpleanios: React.FC = () => {
       out.push({ tipo: 'persona', p });
     }
     return out;
-  }, [enPagina, filtradas]);
+  }, [enTabla, filtradas]);
 
   const hoyCumplen = filtradas.filter((p) => p.dias === 0).length;
   const estaSemana = filtradas.filter((p) => p.dias <= 7).length;
@@ -190,7 +192,7 @@ export const ProximosCumpleanios: React.FC = () => {
         </div>
       ) : (
         <>
-        <TablaConEncabezadoFijo className="rounded-xl border border-gray-100 bg-white shadow-sm dark:border-gray-800 dark:bg-gray-800/50" tabla="w-full text-left" exportar="Cumpleaños">
+        <TablaConEncabezadoFijo todasLasFilas={todas} className="rounded-xl border border-gray-100 bg-white shadow-sm dark:border-gray-800 dark:bg-gray-800/50" tabla="w-full text-left" exportar="Cumpleaños">
           <thead>
             <tr className="border-b border-gray-100 dark:border-gray-800">
               <th className={th}>Cumpleaños</th>

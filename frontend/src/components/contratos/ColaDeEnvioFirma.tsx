@@ -6,6 +6,7 @@ import { dropboxSignBotAPI, type BotCola, type GrupoTrabados, type ItemDeColaFir
 import { sweetAlert } from "../../utils/sweetAlert";
 import { PrevisualizacionColocacion } from "../dropboxSign/PrevisualizacionColocacion";
 import { TablaConEncabezadoFijo } from "../ui/TablaConEncabezadoFijo";
+import { useTodasLasFilas } from "../ui/useTodasLasFilas";
 
 /**
  * LA COLA DE ENVÍO A LA FIRMA Y LO TRABADO, COMO SE ENTIENDE (25/10/2026).
@@ -54,6 +55,7 @@ export const ColaDeEnvioFirma: React.FC<{ vista: BotCola; actual: string | null;
   }, [items, filtro]);
   const paginas = Math.max(1, Math.ceil(filtrados.length / POR_PAGINA));
   const visibles = filtrados.slice(pagina * POR_PAGINA, (pagina + 1) * POR_PAGINA);
+  const { filas: enTabla, todas } = useTodasLasFilas(visibles, () => filtrados);
   // La línea de corte va después del último que entra (en el orden completo, no en el filtrado).
   const ultimoQueEntra = useMemo(() => [...items].reverse().find((x) => x.entra)?.codigo || null, [items]);
 
@@ -209,7 +211,7 @@ export const ColaDeEnvioFirma: React.FC<{ vista: BotCola; actual: string | null;
           {items.length === 0 ? (
             <p className="py-2 text-xs text-gray-500">La cola está vacía. Se arma desde la lista: tildá y «Enviar a la firma», o «Encolar todo lo elegible».</p>
           ) : (
-            <TablaConEncabezadoFijo className="rounded border border-gray-200 dark:border-gray-700" tabla="min-w-full text-xs">
+            <TablaConEncabezadoFijo todasLasFilas={todas} className="rounded border border-gray-200 dark:border-gray-700" tabla="min-w-full text-xs">
               <thead className="bg-gray-50 text-[10px] uppercase text-gray-500 dark:bg-gray-900/40">
                 <tr>
                   <th className="w-6 px-2 py-1.5 text-left">
@@ -232,7 +234,7 @@ export const ColaDeEnvioFirma: React.FC<{ vista: BotCola; actual: string | null;
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
-                {visibles.map((x: ItemDeColaFirma) => {
+                {enTabla.map((x: ItemDeColaFirma) => {
                   const enviandoAhora = x.estado === "enviando" || x.archivo === actual;
                   return (
                     <React.Fragment key={x.codigo}>

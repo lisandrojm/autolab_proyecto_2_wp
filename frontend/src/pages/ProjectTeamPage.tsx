@@ -84,6 +84,7 @@ import { reglaDelAlta, useAltaEnFechas } from '../hooks/useContratoEnFechas';
 import { ContratoDeLaPersona } from '../components/contratos/ContratoDeLaPersona';
 import { LinkSiPuede } from '../components/LinkSiPuede';
 import { TablaConEncabezadoFijo } from '../components/ui/TablaConEncabezadoFijo';
+import { traerTodas, useTodasLasFilas } from '../components/ui/useTodasLasFilas';
 import { NombreArca, estadoNombreArca } from '../components/arca/NombreArca';
 import { SugerenciaEscalera } from '../components/contratos/SugerenciaEscalera';
 import { useSugerenciaEscalera } from '../hooks/useSugerenciaEscalera';
@@ -820,8 +821,8 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
   ordenEquipoRef.current = ordenEquipo;
   const ordenEquipoProps = { orden: ordenEquipo, onAlternar: alternarOrdenEquipo };
 
-  const fetchTeamPage = async (page: number, opts?: { search?: string; status?: string; rolMobile?: string; vigencia?: string; tipoContrato?: string; areaTurno?: string; estadoContrato?: string; reemplazo?: string }) => {
-    if (!projectId) return;
+  /** Los filtros y el orden puestos en la tabla del equipo. Los comparten la página y el Excel. */
+  const paramsDelEquipo = (opts?: { search?: string; status?: string; rolMobile?: string; vigencia?: string; tipoContrato?: string; areaTurno?: string; estadoContrato?: string; reemplazo?: string }) => {
     const search = opts?.search ?? searchTermTeam;
     const status = opts?.status ?? filterUserStatus;
     const rolMobile = opts?.rolMobile ?? filterRolMobile;
@@ -830,29 +831,41 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
     const areaTurno = opts?.areaTurno ?? filterAreaTurno;
     const estadoContrato = opts?.estadoContrato ?? filterEstadoContrato;
     const reemplazo = opts?.reemplazo ?? filterReemplazo;
+    /*
+      `teamTable`: el server manda sólo la entrada de ESTE proyecto y, de sus contratos, los campos
+      que estas filas leen. Antes viajaban todos los proyectos de cada persona con el historial
+      completo de contratos: 400 KB por página para dibujar una tabla de un solo proyecto.
+    */
+    const orden = ordenEquipoRef.current;
+    const params: any = { projectId, sort: orden ? orden.columna : 'name', teamTable: true };
+    if (orden) params.order = orden.direccion;
+    if (search) params.email = search; // el backend busca fuzzy en nombre/email
+    if (status === 'active') params.metadataActivo = 'true';
+    if (status === 'inactive') params.metadataActivo = 'false';
+    if (rolMobile === 'supervisor' || rolMobile === 'con') params.permission = PROJECT_COORDINATOR;
+    if (rolMobile === 'coordinador') params.permission = PROJECT_SUPERVISOR;
+    if (rolMobile === 'colaborador') params.notPermission = `${PROJECT_COORDINATOR},${PROJECT_SUPERVISOR}`;
+    if (rolMobile === 'sin') params.notPermission = PROJECT_COORDINATOR;
+    if (vigencia) params.vigencia = vigencia;
+    if (tipoContrato) params.tipoContrato = tipoContrato;
+    if (areaTurno) params.areaTurno = areaTurno;
+    if (estadoContrato) params.estadoContrato = estadoContrato;
+    if (reemplazo) params.reemplazo = reemplazo;
+    return params;
+  };
+  const { filas: equipoEnTabla, todas: todoElEquipo } = useTodasLasFilas(teamRows, () =>
+    traerTodas(async (n) => {
+      const r = await usersAPI.list({ ...paramsDelEquipo(), page: n, limit: 200 });
+      return { filas: r.users, total: r.pagination.total };
+    }),
+  );
+
+  const fetchTeamPage = async (page: number, opts?: { search?: string; status?: string; rolMobile?: string; vigencia?: string; tipoContrato?: string; areaTurno?: string; estadoContrato?: string; reemplazo?: string }) => {
+    if (!projectId) return;
     const reqId = ++teamReqIdRef.current;
     try {
       setTeamFetching(true);
-      /*
-        `teamTable`: el server manda sólo la entrada de ESTE proyecto y, de sus contratos, los campos
-        que estas filas leen. Antes viajaban todos los proyectos de cada persona con el historial
-        completo de contratos: 400 KB por página para dibujar una tabla de un solo proyecto.
-      */
-      const orden = ordenEquipoRef.current;
-      const params: any = { projectId, page, limit: TEAM_PAGE_SIZE, sort: orden ? orden.columna : 'name', teamTable: true };
-      if (orden) params.order = orden.direccion;
-      if (search) params.email = search; // el backend busca fuzzy en nombre/email
-      if (status === 'active') params.metadataActivo = 'true';
-      if (status === 'inactive') params.metadataActivo = 'false';
-      if (rolMobile === 'supervisor' || rolMobile === 'con') params.permission = PROJECT_COORDINATOR;
-      if (rolMobile === 'coordinador') params.permission = PROJECT_SUPERVISOR;
-      if (rolMobile === 'colaborador') params.notPermission = `${PROJECT_COORDINATOR},${PROJECT_SUPERVISOR}`;
-      if (rolMobile === 'sin') params.notPermission = PROJECT_COORDINATOR;
-      if (vigencia) params.vigencia = vigencia;
-      if (tipoContrato) params.tipoContrato = tipoContrato;
-      if (areaTurno) params.areaTurno = areaTurno;
-      if (estadoContrato) params.estadoContrato = estadoContrato;
-      if (reemplazo) params.reemplazo = reemplazo;
+      const params = { ...paramsDelEquipo(opts), page, limit: TEAM_PAGE_SIZE };
       const resp = await usersAPI.list(params);
       if (reqId !== teamReqIdRef.current) return; // descartar respuestas viejas
       setTeamRows(resp.users);
@@ -1750,11 +1763,8 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
   }, [candidateUsers, allUsers, showAddModal, assignedUserIds, filterTiposContrato]);
 
   // Filtered Users (candidates to add) - only search by name or email
-  const filteredCandidates = useMemo(() => {
-    // When in Add Modal, we use candidateUsers (which contains active users from API)
-    const source = showAddModal ? candidateUsers : allUsers;
-
-    return source.filter((user) => {
+  const filtrarCandidatos = (source: User[]) =>
+    source.filter((user) => {
       // 1. Exclude already assigned
       if (assignedUserIds.includes(user._id)) return false;
 
@@ -1784,8 +1794,19 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
 
       return true;
     });
+  const filteredCandidates = useMemo(() => {
+    // When in Add Modal, we use candidateUsers (which contains active users from API)
+    return filtrarCandidatos(showAddModal ? candidateUsers : allUsers);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [allUsers, candidateUsers, showAddModal, assignedUserIds, filterRole, filterRoleFrame, filterProject, filterTiposContrato, allRoleFrames]);
+  const { filas: candidatosEnTabla, todas: todosLosCandidatos } = useTodasLasFilas(filteredCandidates, async () =>
+    filtrarCandidatos(
+      await traerTodas(async (n) => {
+        const r = await usersAPI.list({ page: n, limit: 200, metadataActivo: 'true', email: searchTerm || undefined, slimProjects: true, conContrato: true });
+        return { filas: r.users, total: r.pagination.total };
+      }),
+    ),
+  );
 
   // El equipo real es lo que devuelve la consulta por projectId (allUsers, versión liviana);
   // no depende de project.assignedUsers (que puede quedar desincronizado).
@@ -4281,7 +4302,7 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
           </div>
 
           <div className="flex-1 overflow-y-auto custom-scrollbar border border-gray-100 dark:border-gray-700 rounded-lg">
-            <TablaConEncabezadoFijo tabla="w-full text-left border-collapse min-w-[800px]">
+            <TablaConEncabezadoFijo todasLasFilas={todosLosCandidatos} tabla="w-full text-left border-collapse min-w-[800px]">
               <thead>
                 <tr className="bg-gray-50/50 dark:bg-gray-900/50 border-b border-gray-100 dark:border-gray-700 text-[10px] font-bold text-gray-400 dark:text-gray-500 uppercase tracking-widest">
                   <th className="px-4 py-3">Nombre</th>
@@ -4308,7 +4329,7 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                     </td>
                   </tr>
                 ) : (
-                  filteredCandidates.map((user) => {
+                  candidatosEnTabla.map((user) => {
                     const isCoordinator = checkIsCoordinator(user);
                     const metadataProjects = user.metadata?.projects || [];
                     // Role frames desde contratos/proyectos (unificados por el backend) + los propios del usuario (metadata.roles_frame)
@@ -6705,7 +6726,7 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
 
                   return effectiveViewMode === 'table' ? (
                     <div className={`bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 overflow-clip transition-opacity ${teamFetching ? 'opacity-60' : ''}`}>
-                      <TablaConEncabezadoFijo tabla="w-full text-left border-separate border-spacing-0" top={altoBarraTabs ? `calc(var(--wp-sticky-top-pagina, 144px) + ${altoBarraTabs}px)` : undefined}>
+                      <TablaConEncabezadoFijo todasLasFilas={todoElEquipo} tabla="w-full text-left border-separate border-spacing-0" top={altoBarraTabs ? `calc(var(--wp-sticky-top-pagina, 144px) + ${altoBarraTabs}px)` : undefined}>
                       {/*
                         `border-separate` Y NO `border-collapse`, PARA PODER FIJAR «Usuario».
 
@@ -6776,7 +6797,7 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                               </td>
                             </tr>
                           ) : (
-                            rows.map((u) => renderUserRow(u))
+                            equipoEnTabla.map((u) => renderUserRow(u))
                           )}
                         </tbody>
                       </TablaConEncabezadoFijo>

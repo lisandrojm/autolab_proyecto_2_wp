@@ -56,6 +56,7 @@ import { CLASE_SALIENDO, estiloDeSalida, useSalidaDeFilas } from '../ui/salidaDe
 import { arcaDefaultsAPI, ArcaDefaults, CLAVE_CACHE_DEFAULTS_ARCA } from "../../api/arcaDefaults";
 import { LinkSiPuede } from '../LinkSiPuede';
 import { TablaConEncabezadoFijo } from '../ui/TablaConEncabezadoFijo';
+import { useTodasLasFilas } from '../ui/useTodasLasFilas';
 import { seSuperpone, ROL_QUE_SOLICITA } from '../solicitudes/SolicitudesTable';
 import { useAnchoAcciones } from '../ui/useAnchoAcciones';
 import { avisoForzarAlta, libreDesdeTrasAlta } from '@compartido/arca/vigenciaAltaPresentada';
@@ -107,7 +108,8 @@ const FILAS_POR_PAGINA = 25;
  * vez el conjunto sigue entero en memoria —los contadores y el masivo no se enteran— y el DOM baja
  * dos órdenes de magnitud.
  */
-function usePaginado<T>(items: T[], porPagina: number = FILAS_POR_PAGINA) {
+/** `completando`: la lista todavía está llegando; el Excel espera a que esté entera. */
+function usePaginado<T>(items: T[], porPagina: number = FILAS_POR_PAGINA, completando = false) {
   const [pagina, setPagina] = React.useState(1);
   const totalPaginas = Math.max(1, Math.ceil(items.length / porPagina));
   // Al filtrar, la página actual puede dejar de existir: se vuelve a la primera en vez de mostrar
@@ -118,7 +120,14 @@ function usePaginado<T>(items: T[], porPagina: number = FILAS_POR_PAGINA) {
   }, [pagina, paginaValida]);
   const desde = (paginaValida - 1) * porPagina;
   const visibles = React.useMemo(() => items.slice(desde, desde + porPagina), [items, desde, porPagina]);
-  return { pagina: paginaValida, setPagina, totalPaginas, visibles, total: items.length, desde };
+  const ultimo = React.useRef({ items, completando });
+  ultimo.current = { items, completando };
+  // `enTabla` es lo que va en el `<tbody>`: la página, o todas mientras se arma el Excel.
+  const { filas: enTabla, todas } = useTodasLasFilas(visibles, async () => {
+    while (ultimo.current.completando) await new Promise((r) => setTimeout(r, 200));
+    return ultimo.current.items;
+  });
+  return { pagina: paginaValida, setPagina, totalPaginas, visibles, enTabla, todas, total: items.length, desde };
 }
 
 export const Paginador: React.FC<{ pagina: number; totalPaginas: number; total: number; desde: number; mostrados: number; onPagina: (p: number) => void }> = ({ pagina, totalPaginas, total, desde, mostrados, onPagina }) => {
@@ -2315,7 +2324,7 @@ export const ContractBulkAfipTab: React.FC<{
             </div>
           )}
           <div ref={cajaAccionesRef} className="contents">
-          <TablaConEncabezadoFijo tabla="w-full text-left border-separate border-spacing-0 min-w-[1650px]">
+          <TablaConEncabezadoFijo todasLasFilas={pag.todas} tabla="w-full text-left border-separate border-spacing-0 min-w-[1650px]">
             <thead className="bg-gray-50 dark:bg-gray-900 shadow-sm">
               <tr className="border-b border-gray-100 dark:border-gray-800">
                 <th className={`sticky left-0 z-[15] px-4 py-3 bg-gray-50 dark:bg-gray-900 border-r border-gray-200 dark:border-gray-700 ${ANCHO_COL_CHECK}`}>
@@ -2451,7 +2460,7 @@ export const ContractBulkAfipTab: React.FC<{
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
-              {pag.visibles.map(({ row: r, result }) => (
+              {pag.enTabla.map(({ row: r, result }) => (
                 <tr key={`${r._id}-${r.contractIndex}`} onClick={(e) => esClicDeLaFila(e) && abrirResumen(r, result)} style={estiloDeSalida(salida.saliendo.has(rowKey(r)))} className={`group ${salida.saliendo.has(rowKey(r)) ? CLASE_SALIENDO : ""} hover:bg-gray-50 dark:hover:bg-gray-900/20 ${verContrato ? 'cursor-pointer' : ''} ${selected.has(rowKey(r)) ? 'bg-emerald-50/50 dark:bg-emerald-900/10' : ''}`}>
                   <td className={`sticky left-0 z-[5] px-4 py-3 bg-white dark:bg-gray-800 group-hover:bg-gray-50 dark:group-hover:bg-[#1c2634] border-r border-gray-200 dark:border-gray-700 ${ANCHO_COL_CHECK} ${selected.has(rowKey(r)) ? '!bg-[#f6fefa] dark:!bg-[#1d2d37]' : ''}`}>
                     <input type="checkbox" checked={selected.has(rowKey(r))} disabled={!esSeleccionable(r, result)} onChange={() => toggleSel(rowKey(r))} title={tituloCheck(r)} className={`rounded border-gray-300 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${omitidaEnValidacion(r) ? 'text-amber-500 focus:ring-amber-500' : 'text-emerald-600 focus:ring-emerald-500'}`} />
@@ -4005,7 +4014,7 @@ export const ContractBulkFirmaTab: React.FC<{
               </button>
             </div>
           )}
-          <TablaConEncabezadoFijo tabla="w-full text-left border-separate border-spacing-0 min-w-[1850px]">
+          <TablaConEncabezadoFijo todasLasFilas={pag.todas} tabla="w-full text-left border-separate border-spacing-0 min-w-[1850px]">
             <thead className="bg-gray-50 dark:bg-gray-900 shadow-sm">
               <tr className="border-b border-gray-100 dark:border-gray-800">
                 <th className={`sticky left-0 z-[15] px-4 py-3 bg-gray-50 dark:bg-gray-900 border-r border-gray-200 dark:border-gray-700 ${ANCHO_COL_CHECK}`}>
@@ -4066,7 +4075,7 @@ export const ContractBulkFirmaTab: React.FC<{
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
-              {pag.visibles.map((r) => {
+              {pag.enTabla.map((r) => {
                 const tipo = tipoDelRow(r);
                 const template = findTemplate(r as unknown as Contract, contratoFrames);
                 const contratoAplica = contratoRequiereFirma(template);
@@ -4429,7 +4438,7 @@ export const ContractBulkContratadosTab: React.FC<{
     if (orden?.columna !== 'fechaCarga' || orden.direccion !== 'desc') return ordenados;
     return [...ordenados.filter((r) => r.solicitudPendienteId), ...ordenados.filter((r) => !r.solicitudPendienteId)];
   }, [ordenados, orden]);
-  const pag = usePaginado(filasEnOrden);
+  const pag = usePaginado(filasEnOrden, undefined, completando);
   const rowKey = (r: ContractOverviewRow) => `${r._id}-${r.contractIndex}`;
   const th = 'px-4 py-3 text-xs font-bold text-gray-500 uppercase tracking-wider whitespace-nowrap bg-gray-50 dark:bg-gray-900';
 
@@ -4490,7 +4499,7 @@ export const ContractBulkContratadosTab: React.FC<{
           </p>
         )}
         <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-100 dark:border-gray-700 shadow-sm overflow-clip">
-          <TablaConEncabezadoFijo tabla="w-full text-left border-separate border-spacing-0 min-w-[2350px]">
+          <TablaConEncabezadoFijo todasLasFilas={pag.todas} tabla="w-full text-left border-separate border-spacing-0 min-w-[2350px]">
             <thead className="bg-gray-50 dark:bg-gray-900 shadow-sm">
               <tr>
                 {/*
@@ -4544,7 +4553,7 @@ export const ContractBulkContratadosTab: React.FC<{
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
-              {pag.visibles.map((r) => {
+              {pag.enTabla.map((r) => {
                 const vigente = isContractVigente(r.fecha_alta_contrato, r.fecha_baja_contrato, r.estadoContrato);
                 const pendiente = !!r.solicitudPendienteId;
                 // La solicitud todavía no tiene contrato que abrir: lleva a Solicitudes, ya buscada.
