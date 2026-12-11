@@ -17,7 +17,6 @@ import { DropboxSignEnvio } from "../models/DropboxSignEnvio.js";
 import { User } from "../models/User.js";
 import { generateOrderPDF, generateVacationPDF } from "../utils/pdfGenerator.js";
 import { resolveContractEmpresa } from "../utils/contractEmpresa.js";
-import { adjustBalanceOnRequestChange } from "./vacaciones/crearVacacion.js";
 import { aplicarSiCorresponde } from "./pedidoCambioDeTurno.js";
 /**
  * ═══════════════════════════════════════════════════════════════════════
@@ -32,7 +31,8 @@ import { aplicarSiCorresponde } from "./pedidoCambioDeTurno.js";
  *   Requested signatures  → Disponible       («signed»)                    — volvió firmado: lo mismo que «Firmado».
  *
  * APAGADO POR DEFECTO, un interruptor por entidad (`firmaPorDropboxSign` en VacationConfig / OrderGeneralConfig).
- * Apagado, todo sigue como antes: al aprobar queda «enviada» y la firma se marca a mano.
+ * Apagado, al aprobar no se sube solo: va por «Generar documentos» (a mano o con la automatización). El interruptor
+ * decide sólo eso: lo que YA entró a Dropbox Sign avanza siempre por las carpetas (11/12/2026).
  *
  * Cómo se reconoce cada archivo: por su código (`ID-…`, como contratos y recibos). Al subirlo, el registro del código
  * (`documentos_generados`) queda con `clase` «vacacion»/«pedido» y `refId` = la solicitud o el pedido. Con esa clase el
@@ -120,8 +120,9 @@ export async function marcarEnviado(doc) {
     return ` ${doc.clase === "vacacion" ? "La solicitud" : "El pedido"} ${numero} pasó a «Firma enviada».`;
 }
 /**
- * Requested signatures: volvió firmado. Lo mismo que «Firmado» a mano (rutas mark-signed): la vacación pasa los días a
- * tomados; el pedido aplica el cambio de turno si corresponde. Idempotente.
+ * Requested signatures: volvió firmado. La vacación queda firmada (y con eso sus días cuentan como tomados); el pedido
+ * aplica el cambio de turno si corresponde. Idempotente. El saldo cargado a mano NO se toca acá: ya lo movió la
+ * aprobación (`aprobarComoAdmin`) y moverlo otra vez contaba los días dos veces.
  */
 export async function marcarFirmado(doc) {
     if (!ES_CLASE(doc.clase) || !doc.refId)
@@ -135,7 +136,6 @@ export async function marcarFirmado(doc) {
     r.estadoFirmaId = null;
     if (doc.clase === "vacacion") {
         await r.save();
-        await adjustBalanceOnRequestChange(r.tenantId, r.userId, new Date(r.startDate).getFullYear(), r.daysRequested, "sign");
         if (r.approvedBy)
             await Notification.create({ tenantId: r.tenantId, userId: r.approvedBy, type: "vacation", title: "Documento firmado", message: `Volvió firmado por Dropbox Sign el documento de la solicitud N°: ${r.vacationNumber}.`, linkUrl: `/vacations/${r._id}` }).catch(() => undefined);
         return ` La solicitud ${r.vacationNumber} quedó firmada.`;
@@ -147,17 +147,34 @@ export async function marcarFirmado(doc) {
     return ` El pedido ${r.orderNumber} quedó firmado.`;
 }
 /**
+ * LOS DOCUMENTOS DE ESTE CIRCUITO QUE TODAVÍA ESPERAN LA FIRMA (Outbox o Pendbox): su solicitud o pedido sigue vigente
+ * y no está firmado. Los firmados, rechazados o cancelados ya terminaron su camino.
+ */
+export async function documentosEsperandoFirma(tid, filtro = {}) {
+    const docs = await DocumentoGenerado.find({ tenantId: tid, clase: { $in: ["vacacion", "pedido"] }, refId: { $ne: null }, ...filtro }).select("codigo clase refId").lean();
+    const idsDe = (clase) => docs.filter((d) => d.clase === clase).map((d) => d.refId);
+    const vivos = { status: { $nin: ["rejected", "cancelled"] }, signatureStatus: { $in: ["pending", "sent"] } };
+    const [vs, os] = await Promise.all([
+        Vacation.find({ _id: { $in: idsDe("vacacion") }, ...vivos }).select("_id").lean(),
+        Order.find({ _id: { $in: idsDe("pedido") }, ...vivos }).select("_id").lean(),
+    ]);
+    const esperan = new Set([...vs, ...os].map((x) => String(x._id)));
+    return docs.filter((d) => esperan.has(String(d.refId)));
+}
+/**
  * EL BARRIDO (lo llama el escaneo de Dropbox de cada tenant): mira Pendbox y Requested signatures y, por el código de
  * cada archivo, avanza las solicitudes y pedidos que subió este circuito. Va aparte del escaneo de contratos (que sólo
  * mira archivos con un contrato candidato), así que no depende de que la persona tenga contratos en curso.
+ *
+ * NO MIRA EL INTERRUPTOR (11/12/2026, caso DEM-VAC-000043): «Generar documentos» manda al Outbox esté prendido o no, y
+ * con el interruptor apagado el barrido no corría: el documento volvía firmado y la solicitud quedaba en «Firma enviada»
+ * para siempre. Lo que decide es si hay algo esperando la firma; si no hay nada, ni se lista Dropbox.
  */
 export async function barrerFirmaVacacionesPedidos(tenantId, cfg) {
     const res = { enviados: 0, firmados: 0 };
-    // Sin ninguna entidad prendida, ni se lista Dropbox.
-    const [vac, ped] = await Promise.all([firmaPorDropboxSignActiva(tenantId, "vacacion"), firmaPorDropboxSignActiva(tenantId, "pedido")]);
-    if (!vac && !ped)
+    const esperando = await documentosEsperandoFirma(new Types.ObjectId(tenantId));
+    if (!esperando.length)
         return res;
-    const clases = [vac && "vacacion", ped && "pedido"].filter(Boolean);
     for (const [proposito, marcar] of [
         ["pendbox", marcarEnviado],
         ["firmados", marcarFirmado],
@@ -166,14 +183,12 @@ export async function barrerFirmaVacacionesPedidos(tenantId, cfg) {
         if (!carpeta)
             continue;
         const { entries } = await listFolder(tenantId, cfg, carpeta);
-        const codigos = [...new Set(entries.filter((e) => e.tag === "file").map((e) => leerAnclas(e.name).codigo).filter(Boolean))];
-        if (!codigos.length)
-            continue;
-        const docs = await DocumentoGenerado.find({ tenantId: new Types.ObjectId(tenantId), codigo: { $in: codigos }, clase: { $in: clases } }).select("clase refId codigo").lean();
-        for (const d of docs) {
+        const codigos = new Set(entries.filter((e) => e.tag === "file").map((e) => leerAnclas(e.name).codigo).filter(Boolean));
+        for (const d of esperando.filter((x) => codigos.has(x.codigo))) {
             try {
                 const texto = await marcar(d);
-                if (texto) {
+                // «Ya estaba en Firma enviada» no es un avance: se repetiría en el log en cada pasada.
+                if (texto && !texto.includes("Ya estaba")) {
                     console.log(`[FIRMA-VAC-PED] ${d.codigo} (${proposito}):${texto}`);
                     if (proposito === "pendbox")
                         res.enviados++;
@@ -308,16 +323,7 @@ export async function generarYEnviarPendientes(tid, log, escribir = true) {
 export async function liberarPerdidos(tenantId, cfg) {
     const tid = new Types.ObjectId(tenantId);
     const limite = new Date(Date.now() - 15 * 60_000);
-    const docs = await DocumentoGenerado.find({ tenantId: tid, clase: { $in: ["vacacion", "pedido"] }, updatedAt: { $lt: limite } }).select("codigo clase refId").lean();
-    if (!docs.length)
-        return 0;
-    // Sólo los que siguen esperando firma (los firmados o cancelados ya tienen su camino).
-    const esperando = [];
-    for (const d of docs) {
-        const r = d.refId ? await (d.clase === "vacacion" ? Vacation.findById(d.refId).select("status signatureStatus").lean() : Order.findById(d.refId).select("status signatureStatus").lean()) : null;
-        if (r && VIVO(r) && ["pending", "sent"].includes(String(r.signatureStatus)))
-            esperando.push(d);
-    }
+    const esperando = await documentosEsperandoFirma(tid, { updatedAt: { $lt: limite } });
     if (!esperando.length)
         return 0;
     const presentes = new Set();

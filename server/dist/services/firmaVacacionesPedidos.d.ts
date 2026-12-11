@@ -15,7 +15,8 @@ import type { EntidadFirma } from "../compartido/firmaDocumentos.js";
  *   Requested signatures  → Disponible       («signed»)                    — volvió firmado: lo mismo que «Firmado».
  *
  * APAGADO POR DEFECTO, un interruptor por entidad (`firmaPorDropboxSign` en VacationConfig / OrderGeneralConfig).
- * Apagado, todo sigue como antes: al aprobar queda «enviada» y la firma se marca a mano.
+ * Apagado, al aprobar no se sube solo: va por «Generar documentos» (a mano o con la automatización). El interruptor
+ * decide sólo eso: lo que YA entró a Dropbox Sign avanza siempre por las carpetas (11/12/2026).
  *
  * Cómo se reconoce cada archivo: por su código (`ID-…`, como contratos y recibos). Al subirlo, el registro del código
  * (`documentos_generados`) queda con `clase` «vacacion»/«pedido» y `refId` = la solicitud o el pedido. Con esa clase el
@@ -46,17 +47,32 @@ export declare function marcarEnviado(doc: {
     refId?: any;
 }): Promise<string>;
 /**
- * Requested signatures: volvió firmado. Lo mismo que «Firmado» a mano (rutas mark-signed): la vacación pasa los días a
- * tomados; el pedido aplica el cambio de turno si corresponde. Idempotente.
+ * Requested signatures: volvió firmado. La vacación queda firmada (y con eso sus días cuentan como tomados); el pedido
+ * aplica el cambio de turno si corresponde. Idempotente. El saldo cargado a mano NO se toca acá: ya lo movió la
+ * aprobación (`aprobarComoAdmin`) y moverlo otra vez contaba los días dos veces.
  */
 export declare function marcarFirmado(doc: {
     clase?: string | null;
     refId?: any;
 }): Promise<string>;
 /**
+ * LOS DOCUMENTOS DE ESTE CIRCUITO QUE TODAVÍA ESPERAN LA FIRMA (Outbox o Pendbox): su solicitud o pedido sigue vigente
+ * y no está firmado. Los firmados, rechazados o cancelados ya terminaron su camino.
+ */
+export declare function documentosEsperandoFirma(tid: Types.ObjectId, filtro?: Record<string, unknown>): Promise<{
+    _id: any;
+    codigo: string;
+    clase: "vacacion" | "pedido";
+    refId: any;
+}[]>;
+/**
  * EL BARRIDO (lo llama el escaneo de Dropbox de cada tenant): mira Pendbox y Requested signatures y, por el código de
  * cada archivo, avanza las solicitudes y pedidos que subió este circuito. Va aparte del escaneo de contratos (que sólo
  * mira archivos con un contrato candidato), así que no depende de que la persona tenga contratos en curso.
+ *
+ * NO MIRA EL INTERRUPTOR (11/12/2026, caso DEM-VAC-000043): «Generar documentos» manda al Outbox esté prendido o no, y
+ * con el interruptor apagado el barrido no corría: el documento volvía firmado y la solicitud quedaba en «Firma enviada»
+ * para siempre. Lo que decide es si hay algo esperando la firma; si no hay nada, ni se lista Dropbox.
  */
 export declare function barrerFirmaVacacionesPedidos(tenantId: string, cfg: TenantDropboxConfig): Promise<{
     enviados: number;
