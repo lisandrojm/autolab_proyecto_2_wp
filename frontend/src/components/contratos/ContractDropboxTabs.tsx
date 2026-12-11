@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faArrowUpRightFromSquare, faCircleInfo, faDownload, faFilePdf, faFileZipper, faFolderOpen, faPen, faRotateRight, faSpinner, faTrash, faTriangleExclamation, faPaperPlane, faListCheck } from "@fortawesome/free-solid-svg-icons";
@@ -11,6 +11,7 @@ import { LoadingSpinner } from "../ui/LoadingSpinner";
 import { EmptyState } from "../ui/EmptyState";
 import { Modal } from "../ui/Modal";
 import { sweetAlert } from "../../utils/sweetAlert";
+import { CLASE_SALIENDO, estiloDeSalida, useSalidaDeFilas } from "../ui/salidaDeFilas";
 import { BotonOrden, useOrdenTabla } from "../ui/OrdenTabla";
 import { TablaConEncabezadoFijo } from "../ui/TablaConEncabezadoFijo";
 import { CLASE_BARRA_FIJA, ENCIMA_DE_LA_BARRA, useBarraFija } from "../ui/BarraFija";
@@ -235,6 +236,31 @@ export const ContractDropboxTab: React.FC<{ tipo: TipoBandejaDropbox; onCount?: 
 
   const bytesSeleccionados = useMemo(() => entries.reduce((acc, e) => (selected.has(e.path) ? acc + (e.size || 0) : acc), 0), [entries, selected]);
   const excedePeso = bytesSeleccionados > ZIP_MAX_BYTES;
+
+  /*
+    LO ENVIADO SE VA DE «PARA FIRMAR» (11/12/2026, pedido del usuario): cuando el bot termina de mandar un
+    documento (estado «enviado»), Dropbox Sign ya lo movió a la carpeta de pendientes. La fila se despide
+    como en las demás bandejas (aviso «pasa a Enviado a la firma» y se desliza a la izquierda) y sale de la
+    lista sin esperar a que alguien recargue.
+  */
+  const salida = useSalidaDeFilas();
+  const despedidos = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (tipo !== "para_firmar") return;
+    const seVan = entries.filter((e) => bot.estados.get(e.name)?.estado === "enviado" && !despedidos.current.has(e.path));
+    if (seVan.length === 0) return;
+    for (const e of seVan) despedidos.current.add(e.path);
+    const claves = new Set(seVan.map((e) => e.path));
+    void salida.despedir(
+      [...claves],
+      seVan.map((e) => ({ nombre: e.name.replace(/\.pdf$/i, ""), destino: "Enviado a la firma" })),
+      () => {
+        setEntries((prev) => prev.filter((e) => !claves.has(e.path)));
+        setSelected((prev) => new Set([...prev].filter((k) => !claves.has(k))));
+      },
+      "Enviado a la firma",
+    );
+  }, [tipo, entries, bot.estados, salida]);
 
   // El padre muestra la cantidad en la pestaña: lo que sale de una Solicitud, sin los recibos (igual que `contarCarpetasDropbox`).
   useEffect(() => {
@@ -627,7 +653,7 @@ export const ContractDropboxTab: React.FC<{ tipo: TipoBandejaDropbox; onCount?: 
             </thead>
             <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
               {ordenados.map((e) => (
-                <tr key={e.path} className={`hover:bg-gray-50 dark:hover:bg-gray-900/20 ${selected.has(e.path) ? "bg-blue-50/60 dark:bg-blue-900/10" : ""}`}>
+                <tr key={e.path} style={estiloDeSalida(salida.saliendo.has(e.path))} className={`${salida.saliendo.has(e.path) ? CLASE_SALIENDO : ""} hover:bg-gray-50 dark:hover:bg-gray-900/20 ${selected.has(e.path) ? "bg-blue-50/60 dark:bg-blue-900/10" : ""}`}>
                   <td className="px-4 py-3">
                     <input type="checkbox" className="cursor-pointer accent-blue-600" checked={selected.has(e.path)} onChange={() => toggleSelected(e.path)} />
                   </td>
