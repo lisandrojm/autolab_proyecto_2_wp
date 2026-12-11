@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 // Si necesitás i18n, usá: import { useTranslation } from "react-i18next";
 import { useAuthStore } from '../stores/authStore';
