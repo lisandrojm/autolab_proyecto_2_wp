@@ -329,7 +329,7 @@ async function scanTenant(tenant: any, estadosConTrigger: IInfo[]): Promise<numb
   /*
     VACACIONES Y PEDIDOS POR DROPBOX SIGN (08/12/2026, ver `firmaVacacionesPedidos.ts`): por el código de cada archivo de
     Pendbox y Requested signatures, «Firma enviada» y «Disponible». Aparte del escaneo de contratos, que sólo mira
-    archivos con un contrato candidato. Sin la firma por Dropbox Sign prendida, no lista nada.
+    archivos con un contrato candidato. Si ningún documento de este circuito espera la firma, no lista nada.
   */
   try {
     const r = await barrerFirmaVacacionesPedidos(String(tenant._id), cfg);
