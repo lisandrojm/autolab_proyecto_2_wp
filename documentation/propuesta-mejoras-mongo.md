@@ -766,11 +766,7 @@ Si la copia histórica ya está restaurada, usarla y registrar qué datos e índ
     Cuando las fechas señalan otra posición, la posición se corrió al borrarse un contrato (antes de las lápidas). La regla para la extracción es la de la §9.2: si las fechas dan un solo contrato, manda la fecha; si hay varios con esas fechas, desempata la posición; lo ambiguo se conserva con su evidencia para revisarlo.
 
     Los 5 registros de ARCA que caen en una lápida son corridas del 12 al 15 de octubre, anteriores a las lápidas, y hay que verificarlos. Las solicitudes de renovación figuran igual en `users` y en `solicitudes`, porque la segunda se cargó desde la primera.
-  - **Qué falta decidir antes de extraer.**
-    1. El tipo de los 238 contratos con nombres fuera del catálogo y de los 7 con un tipo inexistente.
-    2. Dónde quedan los contratos de las 12 fichas sin persona.
-    3. El vínculo borrado que no se puede recuperar solo.
-    4. Las referencias ambiguas: 3 documentos, 2 renovaciones, 2 solicitudes de renovación y 2 calificaciones.
+  - **Qué falta decidir antes de extraer.** *Decidido el 11/12/2026*: lo viejo queda como excepción histórica (ver «Criterio para lo viejo de los contratos»).
 - **Propuesta de tipo para los contratos sin tipo del catálogo (11/12/2026, D3).** [`proponer-tipos-contratos.mts`](../herramientas-bd/proponer-tipos-contratos.mts) sólo lee. La propuesta contrato por contrato quedó en `privado/`, para que la extracción tome de ahí las resoluciones aprobadas (§9.4).
   - **De dónde sale.** El nombre de un contrato de FRAME es la mejor pista, pero no alcanza solo:
     - FRAME tenía tipos genéricos: 5 «Eventual», 7 «Eventual Talento» y 8 «Eventual Musico».
@@ -795,14 +791,12 @@ Si la copia histórica ya está restaurada, usarla y registrar qué datos e índ
 
   - **Lo que hay que decidir.**
     1. **Las 63 asignaciones de confianza alta y media.** *Aprobadas el 11/12/2026 y aplicadas en la copia* (ver más abajo).
-    2. **La producción de 2025 (117 contratos).** No tiene tipos en el catálogo: los genéricos de FRAME se borraron (`scripts/diagnosticarTiposEventualBorrados.ts`). La propuesta es crear o restaurar como inactivos «Eventual», «Eventual Talento» y «Eventual Musico» y asignarlos. No conviene usar los tipos de otra producción. Además, los 63 «Eventual Talento» tienen cada uno un duplicado con las mismas fechas, llamado «Eventual Talento Surrender Nudity rider - Reelshort». Es el nombre de una producción de 2026 sobre un contrato de 2025: parece que la importación agregó un contrato nuevo cuando FRAME renombró su tipo 7. Hay que elegir cuál queda de cada par. Lo razonable es el que tenga documentos, constancias o recibos, y tipado como «Eventual Talento».
-    3. **«Plazo fijo 5x10» (58 contratos).** No existe en el catálogo ni en el de FRAME. Hay que crear el tipo y, como hace `unificarTiposDeContrato`, guardar la empresa (2030 SRL) y el release (JSA FZERO) en sus campos y no en el nombre. Dos de esos contratos están duplicados.
-    4. **«Servicios Jornada» (7 contratos de solicitudes).** El tipo se creó y se borró en octubre, y la auditoría no muestra que se haya reemplazado por otro. Cinco de esos siete tienen un contrato «Jornada» con las mismas fechas, como si se hubieran vuelto a cargar con otro tipo. Las opciones son recrear el tipo con su `_id` (inactivo) o anular los cinco duplicados y asignar un tipo a los otros dos.
+    2. **El resto (175 contratos y los 7 de «Servicios Jornada»).** *Decidido el 11/12/2026*: no se corrigen. Son excepciones históricas (ver «Criterio para lo viejo de los contratos»).
   - **Contratos duplicados.** Fuera del tipo, el cruce encontró 534 pares de contratos vivos del mismo vínculo con las mismas fechas de alta y de baja, en 245 vínculos:
     - 162 pares son de tipos distintos, como un plazo fijo y un servicio en el mismo período, y pueden ser legítimos;
     - 372 son del mismo tipo: en 244 coinciden sueldo, área, turno, horario, rol, empresa y estado, y casi seguro son duplicados (199 son «Plazo fijo 6x6» en LN+); los otros 128 difieren sobre todo en el horario y pueden ser dos turnos del mismo día.
 
-    La extracción conserva los dos de cada par, porque cada uno tiene su clave. Conviene revisar y anular los duplicados antes de extraer, con la anulación que ya existe, que conserva el contrato en `contratos_anulados`.
+    *Decidido el 11/12/2026*: no se anulan. La extracción conserva los dos de cada par, cada uno con su clave.
 - **Tipos aprobados aplicados en la copia (11/12/2026, D3).** Las 63 asignaciones están en [`resoluciones/tipos-contratos.json`](../herramientas-bd/resoluciones/tipos-contratos.json): seis reglas de nombre exacto y proyecto hacia un tipo del catálogo, sin datos personales. Las aplica [`aplicar-tipos-contratos.mts`](../herramientas-bd/aplicar-tipos-contratos.mts).
   - **Qué escribe.** Sólo `contrato_id`, en contratos vivos sin tipo. `nombre_contrato` conserva el texto que se cargó: la extracción toma el tipo del `_id`. No toca lápidas, y si un contrato con ese nombre ya tiene otro tipo, lo informa como conflicto.
   - **Respaldo y auditoría.** Antes de escribir guarda un respaldo fuera de Git, que es lo que usa `--deshacer`, y deja una entrada en `auditoria_contratos` por contrato, con origen `script`.
@@ -815,6 +809,18 @@ Si la copia histórica ya está restaurada, usarla y registrar qué datos e índ
     - Los saldos de vacaciones de 2026 y 2027 de las 54 personas afectadas, pedidos a la app antes y después, fueron idénticos.
     - `--deshacer` revirtió los 63 y dejó `users_&_projects` con el mismo hash que al principio. La auditoría sumó 63 entradas al aplicar y 63 al deshacer.
   - **Dónde quedó aplicado.** En `weprodu_propuesta_20261210` y en el clon de ensayo, con los respaldos en `privado/`. Para la base vigente, el dueño corre la misma herramienta con el mismo archivo de resoluciones: las reglas van por nombre y proyecto, así que alcanzan también a contratos que se carguen después con esos nombres.
+- **Criterio para lo viejo de los contratos (decidido el 11/12/2026).** Es el mismo de los CUIT mal cargados: lo que ya está mal de antes no se corrige a mano. Queda como excepción histórica, con la regla más simple que mantenga las referencias resolviendo, y la extracción informa cuántos casos hay. Para la extracción:
+  - **Tipo.** `tipoContratoId` es el tipo que la app ya resuelve hoy (`tipoDelCatalogo`: `contrato_id`, después el nombre y después la plantilla), o `null` si no resuelve ninguno. Quedan sin tipo:
+    - los 117 contratos de la producción de 2025;
+    - los 58 «Plazo fijo 5x10»;
+    - los «Servicios Jornada» que no resuelvan por nombre. Su `contrato_id` apunta a un tipo borrado y no se lleva.
+
+    `nombre_contrato` se conserva como texto en todos.
+  - **Duplicados.** Los 534 pares con las mismas fechas se extraen los dos, cada uno con su clave. No se anula nada.
+  - **Referencias sin clave.** Si las fechas dan un solo contrato, se usa ése. Si no, se usa la posición. Las 9 ambiguas quedan con la referencia vieja (vínculo y posición) y sin `contratoId`.
+  - **Fichas sin persona.** Los contratos de esos 12 vínculos conservan el `userId` de la ficha. Resuelven cuando se decida dónde se archivan esas fichas con su `_id` (§9.5).
+  - **Vínculos borrados.** La extracción recupera los 9 que se pueden recuperar con su `_id`. El que no tiene persona ni proyecto queda sólo en `contratos_anulados`.
+  - **Lo demás.** Los 2 contratos con la baja anterior al alta y los 5 registros de ARCA que caen en una lápida quedan como están.
 - **Entorno del ensayo.** Durante las pruebas, Mongo se detuvo por superar el límite de 1.024 archivos abiertos del contenedor. Se recuperó desde su último punto de control y las colecciones de la etapa validaron sin errores. El contenedor `weprodu-propuesta-mongo` se recreó con los mismos volúmenes y un límite de 65.536 archivos. El anterior quedó detenido como `weprodu-propuesta-mongo-anterior`.
 - **Seguridad en paralelo.** Gestionar con quien administra Atlas la rotación de la credencial versionada (S1), verificar qué conexiones la usan y pasar los scripts a configuración externa.
 - **Cierre de cada etapa.** Registrar tiempo, conteos por tenant y excepciones. Verificar que las referencias conservadas resuelvan al mismo tenant o queden en un listado de excepciones históricas revisadas, y que la etapa no genere huérfanos nuevos. Repetir sobre la misma copia para verificar la idempotencia y desde el respaldo inicial para verificar la reproducibilidad y la reversión.
