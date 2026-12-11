@@ -4,7 +4,7 @@ import { Shift } from "../models/Shift.js";
 import { Area } from "../models/Area.js";
 import { User } from "../models/User.js";
 import { Holiday } from "../models/Holiday.js";
-import { Request } from "../models/Request.js";
+import { ParteNovedades } from "../models/ParteNovedades.js";
 import { ActivityLogGeneralConfig } from "../models/ActivityLogGeneralConfig.js";
 import { expandExpectedDates, eachDateStr, holidayToDateStr, todayStr, computeOpenWindow, ScheduleType } from "../utils/scheduleDates.js";
 
@@ -222,7 +222,7 @@ export async function computeCompliance(tenantId: Types.ObjectId, params: Compli
   const userIdList = [...coordIds].filter((id) => Types.ObjectId.isValid(id)).map((id) => new Types.ObjectId(id));
   const projIdList = [...new Set([...groups.values()].map((g) => g.projectId))].filter((id) => Types.ObjectId.isValid(id)).map((id) => new Types.ObjectId(id));
   const submitted = userIdList.length && projIdList.length
-    ? await Request.find({ tenantId, userId: { $in: userIdList }, projectId: { $in: projIdList }, date: { $gte: from, $lte: to } })
+    ? await ParteNovedades.find({ tenantId, userId: { $in: userIdList }, projectId: { $in: projIdList }, date: { $gte: from, $lte: to } })
         .select("userId projectId date reportNumber")
         .lean()
     : [];

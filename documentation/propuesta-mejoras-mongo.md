@@ -697,6 +697,21 @@ Si la copia histórica ya está restaurada, usarla y registrar qué datos e índ
     - Por la API se crearon 8 partes simultáneos, todos con 201 y números seguidos.
     - El correlativo de documentos siguió desde 2.542 sin repetidos.
   - **Qué queda.** La propuesta sugiere evaluar el mismo mecanismo para `paises_residencia`, `categorias.legacyId`, `dropbox_sign_envios.orden` y la secuencia de `VacationConfig`.
+- **Partes de novedades en `partes_novedades` (11/12/2026, §3.9).**
+  - **El cambio.** La colección `requests` pasó a llamarse `partes_novedades`, y el modelo `Request` pasó a ser `ParteNovedades` ([modelo](../server/src/models/ParteNovedades.ts)). Se cambiaron los cinco archivos que lo usan y el script `limpiarAlcancePuesto`. Las rutas de la API (`/activity-reports`) y los campos de cada parte no cambian.
+  - **El migrador.** [`migrar-partes-novedades.mts`](../herramientas-bd/migrar-partes-novedades.mts) usa `renameCollection`, que conserva cada parte con su `_id`, su autor, su asistencia y sus reemplazos, y también los índices, sin sumar colecciones al cluster. En la copia renombró los 1.132 partes con sus índices, y la reejecución no cambió nada. Hay que pausar la aplicación durante el renombre. Si el código anterior vuelve a crear `requests` con partes nuevos, el script los mueve con sus `_id` y borra `requests` sólo si todo quedó copiado e igual. Se probó en una base sintética:
+    - sin conflictos, movió los dos partes que faltaban y borró `requests`;
+    - con un parte de mismo `_id` y distinto contenido, movió el resto, conservó `requests` y terminó con error.
+  - **Las referencias.** El migrador informa si resuelven, como insumo para la segunda parte de la §3.9:
+    - los autores de los 1.132 partes son cuentas;
+    - de 12.914 renglones de asistencia, 3 apuntan a personas que no existen;
+    - los 1.209 reemplazos resuelven en `personas`.
+  - **Comparación.** Se compararon el código anterior y el nuevo, cada uno sobre su clon, con un administrador, tres coordinadores y una colaboradora. Las rutas pedidas fueron el listado (todos, los propios, el equipo), el cumplimiento, las asistencias, los filtros de personas, los feriados y 40 partes por cuenta, 240 respuestas en total.
+    - Fueron iguales todas salvo la hora en que se armó el informe de cumplimiento y el orden de dos listas del filtro de personas. Ese orden ya cambiaba entre dos pedidos al código anterior, y como conjunto las listas son iguales.
+    - El consolidado de tres períodos, de hasta 1,6 MB, salió idéntico.
+    - El alta, la edición y la baja de un parte dieron los mismos códigos y el mismo número (`DEM-REG-001134`).
+    - Con el código nuevo no se volvió a crear `requests`.
+  - **Qué queda de la §3.9.** Renombrar los campos: `userId` → `creadoPorUsuarioId` y, en la asistencia, `employeeId` → `personaId` y `replacementId` → `reemplazoPersonaId`. Es un cambio de la API, porque la app móvil usa esos nombres unas 80 veces en la vista de partes. Conviene hacerlo con una capa que traduzca los nombres en las respuestas, o dejar los nombres de la API como están y cambiar sólo los guardados.
 - **Entorno del ensayo.** Durante las pruebas, Mongo se detuvo por superar el límite de 1.024 archivos abiertos del contenedor. Se recuperó desde su último punto de control y las colecciones de la etapa validaron sin errores. El contenedor `weprodu-propuesta-mongo` se recreó con los mismos volúmenes y un límite de 65.536 archivos. El anterior quedó detenido como `weprodu-propuesta-mongo-anterior`.
 - **Seguridad en paralelo.** Gestionar con quien administra Atlas la rotación de la credencial versionada (S1), verificar qué conexiones la usan y pasar los scripts a configuración externa.
 - **Cierre de cada etapa.** Registrar tiempo, conteos por tenant y excepciones. Verificar que las referencias conservadas resuelvan al mismo tenant o queden en un listado de excepciones históricas revisadas, y que la etapa no genere huérfanos nuevos. Repetir sobre la misma copia para verificar la idempotencia y desde el respaldo inicial para verificar la reproducibilidad y la reversión.

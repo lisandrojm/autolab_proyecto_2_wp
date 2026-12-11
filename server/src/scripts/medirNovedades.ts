@@ -10,7 +10,7 @@
 import mongoose, { Types } from "mongoose";
 import "../config/env.js";
 import { env } from "../config/env.js";
-import { Request } from "../models/Request.js";
+import { ParteNovedades } from "../models/ParteNovedades.js";
 import "../models/User.js";
 import "../models/Project.js";
 import "../models/Area.js";
@@ -22,14 +22,14 @@ const kb = (x: any) => Buffer.byteLength(JSON.stringify(x ?? null)) / 1024;
 async function main() {
   const tenantId = process.argv[2];
   await mongoose.connect(env.MONGO_URI, { dbName: env.MONGO_DB_NAME });
-  await Request.findOne({}).select("_id").lean();
+  await ParteNovedades.findOne({}).select("_id").lean();
 
   const filter: any = { tenantId: new Types.ObjectId(tenantId) };
-  const total = await Request.countDocuments(filter);
+  const total = await ParteNovedades.countDocuments(filter);
   console.log(`Partes de novedades en el tenant: ${total}\n`);
 
   let t = Date.now();
-  const comoEsta: any[] = await Request.find(filter)
+  const comoEsta: any[] = await ParteNovedades.find(filter)
     .sort({ date: -1, createdAt: -1 })
     .populate("userId", "firstName lastName")
     .populate({ path: "projectId", select: "name clientId", populate: { path: "clientId", select: "name" } })
@@ -55,7 +55,7 @@ async function main() {
 
   // Lo mismo, sin el detalle de asistencia: sólo lo que la tabla dibuja.
   t = Date.now();
-  const sinDetalle = await Request.find(filter)
+  const sinDetalle = await ParteNovedades.find(filter)
     .sort({ date: -1, createdAt: -1 })
     .select("-attendance")
     .populate("userId", "firstName lastName")
@@ -67,7 +67,7 @@ async function main() {
 
   // Y con los cinco números ya contados por Mongo.
   t = Date.now();
-  const conNumeros = await Request.aggregate([
+  const conNumeros = await ParteNovedades.aggregate([
     { $match: filter },
     { $sort: { date: -1, createdAt: -1 } },
     {
@@ -84,12 +84,12 @@ async function main() {
 
   // Una página de 25.
   t = Date.now();
-  const pagina = await Request.find(filter).sort({ date: -1, createdAt: -1 }).limit(25).select("-attendance").lean();
+  const pagina = await ParteNovedades.find(filter).sort({ date: -1, createdAt: -1 }).limit(25).select("-attendance").lean();
   console.log(`  (una página de 25, sin detalle)   ${String(Date.now() - t).padStart(6)} ms  ${kb(pagina).toFixed(1).padStart(9)} KB`);
 
   // La variante que conserva lo que el cliente necesita para los contadores y para el Área|Turno.
   t = Date.now();
-  const flaca = await Request.find(filter)
+  const flaca = await ParteNovedades.find(filter)
     .sort({ date: -1, createdAt: -1 })
     .select("reportNumber date projectId areaId shiftId userId comments createdAt updatedAt submittedAt attendance.employeeId attendance.status attendance.replacementId attendance.overtimeHours attendance.replacementOvertimeHours")
     .populate("userId", "firstName lastName")
@@ -107,7 +107,7 @@ async function main() {
     y turno en ese proyecto), así que mandarlos deja esa lógica intacta sin mover el detalle entero.
   */
   t = Date.now();
-  const propuesta = await Request.aggregate([
+  const propuesta = await ParteNovedades.aggregate([
     { $match: filter },
     { $sort: { date: -1, createdAt: -1 } },
     {

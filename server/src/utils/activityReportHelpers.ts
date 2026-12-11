@@ -1,5 +1,5 @@
 import mongoose, { Types } from "mongoose";
-import type { IRequest } from "../models/Request.js";
+import type { IParteNovedades } from "../models/ParteNovedades.js";
 import { formatoConPrefijo, mayorSufijo, siguienteDeLaSerie } from "../services/contadores.js";
 
 /**
@@ -9,8 +9,8 @@ import { formatoConPrefijo, mayorSufijo, siguienteDeLaSerie } from "../services/
  */
 export async function getNextReportNumber(tenantId: Types.ObjectId, prefix: string): Promise<string> {
   const numero = await siguienteDeLaSerie("partes", tenantId, async () => {
-    const Request = mongoose.model<IRequest>("Request");
-    const partes = await Request.find({ tenantId }).select("reportNumber").lean().exec();
+    const ParteNovedades = mongoose.model<IParteNovedades>("ParteNovedades");
+    const partes = await ParteNovedades.find({ tenantId }).select("reportNumber").lean().exec();
     return mayorSufijo(partes.map((p) => p.reportNumber), "REG");
   });
   return formatoConPrefijo(prefix, "REG", numero);

@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { z } from "zod";
 import mongoose from "mongoose";
-import { Request } from "../models/Request.js";
+import { ParteNovedades } from "../models/ParteNovedades.js";
 import { Notification } from "../models/Notification.js";
 import { authenticateToken, AuthenticatedRequest } from "../middleware/auth.js";
 import { requireTenant, TenantRequest } from "../middleware/tenant.js";
@@ -275,7 +275,7 @@ router.get("/", async (req: AuthenticatedRequest & TenantRequest, res) => {
     const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 25));
 
     if (paginado) {
-      const [salida] = await Request.aggregate([
+      const [salida] = await ParteNovedades.aggregate([
         { $match: filter },
         { $sort: { date: -1, createdAt: -1 } },
         {
@@ -298,7 +298,7 @@ router.get("/", async (req: AuthenticatedRequest & TenantRequest, res) => {
 
       const filas = salida?.filas || [];
       const totales = salida?.totales?.[0] || { partes: 0, ausentes: 0, horasExtra: 0 };
-      await Request.populate(filas, POPULADOS);
+      await ParteNovedades.populate(filas, POPULADOS);
       res.json({
         rows: filas,
         pagination: { page, limit, total: totales.partes, totalPages: Math.max(1, Math.ceil(totales.partes / limit)) },
@@ -315,7 +315,7 @@ router.get("/", async (req: AuthenticatedRequest & TenantRequest, res) => {
       «lo último que mandó el equipo», que es para lo que se mira; el análisis del período entero va
       por el reporte de Novedades del panel.
     */
-    const reports = await Request.aggregate([
+    const reports = await ParteNovedades.aggregate([
       { $match: filter },
       { $sort: { date: -1, createdAt: -1 } },
       ...(pideSupervisadas ? [{ $limit: 200 }] : []),
@@ -323,7 +323,7 @@ router.get("/", async (req: AuthenticatedRequest & TenantRequest, res) => {
       { $project: { attendance: 0 } },
     ]);
 
-    await Request.populate(reports, POPULADOS);
+    await ParteNovedades.populate(reports, POPULADOS);
 
     res.json(reports);
   } catch (error) {
@@ -347,7 +347,7 @@ router.post("/", async (req: AuthenticatedRequest & TenantRequest, res) => {
 
     const data = createReportSchema.parse(body);
 
-    const report = await Request.create({
+    const report = await ParteNovedades.create({
       tenantId: req.tenantObjectId,
       userId,
       ...data,
@@ -537,7 +537,7 @@ router.get("/asistencias-del-periodo", async (req: AuthenticatedRequest & Tenant
       return;
     }
 
-    const partes: any[] = await Request.find({ tenantId: req.tenantObjectId, date: { $gte: desde, $lte: hasta } })
+    const partes: any[] = await ParteNovedades.find({ tenantId: req.tenantObjectId, date: { $gte: desde, $lte: hasta } })
       .select(
         // El área y el turno son DEL PARTE, no de la ficha: es dónde y en qué turno se trabajó ese
         // día. El mismo criterio que usa el filtro «Área / Turno» (ver `filtrosDeNovedades`).
@@ -770,7 +770,7 @@ router.get("/:id", async (req: AuthenticatedRequest & TenantRequest, res) => {
     const filtro: any = { _id: req.params.id, tenantId: req.tenantObjectId };
     if (!isAdminReq(req)) filtro.userId = userId;
 
-    const report = await Request.findOne(filtro)
+    const report = await ParteNovedades.findOne(filtro)
       .populate("projectId", "name")
       .populate("areaId", "name")
       .populate("shiftId", "name")
@@ -805,7 +805,7 @@ router.delete("/:id", async (req: AuthenticatedRequest & TenantRequest, res) => 
       filter.userId = userId;
     }
 
-    const report = await Request.findOneAndDelete(filter);
+    const report = await ParteNovedades.findOneAndDelete(filter);
 
     if (!report) {
       res.status(404).json({ error: "Reporte no encontrado o no autorizado" });
@@ -847,7 +847,7 @@ router.put("/:id", async (req: AuthenticatedRequest & TenantRequest, res) => {
 
     const data = createReportSchema.parse(body);
 
-    const report = await Request.findOneAndUpdate(filter, data, { new: true });
+    const report = await ParteNovedades.findOneAndUpdate(filter, data, { new: true });
 
     if (!report) {
       res.status(404).json({ error: "Reporte no encontrado o no autorizado para editar" });

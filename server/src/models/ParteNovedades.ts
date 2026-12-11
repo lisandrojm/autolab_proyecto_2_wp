@@ -1,6 +1,12 @@
 import mongoose, { Schema, Document, Types } from "mongoose";
 import { getNextReportNumber } from "../utils/activityReportHelpers.js";
 
+/*
+  PARTE DE NOVEDADES: lo que carga quien coordina un área y turno sobre un día (asistencia, reemplazos,
+  comentarios). Antes la colección se llamaba `requests` y el modelo `Request`. Se renombró a
+  `partes_novedades` con los mismos `_id` (§3.9 de la propuesta, `herramientas-bd/migrar-partes-novedades.mts`).
+*/
+
 // Sub-schema for attendance records
 const attendanceRecordSchema = new Schema(
   {
@@ -36,7 +42,7 @@ const attendanceRecordSchema = new Schema(
   { _id: true },
 );
 
-export interface IRequest extends Document {
+export interface IParteNovedades extends Document {
   tenantId: Types.ObjectId;
   userId: Types.ObjectId;
   reportNumber?: string;
@@ -52,7 +58,7 @@ export interface IRequest extends Document {
   submittedAt: Date;
 }
 
-const requestSchema = new Schema<IRequest>(
+const parteSchema = new Schema<IParteNovedades>(
   {
     tenantId: { type: Schema.Types.ObjectId, ref: "Tenant", required: true },
     userId: { type: Schema.Types.ObjectId, ref: "User", required: true },
@@ -72,19 +78,19 @@ const requestSchema = new Schema<IRequest>(
     attendance: [attendanceRecordSchema],
     submittedAt: { type: Date, default: Date.now },
   },
-  { timestamps: true, collection: "requests" },
+  { timestamps: true, collection: "partes_novedades" },
 );
 
 // Indexes
-requestSchema.index({ tenantId: 1, userId: 1, date: -1 });
-requestSchema.index({ tenantId: 1, reportNumber: 1 }, { unique: true, sparse: true });
+parteSchema.index({ tenantId: 1, userId: 1, date: -1 });
+parteSchema.index({ tenantId: 1, reportNumber: 1 }, { unique: true, sparse: true });
 
 /*
   EL NÚMERO DEL PARTE («ABC-REG-000123»), del contador `partes` del tenant (§3.10). El contador es
   atómico: dos partes al mismo tiempo no pueden recibir el mismo número. El reintento de antes atrapaba
   un duplicado que en este punto no podía ocurrir: la colisión aparecía recién al guardar.
 */
-requestSchema.pre("validate", async function (next) {
+parteSchema.pre("validate", async function (next) {
   if (!this.isNew || this.reportNumber) {
     return next();
   }
@@ -107,7 +113,7 @@ requestSchema.pre("validate", async function (next) {
 });
 
 // Listado de Novedades del tenant entero (admin), paginado por fecha; y consolidado / cumplimiento por proyecto.
-requestSchema.index({ tenantId: 1, date: -1, createdAt: -1 });
-requestSchema.index({ tenantId: 1, projectId: 1, date: -1 });
+parteSchema.index({ tenantId: 1, date: -1, createdAt: -1 });
+parteSchema.index({ tenantId: 1, projectId: 1, date: -1 });
 
-export const Request = mongoose.model<IRequest>("Request", requestSchema);
+export const ParteNovedades = mongoose.model<IParteNovedades>("ParteNovedades", parteSchema);

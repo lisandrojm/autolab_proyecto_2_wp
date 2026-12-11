@@ -98,7 +98,7 @@ async function limpiarAlcancePuesto() {
     }
 
     // 1.c Por las dudas, suelto en la raíz de solicitudes, usuarios y contratos sueltos.
-    for (const col of ["requests", "users", "contratos"]) {
+    for (const col of ["partes_novedades", "users", "contratos"]) {
       const filtro = { alcanceSnapshot: { $exists: true } };
       const n = await db().collection(col).countDocuments(filtro);
       if (n === 0) {
@@ -165,7 +165,7 @@ async function limpiarAlcancePuesto() {
 
       // 2.e Solicitudes: por si alguna guardó la valoración pedida.
       for (const [col, campo] of [
-        ["requests", "valoracionId"],
+        ["partes_novedades", "valoracionId"],
         ["users", "metadata.valoracionId"],
       ] as const) {
         const n = await db()

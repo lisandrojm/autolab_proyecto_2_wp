@@ -20,6 +20,7 @@ La conexión va **siempre por variable de entorno**: ningún script tiene creden
 | `unificar-fichas-arca.mts` | Transfiere el CUIL y el vínculo de Histórico ARCA a cada ficha activa aprobada. | Sólo con `--aplicar` |
 | [`sincronizarPersonas.ts`](../server/src/scripts/sincronizarPersonas.ts) | Reconcilia `personas` con las fichas de `users` durante la transición (la aplicación ya lo hace en cada escritura). | Sólo con `--aplicar` |
 | `migrar-personas-usuarios.mts` | Parte cada ficha de `users` en persona y, si corresponde, cuenta (D8), conservando el `_id`. Verifica las referencias. | Sólo con `--aplicar` |
+| `migrar-partes-novedades.mts` | Renombra `requests` a `partes_novedades` (mismos `_id` e índices). Si el código viejo volvió a crear `requests`, mueve esos partes. Informa si autor y asistencia resuelven en `usuarios` y `personas`. | Sólo con `--aplicar` |
 | `inicializar-contadores.mts` | Deja los contadores de pedidos y partes de cada tenant (`contadores`) en el mayor número existente e informa formatos raros y repetidos. | Sólo con `--aplicar` |
 | `migrar-accesos-clientes.mts` | Carga `usuarios_clientes` (D2) desde `clients.usuarios`, `clients.assignedUsers` y los `clientIds` de cuentas y fichas. Informa por tenant los accesos otorgados, perdidos y conservados. | Sólo con `--aplicar` |
 | `migrar-responsables.mts` | Carga `projects.responsableUsuarioId` (la cuenta del responsable, D8) a partir del legajo de FRAME del proyecto. Informa los casos sin resolver y las discrepancias. | Sólo con `--aplicar` |
@@ -124,4 +125,11 @@ Para los contadores de pedidos y partes (§3.10), simular y aplicar antes de des
 ```bash
 DB=weprodu_propuesta node inicializar-contadores.mts --detalles
 DB=weprodu_propuesta node inicializar-contadores.mts --aplicar
+```
+
+Para renombrar la colección de partes, pausar la aplicación, aplicar y desplegar enseguida el código que usa `partes_novedades`. Si el código anterior llegó a cargar partes después del renombre, volver a correr el script: los mueve con sus `_id` y borra `requests` sólo si quedó todo igual.
+
+```bash
+DB=weprodu_propuesta node migrar-partes-novedades.mts
+DB=weprodu_propuesta node migrar-partes-novedades.mts --aplicar
 ```

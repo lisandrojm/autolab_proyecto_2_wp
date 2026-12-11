@@ -10,7 +10,7 @@
  * la acote serían las 1.500 personas del tenant.
  */
 import { Types } from "mongoose";
-import { Request } from "../models/Request.js";
+import { ParteNovedades } from "../models/ParteNovedades.js";
 import UserProject from "../models/UserProject.js";
 import { User } from "../models/User.js";
 import { Project } from "../models/Project.js";
@@ -75,7 +75,7 @@ export async function entradaDelConsolidado(tenantId: Types.ObjectId, o: { desde
   const idsProyecto = proyectos.map((p) => new Types.ObjectId(p.id));
 
   const [partesRaw, ups, areas, turnos, empresas, categorias, tipos, motivosRaw, feriadosRaw, convenios, obrasSociales] = await Promise.all([
-    Request.find({ tenantId, projectId: { $in: idsProyecto }, date: { $gte: o.desde, $lte: o.hasta } }).select("reportNumber date projectId areaId shiftId userId comments attendance").lean() as Promise<any[]>,
+    ParteNovedades.find({ tenantId, projectId: { $in: idsProyecto }, date: { $gte: o.desde, $lte: o.hasta } }).select("reportNumber date projectId areaId shiftId userId comments attendance").lean() as Promise<any[]>,
     UserProject.find({ projectId: { $in: idsProyecto } }).select("userId projectId contracts").lean() as Promise<any[]>,
     Area.find({ tenantId }).select("name").lean() as Promise<any[]>,
     Shift.find({ tenantId }).select("name startTime endTime").lean() as Promise<any[]>,

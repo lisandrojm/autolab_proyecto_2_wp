@@ -1,5 +1,5 @@
 import { Types } from "mongoose";
-import { Request } from "../models/Request.js";
+import { ParteNovedades } from "../models/ParteNovedades.js";
 import { User } from "../models/User.js";
 import { Role } from "../models/Role.js";
 import { Area } from "../models/Area.js";
@@ -256,7 +256,7 @@ export async function resolverFiltrosDeNovedades(
   if (filas.length === 0) return { claves: [], opciones: { roles: [], tipos: [], estados: [], areasTurnos: [] }, total: 0, economia: {} };
 
   /* ── 2. El área y el turno en que cada persona trabajó esos días, del parte ── */
-  const partes: any[] = await Request.find({ tenantId, date: { $gte: filtros.desde, $lte: filtros.hasta } })
+  const partes: any[] = await ParteNovedades.find({ tenantId, date: { $gte: filtros.desde, $lte: filtros.hasta } })
     .select("areaId shiftId attendance.employeeId attendance.replacementId")
     .lean();
 
