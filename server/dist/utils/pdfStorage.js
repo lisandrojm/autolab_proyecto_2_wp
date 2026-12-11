@@ -1,6 +1,13 @@
 import fs from "fs/promises";
 import path from "path";
 import { nombreArchivo } from "../services/nomenclaturaService.js";
+import { hoyArgentina } from "./contratoVigencia.js";
+/*
+  LA FECHA Y EL AÑO DEL NOMBRE (11/12/2026): salían de los primeros dígitos de `Date.now()` en milisegundos,
+  así que `{{anio}}` daba «1796» y `{{fecha}}` ocho dígitos sin sentido. Ahora son el día de generación en
+  Argentina (YYYYMMDD) y, para `{{anio}}`, el año que mande quien llama (el del período) o el de hoy.
+*/
+const fechaDeHoy = () => hoyArgentina().replace(/-/g, "");
 async function ensureDir(dir) {
     try {
         console.log("[PDF STORAGE] Creating directory:", dir);
@@ -52,7 +59,7 @@ datosNombre) {
         const cuit = (identidadTag || "").replace(/[^a-zA-Z0-9_-]/g, "");
         // El patrón lo define el ABM de Nomenclatura de archivos (Plantillas). Sin configurar, el default
         // reproduce exactamente este nombre: por eso esto se pudo soltar sin migrar ni renombrar nada.
-        const filename = `${await nombreArchivo(tenantId, "Pedido", { ...(datosNombre || {}), tipo: "Pedido", numero: sanitizedOrderNumber, cuit, timestamp, fecha: String(timestamp).slice(0, 8) }, 4, { userId })}.pdf`;
+        const filename = `${await nombreArchivo(tenantId, "Pedido", { ...(datosNombre || {}), tipo: "Pedido", numero: sanitizedOrderNumber, cuit, timestamp, fecha: fechaDeHoy() }, 4, { userId })}.pdf`;
         console.log("[PDF STORAGE] Filename:", filename);
         const filePath = path.join(storageDir, filename);
         console.log("[PDF STORAGE] Full file path:", filePath);
@@ -103,7 +110,7 @@ datosNombre) {
         const timestamp = Date.now();
         const sanitizedVacationNumber = vacationNumber.replace(/[^a-zA-Z0-9-]/g, "_");
         const cuit = (identidadTag || "").replace(/[^a-zA-Z0-9_-]/g, "");
-        const filename = `${await nombreArchivo(tenantId, "Vacacion", { ...(datosNombre || {}), tipo: "Vacacion", numero: sanitizedVacationNumber, cuit, timestamp, fecha: String(timestamp).slice(0, 8), anio: String(timestamp).slice(0, 4) }, 4, { userId })}.pdf`;
+        const filename = `${await nombreArchivo(tenantId, "Vacacion", { ...(datosNombre || {}), tipo: "Vacacion", numero: sanitizedVacationNumber, cuit, timestamp, fecha: fechaDeHoy(), anio: datosNombre?.anio || fechaDeHoy().slice(0, 4) }, 4, { userId })}.pdf`;
         console.log("[PDF STORAGE] Filename:", filename);
         const filePath = path.join(storageDir, filename);
         console.log("[PDF STORAGE] Full file path:", filePath);
