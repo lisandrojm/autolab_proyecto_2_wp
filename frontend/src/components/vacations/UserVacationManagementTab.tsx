@@ -1,5 +1,6 @@
 import { soloSeleccionables } from "@compartido/proyectoSeleccionable";
 import React, { useState, useEffect, useMemo } from "react";
+import { flushSync } from "react-dom";
 import { rolDelMiembroHoy } from '@compartido/configDelEquipo';
 import { LoadingSpinner } from "../ui/LoadingSpinner";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
