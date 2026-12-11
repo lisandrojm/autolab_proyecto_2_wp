@@ -1,4 +1,5 @@
 import mongoose, { Schema, Document, Model, Types } from "mongoose";
+import { siguienteDeLaSerie } from "../services/contadores.js";
 
 /*
   UN REGISTRO POR CADA DOCUMENTO QUE LA PLATAFORMA NOMBRA, CON SU CÓDIGO ÚNICO («ID-000123»).
@@ -76,22 +77,15 @@ schema.index({ tenantId: 1, codigo: 1 }, { unique: true });
 export const DocumentoGenerado: Model<IDocumentoGenerado> = mongoose.model<IDocumentoGenerado>("DocumentoGenerado", schema);
 
 /*
-  EL CORRELATIVO, POR TENANT. Un documento por clave con el último número entregado; `$inc` con
-  `upsert` es atómico en Mongo, así que dos documentos generados al mismo tiempo nunca reciben el
-  mismo número. Los huecos (un número pedido para un archivo que al final no se guardó) no importan:
-  lo que importa es que no se repita.
+  EL CORRELATIVO, POR TENANT: la serie `documentos` de `contadores` (ver `services/contadores.ts`, que
+  usan también pedidos y partes). `$inc` es atómico, así que dos documentos generados al mismo tiempo
+  nunca reciben el mismo número. Los huecos (un número pedido para un archivo que al final no se
+  guardó) no importan: lo que importa es que no se repita.
 */
-interface IContador {
-  _id: string;
-  seq: number;
-}
-const contadorSchema = new Schema<IContador>({ _id: { type: String, required: true }, seq: { type: Number, default: 0 } }, { collection: "contadores", versionKey: false });
-const Contador: Model<IContador> = mongoose.model<IContador>("Contador", contadorSchema);
 
 /** El próximo número del correlativo de documentos del tenant. */
 export async function proximoNumeroDeDocumento(tenantId: unknown): Promise<number> {
-  const r = await Contador.findOneAndUpdate({ _id: `documentos:${String(tenantId)}` }, { $inc: { seq: 1 } }, { upsert: true, new: true }).lean();
-  return Number(r?.seq) || 1;
+  return siguienteDeLaSerie("documentos", tenantId);
 }
 
 /** «ID-000123»: seis dígitos como mínimo, para que el ancho no cambie durante mucho tiempo. */

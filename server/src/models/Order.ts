@@ -133,42 +133,26 @@ orderSchema.index({ tenantId: 1, categoryId: 1 });
 orderSchema.index({ tenantId: 1, subcategories: 1 });
 orderSchema.index({ tenantId: 1, orderNumber: 1 }, { unique: true });
 
+/*
+  EL NÚMERO DEL PEDIDO («ABC-ORD-000123»), del contador `pedidos` del tenant (§3.10). El contador es
+  atómico: dos pedidos al mismo tiempo no pueden recibir el mismo número. El reintento de antes atrapaba
+  un duplicado que en este punto no podía ocurrir: la colisión aparecía recién al guardar.
+*/
 orderSchema.pre("validate", async function (next) {
   if (!this.isNew || this.orderNumber) {
     return next();
   }
-
-  const maxRetries = 5;
-  let attempt = 0;
-
-  while (attempt < maxRetries) {
-    try {
-      const tenant = await Tenant.findById(this.tenantId);
-
-      if (!tenant) {
-        throw new Error("Tenant not found");
-      }
-
-      const prefix = tenant.slug.toUpperCase().slice(0, 3);
-      this.orderNumber = await getNextOrderNumber(this.tenantId, prefix);
-
-      console.log(`📝 Generado orderNumber: ${this.orderNumber} para tenant ${tenant.slug} (intento ${attempt + 1})`);
-
-      return next();
-    } catch (error: any) {
-      if (error.code === 11000 && attempt < maxRetries - 1) {
-        attempt++;
-        console.warn(`⚠️  Colisión detectada en orderNumber, reintentando (${attempt}/${maxRetries})...`);
-        await new Promise((resolve) => setTimeout(resolve, Math.random() * 100));
-        continue;
-      }
-
-      console.error("❌ Error generando orderNumber:", error);
-      return next(error as Error);
-    }
+  try {
+    const tenant = await Tenant.findById(this.tenantId);
+    if (!tenant) throw new Error("Tenant not found");
+    const prefix = tenant.slug.toUpperCase().slice(0, 3);
+    this.orderNumber = await getNextOrderNumber(this.tenantId, prefix);
+    console.log(`📝 Generado orderNumber: ${this.orderNumber} para tenant ${tenant.slug}`);
+    return next();
+  } catch (error: any) {
+    console.error("❌ Error generando orderNumber:", error);
+    return next(error as Error);
   }
-
-  return next(new Error("Failed to generate unique order number after multiple attempts"));
 });
 
 orderSchema.post("save", async function (doc) {

@@ -79,41 +79,31 @@ const requestSchema = new Schema<IRequest>(
 requestSchema.index({ tenantId: 1, userId: 1, date: -1 });
 requestSchema.index({ tenantId: 1, reportNumber: 1 }, { unique: true, sparse: true });
 
-// Pre-validate hook for reportNumber
+/*
+  EL NÚMERO DEL PARTE («ABC-REG-000123»), del contador `partes` del tenant (§3.10). El contador es
+  atómico: dos partes al mismo tiempo no pueden recibir el mismo número. El reintento de antes atrapaba
+  un duplicado que en este punto no podía ocurrir: la colisión aparecía recién al guardar.
+*/
 requestSchema.pre("validate", async function (next) {
   if (!this.isNew || this.reportNumber) {
     return next();
   }
+  try {
+    const Tenant = mongoose.models.Tenant || mongoose.model("Tenant");
+    const tenant = await Tenant.findById(this.tenantId);
 
-  const maxRetries = 5;
-  let attempt = 0;
-
-  while (attempt < maxRetries) {
-    try {
-      const Tenant = mongoose.models.Tenant || mongoose.model("Tenant");
-      const tenant = await Tenant.findById(this.tenantId);
-
-      if (!tenant) {
-        console.warn("Tenant not found for report number generation");
-        this.reportNumber = `UNK-REG-${Date.now()}`; // Fallback
-        return next();
-      }
-
-      const prefix = tenant.slug ? tenant.slug.toUpperCase().slice(0, 3) : "UNK";
-      this.reportNumber = await getNextReportNumber(this.tenantId, prefix);
-
+    if (!tenant) {
+      console.warn("Tenant not found for report number generation");
+      this.reportNumber = `UNK-REG-${Date.now()}`; // Fallback
       return next();
-    } catch (error: any) {
-      if (error.code === 11000 && attempt < maxRetries - 1) {
-        attempt++;
-        await new Promise((resolve) => setTimeout(resolve, Math.random() * 100)); // Jitter
-        continue;
-      }
-      return next(error as Error); // Pass error if not duplicate key or retries exhausted
     }
-  }
 
-  return next(new Error("Failed to generate unique report number after multiple attempts"));
+    const prefix = tenant.slug ? tenant.slug.toUpperCase().slice(0, 3) : "UNK";
+    this.reportNumber = await getNextReportNumber(this.tenantId, prefix);
+    return next();
+  } catch (error: any) {
+    return next(error as Error);
+  }
 });
 
 // Listado de Novedades del tenant entero (admin), paginado por fecha; y consolidado / cumplimiento por proyecto.

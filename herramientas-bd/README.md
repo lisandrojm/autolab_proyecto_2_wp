@@ -20,6 +20,7 @@ La conexión va **siempre por variable de entorno**: ningún script tiene creden
 | `unificar-fichas-arca.mts` | Transfiere el CUIL y el vínculo de Histórico ARCA a cada ficha activa aprobada. | Sólo con `--aplicar` |
 | [`sincronizarPersonas.ts`](../server/src/scripts/sincronizarPersonas.ts) | Reconcilia `personas` con las fichas de `users` durante la transición (la aplicación ya lo hace en cada escritura). | Sólo con `--aplicar` |
 | `migrar-personas-usuarios.mts` | Parte cada ficha de `users` en persona y, si corresponde, cuenta (D8), conservando el `_id`. Verifica las referencias. | Sólo con `--aplicar` |
+| `inicializar-contadores.mts` | Deja los contadores de pedidos y partes de cada tenant (`contadores`) en el mayor número existente e informa formatos raros y repetidos. | Sólo con `--aplicar` |
 | `migrar-accesos-clientes.mts` | Carga `usuarios_clientes` (D2) desde `clients.usuarios`, `clients.assignedUsers` y los `clientIds` de cuentas y fichas. Informa por tenant los accesos otorgados, perdidos y conservados. | Sólo con `--aplicar` |
 | `migrar-responsables.mts` | Carga `projects.responsableUsuarioId` (la cuenta del responsable, D8) a partir del legajo de FRAME del proyecto. Informa los casos sin resolver y las discrepancias. | Sólo con `--aplicar` |
 | `proponer-cuits.mts` | Para las fichas que no pueden pasar a `personas`, junta la evidencia de ARCA y calcula el CUIL desde el DNI. | No |
@@ -116,4 +117,11 @@ Para el acceso a clientes (D2), simular y revisar el informe de accesos otorgado
 ```bash
 DB=weprodu_propuesta node migrar-accesos-clientes.mts --detalles
 DB=weprodu_propuesta node migrar-accesos-clientes.mts --aplicar
+```
+
+Para los contadores de pedidos y partes (§3.10), simular y aplicar antes de desplegar. La aplicación también arranca cada contador desde el mayor número existente la primera vez que lo usa, así que el orden no es crítico. El script deja todo listo y muestra lo que el contador no ve.
+
+```bash
+DB=weprodu_propuesta node inicializar-contadores.mts --detalles
+DB=weprodu_propuesta node inicializar-contadores.mts --aplicar
 ```

@@ -1,5 +1,6 @@
 import mongoose, { Types } from "mongoose";
 import { UserOrderBalance } from "../models/UserOrderBalance.js";
+import { formatoConPrefijo, mayorSufijo, siguienteDeLaSerie } from "../services/contadores.js";
 
 export function getPlainOrderNumber(orderNumber: string | undefined | null): string {
   if (!orderNumber) return "";
@@ -15,22 +16,17 @@ export function getFormattedOrderNumber(orderNumber: string | undefined | null):
   return plain ? `#${plain}` : "";
 }
 
+/**
+ * El próximo número de pedido del tenant («ABC-ORD-000123»), del contador `pedidos` (§3.10). Si el
+ * tenant todavía no tiene contador, arranca desde el mayor número de pedido que ya exista.
+ */
 export async function getNextOrderNumber(tenantId: Types.ObjectId, prefix: string): Promise<string> {
-  const OrderModel = mongoose.models.Order || mongoose.model("Order");
-  const lastOrder = (await OrderModel.findOne({ tenantId }).sort({ orderNumber: -1 }).select("orderNumber").lean().exec()) as any;
-
-  let nextSequence = 1;
-
-  if (lastOrder?.orderNumber) {
-    const match = lastOrder.orderNumber.match(/-ORD-(\d+)$/);
-    if (match) {
-      const currentMax = parseInt(match[1], 10);
-      nextSequence = currentMax + 1;
-    }
-  }
-
-  const paddedNumber = nextSequence.toString().padStart(6, "0");
-  return `${prefix}-ORD-${paddedNumber}`;
+  const numero = await siguienteDeLaSerie("pedidos", tenantId, async () => {
+    const OrderModel = mongoose.models.Order || mongoose.model("Order");
+    const pedidos = (await OrderModel.find({ tenantId }).select("orderNumber").lean().exec()) as any[];
+    return mayorSufijo(pedidos.map((o) => o.orderNumber), "ORD");
+  });
+  return formatoConPrefijo(prefix, "ORD", numero);
 }
 
 export function getOrderRemainingCost(o: any, category: any): number {

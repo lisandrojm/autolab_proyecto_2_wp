@@ -681,6 +681,22 @@ Si la copia histórica ya está restaurada, usarla y registrar qué datos e índ
     - la cuenta de cliente modifica el suyo;
     - nadie que no administre borra un cliente;
     - borrar un cliente saca sus accesos.
+- **Contadores de pedidos y partes (11/12/2026, §3.10).**
+  - **Lo que pasaba.** El número de un pedido o de un parte se calculaba leyendo el último guardado del tenant y sumándole uno.
+    - Dos altas al mismo tiempo leían el mismo último número y la segunda chocaba con el índice único.
+    - El reintento del hook no servía: atrapaba el duplicado al validar, pero el choque recién se producía al guardar.
+    - Además, «el último» era el mayor como texto, no como número.
+  - **El cambio.** Cada serie tiene su contador en `contadores`, la colección que ya usaban los códigos de documentos («ID-000123»). El `_id` es `<serie>:<tenantId>` y el número se incrementa con `$inc` ([servicio](../server/src/services/contadores.ts), [modelo](../server/src/models/Contador.ts)). Las series son `pedidos` («ABC-ORD-000123»), `partes` («ABC-REG-000123») y `documentos`, cada una independiente por tenant. Se conservan el formato, el prefijo, los números ya asignados y los índices únicos. Un número pedido para algo que no se llegó a guardar deja un salto.
+  - **Arranque.** Si un contador no existe, la aplicación lo crea con el mayor sufijo numérico de esa serie en el tenant, y nunca lo baja (`$max`). El [inicializador](../herramientas-bd/inicializar-contadores.mts) los deja listos antes del despliegue e informa números con otro formato o repetidos. En la copia no encontró ninguno: los pedidos arrancan en 12 y los partes en 1.133.
+  - **Prueba de concurrencia.** Se usó el código anterior y el nuevo, cada uno sobre su clon. Primero se creó un pedido y un parte en secuencia, y después 25 pedidos y 25 partes a la vez en el tenant con datos, más 5 de cada uno en otro tenant.
+    - En secuencia, los dos códigos dieron los mismos números: `DEM-ORD-000013` y `DEM-REG-001134`.
+    - A la vez, el código anterior guardó 1 de 25 pedidos, 1 de 25 partes y 1 de 5 en el otro tenant. Los demás fallaron con E11000.
+    - El código nuevo guardó todos, con números únicos y seguidos, y cada tenant avanzó por su cuenta.
+    - Con los contadores borrados, para que el primer uso fuera simultáneo, guardó otra vez los 25 a partir del mayor número existente más uno.
+    - Después, el inicializador informó todos los contadores al día.
+    - Por la API se crearon 8 partes simultáneos, todos con 201 y números seguidos.
+    - El correlativo de documentos siguió desde 2.542 sin repetidos.
+  - **Qué queda.** La propuesta sugiere evaluar el mismo mecanismo para `paises_residencia`, `categorias.legacyId`, `dropbox_sign_envios.orden` y la secuencia de `VacationConfig`.
 - **Entorno del ensayo.** Durante las pruebas, Mongo se detuvo por superar el límite de 1.024 archivos abiertos del contenedor. Se recuperó desde su último punto de control y las colecciones de la etapa validaron sin errores. El contenedor `weprodu-propuesta-mongo` se recreó con los mismos volúmenes y un límite de 65.536 archivos. El anterior quedó detenido como `weprodu-propuesta-mongo-anterior`.
 - **Seguridad en paralelo.** Gestionar con quien administra Atlas la rotación de la credencial versionada (S1), verificar qué conexiones la usan y pasar los scripts a configuración externa.
 - **Cierre de cada etapa.** Registrar tiempo, conteos por tenant y excepciones. Verificar que las referencias conservadas resuelvan al mismo tenant o queden en un listado de excepciones históricas revisadas, y que la etapa no genere huérfanos nuevos. Repetir sobre la misma copia para verificar la idempotencia y desde el respaldo inicial para verificar la reproducibilidad y la reversión.
