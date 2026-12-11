@@ -117,7 +117,8 @@ async function resolveProjectTeamFilterIds(projectId: string, filtros: TeamFilte
     devuelve una fila chica por persona con los cuatro campos que estos filtros miran.
   */
   const [members, contratoDe] = await Promise.all([
-    User.find({ projectIds: projectId }).select("_id firstName lastName roles").populate({ path: "roles", select: "name permissions", model: Role }).lean(),
+    // Los miembros: las personas relacionadas con el proyecto (D1), las mismas que lista el equipo.
+    personasRelacionadas([projectId]).then((ids) => User.find({ _id: { $in: ids } }).select("_id firstName lastName roles").populate({ path: "roles", select: "name permissions", model: Role }).lean()),
     contratosQueRigenDelProyecto(projectId, hoyArgentina(), ["nombre_contrato", "nombre_estado_empleado", "reemplazo"]),
   ]);
 
@@ -218,7 +219,6 @@ const updateUserSchema = z
       .optional(),
     extraVacationDays: z.number().optional(),
     clientIds: z.array(z.string()).optional(),
-    projectIds: z.array(z.string()).optional(),
     name: z.string().optional(),
     metadata: z.any().optional(),
     password: z.string().min(6).optional(),
@@ -2672,11 +2672,6 @@ router.post("/", requireTenant, authenticateToken, permisoParaCrearUsuario, asyn
     // Los efectos de una solicitud nueva (renovación, aviso a quien aprueba): `services/solicitudes.ts`.
     if ((user.metadata as any)?.isSolicitud === true) await efectosDeSolicitudNueva(req.tenantObjectId!, req.user!.userId, user);
 
-    // Sync projects: Add this user to assignedUsers of selected projects
-    if (user.projectIds && user.projectIds.length > 0) {
-      await Project.updateMany({ _id: { $in: user.projectIds }, tenantId: req.tenantObjectId }, { $addToSet: { assignedUsers: user._id } });
-    }
-
     // Cuenta como usuario del tenant. Una solicitud NO: entra al aprobarse (ver `services/conteoUsuariosTenant.ts`).
     if ((user.metadata as any)?.isSolicitud !== true) await sumarAlConteo(req.tenantObjectId!, user._id as Types.ObjectId);
 
@@ -3350,8 +3345,8 @@ router.patch("/:id", requireTenant, authenticateToken, permisoSobreSolicitudProp
     if ((data as any).metadata && currentUser.metadata) {
       /*
         Los roles de la ficha y los vínculos con proyectos tampoco se pierden por no venir (30/10/2026):
-        un formulario que no los manda los borraba. `projects` además es del servidor (lo escriben el alta en
-        el equipo y quitar del equipo): se conserva SIEMPRE el de la base, aunque el cliente mande otro.
+        un formulario que no los manda los borraba. `projects` es la copia vieja de los vínculos, que ya
+        nadie escribe (D1): se conserva SIEMPRE el de la base, aunque el cliente mande otro, hasta retirarla.
       */
       for (const campo of ["roles_frame", "rolesFrameIds"]) {
         const actual = (currentUser.metadata as any)[campo];
@@ -3437,22 +3432,6 @@ router.patch("/:id", requireTenant, authenticateToken, permisoSobreSolicitudProp
       .populate("roles", "name description permissions")
       .populate("clientIds", "name")
       .populate({ path: "metadata.roles_frame", select: "name", model: RoleFrame });
-
-    // Sincronizar proyectos si hubo cambio
-    if (data.projectIds) {
-      const oldProjectIds = currentUser.projectIds.map((id) => id.toString());
-      const newProjectIds = data.projectIds;
-
-      const added = newProjectIds.filter((id) => !oldProjectIds.includes(id));
-      const removed = oldProjectIds.filter((id) => !newProjectIds.includes(id));
-
-      if (added.length > 0) {
-        await Project.updateMany({ _id: { $in: added }, tenantId: targetTenantId }, { $addToSet: { assignedUsers: userId } });
-      }
-      if (removed.length > 0) {
-        await Project.updateMany({ _id: { $in: removed }, tenantId: targetTenantId }, { $pull: { assignedUsers: userId } });
-      }
-    }
 
     if (!user) {
       res.status(404).json({ error: "User not found" });
@@ -3864,7 +3843,6 @@ router.delete("/:id/solicitud", requireTenant, authenticateToken, permisoSobreSo
     await Promise.all([
       // Sólo resta si contaba: una solicitud nunca aprobada no está en el conteo.
       quitarDelConteo(req.tenantObjectId!, id),
-      Project.updateMany({ tenantId: req.tenantObjectId, assignedUsers: id }, { $pull: { assignedUsers: id } }),
       Client.updateMany({ tenantId: req.tenantObjectId, "usuarios.userId": id }, { $pull: { usuarios: { userId: id } } }),
       UserProject.deleteMany({ userId: id }),
       RenovacionContrato.deleteMany({ tenantId: req.tenantObjectId, solicitudId: id }),
@@ -3959,8 +3937,6 @@ router.put("/:id/approve-solicitud", requireTenant, authenticateToken, requirePe
     const [horaInicio, horaFin] = (meta?.schedule || " - ").split(" - ").map(s => s.trim());
 
     // Create UserProject documents + contracts for each requested project
-    const userProjectRefs: Types.ObjectId[] = [];
-
     for (const projId of projectIds) {
       // Fetch project name
       const proj = await Project.findById(projId).lean();
@@ -4042,11 +4018,6 @@ router.put("/:id/approve-solicitud", requireTenant, authenticateToken, requirePe
         userProject.contracts.push(contractData as any);
         await userProject.save();
       }
-
-      userProjectRefs.push(userProject._id as Types.ObjectId);
-
-      // Add user to project assignedUsers
-      await Project.findByIdAndUpdate(projId, { $addToSet: { assignedUsers: userId } });
     }
 
     // Hash the new password
@@ -4054,15 +4025,13 @@ router.put("/:id/approve-solicitud", requireTenant, authenticateToken, requirePe
     const salt = await bcryptModule.default.genSalt(12);
     const hashedPassword = await bcryptModule.default.hash(password, salt);
 
-    // Update the user: activate, set real email/password, link projects
+    // Update the user: activate, set real email/password. Los proyectos son sus vínculos (D1): la ficha ya no los copia.
     const updatePayload: any = {
       email,
       password: hashedPassword,
       "metadata.activo": true,
-      projectIds: projectIds.map((id: any) => new Types.ObjectId(id.toString())),
       "metadata.isSolicitud": false,
       "metadata.solicitudStatus": "aprobada",
-      "metadata.projects": userProjectRefs,
     };
 
     // Set firstName/lastName from fullName

@@ -10,8 +10,8 @@ import { Persona } from "../models/Persona.js";
  * ═══════════════════════════════════════════════════════════════════════
  *
  * La relación persona↔proyecto tiene una sola fuente: `users_&_projects`. `User.projectIds`,
- * `User.metadata.projects` y `Project.assignedUsers` son copias que ya nadie lee: sólo quedan sus
- * escritores, que se retiran después.
+ * `User.metadata.projects` y `Project.assignedUsers` son copias que ya nadie lee ni escribe: quedan
+ * congeladas hasta retirarlas con un `$unset` (etapa 6 de la propuesta).
  *
  * Qué proyectos alcanza una cuenta que no es administradora:
  *  - aquellos donde su persona tiene un vínculo;

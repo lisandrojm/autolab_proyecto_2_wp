@@ -19,7 +19,7 @@ import { valoracionParaMargen } from "../services/valoracionDelTenant.js";
 import { excepcionDelRol, idDeValoracion, normalizarValoracionesPorRol } from "../compartido/valoracionPorRol.js";
 import { ContratoFrame } from "../models/ContratoFrame.js";
 import { User } from "../models/User.js";
-import { personasRelacionadasPorProyecto, proyectosAlAlcance, proyectosEditables } from "../services/vinculos.js";
+import { personasRelacionadas, personasRelacionadasPorProyecto, proyectosAlAlcance, proyectosEditables } from "../services/vinculos.js";
 import { actualizarCuentas } from "../services/cuentas.js";
 import { Info } from "../models/Info.js";
 import { estadoDirectoAContratado } from "../services/contratadoDirecto.js";
@@ -345,7 +345,6 @@ const createProjectSchema = z.object({
     .transform((v) =>
       v === undefined ? undefined : normalizarValoracionesPorRol(v).filter((x) => Types.ObjectId.isValid(x.valoracionId) && (!x.contratoId || Types.ObjectId.isValid(x.contratoId))),
     ),
-  assignedUsers: z.array(z.string()).optional(),
   vacationConfig: z
     .object({
       useGlobalConfig: z.boolean(),
@@ -877,10 +876,9 @@ router.post("/clients/:clientId/projects", requireTenant, authenticateToken, req
     }
 
     /*
-      EL PRIMER MIEMBRO ES EL COORDINADOR DEL PROYECTO, no quien está creando el proyecto. Antes se
-      agregaba al usuario de la sesión (un admin cargando proyectos quedaba como miembro de todos) y el
-      coordinador elegido en el formulario quedaba afuera del equipo. `metadata.responsableId` es su id
-      de FRAME (`metadata.id` del usuario): se busca y pasa a ser el único miembro inicial.
+      EL COORDINADOR ELEGIDO TIENE QUE EXISTIR. `metadata.responsableId` es su id de FRAME (`metadata.id`
+      del usuario). Queda relacionado con el proyecto por eso mismo (`services/vinculos.ts`): ya no se lo
+      anota en `assignedUsers` ni en su `projectIds`, que eran copias de la relación (D1).
     */
     const coordinador: any = await User.findOne({ tenantId: req.tenantObjectId, "metadata.id": Number(data.metadata?.responsableId) }).select("_id").lean();
     if (!coordinador) {
@@ -893,7 +891,6 @@ router.post("/clients/:clientId/projects", requireTenant, authenticateToken, req
       tenantId: req.tenantObjectId,
       clientId: clientObjectId,
       createdBy: req.user!.userId,
-      assignedUsers: [coordinador._id],
     });
 
     /*
@@ -934,9 +931,6 @@ router.post("/clients/:clientId/projects", requireTenant, authenticateToken, req
 
     // Actualizar el cliente para incluir el proyecto
     await Client.findByIdAndUpdate(clientObjectId, { $push: { proyectos: project._id } });
-
-    // El coordinador (único miembro inicial) pasa a tener el proyecto entre los suyos.
-    await User.updateOne({ _id: coordinador._id }, { $addToSet: { projectIds: project._id } });
 
     const projectObj = project.toObject();
     await resolveProjectGlobalConfig(projectObj, req.tenantObjectId);
@@ -1252,9 +1246,12 @@ router.get("/projects/:projectId/area-shift-counts", requireTenant, authenticate
     }
 
     const hoy = hoyArgentina();
-    // Con `tenantId` el filtro usa el índice {tenantId, projectIds}; sin él recorría todos los usuarios.
+    // Las personas relacionadas con el proyecto (D1, `services/vinculos.ts`), las mismas que lista el equipo.
     // Los contratos no se traen: la base devuelve sólo el que rige de cada uno.
-    const [members, contratoDe] = await Promise.all([User.find({ tenantId: req.tenantObjectId, projectIds: projectId }).select("_id metadata.activo").lean(), contratosQueRigenDelProyecto(projectId, hoy)]);
+    const [members, contratoDe] = await Promise.all([
+      personasRelacionadas([projectId]).then((ids) => User.find({ _id: { $in: ids }, tenantId: req.tenantObjectId }).select("_id metadata.activo").lean()),
+      contratosQueRigenDelProyecto(projectId, hoy),
+    ]);
 
     const configByUser = new Map<string, any>(superponerContratos(project.teamConfig as any[], contratoDe).map((c: any) => [String(c.userId), c]));
     const counts: Record<string, number> = {};
@@ -1327,9 +1324,9 @@ router.get("/projects/:projectId/area-shift-members", requireTenant, authenticat
     }
 
     const hoy = hoyArgentina();
-    // Igual que `area-shift-counts`: usuarios por índice y sólo el contrato que rige de cada uno.
+    // Igual que `area-shift-counts`: las personas relacionadas y sólo el contrato que rige de cada una.
     const [members, contratoDe] = await Promise.all([
-      User.find({ tenantId: req.tenantObjectId, projectIds: projectId }).select("_id firstName lastName email metadata.activo").lean(),
+      personasRelacionadas([String(projectId)]).then((ids) => User.find({ _id: { $in: ids }, tenantId: req.tenantObjectId }).select("_id firstName lastName email metadata.activo").lean()),
       contratosQueRigenDelProyecto(String(projectId), hoy),
     ]);
     const configByUser = new Map<string, any>(superponerContratos(project.teamConfig as any[], contratoDe).map((c: any) => [String(c.userId), c]));
@@ -1422,37 +1419,11 @@ router.patch("/projects/:projectId", requireTenant, authenticateToken, requireAn
       return;
     }
 
-    // 2. Handle assignedUsers sync if present
-    if (updateData.assignedUsers) {
-      const oldAssigned = currentProject.assignedUsers.map((id) => id.toString());
-      const newAssigned = updateData.assignedUsers;
-
-      const added = newAssigned.filter((id) => !oldAssigned.includes(id));
-      const removed = oldAssigned.filter((id) => !newAssigned.includes(id));
-
-      if (added.length > 0) {
-        await User.updateMany({ _id: { $in: added }, tenantId: req.tenantObjectId }, { $addToSet: { projectIds: currentProject._id } });
-      }
-
-      if (removed.length > 0) {
-        await User.updateMany({ _id: { $in: removed }, tenantId: req.tenantObjectId }, { $pull: { projectIds: currentProject._id } });
-      }
-    }
-
     /*
-      SI CAMBIA EL COORDINADOR, ENTRA AL EQUIPO. El coordinador del proyecto tiene que ser miembro
-      (es quien lo ve y lo gestiona desde la app); al elegir otro en el formulario se lo suma a
-      `assignedUsers` si no estaba. El anterior no se saca: puede seguir trabajando en el proyecto.
+      El equipo ya no se edita acá: `assignedUsers` y el `projectIds` de cada persona eran copias de la
+      relación, que sale de los vínculos (D1). Un coordinador nuevo queda relacionado con el proyecto por
+      su legajo (`services/vinculos.ts`), sin anotarlo en ninguna lista.
     */
-    const nuevoResponsableId = Number((updateData as any).metadata?.responsableId);
-    if (Number.isFinite(nuevoResponsableId) && nuevoResponsableId !== Number(currentProject.metadata?.responsableId)) {
-      const coordinador: any = await User.findOne({ tenantId: req.tenantObjectId, "metadata.id": nuevoResponsableId }).select("_id").lean();
-      if (coordinador && !currentProject.assignedUsers.some((id) => String(id) === String(coordinador._id))) {
-        currentProject.assignedUsers.push(coordinador._id);
-        if (updateData.assignedUsers && !updateData.assignedUsers.includes(String(coordinador._id))) updateData.assignedUsers.push(String(coordinador._id));
-        await User.updateOne({ _id: coordinador._id }, { $addToSet: { projectIds: currentProject._id } });
-      }
-    }
 
     // El margen de antes: si cambia, la valoración vuelve al cálculo automático (ver abajo).
     const margenAntes = currentProject.margen ?? null;
@@ -1632,22 +1603,7 @@ router.delete("/projects/:projectId", requireTenant, authenticateToken, requireA
     });
 
     // --- CLEANUP ASSOCIATED DATA ---
-    // 1. Get all UserProject documents associated with this project
-    const userProjects = await UserProject.find({ projectId: project._id }).select("_id");
-    const userProjectIds = userProjects.map((up) => up._id);
-
-    // 2. Remove UserProject references from all users metadata and projectIds
-    await User.updateMany(
-      { tenantId: req.tenantObjectId },
-      {
-        $pull: {
-          "metadata.projects": { $in: userProjectIds },
-          projectIds: project._id,
-        },
-      }
-    );
-
-    // 3. Delete the UserProject documents themselves
+    // Los vínculos del proyecto. La ficha ya no guarda copias de ellos (D1): no hay nada que sacar de ella.
     await UserProject.deleteMany({ projectId: project._id });
 
     res.json({ message: "Project deleted successfully" });
@@ -1795,76 +1751,6 @@ router.patch("/projects/:projectId/team-config", requireTenant, authenticateToke
       return res.status(400).json({ error: "Invalid data", details: error.errors });
     }
     console.error("Update team config error:", error);
-    res.status(500).json({ error: "Internal server error" });
-  }
-});
-
-// POST /projects/:projectId/cleanup-team - Remove orphaned user IDs from assignedUsers
-router.post("/projects/:projectId/cleanup-team", requireTenant, authenticateToken, requireAnyRole, async (req: AuthenticatedRequest & TenantRequest, res) => {
-  try {
-    const { projectId } = req.params;
-
-    /*
-      `lean` + `select`: de acá sólo se leen los ids de `assignedUsers`. Hidratar el proyecto entero
-      —`teamConfig`, `coordinatorAssignments` y todo lo demás— para después escribir con
-      `findByIdAndUpdate` es traer cientos de kilobytes que no se miran.
-    */
-    const project = await Project.findOne({
-      _id: projectId,
-      tenantId: req.tenantObjectId,
-    })
-      .select("assignedUsers")
-      .lean();
-
-    if (!project) {
-      return res.status(404).json({ error: "Project not found" });
-    }
-
-    const originalCount = project.assignedUsers?.length || 0;
-
-    if (originalCount === 0) {
-      return res.json({
-        message: "No users to clean up",
-        removedCount: 0,
-        newCount: 0,
-      });
-    }
-
-    // Find which assigned user IDs actually exist in the database
-    // `lean`: se usan sólo los `_id`, no hace falta hidratar un documento de Mongoose por persona.
-    const existingUsers = await User.find({
-      _id: { $in: project.assignedUsers },
-      tenantId: req.tenantObjectId,
-    })
-      .select("_id")
-      .lean();
-
-    const existingIds = new Set(existingUsers.map((u) => u._id.toString()));
-    const validAssignedUsers = project.assignedUsers.filter((id) => existingIds.has(id.toString()));
-
-    const removedCount = originalCount - validAssignedUsers.length;
-
-    if (removedCount === 0) {
-      return res.json({
-        message: "All assigned users are valid",
-        removedCount: 0,
-        newCount: originalCount,
-      });
-    }
-
-    // El tenant va también en el update: la verificación de arriba y la escritura tienen que mirar
-    // lo mismo, si no el filtro de tenant es una sugerencia.
-    await Project.updateOne({ _id: projectId, tenantId: req.tenantObjectId }, { $set: { assignedUsers: validAssignedUsers } });
-
-    console.log(`[CLEANUP] Project ${projectId}: removed ${removedCount} orphaned user IDs (${originalCount} -> ${validAssignedUsers.length})`);
-
-    res.json({
-      message: `Cleaned up ${removedCount} orphaned user IDs`,
-      removedCount,
-      newCount: validAssignedUsers.length,
-    });
-  } catch (error) {
-    console.error("Cleanup team error:", error);
     res.status(500).json({ error: "Internal server error" });
   }
 });
@@ -2617,12 +2503,6 @@ router.post("/projects/:projectId/assign-member", requireTenant, authenticateTok
     */
     encolarSiCorresponde({ tenantObjectId: req.tenantObjectId, usuarioId: req.user?.userId, cuit: (user.metadata as any)?.cuit, contrato: enrichedContract });
 
-    // 3. Sync internal arrays in Project and User
-    // Update assignedUsers
-    if (!project.assignedUsers.some(id => id.toString() === user._id.toString())) {
-      project.assignedUsers.push(user._id);
-    }
-
     /*
       EL ÁREA/TURNO DEL EQUIPO, SÓLO SI CORRESPONDE (ver `compartido/configDelEquipo.ts`). Antes se
       reemplazaba la fila entera en cada guardado: abrir el wizard para tocar otra cosa, editar una
@@ -2640,7 +2520,6 @@ router.post("/projects/:projectId/assign-member", requireTenant, authenticateTok
       },
       actualizarEquipo.areas,
     );
-    await project.save();
     /*
       LA FILA SE ESCRIBE POR PERSONA, NO POR POSICIÓN (30/10/2026). Reemplazar `teamConfig[N]` en el
       documento cargado pisaba la fila de OTRO miembro si en el medio alguien sacaba a una persona del
@@ -2668,13 +2547,8 @@ router.post("/projects/:projectId/assign-member", requireTenant, authenticateTok
       cambios: cambiosDelEquipo,
     });
 
-    // Update User metadata and projectIds
-    const userUpdate: any = {
-      $addToSet: {
-        projectIds: project._id,
-        "metadata.projects": userProject._id,
-      },
-    };
+    // La ficha ya no guarda los vínculos (`projectIds`, `metadata.projects`): sólo lo de la solicitud (D1).
+    const userUpdate: any = {};
     // Marcar la solicitud aprobada (`idSolicitud` se resolvió arriba, al armar el contrato).
     let solicitudAprobada: any = null;
     if (idSolicitud) {
@@ -2688,7 +2562,7 @@ router.post("/projects/:projectId/assign-member", requireTenant, authenticateTok
         solicitudAprobada = await User.findOneAndUpdate({ _id: idSolicitud, tenantId: req.tenantObjectId }, { $set: { "metadata.isSolicitud": false, "metadata.solicitudStatus": "aprobada" } });
       }
     }
-    await User.findByIdAndUpdate(userId, userUpdate);
+    if (Object.keys(userUpdate).length) await User.findByIdAndUpdate(userId, userUpdate);
     // Quien recibe el contrato cuenta como usuario del tenant. Si era la solicitud misma (persona nueva),
     // entra recién ahora; si ya existía, ya contaba y esto no hace nada (ver `services/conteoUsuariosTenant.ts`).
     if (idSolicitud) await sumarAlConteo(req.tenantObjectId!, userId);
@@ -4824,29 +4698,17 @@ router.delete("/projects/:projectId/members/:userId", requireTenant, authenticat
     if (!project) return res.status(404).json({ error: "Project not found" });
     const filaPrevia = (project.teamConfig || []).find((c: any) => String(c.userId) === String(userId));
 
-    // 1. Update Project: remove from assignedUsers, teamConfig, and coordinatorAssignments
+    // 1. Update Project: remove from teamConfig and coordinatorAssignments
     await Project.updateOne({ _id: projectId, tenantId: req.tenantObjectId }, {
       $pull: {
-        assignedUsers: new Types.ObjectId(userId),
         teamConfig: { userId: new Types.ObjectId(userId) },
         coordinatorAssignments: { userId: new Types.ObjectId(userId) },
       },
     });
 
     // 2. Remove the UserProject document (it holds history and creates shift conflicts)
-    const vinculos: any[] = await UserProject.find({ projectId, userId }).select("_id").lean();
+    // La ficha ya no guarda copias de los vínculos (D1): no hay nada que sacar de ella.
     await UserProject.deleteMany({ projectId, userId });
-
-    /*
-      3. La ficha: `metadata.projects` guarda los ids de los UserProject (no del proyecto). Antes se sacaba
-      `{ projectId }`, que no coincide con nada: quedaban referencias a vínculos borrados.
-    */
-    await User.updateOne({ _id: userId, tenantId: req.tenantObjectId }, {
-      $pull: {
-        projectIds: new Types.ObjectId(projectId),
-        "metadata.projects": { $in: vinculos.map((v) => v._id) },
-      },
-    });
     if (filaPrevia?.areaShiftAssignments?.length) {
       await registrarCambiosDelEquipo({ tenantId: req.tenantObjectId, projectId, porUserId: req.user?.userId, origen: "quitar-del-equipo", cambios: [{ userId, campo: "areas", antes: JSON.parse(firmaDeAreas(filaPrevia.areaShiftAssignments)), despues: [] }] });
     }

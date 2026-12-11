@@ -1,6 +1,5 @@
 import { Types } from "mongoose";
 import { Project } from "../models/Project.js";
-import { User } from "../models/User.js";
 import UserProject from "../models/UserProject.js";
 import { fechaISO } from "../utils/contratoVigencia.js";
 import { esLapida } from "../utils/anulacionContrato.js";
@@ -29,10 +28,9 @@ export async function quitarContrato(up: any, idx: number): Promise<void> {
 export async function eliminarVinculo(up: any): Promise<void> {
   const projectId = up.projectId;
   const userId = up.userId;
-  const upId = up._id;
   await up.deleteOne();
-  await Project.findByIdAndUpdate(projectId, { $pull: { assignedUsers: userId, teamConfig: { userId }, coordinatorAssignments: { userId } } });
-  await User.findByIdAndUpdate(userId, { $pull: { projectIds: projectId, "metadata.projects": upId } });
+  // La ficha y `assignedUsers` ya no guardan copias de los vínculos (D1): sólo queda la configuración del equipo.
+  await Project.findByIdAndUpdate(projectId, { $pull: { teamConfig: { userId }, coordinatorAssignments: { userId } } });
 }
 
 /** "YYYY-MM-DD" de lo que venga: la solicitud guarda texto, pero un Date no debe romper la comparación. */

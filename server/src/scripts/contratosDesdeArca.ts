@@ -222,15 +222,12 @@ async function crearFichas(tenantId: any, filas: any[]) {
       tenantId,
       hireDate: new Date(`${desde}T00:00:00.000Z`),
       roles: await rolesPorDefecto(tenantId),
-      projectIds: [proyecto._id],
       metadata: { cuit: cuil, nombre: nombres.join(" "), apellido, activo: true, fechaAlta: desde, creadoDesdeArca: true },
     });
     await user.save();
     await sumarAlConteo(tenantId, user._id as any);
     const up = new UserProject({ projectId: proyecto._id, userId: user._id, nombre_proyecto: proyecto.name, contracts: contratos.map((x) => x.c) });
     await up.save();
-    await User.updateOne({ _id: user._id }, { $addToSet: { "metadata.projects": up._id } });
-    await Project.updateOne({ _id: proyecto._id }, { $addToSet: { assignedUsers: user._id } });
     await Project.updateOne({ _id: proyecto._id, "teamConfig.userId": { $ne: user._id } }, { $push: { teamConfig: { userId: user._id, canRegister: true, useProjectSchedule: true } } });
     console.log(`      creada la ficha ${user._id} y el vínculo ${up._id} con ${contratos.length} contrato(s).`);
   }

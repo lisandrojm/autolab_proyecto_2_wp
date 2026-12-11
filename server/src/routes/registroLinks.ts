@@ -497,7 +497,7 @@ router.delete("/mis-registrados/:userId", requireTenant, authenticateToken, requ
     }
 
     const visibles = await invitadoresVisibles(tenantId, String(req.user!.userId));
-    const persona: any = await User.findOne({ _id: userId, tenantId, "metadata.registro.invitadoPor": { $in: visibles } }).select("firstName lastName email isSystem clientIds projectIds metadata.fullName metadata.projects");
+    const persona: any = await User.findOne({ _id: userId, tenantId, "metadata.registro.invitadoPor": { $in: visibles } }).select("firstName lastName email isSystem clientIds metadata.fullName");
     if (!persona) {
       res.status(404).json({ error: "No encontré ese registro entre los tuyos." });
       return;
@@ -535,7 +535,6 @@ router.delete("/mis-registrados/:userId", requireTenant, authenticateToken, requ
     await Promise.all([
       UserProject.deleteMany({ userId }),
       Client.updateMany({ tenantId, "usuarios.userId": userId }, { $pull: { usuarios: { userId } } }),
-      Project.updateMany({ tenantId, assignedUsers: userId }, { $pull: { assignedUsers: userId } }),
       quitarDelConteo(tenantId, userId),
       // Y los avisos que hablaban de este registro: contarían una novedad que ya no lleva a ninguna parte.
       Notification.deleteMany({ tenantId, refId: userId }),

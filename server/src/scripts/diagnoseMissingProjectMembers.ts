@@ -28,8 +28,7 @@ type Motivo =
   | "PROYECTO_NO_IMPORTADO"
   | "EMPLEADO_NO_IMPORTADO"
   | "VINCULO_FALTANTE"
-  | "SIN_ROL_FRAME"
-  | "NO_EN_ASSIGNEDUSERS";
+  | "SIN_ROL_FRAME";
 
 interface Issue {
   empId: number;
@@ -81,17 +80,12 @@ async function diagnoseMissingProjectMembers() {
     console.log(`🏢 Tenant: ${tenant.name} (slug=${tenant.slug}, id=${tenantId})`);
 
     // ── Precargar estado de WeProdu para este tenant ───────────────────
-    const projects = await Project.find({ tenantId }).select("_id name externalId assignedUsers").lean();
+    const projects = await Project.find({ tenantId }).select("_id name externalId").lean();
     const projByExtId = new Map<number, (typeof projects)[number]>();
-    const assignedSetByProjId = new Map<string, Set<string>>();
     const tenantProjectIds: Types.ObjectId[] = [];
     for (const p of projects) {
       if (typeof p.externalId === "number") projByExtId.set(p.externalId, p);
       tenantProjectIds.push(p._id as Types.ObjectId);
-      assignedSetByProjId.set(
-        String(p._id),
-        new Set((p.assignedUsers || []).map((u: any) => String(u))),
-      );
     }
 
     const users = await User.find({ tenantId, "metadata.id": { $exists: true } })
@@ -130,7 +124,6 @@ async function diagnoseMissingProjectMembers() {
       EMPLEADO_NO_IMPORTADO: 0,
       VINCULO_FALTANTE: 0,
       SIN_ROL_FRAME: 0,
-      NO_EN_ASSIGNEDUSERS: 0,
     };
     let okCount = 0;
     let frameErrors = 0;
@@ -199,12 +192,6 @@ async function diagnoseMissingProjectMembers() {
 
         if (isRolFrameEmpty(up.nombre_rol_frame)) {
           addIssue(extProjId, nombreProyecto || project.name, true, { ...baseIssue, motivo: "SIN_ROL_FRAME" });
-          continue;
-        }
-
-        const assignedSet = assignedSetByProjId.get(String(project._id));
-        if (assignedSet && !assignedSet.has(String(user._id))) {
-          addIssue(extProjId, nombreProyecto || project.name, true, { ...baseIssue, motivo: "NO_EN_ASSIGNEDUSERS" });
           continue;
         }
 

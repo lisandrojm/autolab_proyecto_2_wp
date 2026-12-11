@@ -82,7 +82,7 @@ export async function armarReemplazoMensual(tenantObjectId: Types.ObjectId, plan
   const nombreRol = bloques[0].nombreRol || grupo.nombreRol;
 
   const [persona, contrato, shift, project, motivos, primeroUser]: any[] = await Promise.all([
-    User.findOne({ _id: pedido.userId, tenantId: tenantObjectId }).select("firstName lastName email metadata.fullName metadata.activo metadata.isSolicitud metadata.id projectIds").lean(),
+    User.findOne({ _id: pedido.userId, tenantId: tenantObjectId }).select("firstName lastName email metadata.fullName metadata.activo metadata.isSolicitud metadata.id").lean(),
     Contrato.findById(pedido.contratoId).select("name data").lean(),
     Shift.findById(pedido.shiftId).select("name days startTime endTime").lean(),
     Project.findOne({ _id: plan.projectId, tenantId: tenantObjectId }).select("name metadata.sedeId metadata.sedeIds areasConfig").lean(),

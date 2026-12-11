@@ -17,6 +17,7 @@ import { choquesDelEquipo, CompromisoExistente, superposiciones } from "../utils
 import { hoyArgentina } from "../utils/contratoVigencia.js";
 import { efectosDeSolicitudNueva, prepararSolicitudNueva, rolesPorDefecto } from "./solicitudes.js";
 import { createUserSchema, normalizarRolesFrame } from "../validators/usuarioSchemas.js";
+import { personasRelacionadas } from "./vinculos.js";
 
 /*
   ═══════════════════════════════════════════════════════════════════════
@@ -910,7 +911,8 @@ async function contextoDe(tenantId: Types.ObjectId, p: any, integrantes: Integra
     Convenio.exists({}),
     categoriaIds.length ? resolverCategoriasCompatPorId(categoriaIds) : [],
     User.find({ _id: { $in: [...integrantes.map((i) => i.userId), ...Object.values(puntuales).map((x) => x.userId)].filter(idOk).map(oid) }, tenantId }).select("firstName lastName email metadata.fullName metadata.activo metadata.isSolicitud").lean(),
-    User.find({ tenantId, projectIds: oid(p.projectId) }).select("_id").lean(),
+    // El equipo del proyecto: las personas relacionadas con él (D1, `services/vinculos.ts`).
+    idOk(p.projectId) ? personasRelacionadas([p.projectId]).then((ids) => ids.map((_id) => ({ _id }))) : [],
     RequestConfig.find({ tenantId, isActive: true }).select("name").lean(),
     idOk(p.projectId) ? Project.findById(p.projectId).select("metadata.sedeId metadata.sedeIds areasConfig").lean() : null,
   ]);

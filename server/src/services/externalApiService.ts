@@ -161,7 +161,6 @@ export class ExternalApiService {
                     objectives: [],
                     createdBy,
                     externalId: extId,
-                    assignedUsers: [],
                     valoracionId: valoracionDeAlta,
                     valoracionManual: false,
                     metadata: {
@@ -471,9 +470,6 @@ export class ExternalApiService {
                         try {
                             const projectsValues = await this.getEmployeeProjects(emp.id);
                             if (projectsValues && projectsValues.length > 0) {
-                                const userProjectIds: Types.ObjectId[] = [];
-                                const internalProjectIds: Types.ObjectId[] = [];
-                                let userProjectsChanged = false;
 
                                 const groupedProjects: { [key: number]: any[] } = {};
                                 projectsValues.forEach((p: any) => {
@@ -498,14 +494,7 @@ export class ExternalApiService {
                                         continue;
                                     }
 
-                                    // Ensure user is in Project.assignedUsers
-                                    if (userDoc._id) {
-                                        await Project.updateOne(
-                                            { _id: internalProject._id },
-                                            { $addToSet: { assignedUsers: userDoc._id } }
-                                        );
-                                        internalProjectIds.push(internalProject._id as Types.ObjectId);
-                                    }
+                                    // La relación es el vínculo de abajo: `assignedUsers` y la ficha ya no la copian (D1).
 
                                     const projectName = frameContracts.length > 0 ? frameContracts[0].nombre_proyecto : "";
 
@@ -529,7 +518,6 @@ export class ExternalApiService {
                                             nombre_rol_frame: frameContracts.length > 0 ? frameContracts[0].nombre_rol_frame : "",
                                         });
                                         addedProjectsMap.set(extProjId, projectName);
-                                        userProjectsChanged = true;
                                     } else {
                                         // ── Existing UserProject: additive merge ──────
                                         let upChanged = false;
@@ -597,37 +585,9 @@ export class ExternalApiService {
                                                 { _id: savedProj._id },
                                                 updateOps,
                                             );
-                                            userProjectsChanged = true;
-
-                                            // If the user wasn't already counted as updated, count now
-                                            if (!userWasCreated && !existingUser) {
-                                                // This case shouldn't happen, but safety net
-                                            }
                                         }
                                     }
 
-                                    if (savedProj) {
-                                        userProjectIds.push(savedProj._id as Types.ObjectId);
-                                    }
-                                }
-
-                                // Update user's metadata.projects and projectIds references
-                                // Only if there are new associations to add (additive!)
-                                if (userProjectsChanged || userWasCreated) {
-                                    // Use $addToSet to avoid duplicates in the user's arrays
-                                    const userUpdate: any = {};
-                                    if (userProjectIds.length > 0) {
-                                        userUpdate.$addToSet = {
-                                            "metadata.projects": { $each: userProjectIds },
-                                            projectIds: { $each: internalProjectIds },
-                                        };
-                                    }
-                                    if (Object.keys(userUpdate).length > 0) {
-                                        await User.updateOne(
-                                            { _id: userDoc._id },
-                                            userUpdate,
-                                        );
-                                    }
                                 }
                             }
                         } catch (projErr) {

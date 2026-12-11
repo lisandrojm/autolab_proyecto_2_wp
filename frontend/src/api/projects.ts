@@ -602,7 +602,6 @@ class ProjectsAPI {
       contratoEmpresas?: string[];
       convenioIds?: string[];
       releaseEmpresas?: string[];
-      assignedUsers?: string[];
       vacationConfig?: {
         useGlobalConfig: boolean;
         permiteFraccionadas: boolean;
@@ -713,17 +712,6 @@ class ProjectsAPI {
       headers: this.getHeaders(),
     });
     emitProjectsChanged("delete", projectId);
-  }
-
-  async cleanupTeam(projectId: string): Promise<{ message: string; removedCount: number; newCount: number }> {
-    const resp = await axios.post(
-      `/projects/${projectId}/cleanup-team`,
-      {},
-      {
-        headers: this.getHeaders(),
-      },
-    );
-    return resp.data;
   }
 
   async getClient(clientId: string): Promise<Client> {

@@ -892,8 +892,8 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
         lectura, dos veces por montaje. Encima encadenaba: si borraba algo, releía el proyecto y
         reescribía `teamConfig`, lo que volvía a disparar los contadores de área y turno.
 
-        Sigue disponible en `projectsAPI.cleanupTeam` para colgarlo de un botón de mantenimiento o de
-        un job. Lo que no puede es correr porque alguien miró el equipo.
+        Después se retiró del todo: `assignedUsers` es una copia de la relación que ya nadie lee ni
+        escribe, y el equipo sale de los vínculos (D1).
       */
 
       try {
