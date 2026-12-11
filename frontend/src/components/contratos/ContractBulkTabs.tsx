@@ -4277,7 +4277,11 @@ export const ContractBulkContratadosTab: React.FC<{
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [filterClientId, setFilterClientId] = useState('');
-  const [filterProjectId, setFilterProjectId] = useState(initialProjectId);
+  /*
+    VARIOS PROYECTOS A LA VEZ (11/12/2026, pedido del usuario). Se filtran acá y no en el pedido: con el
+    proyecto en el pedido llegaban sólo sus filas, y la lista de proyectos para sumar otro quedaba con uno solo.
+  */
+  const [filterProjectIds, setFilterProjectIds] = useState<string[]>(initialProjectId ? [initialProjectId] : []);
   const [filterTipoContrato, setFilterTipoContrato] = useState<string[]>([]);
   const [filterVigencia, setFilterVigencia] = useState('');
   const [filterEstado, setFilterEstado] = useState<string[]>([]);
@@ -4318,19 +4322,19 @@ export const ContractBulkContratadosTab: React.FC<{
     const vigente = () => turno === turnoDeCarga.current;
     setLoading(true);
     setCompletando(false);
-    const ambitoPedido = { clientId: filterClientId || undefined, projectId: filterProjectId || undefined };
+    const ambitoPedido = { clientId: filterClientId || undefined, };
     const base = { origen: 'sistema' as const, todosLosContratos: true, ...ambitoPedido };
     const estadoSolicitud = allEstados.find((e) => e.data?.esSolicitud)?.name || 'Solicitud pendiente';
     const armar = (contratos: ContractOverviewRow[], pendientes: SolicitudPendienteDeContrato[]): FilaPadron[] => [...contratos, ...pendientes.map((s) => filaDeSolicitud(s, estadoSolicitud))];
-    const pendientesP = cachedFetch(`${claveCacheContratados(filterClientId, filterProjectId)}:pendientes`, () => usersAPI.listSolicitudesPendientes(ambitoPedido));
-    const todoP = cachedFetch(claveCacheContratados(filterClientId, filterProjectId), () => usersAPI.listContractsOverview({ limit: 10000, ...base }));
+    const pendientesP = cachedFetch(`${claveCacheContratados(filterClientId)}:pendientes`, () => usersAPI.listSolicitudesPendientes(ambitoPedido));
+    const todoP = cachedFetch(claveCacheContratados(filterClientId), () => usersAPI.listContractsOverview({ limit: 10000, ...base }));
     let llegoTodo = false;
     if (!force) {
       // En el próximo turno del reloj: si la lista completa estaba en el caché, para entonces ya llegó.
       setTimeout(() => {
         if (llegoTodo || !vigente()) return;
         // Por el caché, como la lista completa: esta carga se dispara más de una vez al entrar (llegan los estados, los filtros) y así comparten un solo pedido.
-        Promise.all([cachedFetch(`${claveCacheContratados(filterClientId, filterProjectId)}:primeros`, () => usersAPI.listContractsOverview({ page: 1, limit: PRIMEROS_DEL_PADRON, sort: 'fechaCarga', dir: 'desc', ...base })), pendientesP])
+        Promise.all([cachedFetch(`${claveCacheContratados(filterClientId)}:primeros`, () => usersAPI.listContractsOverview({ page: 1, limit: PRIMEROS_DEL_PADRON, sort: 'fechaCarga', dir: 'desc', ...base })), pendientesP])
           .then(([primeros, pendientes]) => {
             if (llegoTodo || !vigente()) return;
             setRows(armar(primeros.rows, pendientes));
@@ -4349,7 +4353,7 @@ export const ContractBulkContratadosTab: React.FC<{
         if (!vigente()) return;
         const filas = armar(res.rows, pendientes);
         setRows(filas);
-        if (!filterClientId && !filterProjectId) onCount?.(filas.length);
+        if (!filterClientId) onCount?.(filas.length);
       })
       .catch(() => {
         llegoTodo = true;
@@ -4360,7 +4364,7 @@ export const ContractBulkContratadosTab: React.FC<{
         setCompletando(false);
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filterClientId, filterProjectId, allEstados]);
+  }, [filterClientId, allEstados]);
 
   useEffect(() => {
     load();
@@ -4401,7 +4405,9 @@ export const ContractBulkContratadosTab: React.FC<{
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     const fechasPuestas = FECHAS_DEL_PADRON.filter((f) => hayRango(filterFechas[f.clave]));
+    const proyectos = new Set(filterProjectIds);
     return rows.filter((r) => {
+      if (proyectos.size > 0 && !proyectos.has(r.projectId)) return false;
       if (!fechasPuestas.every((f) => enRango(diaDe(f.valor(r)), filterFechas[f.clave]))) return false;
       // Una solicitud todavía no es un contrato: ni vigente ni no vigente, ni tiene usuario activo o roles.
       if ((filterVigencia || filterUserStatus || filterRolMobile) && r.solicitudPendienteId) return false;
@@ -4411,7 +4417,7 @@ export const ContractBulkContratadosTab: React.FC<{
       if (q && ![r.userName, r.userEmail, r.clientName, r.projectName, r.nombre_contrato, r.cuit].some((v) => String(v || '').toLowerCase().includes(q))) return false;
       return true;
     });
-  }, [rows, search, filterVigencia, filterUserStatus, filterRolMobile, filterReemplazo, filterTipoContrato, filterEstado, filterArca, filterFechas, situacionDe, filterImpositivo, impositivoDe]);
+  }, [rows, search, filterVigencia, filterUserStatus, filterRolMobile, filterReemplazo, filterTipoContrato, filterEstado, filterArca, filterFechas, filterProjectIds, situacionDe, filterImpositivo, impositivoDe]);
 
   const clientOptions = useMemo(() => {
     const m = new Map<string, string>();
@@ -4423,6 +4429,11 @@ export const ContractBulkContratadosTab: React.FC<{
     rows.filter((r) => !filterClientId || r.clientId === filterClientId).forEach((r) => r.projectId && m.set(r.projectId, r.projectName || r.projectId));
     return [...m].map(([value, label]) => ({ value, label })).sort((a, b) => a.label.localeCompare(b.label));
   }, [rows, filterClientId]);
+  // Al cambiar de cliente quedan elegidos sólo los proyectos de ese cliente.
+  const cambiarCliente = (clientId: string) => {
+    setFilterClientId(clientId);
+    if (clientId) setFilterProjectIds((ids) => ids.filter((id) => rows.some((r) => r.projectId === id && r.clientId === clientId)));
+  };
   const tipoContratoOptions = useMemo(() => opcionesDeTipoContrato(rows, tiposContrato), [rows, tiposContrato]);
   const estadoOptions = useMemo(() => opcionesDeEstadoContrato(rows, allEstados), [rows, allEstados]);
 
@@ -4484,13 +4495,13 @@ export const ContractBulkContratadosTab: React.FC<{
             }))}
             // Tipo de contrato y estado: varios a la vez, en el modal de casillas (07/11/2026, pedido del usuario).
             multiSelectFilters={[
+              { label: 'Proyecto', values: filterProjectIds, onChange: setFilterProjectIds, placeholder: 'Todos los proyectos', options: projectOptions },
               { label: 'Tipo de contrato', values: filterTipoContrato, onChange: setFilterTipoContrato, placeholder: 'Todos los tipos', options: tipoContratoOptions },
               { label: 'Estado', values: filterEstado, onChange: setFilterEstado, placeholder: 'Todos los estados', options: estadoOptions, renderOption: renderOpcionEstado },
               { label: 'Estado impositivo', values: filterImpositivo, onChange: setFilterImpositivo, placeholder: 'Todos (AFIP y Servicios)', options: impositivoOptions, renderOption: renderOpcionEstado },
             ]}
             selectFilters={[
-              { label: 'Cliente', value: filterClientId, onChange: setFilterClientId, placeholder: 'Todos los clientes', options: clientOptions },
-              { label: 'Proyecto', value: filterProjectId, onChange: setFilterProjectId, placeholder: 'Todos los proyectos', options: projectOptions },
+              { label: 'Cliente', value: filterClientId, onChange: cambiarCliente, placeholder: 'Todos los clientes', options: clientOptions },
               { label: 'Novedades', value: filterRolMobile, onChange: setFilterRolMobile, placeholder: 'Todos', options: MOBILE_ROLE_OPTIONS },
               { label: 'Reemplazo', value: filterReemplazo, onChange: setFilterReemplazo, placeholder: 'Con y sin reemplazo', options: OPCIONES_REEMPLAZO },
             ]}
