@@ -32,6 +32,10 @@ export interface SolicitudPendienteDeContrato {
   solicitante?: { nombre: string; roles: string[] } | null;
   /** Las áreas y turnos que pidió (con la sede, si la eligió), para la columna «Área / Turno». */
   areasTurnos?: { area: string; turnos: string[]; sede?: string }[];
+  /** Si entra en reemplazo de otra persona, de quién y el motivo, por nombre. */
+  reemplazo?: boolean;
+  reemplazaA?: string;
+  motivoReemplazo?: string;
 }
 
 /* ---------- Tipos base ---------- */

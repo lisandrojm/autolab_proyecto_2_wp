@@ -781,6 +781,9 @@ const CeldaAreaTurno: React.FC<{ filas?: { area: string; turnos: string[]; sede?
 /** Valor del filtro «Solicitud» para los contratos que no salieron de una solicitud. */
 const SIN_SOLICITUD = '__sin_solicitud__';
 
+/** A quién reemplaza: el nombre o, si no se encontró a la persona, su legajo. */
+const reemplazaA = (r: ContractOverviewRow): string => (!r.reemplazo ? '' : r.nombre_reemplazado || (r.empleado_id_reemplezado ? `Legajo ${r.empleado_id_reemplezado}` : ''));
+
 /** Reemplazo, como la columna de Solicitudes: «Sí», a quién (si se encontró) y el motivo; si no, «No». */
 const CeldaReemplazo: React.FC<{ r: ContractOverviewRow }> = ({ r }) =>
   r.reemplazo ? (
@@ -4190,6 +4193,9 @@ const filaDeSolicitud = (s: SolicitudPendienteDeContrato, estado: string): FilaP
     solicitante: s.solicitante || null,
     // Se eligen al pedirla: el padrón los muestra antes de aprobar (15/11/2026, pedido del usuario).
     areasTurnos: s.areasTurnos || [],
+    reemplazo: !!s.reemplazo,
+    nombre_reemplazado: s.reemplazaA || '',
+    motivo_reemplazo: s.motivoReemplazo || '',
   }) as unknown as FilaPadron;
 
 /**
@@ -4372,8 +4378,8 @@ export const ContractBulkContratadosTab: React.FC<{
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return rows.filter((r) => {
-      // Una solicitud todavía no es un contrato: ni vigente ni no vigente, ni tiene usuario activo, roles o reemplazo.
-      if ((filterVigencia || filterUserStatus || filterRolMobile || filterReemplazo) && r.solicitudPendienteId) return false;
+      // Una solicitud todavía no es un contrato: ni vigente ni no vigente, ni tiene usuario activo o roles.
+      if ((filterVigencia || filterUserStatus || filterRolMobile) && r.solicitudPendienteId) return false;
       if (filterArca && situacionDe.get(r)?.grupo !== filterArca) return false;
       if (filterImpositivo.length > 0 && !filterImpositivo.includes(impositivoDe.get(r)?.name || '')) return false;
       if (!pasaFiltrosDeContrato(r, { usuarios: filterUserStatus, vigencia: filterVigencia, novedades: filterRolMobile, tipoContrato: filterTipoContrato, estadoContrato: filterEstado, reemplazo: filterReemplazo })) return false;
@@ -4406,6 +4412,9 @@ export const ContractBulkContratadosTab: React.FC<{
       proyecto: (r) => r.projectName,
       tipoContrato: (r) => r.nombre_contrato,
       arca: (r) => ORDEN_GRUPO_ARCA[situacionDe.get(r)?.grupo || 'no_corresponde'],
+      reemplazo: (r) => (r.reemplazo ? 0 : 1),
+      reemplazaA: (r) => reemplazaA(r),
+      motivoReemplazo: (r) => (r.reemplazo && r.motivo_reemplazo) || '',
     },
     // Lo último creado arriba (pedido del 28/10/2026).
     { columna: 'fechaCarga', direccion: 'desc' },
@@ -4481,7 +4490,7 @@ export const ContractBulkContratadosTab: React.FC<{
           </p>
         )}
         <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-100 dark:border-gray-700 shadow-sm overflow-clip">
-          <TablaConEncabezadoFijo tabla="w-full text-left border-separate border-spacing-0 min-w-[1950px]">
+          <TablaConEncabezadoFijo tabla="w-full text-left border-separate border-spacing-0 min-w-[2350px]">
             <thead className="bg-gray-50 dark:bg-gray-900 shadow-sm">
               <tr>
                 {/*
@@ -4502,6 +4511,16 @@ export const ContractBulkContratadosTab: React.FC<{
                 {/* «Horario» y «Solicitó», después de «Contrato» como en Solicitudes (11/11/2026, pedido del usuario). */}
                 <th className={th}>Horario</th>
                 <th className={th}>Área / Turno</th>
+                {/* TRES COLUMNAS (11/12/2026, pedido del usuario): en las otras bandejas es una sola, «Reemplazo». */}
+                <th className={th} title="Si la persona entra en reemplazo de otra">
+                  <BotonOrden columna="reemplazo" {...ordenProps} title="Ordenar por reemplazo">Reemplazo</BotonOrden>
+                </th>
+                <th className={th} title="La persona a la que reemplaza">
+                  <BotonOrden columna="reemplazaA" {...ordenProps}>Reemplaza a</BotonOrden>
+                </th>
+                <th className={th} title="El motivo del reemplazo">
+                  <BotonOrden columna="motivoReemplazo" {...ordenProps}>Motivo</BotonOrden>
+                </th>
                 <th className={th} title="Quién cargó la solicitud que originó el contrato">Solicitó</th>
                 {/* Sin columna «Estado» (08/11/2026): el estado del contrato va arriba de Alta / Baja. El trámite (ARCA / Servicios), arriba del tipo. */}
                 {/* «ARCA» y «Documentos» (09/11/2026): qué está dado de alta y con qué se prueba; el contrato y el release generados. */}
@@ -4567,6 +4586,11 @@ export const ContractBulkContratadosTab: React.FC<{
                     <td className="px-4 py-3">
                       <CeldaAreaTurno filas={r.areasTurnos} />
                     </td>
+                    <td className="px-4 py-3 text-sm">
+                      {r.reemplazo ? <span className="inline-block px-2 py-0.5 rounded text-[11px] font-semibold bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300">Sí</span> : <span className="text-gray-400 dark:text-gray-500">No</span>}
+                    </td>
+                    <td className="px-4 py-3 text-sm text-gray-700 dark:text-gray-300 whitespace-nowrap">{reemplazaA(r) || <span className="text-gray-400">{r.reemplazo ? 'Sin dato' : '—'}</span>}</td>
+                    <td className="px-4 py-3 text-sm text-gray-700 dark:text-gray-300 whitespace-nowrap">{(r.reemplazo && r.motivo_reemplazo) || <span className="text-gray-400">{r.reemplazo ? 'Sin motivo' : '—'}</span>}</td>
                     <td className="px-4 py-3">
                       <CeldaSolicito solicitante={r.solicitante} />
                     </td>

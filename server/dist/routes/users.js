@@ -177,6 +177,23 @@ async function resolveProjectTeamFilterIds(projectId, filtros) {
     return ids;
 }
 /*
+  A QUIÉN REEMPLAZA CADA SOLICITUD Y POR QUÉ, por nombre (11/12/2026): la solicitud guarda sólo los ids. Las
+  que no son reemplazo no están en el mapa. Dos consultas para todas.
+*/
+async function reemplazosDeSolicitudes(tenantId, solicitudes) {
+    const conReemplazo = solicitudes.filter((s) => s.metadata?.isReplacement);
+    const idsDe = (campo) => [...new Set(conReemplazo.map((s) => String(s.metadata?.[campo] || "")).filter((id) => Types.ObjectId.isValid(id)))].map((id) => new Types.ObjectId(id));
+    const idsPersonas = idsDe("replacedUserId");
+    const idsMotivos = idsDe("motivoReemplazoId");
+    const [personas, motivos] = await Promise.all([
+        idsPersonas.length ? User.find({ tenantId, _id: { $in: idsPersonas } }).select("firstName lastName email metadata.fullName").lean() : [],
+        idsMotivos.length ? RequestConfig.find({ _id: { $in: idsMotivos } }).select("name").lean() : [],
+    ]);
+    const persona = new Map(personas.map((p) => [String(p._id), String(p.metadata?.fullName || `${p.firstName || ""} ${p.lastName || ""}`.trim() || p.email || "")]));
+    const motivo = new Map(motivos.map((m) => [String(m._id), String(m.name || "")]));
+    return new Map(conReemplazo.map((s) => [String(s._id), { reemplazaA: persona.get(String(s.metadata?.replacedUserId || "")) || "", motivo: motivo.get(String(s.metadata?.motivoReemplazoId || "")) || "" }]));
+}
+/*
   QUIÉN CARGÓ CADA SOLICITUD (`solicitudCreadaPor`), con nombre y roles: la tabla de Solicitudes lo
   muestra en su columna «Solicitó», con los roles de coordinación o supervisión debajo. Una consulta
   para toda la página. La usan la pestaña del proyecto (`GET /users?solicitudAny`) y la pantalla
@@ -1150,7 +1167,7 @@ router.get("/solicitudes-pendientes", requireTenant, authenticateToken, requireP
         else if (clientId)
             and.push({ "metadata.projectIds": { $in: await Project.find({ tenantId: req.tenantObjectId, clientId }).distinct("_id") } });
         const docs = await User.find({ $and: and })
-            .select("firstName lastName email createdAt metadata.fullName metadata.cuit metadata.solicitudUserId metadata.projectIds metadata.startDate metadata.dueDate metadata.nombre_contrato metadata.esRenovacion metadata.comentarios metadata.schedule metadata.solicitudCreadaPor metadata.areaShiftAssignments")
+            .select("firstName lastName email createdAt metadata.fullName metadata.cuit metadata.solicitudUserId metadata.projectIds metadata.startDate metadata.dueDate metadata.nombre_contrato metadata.esRenovacion metadata.comentarios metadata.schedule metadata.solicitudCreadaPor metadata.areaShiftAssignments metadata.isReplacement metadata.replacedUserId metadata.motivoReemplazoId")
             .populate({ path: "metadata.projectIds", select: "name clientId metadata.centroCostoId metadata.centroCostoEmpresaTangoId", model: Project, populate: { path: "clientId", select: "name", model: Client } })
             .sort({ createdAt: -1 })
             .lean();
@@ -1161,6 +1178,8 @@ router.get("/solicitudes-pendientes", requireTenant, authenticateToken, requireP
         const personaDe = new Map(personas.map((p) => [String(p._id), p]));
         // «Horario» y «Solicitó» del padrón (11/11/2026), como en Solicitudes.
         const solicitantes = await solicitantesDe(req.tenantObjectId, docs);
+        // «Reemplazo», «Reemplaza a» y «Motivo» del padrón (11/12/2026).
+        const reemplazoDeSolicitud = await reemplazosDeSolicitudes(req.tenantObjectId, docs);
         /*
           «ÁREA / TURNO» TAMBIÉN EN LA SOLICITUD (15/11/2026, pedido del usuario): se eligen al pedirla
           (`metadata.areaShiftAssignments`), así que el padrón los muestra antes de aprobar, igual que en un
@@ -1205,6 +1224,9 @@ router.get("/solicitudes-pendientes", requireTenant, authenticateToken, requireP
                     horario: s.metadata?.schedule || "",
                     solicitante: s.metadata?.solicitudCreadaPor ? solicitantes.get(String(s.metadata.solicitudCreadaPor)) || null : null,
                     areasTurnos: areasTurnosDe(s),
+                    reemplazo: !!s.metadata?.isReplacement,
+                    reemplazaA: reemplazoDeSolicitud.get(String(s._id))?.reemplazaA || "",
+                    motivoReemplazo: reemplazoDeSolicitud.get(String(s._id))?.motivo || "",
                 };
             }),
         });
@@ -1724,6 +1746,8 @@ router.get("/contracts-overview", requireTenant, authenticateToken, requirePermi
           miles de filas (Firmados), por eso no es una consulta por fila. Si falla, la columna queda vacía.
         */
         const solicitantePorSolicitud = new Map();
+        // A quién reemplaza y por qué según la SOLICITUD: respaldo de un contrato que no guardó el dato (11/12/2026).
+        const reemplazoPorSolicitud = new Map();
         const ultimoPorFila = new Map();
         const centroCostoPorProyecto = new Map();
         // Sólo el padrón (Contratados): la constancia de ARCA de cada contrato, para la columna «ARCA».
@@ -1739,10 +1763,12 @@ router.get("/contracts-overview", requireTenant, authenticateToken, requirePermi
             (async () => {
                 if (idsSolicitud.length === 0)
                     return;
-                const sols = await User.find({ tenantId: req.tenantObjectId, _id: { $in: idsSolicitud.map((id) => new Types.ObjectId(id)) } }).select("metadata.comentarios metadata.esRenovacion metadata.solicitudCreadaPor").lean();
+                const sols = await User.find({ tenantId: req.tenantObjectId, _id: { $in: idsSolicitud.map((id) => new Types.ObjectId(id)) } }).select("metadata.comentarios metadata.esRenovacion metadata.solicitudCreadaPor metadata.isReplacement metadata.replacedUserId metadata.motivoReemplazoId").lean();
                 for (const s of sols)
                     solicitudPorId.set(String(s._id), s.metadata || {});
-                const quienes = await solicitantesDe(req.tenantObjectId, sols);
+                const [quienes, reemplazos] = await Promise.all([solicitantesDe(req.tenantObjectId, sols), reemplazosDeSolicitudes(req.tenantObjectId, sols)]);
+                for (const [id, x] of reemplazos)
+                    reemplazoPorSolicitud.set(id, x);
                 for (const s of sols)
                     solicitantePorSolicitud.set(String(s._id), s.metadata?.solicitudCreadaPor ? quienes.get(String(s.metadata.solicitudCreadaPor)) || null : null);
             })(),
@@ -1852,8 +1878,9 @@ router.get("/contracts-overview", requireTenant, authenticateToken, requirePermi
                 areasTurnos: areasTurnosDe(c),
                 reemplazo: !!c.reemplazo,
                 empleado_id_reemplezado: c.empleado_id_reemplezado ?? null,
-                nombre_reemplazado: c.reemplazo && c.empleado_id_reemplezado != null ? nombreReemplazado.get(String(c.empleado_id_reemplezado)) || "" : "",
-                motivo_reemplazo: c.reemplazo && c.motivoReemplazoId ? nombreMotivo.get(String(c.motivoReemplazoId)) || "" : "",
+                // El contrato guarda el legajo, y una persona creada en WeProdu puede no tenerlo: sin legajo, el de su solicitud.
+                nombre_reemplazado: !c.reemplazo ? "" : c.empleado_id_reemplezado ? nombreReemplazado.get(String(c.empleado_id_reemplezado)) || "" : reemplazoPorSolicitud.get(String(c.solicitudId || ""))?.reemplazaA || "",
+                motivo_reemplazo: !c.reemplazo ? "" : c.motivoReemplazoId ? nombreMotivo.get(String(c.motivoReemplazoId)) || "" : reemplazoPorSolicitud.get(String(c.solicitudId || ""))?.motivo || "",
                 fecha_alta_contrato: c.fecha_alta_contrato || "",
                 fecha_baja_contrato: c.fecha_baja_contrato || "",
                 // La vigencia sale del estado (etapa 3): sin él, el badge del panel decía «No vigente» en todo.
