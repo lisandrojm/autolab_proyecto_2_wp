@@ -750,7 +750,7 @@ Si la copia histórica ya está restaurada, usarla y registrar qué datos e índ
     - auditoría de contratos, 14.383, de las que 36 van a lápidas y 23 a anulados de vínculos borrados;
     - calificaciones, 31 de 33;
     - recibos, 317 de 330;
-    - lotes de recibos, 214 de 215.
+    - lotes de recibos, 317 de 330 (12 sólo tienen la posición y 1 no tiene vínculo; el primer conteo daba 215 por un filtro mal armado sobre el array).
 
     Las que no tienen clave se resuelven con evidencia:
 
@@ -821,6 +821,33 @@ Si la copia histórica ya está restaurada, usarla y registrar qué datos e índ
   - **Fichas sin persona.** Los contratos de esos 12 vínculos conservan el `userId` de la ficha. Resuelven cuando se decida dónde se archivan esas fichas con su `_id` (§9.5).
   - **Vínculos borrados.** La extracción recupera los 9 que se pueden recuperar con su `_id`. El que no tiene persona ni proyecto queda sólo en `contratos_anulados`.
   - **Lo demás.** Los 2 contratos con la baja anterior al alta y los 5 registros de ARCA que caen en una lápida quedan como están.
+- **Extracción de los contratos a `contratos` (11/12/2026, D3).** [`extraer-contratos.mts`](../herramientas-bd/extraer-contratos.mts) arma la colección a partir de `users_&_projects.contracts[]` y `contratos_anulados`. No toca ninguna de las dos.
+  - **El documento.**
+    - `_id` es la `contratoKey`.
+    - `tenantId` sale del proyecto y `userProjectId` es el vínculo. La persona y el proyecto se obtienen por el vínculo, como dice la §3.2.
+    - `posicion` es el lugar que tenía en el array, para las referencias viejas por posición mientras existan.
+    - El resto del contrato se copia tal cual, con estos cambios:
+      - las fechas de alta y de baja quedan como «AAAA-MM-DD» con la regla de la app, y la baja vacía como `null`;
+      - `tipoContratoId` es el tipo que la app ya resuelve, o `null` según el criterio para lo viejo.
+    - Un anulado se guarda con el contrato entero de su archivo, no con la lápida, más `estadoContrato: "ANULADO"` y `anulacion` (cuándo, quién, motivo y origen).
+    - Si al anularlo se borró el vínculo, el contrato conserva su `userProjectId` y lleva `vinculoEliminado: true`.
+  - **El resultado en la copia.**
+    - Son 9.740 documentos: 9.707 contratos vivos, 23 anulados con lápida y 10 anulados de vínculos borrados. Ocupan 15 MB y el documento más grande pesa 5,5 KB.
+    - Todas las altas quedaron como «AAAA-MM-DD» y 102 bajas en `null`.
+    - Quedaron sin tipo los 175 de las excepciones históricas. Los 7 «Servicios Jornada» resolvieron a «Servicios», que es lo que la app ya muestra.
+    - Las referencias por clave de las demás colecciones encuentran todas su contrato en `contratos`: auditoría 14.446, constancias de ARCA 1.991, registros de corridas de ARCA 677, recibos 317, lotes de recibos 317, calificaciones 31, renovaciones 17 y verificaciones de ARCA 17.
+    - Cada vínculo nombrado existe, salvo los 10 marcados como borrados.
+    - `users_&_projects` y `contratos_anulados` quedaron con el mismo hash.
+    - La reejecución dio 9.740 sin cambios. En la copia tarda unos 4 segundos.
+  - **Cómo se usa.** Mientras la app siga leyendo el array, el array es la fuente. El migrador se puede volver a correr y sincroniza: agrega lo nuevo, reemplaza lo que cambió y saca lo que ya no está. Crea índices por vínculo y posición, por tipo, por fecha de baja y por solicitud. Está aplicado en `weprodu_propuesta_20261210`.
+  - **Qué sigue.** Pasar el código del array a la colección. Hoy leen o escriben el array 146 archivos del servidor (501 líneas, 22 escrituras directas) y 20 del frontend, que reciben los contratos en las respuestas. El orden sugerido es el de D1:
+    1. un servicio único de escritura de contratos (D4);
+    2. los lectores, de a grupos, comparando contra el código anterior;
+    3. los escritores;
+    4. la recuperación de los 9 vínculos borrados como vínculos inactivos;
+    5. dejar de escribir el array.
+
+    El array se retira recién cuando nadie lo lea.
 - **Entorno del ensayo.** Durante las pruebas, Mongo se detuvo por superar el límite de 1.024 archivos abiertos del contenedor. Se recuperó desde su último punto de control y las colecciones de la etapa validaron sin errores. El contenedor `weprodu-propuesta-mongo` se recreó con los mismos volúmenes y un límite de 65.536 archivos. El anterior quedó detenido como `weprodu-propuesta-mongo-anterior`.
 - **Seguridad en paralelo.** Gestionar con quien administra Atlas la rotación de la credencial versionada (S1), verificar qué conexiones la usan y pasar los scripts a configuración externa.
 - **Cierre de cada etapa.** Registrar tiempo, conteos por tenant y excepciones. Verificar que las referencias conservadas resuelvan al mismo tenant o queden en un listado de excepciones históricas revisadas, y que la etapa no genere huérfanos nuevos. Repetir sobre la misma copia para verificar la idempotencia y desde el respaldo inicial para verificar la reproducibilidad y la reversión.

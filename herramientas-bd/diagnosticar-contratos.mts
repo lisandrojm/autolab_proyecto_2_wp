@@ -179,7 +179,8 @@ async function main(db: Db) {
   }]);
   const enArreglo = (coleccion: string, arreglo: string) => fuentes.push([`${coleccion}.${arreglo}`, async function* () {
     if (!nombres.has(coleccion)) return;
-    for await (const d of db.collection(coleccion).find({ [`${arreglo}.userProjectId`]: { $ne: null } }, { projection: { [arreglo]: 1 } })) for (const x of d[arreglo] ?? []) if (x?.userProjectId) yield { up: x.userProjectId, clave: x.contratoKey, pos: x.contractIndex, doc: d._id };
+    // `$elemMatch`: con `{"arreglo.userProjectId": {$ne: null}}` se pierde el documento entero si algún elemento no tiene vínculo.
+    for await (const d of db.collection(coleccion).find({ [arreglo]: { $elemMatch: { userProjectId: { $ne: null } } } }, { projection: { [arreglo]: 1 } })) for (const x of d[arreglo] ?? []) if (x?.userProjectId) yield { up: x.userProjectId, clave: x.contratoKey, pos: x.contractIndex, doc: d._id };
   }]);
   top('arca_verificaciones_altas', 'contractIndex', undefined, 'alta');
   top('constancias_arca', 'contractIndex', undefined, 'fechaAlta');
