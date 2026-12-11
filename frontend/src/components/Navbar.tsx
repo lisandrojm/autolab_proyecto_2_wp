@@ -239,7 +239,7 @@ const VACACIONES_PATHS = RUTAS_REGLAS_VACACIONES;
  */
 /*
   EL FLUJO DE VACACIONES Y DE PEDIDOS (08/12/2026, «el mismo flujo que Contratos»): dos bloques en Vacaciones —«Flujo»,
-  las cinco bandejas numeradas (ver `config/flujoFirma.ts`), y «Gestión», las otras secciones— y Pedidos pasa a ser un
+  las bandejas numeradas (ver `config/flujoFirma.ts`), y «Gestión», las otras secciones— y Pedidos pasa a ser un
   grupo con su «Flujo». Solicitudes (/vacations, /orders) es el paso 1.
 */
 const VACACIONES_FLUJO_PATHS = pasosDeFlujo('vacacion').map((p) => p.ruta);
@@ -538,7 +538,7 @@ export const MobileNavbar: React.FC = () => {
       }
       // Las secciones de Vacaciones: cada una es un ítem del grupo «Vacaciones» (ver VACACIONES_GENERAL_PATHS).
       for (const s of SECCIONES_VACACIONES) {
-        // Solicitudes ya entró como paso 1 del flujo.
+        // Solicitudes y Vacaciones (todas) ya entraron como pasos 1 y 6 del flujo.
         if (VACACIONES_FLUJO_PATHS.includes(s.ruta)) continue;
         if (puedeAbrir(s.ruta)) base.push({ permiso: 'admin_vacations:view', path: s.ruta, icon: faUmbrellaBeach, label: s.label, scope: 'global' });
       }

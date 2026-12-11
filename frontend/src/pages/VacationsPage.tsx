@@ -19,7 +19,8 @@ import { SelectorEstadoFirma } from '../components/firmas/SelectorEstadoFirma';
 import { PasoDelFlujoFirma } from '../components/firmas/PasoDelFlujoFirma';
 import { useFlujoFirmaStore } from '../stores/flujoFirmaStore';
 import { MS_SALIDA_FILA } from '../components/solicitudes/SolicitudesTable';
-import { BASE_DE_BADGE } from '@compartido/firmaDocumentos';
+import { useEstadoFirmaStore } from '../stores/estadoFirmaStore';
+import { BADGE_DE_BASE, BASE_DE_BADGE, ESTADO_FIRMA_POR_DEFECTO, estadoFirmaPara, type BaseFirma } from '@compartido/firmaDocumentos';
 import { CardItemGeneric } from '../components/ui/CardItemGeneric';
 import { LoadingSpinner } from '../components/ui/LoadingSpinner';
 import { sweetAlert } from '../utils/sweetAlert';
@@ -134,6 +135,25 @@ const anioDeSaldo = (v: VacationRequestMock) => v.periodoSaldo ?? (v.startDate ?
 /** En qué paso está (para el estado y el pie del modal). Las viejas sin cadena, `pending`, son del admin. */
 const etapaDeSolicitud = (v: VacationRequestMock) => etapaDe({ status: v.estado, cadena: v.cadena as any, aprobaciones: v.aprobaciones as any });
 
+/** El badge de su etapa de firma, o null si no requiere firma o ya no sigue. */
+const badgeDeFirma = (v: VacationRequestMock) =>
+  mapVacationSignatureStateToStatusType({
+    status: v.estado,
+    requiresSignature: v.requiresSignature || v.firmaEstado !== 'not_required',
+    signatureStatus: v.firmaEstado,
+    firmaEnCircuito: v.firmaEnCircuito,
+  });
+
+/**
+ * LA INSTANCIA EN LA QUE ESTÁ (11/12/2026, paso 6 «Vacaciones»: todas, cada una con un solo estado). Una aprobada que
+ * lleva firma muestra su etapa de la firma (Envío de documentación → Firma pendiente → Firma enviada → Disponible); el
+ * resto, el estado de la solicitud.
+ */
+const instanciaDe = (v: VacationRequestMock): string => (v.estado === 'approved' && badgeDeFirma(v)) || v.estado;
+
+/** Las etapas de la firma por las que pasa una aprobada, en orden (para el filtro del paso 6). */
+const ETAPAS_DE_APROBADA: BaseFirma[] = ['envio_documentacion', 'pending', 'sent', 'signed'];
+
 // Mock vacation data removed - now using API
 
 /** La solicitud salió de la campaña de goce: link a Vacaciones › Campaña (08/12/2026, «que remitan a la campaña»). */
@@ -167,6 +187,10 @@ export const VacationsPage: React.FC = () => {
   const location = useLocation();
   const seccion = seccionDeVacaciones(location.pathname);
   const activeTab = seccion?.clave ?? 'solicitudes';
+  /* Solicitudes (paso 1) y Vacaciones (paso 6, todas) son la misma lista: cambia con qué filtro abre y cómo dice el estado. */
+  const esTodas = activeTab === 'todas';
+  const esLista = activeTab === 'solicitudes' || esTodas;
+  const estadosFirma = useEstadoFirmaStore((st) => st.estados);
   const [mockVacations, setMockVacations] = useState<VacationRequestMock[]>([]);
   const [selectedVacation, setSelectedVacation] = useState<VacationRequestMock | null>(null);
   const [showDetailModal, setShowDetailModal] = useState(false);
@@ -180,7 +204,11 @@ export const VacationsPage: React.FC = () => {
   const [totalPages] = useState(1);
   const [searchTerm, setSearchTerm] = useState('');
   /* El paso 1 del flujo muestra lo que espera aprobación (como Solicitudes de Contratación); el filtro deja ver el resto. */
-  const [statusFilter, setStatusFilter] = useState<string>('por_aprobar');
+  const [statusFilter, setStatusFilter] = useState<string>(esTodas ? 'all' : 'por_aprobar');
+  // Es el mismo componente en las dos rutas: al pasar de una a la otra, el filtro vuelve al de esa pantalla.
+  useEffect(() => {
+    setStatusFilter(esTodas ? 'all' : 'por_aprobar');
+  }, [esTodas]);
   /** Las filas que se están yendo (aprobadas): se deslizan antes de salir de la lista. */
   const [saliendo, setSaliendo] = useState<Set<string>>(new Set());
   const [projectFilter, setProjectFilter] = useState<string>('all');
@@ -286,7 +314,7 @@ export const VacationsPage: React.FC = () => {
       setHasLoadedOnce(true);
 
       // Load vacations, projects, and clients in parallel
-      const [data, projectsData, clientsData, roleFramesData] = await Promise.all([vacationsAPI.getAll(), projectsAPI.listAll({ limit: 500 }), clientsAPI.listAll(), roleFrameAPI.list()]);
+      const [data, projectsData, clientsData, roleFramesData] = await Promise.all([vacationsAPI.listAll(), projectsAPI.listAll({ limit: 500 }), clientsAPI.listAll(), roleFrameAPI.list()]);
 
       setAllProjects(Array.isArray(projectsData) ? projectsData : (projectsData as any).data || []);
       setAllClients(Array.isArray(clientsData) ? clientsData : (clientsData as any).data || []);
@@ -317,9 +345,15 @@ export const VacationsPage: React.FC = () => {
       if (!porAnio.has(anio)) porAnio.set(anio, new Set());
       porAnio.get(anio)!.add(v.userId);
     }
+    const tandas: [number, Set<string>][] = [];
+    for (const [anio, ids] of porAnio) {
+      const lista = [...ids];
+      for (let i = 0; i < lista.length; i += 100) tandas.push([anio, new Set(lista.slice(i, i + 100))]);
+    }
     const nuevos: Record<string, number> = {};
     await Promise.all(
-      [...porAnio].map(async ([anio, ids]) => {
+      // De a 100 personas: los ids viajan en la URL, y con todas las solicitudes no entrarían.
+      tandas.map(async ([anio, ids]) => {
         try {
           const filas = await vacationsAPI.getUsersBalance(anio, [...ids]);
           for (const f of filas) if (ids.has(String(f.userId))) nuevos[`${f.userId}|${anio}`] = Number(f.display?.available ?? 0);
@@ -388,12 +422,7 @@ export const VacationsPage: React.FC = () => {
   };
 
   const renderSignatureStatus = (vacation: VacationRequestMock): JSX.Element => {
-    const statusType = mapVacationSignatureStateToStatusType({
-      status: vacation.estado,
-      requiresSignature: vacation.requiresSignature || vacation.firmaEstado !== 'not_required',
-      signatureStatus: vacation.firmaEstado,
-      firmaEnCircuito: vacation.firmaEnCircuito,
-    });
+    const statusType = badgeDeFirma(vacation);
 
     const isInFinalState = isVacationInFinalState(vacation.estado);
     const isFinalStatus = ['delivered', 'rejected', 'cancelled'].includes(vacation.estado);
@@ -540,6 +569,11 @@ export const VacationsPage: React.FC = () => {
       setShowDetailModal(false);
       setSelectedVacation(null);
       await sweetAlert.successBreve('Solicitud aprobada', `${getUserName(v.solicitante)} ${requiresSignature ? 'pasa a Generar documentos' : 'queda aprobada (no requiere firma)'}.`);
+      // En «Vacaciones» (todas) la fila se queda: sólo cambia de estado.
+      if (esTodas) {
+        await loadRecords();
+        return;
+      }
       setSaliendo((prev) => new Set(prev).add(v.id));
       window.setTimeout(() => {
         setSaliendo((prev) => {
@@ -699,7 +733,7 @@ export const VacationsPage: React.FC = () => {
     const searchLower = searchTerm.toLowerCase();
     const matchesSearch = !searchTerm || getUserName(vacation.solicitante).toLowerCase().includes(searchLower) || vacation.reglas.some((r) => r.toLowerCase().includes(searchLower)) || vacation.numeroPedido.includes(searchTerm);
 
-    const matchesStatus = statusFilter === 'all' || (statusFilter === 'por_aprobar' ? vacation.estado === 'pending' || vacation.estado === 'pre_approved' || saliendo.has(vacation.id) : vacation.estado === statusFilter);
+    const matchesStatus = statusFilter === 'all' || (statusFilter === 'por_aprobar' ? vacation.estado === 'pending' || vacation.estado === 'pre_approved' || saliendo.has(vacation.id) : (esTodas ? instanciaDe(vacation) : vacation.estado) === statusFilter);
 
     let projectNames: string[] = [];
     if (vacation.userSnapshot?.projects) {
@@ -857,15 +891,11 @@ export const VacationsPage: React.FC = () => {
             <span key="vacation-number" className="inline-flex items-center px-2.5 py-1 rounded text-xs font-medium bg-gray-50 text-gray-600 dark:bg-gray-600/20 dark:text-gray-400">
               {getFormattedVacationNumber(vacation.numeroPedido)}
             </span>,
-            <StatusBadge key="status" type={mapVacationStatusToStatusType(vacation.estado, etapaDeSolicitud(vacation))} size="sm" />,
-            <StatusBadge
+            // En «Vacaciones» (todas) va un solo estado: el de la instancia en la que está.
+            !(esTodas && instanciaDe(vacation) !== vacation.estado) && <StatusBadge key="status" type={mapVacationStatusToStatusType(vacation.estado, etapaDeSolicitud(vacation))} size="sm" />,
+            !(esTodas && instanciaDe(vacation) === vacation.estado) && <StatusBadge
               key="signature"
-              type={mapVacationSignatureStateToStatusType({
-                status: vacation.estado,
-                requiresSignature: vacation.requiresSignature || vacation.firmaEstado !== 'not_required',
-                signatureStatus: vacation.firmaEstado,
-                firmaEnCircuito: vacation.firmaEnCircuito,
-              })}
+              type={badgeDeFirma(vacation)}
               size="sm"
               overrideStyle={isInFinalState}
               firma={{ entidad: "vacacion", estadoFirmaId: vacation.estadoFirmaId }}
@@ -948,11 +978,11 @@ export const VacationsPage: React.FC = () => {
       // El contador y los botones del encabezado son de las SOLICITUDES: en la Gestión contarían otra
       // cosa (personas, no pedidos) y el resumen de estados no aplica. La Gestión trae su propio título
       // con su propio contador.
-      itemCount={activeTab === 'solicitudes' ? filteredVacations.length : activeTab === 'campania' ? cantidadCampania : undefined}
-      subtitle={activeTab === 'solicitudes' ? 'Gestión de solicitudes de vacaciones del personal' : undefined}
+      itemCount={esLista ? filteredVacations.length : activeTab === 'campania' ? cantidadCampania : undefined}
+      subtitle={activeTab === 'solicitudes' ? 'Gestión de solicitudes de vacaciones del personal' : esTodas ? 'Todas las solicitudes, cada una con el estado de la instancia en la que está' : undefined}
       faIcon={{ icon: faCalendar }}
-      // Solicitudes es el paso 1 del flujo de vacaciones (08/12/2026, ver config/flujoFirma.ts).
-      titleBadge={activeTab === 'solicitudes' ? <PasoDelFlujoFirma entidad="vacacion" clave="solicitudes" /> : undefined}
+      // Solicitudes es el paso 1 del flujo de vacaciones y «Vacaciones» (todas), el 6 (ver config/flujoFirma.ts).
+      titleBadge={esLista ? <PasoDelFlujoFirma entidad="vacacion" clave={esTodas ? 'vacaciones' : 'solicitudes'} /> : undefined}
       infoModal={{
         isOpen: openInfo,
         onOpen: () => setOpenInfo(true),
@@ -963,7 +993,7 @@ export const VacationsPage: React.FC = () => {
       }}
       shouldShowInfo={hasHelp(HELP_KEY)}
       headerActions={
-        activeTab === 'solicitudes' ? (
+        esLista ? (
           <div className="flex items-center gap-2">
             <button onClick={() => setShowStatsModal(true)} className="p-2 rounded bg-blue-600 text-white hover:bg-blue-700 transition-colors flex items-center gap-2 text-sm" aria-label="Ver resumen de vacaciones" title="Ver resumen de vacaciones">
               <FontAwesomeIcon icon={faChartSimple} className="h-4 w-4" />
@@ -985,7 +1015,7 @@ export const VacationsPage: React.FC = () => {
               "all" se conserva adentro de la página —lo leen `matchesStatus`, `matchesProject` y el
               texto del vacío— y se traduce a "" acá, que es lo que `SearchAndFilters` entiende por
               "sin filtro" para el badge y el contador. */}
-          {activeTab === 'solicitudes' && (
+          {esLista && (
             <SearchAndFilters
               searchTerm={searchTerm}
               onSearchChange={setSearchTerm}
@@ -1003,7 +1033,18 @@ export const VacationsPage: React.FC = () => {
                   value: statusFilter === 'all' ? '' : statusFilter,
                   onChange: (v) => setStatusFilter(v || 'all'),
                   placeholder: 'Todos los estados',
-                  options: [
+                  options: esTodas
+                    ? [
+                        { value: 'pending', label: 'Pendientes (en la jerarquía)' },
+                        { value: 'pre_approved', label: 'Para aprobar' },
+                        // Las etapas de la firma, con el nombre que tengan configurado.
+                        ...ETAPAS_DE_APROBADA.map((base) => ({ value: BADGE_DE_BASE[base], label: estadoFirmaPara(estadosFirma, 'vacacion', base)?.nombre || ESTADO_FIRMA_POR_DEFECTO[base].nombre })),
+                        { value: 'approved', label: 'Aprobadas (sin firma)' },
+                        { value: 'delivered', label: 'Entregadas' },
+                        { value: 'rejected', label: 'Rechazadas' },
+                        { value: 'cancelled', label: 'Canceladas' },
+                      ]
+                    : [
                     { value: 'por_aprobar', label: 'Por aprobar (paso 1)' },
                     { value: 'pending', label: 'Pendientes (en la jerarquía)' },
                     { value: 'pre_approved', label: 'Para aprobar' },
@@ -1065,7 +1106,7 @@ export const VacationsPage: React.FC = () => {
                         {/* La jerarquía que la aprueba (15/11/2026): qué dijo cada nivel, o que el proyecto no lo tiene. */}
                         <th className="text-left py-3 px-4 font-semibold text-gray-700 dark:text-gray-300">Supervisor</th>
                         <th className="text-left py-3 px-4 font-semibold text-gray-700 dark:text-gray-300">Coordinador</th>
-                        <th className="text-left py-3 px-4 font-semibold text-gray-700 dark:text-gray-300">Firma</th>
+                        {!esTodas && <th className="text-left py-3 px-4 font-semibold text-gray-700 dark:text-gray-300">Firma</th>}
                         {/* Fija a la derecha, como en Solicitudes: con la tabla ancha, los botones quedaban fuera de la vista. */}
                         <th className="col-acciones text-left py-3 px-4 font-semibold text-gray-700 dark:text-gray-300">Acciones</th>
                       </tr>
@@ -1171,7 +1212,8 @@ export const VacationsPage: React.FC = () => {
                             )}
                           </td>
                           <td className="py-3 px-4">
-                            <StatusBadge type={mapVacationStatusToStatusType(vacation.estado, etapaDeSolicitud(vacation))} size="sm" />
+                            {/* En «Vacaciones» (todas), un solo estado: el de la firma si la aprobada la lleva, con su PDF. */}
+                            {esTodas && instanciaDe(vacation) !== vacation.estado ? renderSignatureStatus(vacation) : <StatusBadge type={mapVacationStatusToStatusType(vacation.estado, etapaDeSolicitud(vacation))} size="sm" />}
                           </td>
                           <td className="py-3 px-4">
                             <NivelDeAprobacion vacation={{ status: vacation.estado, cadena: vacation.cadena as any, aprobaciones: vacation.aprobaciones as any, nombresAprobadores: vacation.nombresAprobadores }} nivel="supervisor" />
@@ -1179,7 +1221,7 @@ export const VacationsPage: React.FC = () => {
                           <td className="py-3 px-4">
                             <NivelDeAprobacion vacation={{ status: vacation.estado, cadena: vacation.cadena as any, aprobaciones: vacation.aprobaciones as any, nombresAprobadores: vacation.nombresAprobadores }} nivel="coordinador" />
                           </td>
-                          <td className="py-3 px-4">{renderSignatureStatus(vacation)}</td>
+                          {!esTodas && <td className="py-3 px-4">{renderSignatureStatus(vacation)}</td>}
                           {/*
                             ACCIONES, COMO EN SOLICITUDES: Aprobar (verde, tilde) arriba de Rechazar (rojo, cruz) y el tacho al
                             lado. Aprobar sólo se habilita cuando la jerarquía terminó; mientras espera al supervisor o al

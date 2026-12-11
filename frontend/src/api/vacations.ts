@@ -150,6 +150,17 @@ export const vacationsAPI = {
     return response.data;
   },
 
+  /** Todas las solicitudes: `getAll` trae sólo las 50 más nuevas, porque el server corta en 100 por página. */
+  listAll: async (): Promise<VacationRequest[]> => {
+    const POR_PAGINA = 100;
+    const todas = new Map<string, VacationRequest>();
+    for (let page = 1; ; page++) {
+      const { data } = await axios.get<VacationRequest[]>("/vacations", { params: { page, limit: POR_PAGINA } });
+      for (const v of data) todas.set(String((v as any)._id), v);
+      if (data.length < POR_PAGINA) return [...todas.values()];
+    }
+  },
+
   getById: async (id: string): Promise<VacationRequest> => {
     const response = await axios.get(`/vacations/${id}`);
     return response.data;
