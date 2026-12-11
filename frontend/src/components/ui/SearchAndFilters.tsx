@@ -264,6 +264,44 @@ export const SearchAndFilters: React.FC<SearchAndFiltersProps> = ({ searchTerm, 
     return f.label ? `${f.label}: ${texto}` : texto.charAt(0).toUpperCase() + texto.slice(1);
   };
 
+  const seccionDeFechas = (
+    <div className={`pb-4 border-b border-gray-200 dark:border-gray-700 ${rangos.length > 1 ? "grid sm:grid-cols-2 gap-x-6 gap-y-5 items-end" : ""}`}>
+      {rangos.map((f, idx) => (
+        <div key={f.label || idx} className="space-y-3">
+          <div>
+            <h4 className="text-sm font-semibold text-gray-700 dark:text-gray-300">{f.label || "Filtrar por Fecha"}</h4>
+            {f.ayuda && <p className="text-xs text-gray-500 dark:text-gray-400">{f.ayuda}</p>}
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1">Desde</label>
+              <input
+                type="date"
+                aria-label={`${f.label || "Fecha"}: desde`}
+                value={f.startDate}
+                onChange={(e) => f.onStartDateChange(e.target.value)}
+                className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded
+                           focus:ring-2 focus:ring-primary-500 focus:border-primary-500 dark:bg-gray-700 dark:text-white text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1">Hasta</label>
+              <input
+                type="date"
+                aria-label={`${f.label || "Fecha"}: hasta`}
+                value={f.endDate}
+                onChange={(e) => f.onEndDateChange(e.target.value)}
+                className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded
+                           focus:ring-2 focus:ring-primary-500 focus:border-primary-500 dark:bg-gray-700 dark:text-white text-sm"
+              />
+            </div>
+          </div>
+          {f.startDate && f.endDate && f.startDate > f.endDate && <p className="text-xs text-red-600 dark:text-red-400">«Desde» es posterior a «Hasta»: así no aparece nada.</p>}
+        </div>
+      ))}
+    </div>
+  );
+
   // Check if filter modal should be shown (date filter OR new filters exist)
   const showFilterButton = rangos.length > 0 || selectFilters.length > 0 || multiSelectFilters.length > 0 || switchFilters.length > 0 || radioFilters.length > 0;
 
@@ -430,6 +468,8 @@ export const SearchAndFilters: React.FC<SearchAndFiltersProps> = ({ searchTerm, 
           }
         >
           <div className="space-y-4">
+            {rangos.length > 1 && seccionDeFechas}
+
             {/* Radio Filters Section (Top) */}
             {radioFilters.length > 0 && (
               <div className="space-y-4 pb-4 border-b border-gray-200 dark:border-gray-700">
@@ -455,44 +495,8 @@ export const SearchAndFilters: React.FC<SearchAndFiltersProps> = ({ searchTerm, 
               </div>
             )}
 
-            {/* Date Filter Section */}
-            {rangos.length > 0 && (
-              <div className={`pb-4 border-b border-gray-200 dark:border-gray-700 ${rangos.length > 1 ? "grid sm:grid-cols-2 gap-x-6 gap-y-5 items-end" : ""}`}>
-                {rangos.map((f, idx) => (
-                  <div key={f.label || idx} className="space-y-3">
-                    <div>
-                      <h4 className="text-sm font-semibold text-gray-700 dark:text-gray-300">{f.label || "Filtrar por Fecha"}</h4>
-                      {f.ayuda && <p className="text-xs text-gray-500 dark:text-gray-400">{f.ayuda}</p>}
-                    </div>
-                    <div className="grid grid-cols-2 gap-3">
-                      <div>
-                        <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1">Desde</label>
-                        <input
-                          type="date"
-                          aria-label={`${f.label || "Fecha"}: desde`}
-                          value={f.startDate}
-                          onChange={(e) => f.onStartDateChange(e.target.value)}
-                          className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded
-                                     focus:ring-2 focus:ring-primary-500 focus:border-primary-500 dark:bg-gray-700 dark:text-white text-sm"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1">Hasta</label>
-                        <input
-                          type="date"
-                          aria-label={`${f.label || "Fecha"}: hasta`}
-                          value={f.endDate}
-                          onChange={(e) => f.onEndDateChange(e.target.value)}
-                          className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded
-                                     focus:ring-2 focus:ring-primary-500 focus:border-primary-500 dark:bg-gray-700 dark:text-white text-sm"
-                        />
-                      </div>
-                    </div>
-                    {f.startDate && f.endDate && f.startDate > f.endDate && <p className="text-xs text-red-600 dark:text-red-400">«Desde» es posterior a «Hasta»: así no aparece nada.</p>}
-                  </div>
-                ))}
-              </div>
-            )}
+            {/* Un solo rango va acá, como siempre; varios, arriba de todo. */}
+            {rangos.length === 1 && seccionDeFechas}
 
             {/* Select Filters Section */}
             {selectFilters.length > 0 && (
