@@ -726,6 +726,51 @@ Si la copia histórica ya está restaurada, usarla y registrar qué datos e índ
   - **Comparación.** Se compararon el código anterior y el nuevo, cada uno sobre su clon. Las rutas pedidas fueron el catálogo, las plantillas FRAME, la configuración y los tipos de vacaciones, nomenclaturas, formas de pago, `info`, contratos por vencer, el equipo de un proyecto, 30 fichas con contratos, la planilla de jornaleros y 13 vistas previas de plantillas de equipo. Las 56 respuestas fueron idénticas. El alta, la edición y la baja de un tipo dieron los mismos códigos, y el código nuevo no volvió a crear `contratos`. En `test:plantillas` siguen fallando 10 pruebas, que ya fallaban antes de las etapas de hoy. Ninguna es nueva.
   - **A tener en cuenta.** Los respaldos anteriores a este cambio guardan el catálogo como `contratos`. Cuando exista la colección nueva de contratos de personas, restaurar uno de esos respaldos sobre la base nueva necesita traducir ese nombre.
   - **Qué sigue de la etapa 5.** Extraer los contratos de `users_&_projects.contracts[]` a la colección `contratos`, con su identidad (`contratoKey`) y sus referencias conciliadas (§9.2, puntos 1 a 3).
+- **Diagnóstico de los contratos embebidos (11/12/2026, D3, §8.2 y §9.2 puntos 1 a 3).** [`diagnosticar-contratos.mts`](../herramientas-bd/diagnosticar-contratos.mts) sólo lee. Sobre la copia tarda un segundo. El detalle caso por caso (918 líneas, con IDs) quedó en `privado/`, fuera de Git.
+  - **Las claves están bien.** Hay 9.730 contratos en 2.190 vínculos, 23 de ellos lápidas. Todos tienen `contratoKey` de tipo ObjectId, sin repetidas dentro de un vínculo ni entre vínculos. Se puede usar como `_id` de la colección `contratos`.
+  - **Anulados.** Hay 33 contratos archivados en `contratos_anulados`:
+    - 23 tienen su lápida en el vínculo. Es el mismo contrato y se cuenta una vez, con el contenido del archivo.
+    - Los otros 10 son de vínculos que se borraron al anular el último contrato. En 9 no hay otro vínculo de la misma persona y proyecto, así que se puede recuperar el vínculo con su `_id` (§9.2 punto 2).
+    - Al décimo le falta la persona o el proyecto, y hay que revisarlo a mano.
+  - **El tipo de contrato.** 7.431 contratos (los importados de FRAME) no tienen `contrato_id` del catálogo, sólo el número de tipo de FRAME (`tipo_contrato_id`) y el nombre. Ese número no identifica un tipo: el 7 se usa para «Eventual Talento» y para «Eventual Talento Surrender Nudity rider», y el 5 para dos tipos «Eventual». El nombre sí:
+    - en 7.193 coincide con un tipo del catálogo;
+    - los otros 238 contratos usan 8 nombres que no están: variantes de «Eventual … Reelshort», «Eventual Talento» y un «Plazo fijo 5x10 2030 SRL + Release JSA FZERO».
+    - Antes de extraer hay que decidir a qué tipo va cada uno (existe `scripts/unificarTiposDeContrato.ts`).
+    - Además, 7 contratos apuntan a un tipo que ya no existe.
+  - **Las fechas.**
+    - 2.305 altas y 2.263 bajas están como «AAAA-MM-DD».
+    - 7.402 altas y 7.369 bajas están como texto ISO a medianoche UTC (`T00:00:00.000Z`), y ninguna fecha de contrato tiene otra hora.
+    - La app toma el día de los primeros diez caracteres. Leídas en hora de Argentina, esas 14.771 fechas caerían el día anterior. La extracción tiene que guardar el día con la misma regla de la app (`fechaISO`).
+    - Hay 2 contratos con la baja anterior al alta.
+  - **Personas.** 11 vínculos son de fichas que quedaron fuera de `personas` (las 37 excepciones de la §9.5) y 1 de alguien que no existe. Sus contratos necesitan la decisión pendiente sobre dónde se conservan esas fichas.
+  - **Solicitudes.** Una solicitud figura en dos contratos del mismo vínculo, el caso ya conocido.
+  - **Las referencias.** Se revisaron doce fuentes. Las que guardan la clave resuelven al contrato de su vínculo, o a su lápida o a un anulado archivado:
+    - constancias de ARCA, 1.991;
+    - verificaciones de ARCA, 17;
+    - auditoría de contratos, 14.383, de las que 36 van a lápidas y 23 a anulados de vínculos borrados;
+    - calificaciones, 31 de 33;
+    - recibos, 317 de 330;
+    - lotes de recibos, 214 de 215.
+
+    Las que no tienen clave se resuelven con evidencia:
+
+    | Fuente | Sin clave | Fechas y posición coinciden | Las fechas señalan otra posición | Varias con esas fechas | Sólo posición | Sin vínculo |
+    |---|---|---|---|---|---|---|
+    | `documentos_generados` (no guarda clave) | 2.527 | 2.294 | 105 | 96 que la posición desempata, 3 ambiguas | 20 sin fechas que coincidan | 9 |
+    | `arca_altas_logs.contratos` | 455 | — | — | — | 450, más 5 en una lápida | — |
+    | `renovaciones_contrato` | 15 | 5 | 8 | 2 ambiguas | — | — |
+    | Solicitudes de renovación | 13 | 11 | — | 2 ambiguas | — | — |
+    | `recibos_sueldo_enviados` | 13 | — | — | — | 12 | 1 |
+    | `calificaciones` | 2 | — | — | 2 ambiguas (las de B10) | — | — |
+
+    Cuando las fechas señalan otra posición, la posición se corrió al borrarse un contrato (antes de las lápidas). La regla para la extracción es la de la §9.2: si las fechas dan un solo contrato, manda la fecha; si hay varios con esas fechas, desempata la posición; lo ambiguo se conserva con su evidencia para revisarlo.
+
+    Los 5 registros de ARCA que caen en una lápida son corridas del 12 al 15 de octubre, anteriores a las lápidas, y hay que verificarlos. Las solicitudes de renovación figuran igual en `users` y en `solicitudes`, porque la segunda se cargó desde la primera.
+  - **Qué falta decidir antes de extraer.**
+    1. El tipo de los 238 contratos con nombres fuera del catálogo y de los 7 con un tipo inexistente.
+    2. Dónde quedan los contratos de las 12 fichas sin persona.
+    3. El vínculo borrado que no se puede recuperar solo.
+    4. Las referencias ambiguas: 3 documentos, 2 renovaciones, 2 solicitudes de renovación y 2 calificaciones.
 - **Entorno del ensayo.** Durante las pruebas, Mongo se detuvo por superar el límite de 1.024 archivos abiertos del contenedor. Se recuperó desde su último punto de control y las colecciones de la etapa validaron sin errores. El contenedor `weprodu-propuesta-mongo` se recreó con los mismos volúmenes y un límite de 65.536 archivos. El anterior quedó detenido como `weprodu-propuesta-mongo-anterior`.
 - **Seguridad en paralelo.** Gestionar con quien administra Atlas la rotación de la credencial versionada (S1), verificar qué conexiones la usan y pasar los scripts a configuración externa.
 - **Cierre de cada etapa.** Registrar tiempo, conteos por tenant y excepciones. Verificar que las referencias conservadas resuelvan al mismo tenant o queden en un listado de excepciones históricas revisadas, y que la etapa no genere huérfanos nuevos. Repetir sobre la misma copia para verificar la idempotencia y desde el respaldo inicial para verificar la reproducibilidad y la reversión.
