@@ -630,7 +630,7 @@ Si la copia histórica ya está restaurada, usarla y registrar qué datos e índ
       - Las copias quedan congeladas con lo que tenían. Se retiran en la etapa 6 con un `$unset` de `users.projectIds`, `users.metadata.projects` y `projects.assignedUsers`, junto con sus índices (`users {tenantId, projectIds}` y `projects {assignedUsers}`) y sus campos en los modelos.
       - Los scripts de medición (`medir*`, `test_*` y `debug_user`) todavía leen las copias para comparar tiempos de versiones viejas. Quedan como registro.
       - `projects.teamConfig` sigue siendo la configuración del equipo, no la membresía.
-      - El acceso a clientes es otra relación (D2) y sigue en `clients.assignedUsers`.
+      - El acceso a clientes es otra relación (D2): pasó a `usuarios_clientes` (ver «Acceso a clientes» más abajo).
 - **Responsable del proyecto como cuenta (11/12/2026, D8).**
   - **El campo.** `projects.responsableUsuarioId` apunta a la cuenta del responsable, con un índice `{tenantId, responsableUsuarioId}`. El [migrador](../herramientas-bd/migrar-responsables.mts) lo carga a partir del legajo de FRAME: la persona del tenant con ese legajo, si hay una sola, y su cuenta. En la copia resolvió los 53 proyectos sin casos pendientes ni discrepancias. Cada legajo dio una ficha, una persona y una cuenta activa con el mismo `_id`. La reejecución no cambió nada. Tiene que correr antes de desplegar este código, que ya no busca al responsable por el legajo.
   - **Lectores.** Leen la cuenta:
@@ -643,6 +643,44 @@ Si la copia histórica ya está restaurada, usarla y registrar qué datos e índ
   - **Escritores.** El formulario y FRAME siguen mandando el legajo, y el proyecto lo sigue guardando en `metadata.responsableId`. De ahí el alta y la edición resuelven la cuenta ([`services/responsables.ts`](../server/src/services/responsables.ts)). Si la persona elegida no tiene cuenta, se le habilita con la regla de las invitaciones (§3.11), porque es quien aprueba y sigue el proyecto desde la app. Un acceso cortado no se reabre. La importación de FRAME no crea cuentas: deja el campo vacío si el legajo no tiene cuenta, y el migrador lo completa después.
   - **Comparación.** Se compararon el código anterior y el nuevo, cada uno sobre su clon, con un administrador, dos responsables y cuatro cuentas de otros roles. Las rutas pedidas fueron proyectos (listado, selector, conteo, detalle de los 53), clientes, «Mis áreas y turnos», contratos por vencer, el plan de vacaciones, registros por link, partes, calificaciones, el contrato de un miembro y el equipo de los 53 proyectos. Las 818 respuestas fueron idénticas, sin contar el campo nuevo. La cadena de aprobación dio lo mismo para las 1.773 personas con vínculo, y los avisos encontraron al mismo responsable en los 53 proyectos. Las altas y el cambio de responsable dieron los mismos códigos. Con el código nuevo, el proyecto guarda la cuenta, y a la persona elegida sin cuenta se le habilitó el acceso. Un legajo inexistente se rechaza igual que antes.
   - **Qué queda.** Para retirar `metadata.responsableId` falta que el selector del formulario elija una cuenta en lugar de un legajo, y que el móvil reconozca al coordinador por `responsableUsuarioId`. El selector del móvil ya lo recibe. También falta que la importación de FRAME traduzca el legajo a la cuenta, y hacer el campo obligatorio en el modelo cuando ningún proyecto quede sin resolver.
+- **Acceso a clientes en `usuarios_clientes` (11/12/2026, D2).**
+  - **Lo que había.** Tres listas que no se cruzaban.
+    - `clients.assignedUsers` filtraba las pantallas de clientes para quien no administra: listar, abrir, modificar y borrar.
+    - `clients.usuarios` guardaba el permiso `ver` o `editar` de las cuentas de cliente, pero ninguna ruta lo leía.
+    - Los `clientIds` de la cuenta decidían el ingreso por cliente.
+
+    En la copia había 3 asignaciones, las tres de cuentas Admin en `assignedUsers`. No había `clients.usuarios`, ni `clientIds`, ni rol de cliente.
+  - **La colección.** `usuarios_clientes` guarda `{tenantId, usuarioId, clientId, permiso}`, con un índice único por tenant, cuenta y cliente ([modelo](../server/src/models/UsuarioCliente.ts), [servicio](../server/src/services/accesoClientes.ts)).
+    - Consultar un cliente pide un acceso `ver` o `editar`, o tener a cargo uno de sus proyectos.
+    - Modificarlo pide `editar`.
+    - Borrarlo queda para Admin y Superadmin.
+    - Una cuenta de cliente entra por cualquiera de sus clientes.
+  - **El migrador.** [`migrar-accesos-clientes.mts`](../herramientas-bd/migrar-accesos-clientes.mts) aplica la regla de la §9.1: el permiso explícito de `clients.usuarios` prevalece, `assignedUsers` da `editar` y los `clientIds` dan `ver`. Informa por tenant los accesos otorgados, perdidos y conservados para consultar, editar y borrar, y el ingreso de las cuentas de cliente. En la copia cargó los 3 accesos `editar` de las cuentas Admin, sin cambios en el acceso efectivo. La reejecución no cambió nada. Tiene que correr antes de desplegar este código.
+  - **Escritores.** Dan acceso:
+    - el alta de un cliente: quien lo crea, con `editar`;
+    - el registro de una cuenta de cliente: su dueño, con `editar`;
+    - el registro por un link con cliente: con `ver`.
+
+    Borrar un cliente o una ficha saca sus accesos. Ya nadie escribe las listas viejas, que quedan congeladas hasta un `$unset`. El alta y la edición de personas dejan de aceptar `clientIds`: el formulario sólo devolvía los que había recibido. Se retiraron `clientUsuariosService` y el middleware `requireClientScope`, que no usaba nadie.
+  - **Lectores.**
+    - Leen el acceso: las rutas de clientes, el login y la sesión, la búsqueda de clientes por correo, el filtro de personas por cliente y los clientes que muestran las fichas, los pedidos de RR. HH. y las vacaciones.
+    - Las respuestas de clientes ya no traen `assignedUsers` ni `usuarios`. `assignedUsersResolved` lista las cuentas con acceso y su permiso.
+    - El login y `/auth/me` informan clientes sólo para las cuentas de cliente. Si una cuenta interna con acceso a un cliente recibiera `clientId`, el front guardaría sus membretes en la carpeta del cliente.
+  - **Comparación.** Se compararon el código anterior y el nuevo, cada uno sobre su clon. Los dos clones tenían los mismos casos agregados:
+    - una cuenta Supervisor en `assignedUsers`;
+    - una colaboradora en `assignedUsers` con `ver` explícito en `clients.usuarios`;
+    - una cuenta de cliente con `clientIds` y `editar`.
+
+    Con esos casos, el informe del migrador dio para consultar 1 acceso otorgado y 2 conservados. Para editar dio 1 otorgado, 1 perdido y 1 conservado. Para borrar dio 2 perdidos, y el ingreso por cliente se conservó. De 126 lecturas, 115 fueron iguales y las otras 11 son esas mismas diferencias:
+    - la cuenta de cliente ve su cliente;
+    - el detalle lista también a la cuenta de cliente;
+    - el filtro por cliente y las fichas muestran a quien tiene acceso.
+
+    El login de la cuenta de cliente dio lo mismo con su cliente, sin cliente y con otro cliente (403). En las escrituras:
+    - la colaboradora con `ver` ya no modifica el cliente;
+    - la cuenta de cliente modifica el suyo;
+    - nadie que no administre borra un cliente;
+    - borrar un cliente saca sus accesos.
 - **Entorno del ensayo.** Durante las pruebas, Mongo se detuvo por superar el límite de 1.024 archivos abiertos del contenedor. Se recuperó desde su último punto de control y las colecciones de la etapa validaron sin errores. El contenedor `weprodu-propuesta-mongo` se recreó con los mismos volúmenes y un límite de 65.536 archivos. El anterior quedó detenido como `weprodu-propuesta-mongo-anterior`.
 - **Seguridad en paralelo.** Gestionar con quien administra Atlas la rotación de la credencial versionada (S1), verificar qué conexiones la usan y pasar los scripts a configuración externa.
 - **Cierre de cada etapa.** Registrar tiempo, conteos por tenant y excepciones. Verificar que las referencias conservadas resuelvan al mismo tenant o queden en un listado de excepciones históricas revisadas, y que la etapa no genere huérfanos nuevos. Repetir sobre la misma copia para verificar la idempotencia y desde el respaldo inicial para verificar la reproducibilidad y la reversión.

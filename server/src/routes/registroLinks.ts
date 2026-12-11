@@ -18,6 +18,7 @@ import { requireTenant, TenantRequest } from "../middleware/tenant.js";
 import { requirePermission } from "../middleware/permissions.js";
 import { toObjectIdOrNull } from "../utils/mongoIds.js";
 import { MOBILE_REGISTRO } from "../utils/permisosMobile.js";
+import { quitarAccesosDeCuenta } from "../services/accesoClientes.js";
 import { alcanceDeResponsable } from "../utils/visibilidadResponsable.js";
 import UserProject from "../models/UserProject.js";
 import { Notification } from "../models/Notification.js";
@@ -497,7 +498,7 @@ router.delete("/mis-registrados/:userId", requireTenant, authenticateToken, requ
     }
 
     const visibles = await invitadoresVisibles(tenantId, String(req.user!.userId));
-    const persona: any = await User.findOne({ _id: userId, tenantId, "metadata.registro.invitadoPor": { $in: visibles } }).select("firstName lastName email isSystem clientIds metadata.fullName");
+    const persona: any = await User.findOne({ _id: userId, tenantId, "metadata.registro.invitadoPor": { $in: visibles } }).select("firstName lastName email isSystem metadata.fullName");
     if (!persona) {
       res.status(404).json({ error: "No encontré ese registro entre los tuyos." });
       return;
@@ -534,7 +535,7 @@ router.delete("/mis-registrados/:userId", requireTenant, authenticateToken, requ
     await User.deleteOne({ _id: userId, tenantId });
     await Promise.all([
       UserProject.deleteMany({ userId }),
-      Client.updateMany({ tenantId, "usuarios.userId": userId }, { $pull: { usuarios: { userId } } }),
+      quitarAccesosDeCuenta(tenantId, userId),
       quitarDelConteo(tenantId, userId),
       // Y los avisos que hablaban de este registro: contarían una novedad que ya no lleva a ninguna parte.
       Notification.deleteMany({ tenantId, refId: userId }),

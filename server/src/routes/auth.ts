@@ -20,7 +20,7 @@ import { validate } from "../middleware/validate.js";
 import { registerSchema, loginSchema } from "../validators/authSchemas.js";
 import { register, checkEmailAvailability } from "../controllers/authController.js";
 import { signJwt } from "../utils/jwt.js";
-import { addUserToClientUsuarios } from "../services/clientUsuariosService.js";
+import { clientesDeCuenta, darAccesoCliente } from "../services/accesoClientes.js";
 import { esPermisoMobile, esPermisoPlataforma } from "../utils/permisosMobile.js";
 import { celularValido } from "../utils/telefono.js";
 import { PaisResidencia } from "../models/PaisResidencia.js";
@@ -159,19 +159,26 @@ router.post("/login", validate(loginWithClientSchema), async (req, res) => {
     // Obtener el nombre del primer rol para compatibilidad
     const primaryRoleName = user.roles && user.roles.length > 0 ? (user.roles[0] as any).name || "" : "";
 
+    /*
+      LOS CLIENTES POR LOS QUE ENTRA, de `usuarios_clientes` (D2). Sólo una cuenta de cliente entra «como»
+      un cliente. Una cuenta interna puede tener acceso a clientes, pero eso no la vuelve de ese
+      cliente: si la respuesta le pusiera `clientId`, el front la trataría como tal (por ejemplo, los
+      membretes se guardarían en la carpeta del cliente y no en la del tenant).
+    */
+    const clientesDeLaCuenta = primaryRoleName === "client" ? (await clientesDeCuenta(tenantId, user._id)).map(String) : [];
+
     // Si es cliente, validar clientId
     if (primaryRoleName === "client") {
       if (!clientId) {
         // Si no se proporciona clientId, usar el primero disponible
-        if (user.clientIds && user.clientIds.length > 0) {
+        if (clientesDeLaCuenta.length > 0) {
           // Auto-asignar el primer cliente
         } else {
           res.status(400).json({ error: "No clients assigned to this user" });
           return;
         }
       } else {
-        const userClientIds = user.clientIds.map((id) => id.toString());
-        if (!userClientIds.includes(clientId)) {
+        if (!clientesDeLaCuenta.includes(clientId)) {
           res.status(403).json({ error: "Access denied to this client" });
           return;
         }
@@ -209,7 +216,7 @@ router.post("/login", validate(loginWithClientSchema), async (req, res) => {
       lastName,
       primaryRole: primaryRoleName || null,
       roles: user.roles ? user.roles.map((r: any) => r.name || "user") : [],
-      clientIds: user.clientIds ? user.clientIds.map((c: any) => c.toString()) : [],
+      clientIds: clientesDeLaCuenta,
       tenantId: String(tenantId),
       tenantSlug: (user.tenantId as any).slug,
     };
@@ -226,13 +233,13 @@ router.post("/login", validate(loginWithClientSchema), async (req, res) => {
         lastName,
         roles: user.roles ? user.roles.map((r: any) => r.name || "user") : [],
         primaryRole: primaryRoleName || null,
-        clientIds: user.clientIds ? user.clientIds.map((c: any) => c.toString()) : [],
+        clientIds: clientesDeLaCuenta,
         permissions,
         tenantId,
         tenantSlug: (user.tenantId as any).slug,
-        ...(clientId || (user.clientIds && user.clientIds.length > 0)
+        ...(clientId || clientesDeLaCuenta.length > 0
           ? {
-              clientId: clientId || user.clientIds[0].toString(),
+              clientId: clientId || clientesDeLaCuenta[0],
             }
           : {}),
       },
@@ -279,7 +286,8 @@ router.get("/me", requireTenant, authenticateToken, async (req: AuthenticatedReq
         lastName,
         roles: user.roles ? user.roles.map((r: any) => r.name || "user") : [],
         primaryRole: primaryRoleName || null,
-        clientIds: user.clientIds ? user.clientIds.map((c: any) => c.toString()) : [],
+        // Como en el login: sólo una cuenta de cliente informa sus clientes.
+        clientIds: primaryRoleName === "client" ? (await clientesDeCuenta((user.tenantId as any)._id, user._id)).map(String) : [],
         permissions,
         tenantId: (user.tenantId as any)._id,
         tenantSlug: (user.tenantId as any).slug,
@@ -345,7 +353,7 @@ router.get("/clients-for-email", requireTenant, async (req: TenantRequest, res) 
       return;
     }
 
-    const user = await Usuario.findOne({ email: normalizarEmail(email), tenantId, activo: true }).populate("clientIds", "name slug").populate("roles", "name");
+    const user = await Usuario.findOne({ email: normalizarEmail(email), tenantId, activo: true }).populate("roles", "name");
 
     const primaryRoleName = user?.roles && user.roles.length > 0 ? (user.roles[0] as any).name : "";
     if (!user || primaryRoleName !== "client") {
@@ -353,7 +361,10 @@ router.get("/clients-for-email", requireTenant, async (req: TenantRequest, res) 
       return;
     }
 
-    const clients = (user.clientIds as any[]).map((client) => ({
+    // Sus clientes, de `usuarios_clientes` (D2), en el orden en que se le dieron.
+    const ids = await clientesDeCuenta(tenantId, user._id);
+    const porId = new Map((await Client.find({ _id: { $in: ids }, tenantId }).select("name slug").lean()).map((c: any) => [String(c._id), c]));
+    const clients = ids.map((id) => porId.get(String(id))).filter(Boolean).map((client: any) => ({
       _id: client._id,
       name: client.name,
       slug: client.slug,
@@ -404,7 +415,6 @@ router.post("/register-client", requireTenant, validate(registerClientSchema), a
       password,
       role: "client",
       roles: clientRole ? [clientRole._id] : [],
-      clientIds: [client._id],
       firstName: name.split(" ")[0],
       lastName: name.split(" ").slice(1).join(" ") || undefined,
       metadata: { activo: true },
@@ -415,12 +425,8 @@ router.post("/register-client", requireTenant, validate(registerClientSchema), a
     // La cuenta del cliente: entra, pero no es una persona del padrón.
     await crearCuentaDesdeFicha(user._id, { conPersona: false });
 
-    await addUserToClientUsuarios({
-      tenantId,
-      clientId: client._id as any,
-      userId: user._id as any,
-      permiso: "editar",
-    });
+    // Quien registra el cliente es su dueño: lo puede modificar (D2).
+    await darAccesoCliente({ tenantId, usuarioId: user._id, clientId: client._id, permiso: "editar", origen: "registro-cliente" });
 
     // Actualizar cliente con owner
     client.ownerUserId = user._id as any;
@@ -1012,7 +1018,8 @@ router.post("/registro", async (req, res) => {
       };
     }
 
-    const clientIds = payload.clientId && Types.ObjectId.isValid(payload.clientId) ? [new Types.ObjectId(payload.clientId)] : [];
+    // El cliente del link, si lo trae: se le da acceso `ver` a la cuenta, más abajo (D2).
+    const clienteDelLink = payload.clientId && Types.ObjectId.isValid(payload.clientId) ? new Types.ObjectId(payload.clientId) : null;
 
     /*
       EL SELLO LO PONE EL SERVIDOR, también acá — y con más razón que en el alta interna.
@@ -1049,7 +1056,6 @@ router.post("/registro", async (req, res) => {
       firstName: nombreArca.firstName,
       lastName: nombreArca.lastName,
       roles,
-      clientIds,
       hireDate: new Date(),
       metadata,
     });
@@ -1076,9 +1082,9 @@ router.post("/registro", async (req, res) => {
       $inc: { "usage.users.current": 1 },
     });
 
-    if (clientIds.length > 0) {
+    if (clienteDelLink) {
       try {
-        await addUserToClientUsuarios({ tenantId, clientId: clientIds[0], userId: user._id as Types.ObjectId });
+        await darAccesoCliente({ tenantId, usuarioId: user._id, clientId: clienteDelLink, permiso: "ver", origen: "registro-link" });
       } catch (e) {
         console.warn("registro: no se pudo agregar el usuario al cliente:", e);
       }

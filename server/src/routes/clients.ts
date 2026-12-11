@@ -1,5 +1,4 @@
 import { Router } from "express";
-import { alcanceDeResponsable } from "../utils/visibilidadResponsable.js";
 import { z } from "zod";
 import { Client } from "../models/Client.js";
 import { User } from "../models/User.js";
@@ -10,7 +9,17 @@ import { requireTenant, TenantRequest } from "../middleware/tenant.js";
 import { requireAnyRole } from "../middleware/requireAnyRole.js";
 import { Types } from "mongoose";
 import { toObjectIdOrNull } from "../utils/mongoIds.js";
+import { clientesDeCuenta, clientesVisibles, cuentasDeCliente, darAccesoCliente, ErrorDeAcceso, quitarAccesosDeCliente } from "../services/accesoClientes.js";
+import { datosDeCuentas } from "../services/cuentas.js";
+import { Usuario } from "../models/Usuario.js";
 
+/*
+  ACCESO A CLIENTES (D2): `usuarios_clientes`, ver `services/accesoClientes.ts`. Quien no administra
+  consulta los clientes a los que tiene acceso y los de los proyectos que tiene a cargo, modifica los
+  que tiene con `editar` y no borra ninguno. `assignedUsers` y `usuarios` del cliente son las listas de
+  antes, congeladas: no se leen ni se devuelven.
+*/
+const SIN_LISTAS_VIEJAS = "-assignedUsers -usuarios";
 const router = Router();
 
 /** ✅ Global: exigir tenant + token + al menos un rol */
@@ -98,17 +107,15 @@ router.get("/", async (req: AuthenticatedRequest & TenantRequest, res) => {
     } else {
       // Si no es superadmin global, respetar el tenant actual
       if (!isContextAdmin) {
-        // Se ve lo asignado Y los clientes de los proyectos que la persona tiene a cargo como
-        // Responsable de Proyecto (ver `alcanceDeResponsable`): sin esto, ese rol abría el escritorio
-        // sin un solo cliente y toda la navegación quedaba trabada en el primer paso.
-        const { clientes } = await alcanceDeResponsable(req.tenantObjectId, req.user!.userId);
-        if (clientes.length > 0) filter.$or = [{ assignedUsers: req.user!.userId }, { _id: { $in: clientes } }];
-        else filter.assignedUsers = req.user!.userId;
+        // Sus clientes Y los de los proyectos que tiene a cargo como Responsable de Proyecto (ver
+        // `alcanceDeResponsable`): sin esto, ese rol abría el escritorio sin un solo cliente y toda la
+        // navegación quedaba trabada en el primer paso.
+        filter._id = { $in: await clientesVisibles(req.tenantObjectId, req.user!.userId) };
       }
     }
 
     // Populate tenantId para mostrar badge
-    const clients = await Client.find(filter).sort({ createdAt: -1 }).populate("tenantId", "name slug");
+    const clients = await Client.find(filter).select(SIN_LISTAS_VIEJAS).sort({ createdAt: -1 }).populate("tenantId", "name slug");
     res.json(clients);
   } catch (error) {
     console.error("Get clients error:", error);
@@ -140,9 +147,7 @@ router.get("/count", async (req: AuthenticatedRequest & TenantRequest, res) => {
       if (!isContextAdmin) {
         // El mismo alcance que la lista: si contara distinto, el número del menú no coincidiría con
         // las filas de la pantalla.
-        const { clientes } = await alcanceDeResponsable(req.tenantObjectId, req.user!.userId);
-        if (clientes.length > 0) filter.$or = [{ assignedUsers: req.user!.userId }, { _id: { $in: clientes } }];
-        else filter.assignedUsers = req.user!.userId;
+        filter._id = { $in: await clientesVisibles(req.tenantObjectId, req.user!.userId) };
       }
     }
 
@@ -168,24 +173,32 @@ router.get("/:id", async (req: AuthenticatedRequest & TenantRequest, res) => {
     if (!isAdmin) {
       // El mismo alcance que la lista: si el listado lo muestra y el detalle contesta 404, el cliente
       // aparece en pantalla y no se puede abrir.
-      const { clientes } = await alcanceDeResponsable(req.tenantObjectId, req.user!.userId);
-      if (clientes.length > 0) filter.$or = [{ assignedUsers: req.user!.userId }, { _id: { $in: clientes } }];
-      else filter.assignedUsers = req.user!.userId;
+      filter.$and = [{ _id: { $in: await clientesVisibles(req.tenantObjectId, req.user!.userId) } }];
     }
 
-    const client = await Client.findOne(filter).populate("assignedUsers", "email firstName lastName roles isActive").lean();
+    const client = await Client.findOne(filter).select(SIN_LISTAS_VIEJAS).lean();
 
     if (!client) return res.status(404).json({ error: "Client not found" });
 
-    // En el frontend se espera assignedUsersResolved o similar para mostrar la lista
-    const assignedUsersResolved = (client.assignedUsers || []).map((u: any) => ({
-      _id: String(u._id || ""),
-      id: String(u._id || ""),
-      email: u.email || "Sin email",
-      firstName: u.firstName || "",
-      lastName: u.lastName || "",
-      isActive: u.isActive ?? true,
-    }));
+    // Las cuentas con acceso al cliente (D2), con su permiso.
+    const accesos = await cuentasDeCliente(req.tenantObjectId, client._id);
+    const [datos, estados] = await Promise.all([
+      datosDeCuentas(accesos.map((a) => a.usuarioId)),
+      Usuario.find({ _id: { $in: accesos.map((a) => a.usuarioId) } }).select("activo").lean(),
+    ]);
+    const activa = new Map(estados.map((c) => [String(c._id), c.activo !== false]));
+    const assignedUsersResolved = accesos.map((a) => {
+      const u = datos.get(String(a.usuarioId));
+      return {
+        _id: String(a.usuarioId),
+        id: String(a.usuarioId),
+        email: u?.email || "Sin email",
+        firstName: u?.firstName || "",
+        lastName: u?.lastName || "",
+        isActive: activa.get(String(a.usuarioId)) ?? true,
+        permiso: a.permiso,
+      };
+    });
 
     res.json({ ...client, assignedUsersResolved });
   } catch (error) {
@@ -209,12 +222,20 @@ router.post("/", async (req: AuthenticatedRequest & TenantRequest, res) => {
       ...data,
       tenantId: req.tenantObjectId,
       createdBy: req.user!.userId,
-      assignedUsers: [new Types.ObjectId(req.user!.userId)], // El creador se asigna por defecto
       status: "onboarding",
     });
 
     await client.save();
-    res.status(201).json(client);
+    // Quien lo crea lo puede modificar (D2). Un superadmin de otro tenant no tiene cuenta acá: ya ve todo.
+    try {
+      await darAccesoCliente({ tenantId: req.tenantObjectId, usuarioId: req.user!.userId, clientId: client._id, permiso: "editar", origen: "alta-cliente" });
+    } catch (error) {
+      if (!(error instanceof ErrorDeAcceso)) throw error;
+    }
+    const creado: any = client.toJSON();
+    delete creado.assignedUsers;
+    delete creado.usuarios;
+    res.status(201).json(creado);
   } catch (error: any) {
     if (error instanceof z.ZodError) return res.status(400).json({ error: "Invalid data", details: error.errors });
 
@@ -236,10 +257,10 @@ router.patch("/:id", async (req: AuthenticatedRequest & TenantRequest, res) => {
     const isAdmin = userRoles.includes("admin") || userRoles.includes("superadmin");
 
     if (!isAdmin) {
-      filter.assignedUsers = req.user!.userId;
+      filter.$and = [{ _id: { $in: await clientesDeCuenta(req.tenantObjectId, req.user!.userId, { permiso: "editar" }) } }];
     }
 
-    const client = await Client.findOneAndUpdate(filter, updateData, { new: true, runValidators: true });
+    const client = await Client.findOneAndUpdate(filter, updateData, { new: true, runValidators: true, projection: SIN_LISTAS_VIEJAS });
 
     if (!client) return res.status(404).json({ error: "Client not found" });
 
@@ -262,13 +283,13 @@ router.delete("/:id", async (req: AuthenticatedRequest & TenantRequest, res) => 
     const userRoles = (req.user?.roles || []).map((r) => r.toLowerCase());
     const isAdmin = userRoles.includes("admin") || userRoles.includes("superadmin");
 
-    if (!isAdmin) {
-      filter.assignedUsers = req.user!.userId;
-    }
+    // Borrar un cliente es de Admin y Superadmin (D2).
+    if (!isAdmin) return res.status(403).json({ error: "Sólo un administrador puede borrar un cliente." });
 
     const client = await Client.findOneAndDelete(filter);
 
     if (!client) return res.status(404).json({ error: "Client not found" });
+    await quitarAccesosDeCliente(req.tenantObjectId, client._id);
 
     res.json({ message: "Client deleted successfully" });
   } catch (error) {
@@ -286,10 +307,10 @@ router.patch("/:id/favorite", async (req: AuthenticatedRequest & TenantRequest, 
     const isAdmin = userRoles.includes("admin") || userRoles.includes("superadmin");
 
     if (!isAdmin) {
-      filter.assignedUsers = req.user!.userId;
+      filter.$and = [{ _id: { $in: await clientesDeCuenta(req.tenantObjectId, req.user!.userId, { permiso: "editar" }) } }];
     }
 
-    const client = await Client.findOneAndUpdate(filter, { favorite }, { new: true });
+    const client = await Client.findOneAndUpdate(filter, { favorite }, { new: true, projection: SIN_LISTAS_VIEJAS });
 
     if (!client) return res.status(404).json({ error: "Client not found" });
 

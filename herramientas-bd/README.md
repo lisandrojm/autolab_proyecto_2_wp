@@ -20,6 +20,7 @@ La conexión va **siempre por variable de entorno**: ningún script tiene creden
 | `unificar-fichas-arca.mts` | Transfiere el CUIL y el vínculo de Histórico ARCA a cada ficha activa aprobada. | Sólo con `--aplicar` |
 | [`sincronizarPersonas.ts`](../server/src/scripts/sincronizarPersonas.ts) | Reconcilia `personas` con las fichas de `users` durante la transición (la aplicación ya lo hace en cada escritura). | Sólo con `--aplicar` |
 | `migrar-personas-usuarios.mts` | Parte cada ficha de `users` en persona y, si corresponde, cuenta (D8), conservando el `_id`. Verifica las referencias. | Sólo con `--aplicar` |
+| `migrar-accesos-clientes.mts` | Carga `usuarios_clientes` (D2) desde `clients.usuarios`, `clients.assignedUsers` y los `clientIds` de cuentas y fichas. Informa por tenant los accesos otorgados, perdidos y conservados. | Sólo con `--aplicar` |
 | `migrar-responsables.mts` | Carga `projects.responsableUsuarioId` (la cuenta del responsable, D8) a partir del legajo de FRAME del proyecto. Informa los casos sin resolver y las discrepancias. | Sólo con `--aplicar` |
 | `proponer-cuits.mts` | Para las fichas que no pueden pasar a `personas`, junta la evidencia de ARCA y calcula el CUIL desde el DNI. | No |
 | `corregir-cuits.mts` | Aplica en la copia las correcciones de CUIT aprobadas, guardando el valor anterior. | Sólo con `--aplicar` |
@@ -108,4 +109,11 @@ Para cargar el responsable de cada proyecto como cuenta (D8), simular primero y 
 ```bash
 DB=weprodu_propuesta node migrar-responsables.mts --detalles
 DB=weprodu_propuesta node migrar-responsables.mts --aplicar
+```
+
+Para el acceso a clientes (D2), simular y revisar el informe de accesos otorgados, perdidos y conservados antes de aplicar. Aplicar antes de desplegar el código que lee `usuarios_clientes`. El permiso explícito de `clients.usuarios` prevalece. `assignedUsers` da `editar` y los `clientIds` dan `ver`.
+
+```bash
+DB=weprodu_propuesta node migrar-accesos-clientes.mts --detalles
+DB=weprodu_propuesta node migrar-accesos-clientes.mts --aplicar
 ```

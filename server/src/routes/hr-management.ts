@@ -23,6 +23,8 @@ import { conVinculosDeLaPersona } from "../services/vinculos.js";
   sus proyectos en `projectIds`.
 */
 const VINCULOS_DEL_PEDIDO = {
+  // Los clientes de su cuenta en `clientIds`, de `usuarios_clientes` (D2).
+  conClientes: true,
   select: "nombre_rol_frame nombre_proyecto projectId",
   populate: { path: "projectId", model: "Project", select: "clientId", populate: { path: "clientId", select: "name", model: "Client" } },
 };
@@ -265,10 +267,7 @@ router.get("/orders", async (req: AuthenticatedRequest & TenantRequest, res) => 
         .limit(Number(limit))
         .populate({
           path: "userId",
-          select: "firstName lastName email metadata clientIds projectIds",
-          populate: [
-            { path: "clientIds", select: "name", model: "Client" },
-          ],
+          select: "firstName lastName email metadata",
         })
         .populate("approvedBy", "firstName lastName email")
         .populate("categoryId"),
@@ -341,10 +340,7 @@ router.post("/orders", uploadOrderImage, async (req: AuthenticatedRequest & Tena
         const populatedOrder = await Order.findById(order._id)
           .populate({
             path: "userId",
-            select: "firstName lastName email metadata clientIds",
-            populate: [
-              { path: "clientIds", select: "name" },
-            ],
+            select: "firstName lastName email metadata",
           })
           .populate("approvedBy", "firstName lastName email")
           .populate("categoryId");
@@ -484,10 +480,7 @@ router.put("/orders/:id", uploadOrderImage, async (req: AuthenticatedRequest & T
     const populatedOrder = await Order.findById(order._id)
       .populate({
         path: "userId",
-        select: "firstName lastName email metadata clientIds",
-        populate: [
-          { path: "clientIds", select: "name", model: "Client" },
-        ],
+        select: "firstName lastName email metadata",
       })
       .populate("approvedBy", "firstName lastName email")
       .populate("categoryId");
@@ -720,10 +713,7 @@ router.put("/orders/:id/pre-approve", async (req: AuthenticatedRequest & TenantR
     const finalOrder = await Order.findById(order._id)
       .populate({
         path: "userId",
-        select: "firstName lastName email metadata clientIds",
-        populate: [
-          { path: "clientIds", select: "name", model: "Client" },
-        ],
+        select: "firstName lastName email metadata",
       })
       .populate("categoryId")
       .populate("approvedBy", "firstName lastName email");
@@ -831,10 +821,7 @@ router.put("/orders/:id/approve", async (req: AuthenticatedRequest & TenantReque
     const finalOrder = await Order.findById(order._id)
       .populate({
         path: "userId",
-        select: "firstName lastName email metadata clientIds",
-        populate: [
-          { path: "clientIds", select: "name", model: "Client" },
-        ],
+        select: "firstName lastName email metadata",
       })
       .populate("categoryId")
       .populate("approvedBy", "firstName lastName email");
@@ -895,10 +882,7 @@ router.put("/orders/:id/reject", async (req: AuthenticatedRequest & TenantReques
     const finalOrder = await Order.findById(order._id)
       .populate({
         path: "userId",
-        select: "firstName lastName email metadata clientIds",
-        populate: [
-          { path: "clientIds", select: "name", model: "Client" },
-        ],
+        select: "firstName lastName email metadata",
       })
       .populate("categoryId")
       .populate("approvedBy", "firstName lastName email");
@@ -948,10 +932,7 @@ router.put("/orders/:id/deliver", async (req: AuthenticatedRequest & TenantReque
     const finalOrder = await Order.findById(order._id)
       .populate({
         path: "userId",
-        select: "firstName lastName email metadata clientIds",
-        populate: [
-          { path: "clientIds", select: "name", model: "Client" },
-        ],
+        select: "firstName lastName email metadata",
       })
       .populate("categoryId")
       .populate("approvedBy", "firstName lastName email");
@@ -994,10 +975,7 @@ router.put("/orders/:id/confirmar-cambio-bancario", async (req: AuthenticatedReq
     const finalOrder = await Order.findById(order._id)
       .populate({
         path: "userId",
-        select: "firstName lastName email metadata clientIds",
-        populate: [
-          { path: "clientIds", select: "name", model: "Client" },
-        ],
+        select: "firstName lastName email metadata",
       })
       .populate("categoryId")
       .populate("approvedBy", "firstName lastName email");
@@ -1053,10 +1031,7 @@ router.put("/orders/:id/send-signature", async (req: AuthenticatedRequest & Tena
     const finalOrder = await Order.findById(order._id)
       .populate({
         path: "userId",
-        select: "firstName lastName email metadata clientIds",
-        populate: [
-          { path: "clientIds", select: "name", model: "Client" },
-        ],
+        select: "firstName lastName email metadata",
       })
       .populate("categoryId")
       .populate("approvedBy", "firstName lastName email");
@@ -1115,10 +1090,7 @@ router.put("/orders/:id/mark-signed", async (req: AuthenticatedRequest & TenantR
     const finalOrder = await Order.findById(order._id)
       .populate({
         path: "userId",
-        select: "firstName lastName email metadata clientIds",
-        populate: [
-          { path: "clientIds", select: "name", model: "Client" },
-        ],
+        select: "firstName lastName email metadata",
       })
       .populate("categoryId")
       .populate("approvedBy", "firstName lastName email")

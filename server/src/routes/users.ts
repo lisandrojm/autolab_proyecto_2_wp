@@ -34,6 +34,7 @@ import { Convenio } from "../models/Convenio.js";
 import bcrypt from "bcryptjs";
 import { Usuario } from "../models/Usuario.js";
 import { conProyectosRelacionados, conVinculos, fichaConProyectos, personasRelacionadas, vinculosDePersonas } from "../services/vinculos.js";
+import { conClientes, cuentasDeCliente, quitarAccesosDeCuenta } from "../services/accesoClientes.js";
 import { cambiarAcceso, cambiarPassword, crearCuentaDesdeFicha, ErrorDeCuenta, habilitarAcceso, olvidarSesiones } from "../services/cuentas.js";
 
 // Side-effect imports to be extra sure they are registered
@@ -218,7 +219,6 @@ const updateUserSchema = z
       .transform((val) => new Date(val))
       .optional(),
     extraVacationDays: z.number().optional(),
-    clientIds: z.array(z.string()).optional(),
     name: z.string().optional(),
     metadata: z.any().optional(),
     password: z.string().min(6).optional(),
@@ -352,7 +352,7 @@ router.get("/", requireTenant, authenticateToken, requireAnyPermission("admin_us
       const cid = req.query.clientId;
       const clientProjectIds = await Project.find({ clientId: cid }).distinct("_id");
       // Con acceso al cliente o relacionadas con alguno de sus proyectos (vínculo, coordinación o responsabilidad).
-      andConditions.push({ $or: [{ clientIds: cid }, { _id: { $in: await personasRelacionadas(clientProjectIds) } }] });
+      andConditions.push({ _id: { $in: [...(await cuentasDeCliente(req.tenantObjectId, cid)).map((a) => a.usuarioId), ...(await personasRelacionadas(clientProjectIds))] } });
     }
 
     if (req.query.projectId) {
@@ -604,7 +604,6 @@ router.get("/", requireTenant, authenticateToken, requireAnyPermission("admin_us
           */
           .select(teamTable ? "-password -metadata.cbu -metadata.nroDeCuentaBancaria -metadata.aliasBancario -metadata.tipoDeCuentaBancaria -metadata.cuit -metadata.fechaNac" : "-password")
           .populate({ path: "roles", select: "name permissions", model: Role })
-          .populate({ path: "clientIds", select: "name", model: Client })
           .populate({ path: "tenantId", select: "name", model: Tenant })
           .populate({ path: "metadata.roles_frame", select: "name", model: RoleFrame });
 
@@ -729,6 +728,8 @@ router.get("/", requireTenant, authenticateToken, requireAnyPermission("admin_us
     // Los vínculos (D1) y, en el listado completo, los proyectos relacionados de cada persona.
     if (!lightweight) await conVinculos(users as any[], picker ? { select: "projectId nombre_rol_frame nombre_sede" } : opcionesVinculos);
     if (!lightweight && !picker) await conProyectosRelacionados(users as any[], { select: "name clientId", populate: { path: "clientId", select: "name", model: Client } });
+    // Los clientes de su cuenta en `clientIds`, de `usuarios_clientes` (D2).
+    if (!lightweight && !picker) await conClientes(users as any[]);
 
     // `find({_id: {$in: [...]}})` no respeta el orden del array: hay que reaplicarlo.
     if (idsOrdenados) {
@@ -2679,11 +2680,10 @@ router.post("/", requireTenant, authenticateToken, permisoParaCrearUsuario, asyn
     const userResponse = await User.findById(user._id)
       .select("-password")
       .populate("roles", "name description permissions")
-      .populate("clientIds", "name")
       .populate({ path: "metadata.roles_frame", select: "name", model: RoleFrame });
 
     // Sus proyectos relacionados en `projectIds`, de los vínculos (D1).
-    res.status(201).json(await fichaConProyectos(userResponse));
+    res.status(201).json(await conClientes(await fichaConProyectos(userResponse)));
   } catch (error) {
     if (error instanceof z.ZodError) {
       res.status(400).json({ error: "Invalid data", details: error.errors });
@@ -2960,7 +2960,6 @@ router.get("/:id", requireTenant, authenticateToken, requirePermission("admin_us
     })
       .select("-password")
       .populate("roles", "name description permissions")
-      .populate("clientIds", "name")
       .populate({ path: "metadata.roles_frame", select: "name", model: RoleFrame })
       .lean();
 
@@ -2968,6 +2967,8 @@ router.get("/:id", requireTenant, authenticateToken, requirePermission("admin_us
       res.status(404).json({ error: "User not found" });
       return;
     }
+    // Los clientes de su cuenta, de `usuarios_clientes` (D2).
+    await conClientes(user as any);
     // Sus vínculos, de `users_&_projects` (D1), y los proyectos con los que se relaciona.
     await conVinculos([user as any], {
       populate: [
@@ -3430,7 +3431,6 @@ router.patch("/:id", requireTenant, authenticateToken, permisoSobreSolicitudProp
     const user = await User.findOneAndUpdate({ _id: userId, tenantId: targetTenantId }, updateData, { new: true, runValidators: true })
       .select("-password")
       .populate("roles", "name description permissions")
-      .populate("clientIds", "name")
       .populate({ path: "metadata.roles_frame", select: "name", model: RoleFrame });
 
     if (!user) {
@@ -3446,7 +3446,7 @@ router.patch("/:id", requireTenant, authenticateToken, permisoSobreSolicitudProp
       sigue cortando el ingreso, como antes: el estado de acceso de la cuenta acompaña cada cambio de
       `metadata.activo`.
     */
-    const deCuenta = Object.fromEntries((["email", "password", "roles", "clientIds", "isProjectResponsible"] as const).filter((campo) => updateData.$set?.[campo] !== undefined).map((campo) => [campo, updateData.$set[campo]]));
+    const deCuenta = Object.fromEntries((["email", "password", "roles", "isProjectResponsible"] as const).filter((campo) => updateData.$set?.[campo] !== undefined).map((campo) => [campo, updateData.$set[campo]]));
     const activoAntes = (currentUser.metadata as any)?.activo === true;
     const activoDespues = (user.metadata as any)?.activo === true;
     if (Object.keys(deCuenta).length) await Usuario.updateOne({ _id: user._id, tenantId: targetTenantId }, { $set: deCuenta });
@@ -3476,7 +3476,7 @@ router.patch("/:id", requireTenant, authenticateToken, permisoSobreSolicitudProp
       });
     }
 
-    res.json(await fichaConProyectos(user));
+    res.json(await conClientes(await fichaConProyectos(user)));
   } catch (error) {
     if (error instanceof z.ZodError) {
       res.status(400).json({ error: "Invalid data", details: error.errors });
@@ -3619,10 +3619,9 @@ router.patch("/:id/confirmar-cuenta-bancaria", requireTenant, authenticateToken,
     )
       .select("-password")
       .populate("roles", "name description permissions")
-      .populate("clientIds", "name")
       .populate({ path: "metadata.roles_frame", select: "name", model: RoleFrame });
 
-    res.json(await fichaConProyectos(user));
+    res.json(await conClientes(await fichaConProyectos(user)));
   } catch (error) {
     console.error("Confirm bank account error:", error);
     res.status(500).json({ error: "Internal server error" });
@@ -3664,10 +3663,9 @@ router.patch("/:id/confirmar-cambio-cuenta", requireTenant, authenticateToken, r
     )
       .select("-password")
       .populate("roles", "name description permissions")
-      .populate("clientIds", "name")
       .populate({ path: "metadata.roles_frame", select: "name", model: RoleFrame });
 
-    res.json(await fichaConProyectos(user));
+    res.json(await conClientes(await fichaConProyectos(user)));
   } catch (error) {
     console.error("Confirm bank change error:", error);
     res.status(500).json({ error: "Internal server error" });
@@ -3843,7 +3841,7 @@ router.delete("/:id/solicitud", requireTenant, authenticateToken, permisoSobreSo
     await Promise.all([
       // Sólo resta si contaba: una solicitud nunca aprobada no está en el conteo.
       quitarDelConteo(req.tenantObjectId!, id),
-      Client.updateMany({ tenantId: req.tenantObjectId, "usuarios.userId": id }, { $pull: { usuarios: { userId: id } } }),
+      quitarAccesosDeCuenta(req.tenantObjectId, id),
       UserProject.deleteMany({ userId: id }),
       RenovacionContrato.deleteMany({ tenantId: req.tenantObjectId, solicitudId: id }),
       Notification.deleteMany({ tenantId: req.tenantObjectId, refId: id }),
@@ -4049,11 +4047,10 @@ router.put("/:id/approve-solicitud", requireTenant, authenticateToken, requirePe
     const updatedUser = await User.findById(userId)
       .select("-password")
       .populate("roles", "name description permissions")
-      .populate("clientIds", "name")
       .populate({ path: "metadata.roles_frame", select: "name", model: RoleFrame });
 
     // Sus proyectos relacionados en `projectIds` y sus vínculos enteros en `metadata.projects`, de `users_&_projects` (D1).
-    const respuesta = await fichaConProyectos(updatedUser);
+    const respuesta = await conClientes(await fichaConProyectos(updatedUser));
     if (respuesta) respuesta.metadata = { ...(respuesta.metadata ?? {}), projects: (await vinculosDePersonas([respuesta._id], { conEsquema: "toJSON" })).get(String(respuesta._id)) ?? [] };
     res.json(respuesta);
   } catch (error) {

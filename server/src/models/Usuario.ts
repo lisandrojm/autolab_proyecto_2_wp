@@ -29,7 +29,7 @@ export interface IUsuario {
   firstName?: string;
   lastName?: string;
   lastLoginAt?: Date;
-  /** Acceso a clientes. Pasa a `usuarios_clientes` con D2. */
+  /** Acceso a clientes de antes de D2, congelado: el acceso está en `usuarios_clientes`. Se retira con un `$unset`. */
   clientIds: Types.ObjectId[];
   /** Si la persona eligió su contraseña al registrarse con un link: no es «primer ingreso con el DNI». */
   registro?: { linkId?: Types.ObjectId; registradoAt?: Date };

@@ -1,6 +1,7 @@
 import { Types, type FilterQuery, type UpdateQuery } from "mongoose";
 import bcrypt from "bcryptjs";
 import { Usuario, type IUsuario } from "../models/Usuario.js";
+import { clientesDeCuenta } from "./accesoClientes.js";
 import { Persona } from "../models/Persona.js";
 import { User } from "../models/User.js";
 import { Role } from "../models/Role.js";
@@ -75,14 +76,16 @@ export async function sesionDeCuenta(usuarioId: string): Promise<Sesion | null> 
   if (!Types.ObjectId.isValid(usuarioId)) return null;
   const guardada = cache.get(usuarioId);
   if (guardada && guardada.vence > Date.now()) return guardada.sesion;
-  const cuenta = await Usuario.findById(usuarioId).select("tenantId email activo roles clientIds").populate("roles", "name").lean();
+  const cuenta = await Usuario.findById(usuarioId).select("tenantId email activo roles").populate("roles", "name").lean();
+  // Sus clientes, de `usuarios_clientes` (D2).
+  const clientes = cuenta ? await clientesDeCuenta(cuenta.tenantId, cuenta._id) : [];
   const sesion: Sesion | null = cuenta
     ? {
         activo: cuenta.activo === true,
         tenantId: String(cuenta.tenantId),
         email: cuenta.email,
         roles: (cuenta.roles as unknown as { name?: string }[]).map((r) => r?.name).filter((n): n is string => !!n),
-        clientIds: (cuenta.clientIds ?? []).map(String),
+        clientIds: clientes.map(String),
       }
     : null;
   cache.set(usuarioId, { sesion, vence: Date.now() + DURACION_CACHE_MS });
@@ -97,7 +100,7 @@ export function olvidarSesiones(ids?: (string | Types.ObjectId)[]) {
 /* ─── Escritura ───────────────────────────────────────────────────────── */
 
 /** Los campos de cuenta que todavía se escriben también en `users` (mismo nombre en las dos). */
-const CAMPOS_ESPEJADOS = new Set(["roles", "password", "email", "clientIds", "lastLoginAt", "isProjectResponsible"]);
+const CAMPOS_ESPEJADOS = new Set(["roles", "password", "email", "lastLoginAt", "isProjectResponsible"]);
 
 function camposDelCambio(cambio: UpdateQuery<unknown>): string[] {
   return Object.entries(cambio).flatMap(([operador, valor]) =>
@@ -106,8 +109,8 @@ function camposDelCambio(cambio: UpdateQuery<unknown>): string[] {
 
 /**
  * Aplica el mismo cambio de cuenta en `users` y en `usuarios`. Para roles, contraseña (ya cifrada),
- * correo, clientes, último ingreso y la marca de responsable de proyecto. El filtro tiene que usar campos que existan en las dos (`_id`, `tenantId`,
- * `roles`, `email`, `clientIds`).
+ * correo, último ingreso y la marca de responsable de proyecto. El filtro tiene que usar campos que
+ * existan en las dos (`_id`, `tenantId`, `roles`, `email`). Los clientes están en `usuarios_clientes` (D2).
  */
 export async function actualizarCuentas(filtro: FilterQuery<IUsuario>, cambio: UpdateQuery<IUsuario>, opciones: { session?: any } = {}) {
   const ajenos = camposDelCambio(cambio).filter((campo) => !CAMPOS_ESPEJADOS.has(campo.split(".")[0]));
@@ -181,8 +184,9 @@ export async function habilitarAcceso(p: { tenantId: Types.ObjectId; fichaId: st
   const ahora = new Date();
   // Se inserta sin pasar por el hook: la contraseña ya va cifrada.
   await Usuario.collection.insertOne({
+    // Sin `clientIds`: el acceso a clientes está en `usuarios_clientes` (D2).
     _id: fichaId, tenantId: p.tenantId, personaId, email, password, roles, isSystem: false, activo: true,
-    clientIds: ficha.clientIds ?? [], createdAt: ahora, updatedAt: ahora,
+    createdAt: ahora, updatedAt: ahora,
   } as any);
   if (email !== ficha.email || password !== ficha.password) await User.updateOne({ _id: fichaId }, { $set: { email, password } });
   olvidarSesiones([fichaId]);

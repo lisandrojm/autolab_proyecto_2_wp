@@ -12,6 +12,7 @@ import { resolveContractEmpresa } from "../utils/contractEmpresa.js";
 import { User } from "../models/User.js";
 import { datosDeCuentas } from "../services/cuentas.js";
 import { conVinculos } from "../services/vinculos.js";
+import { conClientes } from "../services/accesoClientes.js";
 import { UserProfile } from "../models/UserProfile.js";
 import { Area } from "../models/Area.js";
 import { Project } from "../models/Project.js";
@@ -263,8 +264,7 @@ router.get("/", async (req, res) => {
       Vacation.find(query)
         .populate({
           path: "userId",
-          select: "firstName lastName email metadata clientIds",
-          populate: [{ path: "clientIds", select: "name" }],
+          select: "firstName lastName email metadata",
         })
         .sort({ createdAt: -1 })
         .skip(skip)
@@ -280,6 +280,8 @@ router.get("/", async (req, res) => {
       populate: { path: "projectId", select: "name" },
     });
     for (const u of personasDeLaPagina) u.projectIds = (u.metadata?.projects ?? []).map((v: any) => v.projectId).filter(Boolean);
+    // Los clientes de su cuenta en `clientIds`, de `usuarios_clientes` (D2).
+    await conClientes(personasDeLaPagina);
 
     /*
       Los nombres de quienes aprueban (columnas Supervisor y Coordinador de la bandeja, 15/11/2026): todos

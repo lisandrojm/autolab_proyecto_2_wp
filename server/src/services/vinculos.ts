@@ -2,6 +2,7 @@ import { Types } from "mongoose";
 import UserProject from "../models/UserProject.js";
 import { Project } from "../models/Project.js";
 import { Usuario } from "../models/Usuario.js";
+import { conClientes } from "./accesoClientes.js";
 
 /**
  * ═══════════════════════════════════════════════════════════════════════
@@ -130,7 +131,7 @@ export const tieneRolEnVinculos = (vinculos: any[], valores: unknown[]) =>
  * `conProyectos`, también los proyectos de esos vínculos en `projectIds`. Devuelve objetos planos,
  * convertidos igual que lo haría `res.json`.
  */
-export async function conVinculosDeLaPersona(docs: any, opciones: { campo?: string; select?: string; populate?: any; conProyectos?: { select: string; populate?: any } } = {}): Promise<any> {
+export async function conVinculosDeLaPersona(docs: any, opciones: { campo?: string; select?: string; populate?: any; conProyectos?: { select: string; populate?: any }; conClientes?: boolean } = {}): Promise<any> {
   if (!docs) return docs;
   const campo = opciones.campo ?? "userId";
   const lista: any[] = Array.isArray(docs) ? docs : [docs];
@@ -149,6 +150,8 @@ export async function conVinculosDeLaPersona(docs: any, opciones: { campo?: stri
     p.metadata = { ...(p.metadata ?? {}), projects: vinculos.get(String(p._id)) ?? [] };
     if (propios) p.projectIds = [...new Set((propios.get(String(p._id)) ?? []).map((v: any) => String(v.projectId)))].map((id) => proyectos.get(id)).filter(Boolean);
   }
+  // `conClientes`: los clientes de su cuenta en `clientIds`, de `usuarios_clientes` (D2).
+  if (opciones.conClientes) await conClientes(personas);
   return Array.isArray(docs) ? planos : planos[0];
 }
 

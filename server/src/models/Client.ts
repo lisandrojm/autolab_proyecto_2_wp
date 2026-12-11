@@ -150,6 +150,8 @@ const clientSchema = new Schema<IClient>(
 
     createdBy: { type: String }, // opcional por seed
 
+    // `assignedUsers` y `usuarios`: el acceso de antes de D2, congelado. El acceso está en
+    // `usuarios_clientes` (`services/accesoClientes.ts`). Se retiran con un `$unset`.
     assignedUsers: [{ type: Schema.Types.ObjectId, ref: "User", index: true }],
 
     usuarios: [

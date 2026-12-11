@@ -19,7 +19,6 @@ export const createUserSchema = z.object({
       .or(z.date())
       .transform((val) => new Date(val)),
     extraVacationDays: z.number().default(0),
-    clientIds: z.array(z.string()).default([]),
     name: z.string().optional(),
     metadata: z.any().optional(),
   });
