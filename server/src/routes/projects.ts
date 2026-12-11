@@ -19,7 +19,7 @@ import { valoracionParaMargen } from "../services/valoracionDelTenant.js";
 import { excepcionDelRol, idDeValoracion, normalizarValoracionesPorRol } from "../compartido/valoracionPorRol.js";
 import { ContratoFrame } from "../models/ContratoFrame.js";
 import { User } from "../models/User.js";
-import { proyectosAlAlcance } from "../services/vinculos.js";
+import { personasRelacionadasPorProyecto, proyectosAlAlcance, proyectosEditables } from "../services/vinculos.js";
 import { actualizarCuentas } from "../services/cuentas.js";
 import { Info } from "../models/Info.js";
 import { estadoDirectoAContratado } from "../services/contratadoDirecto.js";
@@ -120,6 +120,12 @@ async function filtroBusquedaProyecto(q: string): Promise<Record<string, unknown
 async function restringirAlAlcance(filter: any, req: AuthenticatedRequest & TenantRequest): Promise<void> {
   const alcance = await proyectosAlAlcance(req.tenantObjectId, req.user!.userId);
   filter.$and = [...(filter.$and || []), { _id: { $in: alcance } }];
+}
+
+/** Igual, para editar o borrar: sin los proyectos que la cuenta sólo tiene a cargo (`proyectosEditables`). */
+async function restringirAEditables(filter: any, req: AuthenticatedRequest & TenantRequest): Promise<void> {
+  const editables = await proyectosEditables(req.tenantObjectId, req.user!.userId);
+  filter.$and = [...(filter.$and || []), { _id: { $in: editables } }];
 }
 
 function sumarAlFiltro(filter: any, condicion: Record<string, unknown>): void {
@@ -542,10 +548,15 @@ router.get("/projects", requireTenant, authenticateToken, requireAnyRole, async 
         .populate("coordinatorAssignments.areaId", "name")
         .populate("coordinatorAssignments.shiftId", "name order startTime endTime days")
         .populate("coordinatorAssignments.userId", "firstName lastName email")
-        .select("-objectives -workSchedule -teamConfig") // Exclude heavy/unused fields in list
+        // `assignedUsers` es la copia de la relación: el equipo se arma abajo desde los vínculos (D1).
+        .select("-objectives -workSchedule -teamConfig -assignedUsers") // Exclude heavy/unused fields in list
         .lean(),
       Project.countDocuments(filter),
     ]);
+
+    // El equipo de cada proyecto, con la forma de `assignedUsers` (ids): vínculos, coordinación y responsable.
+    const equipos = await personasRelacionadasPorProyecto(projects.map((p) => p._id));
+    for (const p of projects as any[]) p.assignedUsers = equipos.get(String(p._id)) ?? [];
 
     // 2. Resolver clientes para proyectos que no tienen clientId pero sí metadata.clienteId
     const projectsToResolve = projects.filter((p) => !p.clientId && p.metadata?.clienteId);
@@ -1056,8 +1067,6 @@ router.get("/projects/asignaciones-de-equipo", requireTenant, authenticateToken,
 
 router.get("/projects/:projectId", requireTenant, authenticateToken, requireAnyRole, async (req: AuthenticatedRequest & TenantRequest, res) => {
   try {
-    // Si además querés pertenencia/ACL finas, podrías mantener canViewDocument aquí.
-    // Como pediste eliminar filtros por nombre de rol, lo saco.
     const { projectId } = req.params;
 
     const filter: any = {
@@ -1074,6 +1083,10 @@ router.get("/projects/:projectId", requireTenant, authenticateToken, requireAnyR
 
     /**
      * `?team=ids` devuelve `assignedUsers` como ids pelados, sin poblar.
+     *
+     * `assignedUsers` ya no se lee del proyecto, que guardaba una copia de la relación: son las
+     * personas relacionadas según `services/vinculos.ts` (vínculo, coordinación o responsabilidad), las
+     * mismas que lista `/users?projectId` (D1).
      *
      * Poblar el equipo es lo caro de este endpoint y la mayoría de las pantallas no lo necesita:
      * el panel web solo muestra el CONTADOR de personas (Detalle) o mapea la lista a `_id` para
@@ -1092,21 +1105,27 @@ router.get("/projects/:projectId", requireTenant, authenticateToken, requireAnyR
       .populate("coordinatorAssignments.shiftId")
       // Los campos que el móvil usa para matchear al coordinador (`_id`, `metadata.id`, email o
       // nombre). Antes venía el usuario ENTERO, con todo su `metadata`, por cada asignación.
-      .populate("coordinatorAssignments.userId", "firstName lastName name email metadata.id");
-
-    if (!soloIdsDeEquipo) {
-      query.populate({
-        path: "assignedUsers",
-        select: "firstName lastName email metadata roles",
-        populate: [{ path: "roles", select: "name permissions" }],
-      });
-    }
+      .populate("coordinatorAssignments.userId", "firstName lastName name email metadata.id")
+      .select("-assignedUsers");
 
     const project = await query.lean();
 
     if (!project) {
       res.status(404).json({ error: "Project not found" });
       return;
+    }
+
+    const equipo = (await personasRelacionadasPorProyecto([project._id])).get(String(project._id)) ?? [];
+    if (soloIdsDeEquipo) {
+      (project as any).assignedUsers = equipo;
+    } else {
+      // Mismos campos que se poblaban sobre la copia, en el orden del equipo.
+      const fichas = await User.find({ _id: { $in: equipo }, tenantId: req.tenantObjectId })
+        .select("firstName lastName email metadata roles")
+        .populate({ path: "roles", select: "name permissions" })
+        .lean();
+      const porId = new Map(fichas.map((f: any) => [String(f._id), f]));
+      (project as any).assignedUsers = equipo.map((id) => porId.get(String(id))).filter(Boolean);
     }
 
     /**
@@ -1391,7 +1410,7 @@ router.patch("/projects/:projectId", requireTenant, authenticateToken, requireAn
     if (!isAdmin) {
       // A propósito NO se suma el alcance de Responsable de Proyecto: acá se EDITA. Tener un proyecto
       // a cargo explica por qué alguien necesita verlo, no por qué podría modificarlo.
-      filter.assignedUsers = req.user!.userId;
+      await restringirAEditables(filter, req);
     }
 
     // 1. Fetch current project state explicitly to manage User.projectIds sync
@@ -1596,8 +1615,8 @@ router.delete("/projects/:projectId", requireTenant, authenticateToken, requireA
 
     if (!isAdmin) {
       // Igual que en la edición: el alcance de Responsable de Proyecto es de LECTURA. Borrar sigue
-      // pidiendo estar asignado.
-      filter.assignedUsers = req.user!.userId;
+      // pidiendo un vínculo o coordinar el proyecto.
+      await restringirAEditables(filter, req);
     }
 
     const project = await Project.findOneAndDelete(filter);

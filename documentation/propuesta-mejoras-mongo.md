@@ -569,12 +569,27 @@ Si la copia histórica ya está restaurada, usarla y registrar qué datos e índ
       - Respuesta de la aprobación, armada con la copia y con los vínculos: 287 de 289 fichas idénticas y 2 que solo difieren en el orden.
       - Selector de personas y diagnóstico de los 53 proyectos: todo idéntico.
     - **Lo que queda en esas dos copias son escrituras.** Lo único que todavía se lee son los `projectIds` en la raíz de una solicitud, que son datos de la solicitud y no una copia de vínculos: ninguna de las 20 solicitudes los tiene, y van con D5.
-  - **Qué sigue.** Faltan los lectores de la tercera copia, `projects.assignedUsers`:
-    - los miembros poblados de un proyecto;
-    - los filtros de alcance al editar o borrar un proyecto;
-    - el chequeo del middleware de permisos.
-    
-    Después, los escritores pueden dejar de mantener las tres copias. El acceso a clientes es otra relación (D2) y sigue en `clients.assignedUsers`.
+  - **Lectores de `projects.assignedUsers` (11/12/2026).**
+    - **Qué pasó.** El detalle de un proyecto, poblado o con `?team=ids`, y el listado arman `assignedUsers` con las personas relacionadas (`personasRelacionadasPorProyecto`): las de los vínculos, quienes coordinan el proyecto y quien lo tiene a cargo. Son las mismas que lista `/users?projectId`. Los datos de cada persona se siguen leyendo de la ficha, con los mismos campos.
+    - **Editar y borrar.** Hace falta un vínculo o coordinar el proyecto (`proyectosEditables`). Tenerlo a cargo sólo da lectura, como ya decía el código y como pide la §9.1. Antes alcanzaba con figurar en la copia.
+    - **El chequeo del middleware.** Nadie llamaba a `canViewDocument`, así que se retiró.
+    - **Responsables dentro del tenant.** `proyectosRelacionados` y `personasRelacionadas` cruzaban el legajo de FRAME sin mirar el tenant. Ahora la persona y el proyecto tienen que ser del mismo tenant. En la copia hay un solo tenant con datos, así que ningún resultado cambia.
+    - **Comparación.** Se compararon el código anterior y el nuevo con ocho cuentas: un administrador y siete de otros roles, con y sin vínculos, coordinación o proyectos a cargo. Se pidieron el listado completo, el selector, el conteo y el detalle de los 53 proyectos en los dos modos, 872 pares de respuestas en total. Los códigos de estado coincidieron en todos. Fuera del equipo, las respuestas fueron idénticas, y las personas que figuran en los dos equipos vienen con los mismos datos. En el equipo de los 53 proyectos:
+      - salen 304 IDs de fichas que ya no existen, que sólo aparecían con `?team=ids` y abultaban el contador del detalle;
+      - salen dos personas sin vínculo, coordinación ni responsabilidad en ese proyecto: una ficha sin cuenta que tiene vínculo en otro proyecto y una cuenta Admin, que sigue viendo todo por su rol;
+      - entran 36 responsables por legajo que la copia no tenía.
+    - **Edición y borrado.** Se probaron en proyectos temporales del clon, con los dos códigos:
+
+      | La cuenta… | Antes | Ahora |
+      |---|---|---|
+      | tiene un vínculo o coordina el proyecto | ve, edita y borra | igual |
+      | sólo figura en la copia | no lo ve, pero lo edita y lo borra | no lo ve, ni lo edita ni lo borra |
+      | lo tiene a cargo y no figura en la copia | sólo lo ve | igual |
+      | lo tiene a cargo y figura en la copia | ve, edita y borra | sólo lo ve |
+
+      En las 113 cuentas activas que no administran, el conjunto de proyectos editables es el mismo en 112. La otra cuenta tiene 16 proyectos a cargo y podía editar uno: el que la tenía en la copia porque la eligieron responsable en el formulario. Si se decide que el responsable también edite, alcanza con sumar los proyectos a cargo en `proyectosEditables`.
+    - **Tiempos.** En el proyecto con más vínculos (1.281), la mediana del detalle pasó de 288 a 333 ms, la de `?team=ids` de 78 a 104 ms y la del listado de 74 a 117 ms.
+  - **Qué sigue.** Nadie lee ya las tres copias de vínculos (`users.projectIds`, `users.metadata.projects` y `projects.assignedUsers`). Quedan sus escritores: el alta y la edición de proyectos y de personas, la aprobación y el retiro de solicitudes, el registro por link, la importación de FRAME y la limpieza del equipo (`cleanup-team`), que sólo existe para mantener la copia. Ahora se pueden retirar. El acceso a clientes es otra relación (D2) y sigue en `clients.assignedUsers`.
 - **Entorno del ensayo.** Durante las pruebas, Mongo se detuvo por superar el límite de 1.024 archivos abiertos del contenedor. Se recuperó desde su último punto de control y las colecciones de la etapa validaron sin errores. El contenedor `weprodu-propuesta-mongo` se recreó con los mismos volúmenes y un límite de 65.536 archivos. El anterior quedó detenido como `weprodu-propuesta-mongo-anterior`.
 - **Seguridad en paralelo.** Gestionar con quien administra Atlas la rotación de la credencial versionada (S1), verificar qué conexiones la usan y pasar los scripts a configuración externa.
 - **Cierre de cada etapa.** Registrar tiempo, conteos por tenant y excepciones. Verificar que las referencias conservadas resuelvan al mismo tenant o queden en un listado de excepciones históricas revisadas, y que la etapa no genere huérfanos nuevos. Repetir sobre la misma copia para verificar la idempotencia y desde el respaldo inicial para verificar la reproducibilidad y la reversión.

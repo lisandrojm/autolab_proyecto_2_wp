@@ -1,9 +1,6 @@
 import { Request, Response, NextFunction } from "express";
 import { Role } from "../models/Role.js";
 
-import { Client } from "../models/Client.js";
-import { Project } from "../models/Project.js";
-
 import { AuthenticatedRequest } from "./auth.js";
 
 /**
@@ -133,43 +130,4 @@ export async function tienePermiso(req: AuthenticatedRequest, perm: string): Pro
   if (lowerRoleNames.includes("admin") || primaryRole === "admin") return module !== "tenants";
   const permissions = new Set(roles.flatMap((r) => r.permissions));
   return permissions.has("*") || permissions.has(perm) || permissions.has(`${module}:view`) || permissions.has(`${module}:*`);
-}
-
-/**
- * Helper: Verifica si un usuario puede ver un documento.
- * (No hay más funciones para editar, eliminar o compartir)
- */
-export const canViewDocument = async (collection: string, docId: string, userId: string, userRoles: string[], tenantId: string): Promise<boolean> => {
-  // ✅ SuperAdmin puede ver todo
-  const roleNames = (userRoles || []).map((r) => String(r).toLowerCase());
-  if (roleNames.includes("superadmin")) {
-    return true;
-  }
-
-  const Model: any = getModelByCollection(collection);
-  if (!Model) return false;
-
-  const doc = await Model.findOne({ _id: docId, tenantId });
-  if (!doc) return false;
-
-  // ✅ Creador del documento puede verlo
-  if (String(doc.createdBy) === String(userId)) return true;
-
-  // ✅ Usuario asignado puede verlo
-  return Boolean(doc.assignedUsers?.some((id: any) => String(id) === String(userId)));
-};
-
-/**
- * Retorna el modelo correspondiente según el nombre de la colección.
- */
-function getModelByCollection(collection: string) {
-  switch (collection) {
-    case "clients":
-      return Client;
-    case "projects":
-      return Project;
-
-    default:
-      return null;
-  }
 }
