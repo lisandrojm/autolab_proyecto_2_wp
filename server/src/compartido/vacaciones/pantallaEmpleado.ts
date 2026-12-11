@@ -31,6 +31,8 @@ export interface VacacionDePantalla {
   startDate: string;
   endDate: string;
   daysRequested: number;
+  requiresSignature?: boolean;
+  signatureStatus?: string;
 }
 
 /** Lo que la pantalla toma de `MiInvitacion` (lo que manda el server), sin acoplarse al tipo del API. */
@@ -232,6 +234,24 @@ export interface Situacion {
 
 export const TEXTO_ESTADO_VACACION: Record<string, string> = { pending: "Esperando aprobación", pre_approved: "Esperando a RR.HH.", approved: "Aprobada", delivered: "Aprobada", rejected: "Rechazada", cancelled: "Cancelada" };
 
+/**
+ * LO APROBADO QUE FALTA FIRMAR (11/12/2026, pedido del usuario): «Aprobada» confundía, porque todavía falta la firma.
+ * `solicitud_firma`: el documento ya salió a firmar. `preparando`: aprobada, el documento todavía no salió.
+ * null = no falta firma (no la requiere, ya firmó, o la solicitud está en otro estado).
+ */
+export function faltaFirma(v: Pick<VacacionDePantalla, "status" | "requiresSignature" | "signatureStatus">): "solicitud_firma" | "preparando" | null {
+  if (v.status !== "approved" || !v.requiresSignature || v.signatureStatus === "signed") return null;
+  return v.signatureStatus === "sent" ? "solicitud_firma" : "preparando";
+}
+
+/** El estado de un tramo, como se lee en la lista. */
+export function textoEstadoVacacion(v: Pick<VacacionDePantalla, "status" | "requiresSignature" | "signatureStatus">): string {
+  const f = faltaFirma(v);
+  return f === "solicitud_firma" ? "Solicitud de firma" : f === "preparando" ? "Preparando documento" : TEXTO_ESTADO_VACACION[v.status] || v.status;
+}
+
+const TEXTO_FIRMAR = "Revisá tu casilla de email y firmá el documento.";
+
 /** Quién tiene la propuesta, según en qué paso está cada tramo (lo que la app sabe de cada vacación). */
 export function quienLaTiene(vacaciones: Pick<VacacionDePantalla, "status">[]): string {
   if (vacaciones.length === 0) return "";
@@ -248,17 +268,20 @@ export function quienLaTiene(vacaciones: Pick<VacacionDePantalla, "status">[]): 
 
 export function situacionDe(d: DatosDePantalla): Situacion {
   const otorgada = OTORGADOS.includes(d.estado);
+  const firmas = d.vacaciones.map(faltaFirma);
+  const hayQueFirmar = firmas.includes("solicitud_firma");
   if (otorgada) {
     const acusePendiente = d.hayAviso && !d.acuseOtorgamientoAt;
     return {
       clave: "otorgada",
-      titulo: d.asignadaPorEmpresa ? "Vacaciones asignadas por la empresa" : "Vacaciones aprobadas",
+      titulo: d.asignadaPorEmpresa ? "Vacaciones asignadas por la empresa" : firmas.some(Boolean) ? "Falta tu firma" : "Vacaciones aprobadas",
       detalle: d.hayAviso ? "Te llegó el aviso por escrito." : "",
-      queSigue: acusePendiente ? "Acusá recibo del aviso." : "No tenés nada más que hacer: disfrutalas.",
+      queSigue: hayQueFirmar ? `${TEXTO_FIRMAR}${acusePendiente ? " También acusá recibo del aviso." : ""}` : acusePendiente ? "Acusá recibo del aviso." : firmas.some(Boolean) ? "Te va a llegar por email el documento para firmar." : "No tenés nada más que hacer: disfrutalas.",
       acusePendiente,
     };
   }
   if (d.estado === "propuso_fechas") {
+    if (hayQueFirmar) return { clave: "enviada", titulo: "Falta tu firma", detalle: TEXTO_FIRMAR, queSigue: "", acusePendiente: false };
     return { clave: "enviada", titulo: "Propuesta enviada", detalle: quienLaTiene(d.vacaciones), queSigue: "Cuando se apruebe te llega el aviso por escrito acá y acusás recibo.", acusePendiente: false };
   }
   if (d.estado === "vencido_sin_definir" || (PUEDE_PROPONER.includes(d.estado) && !d.puedeProponer && d.turnoCerradoDesde == null)) {

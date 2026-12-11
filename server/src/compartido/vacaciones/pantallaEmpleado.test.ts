@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { erroresDePropuesta } from "./campania.js";
-import { avisoDelPlazo, cuentaRegresiva, diaDeRegreso, nombreDelPeriodo, erroresDelTramoEnPantalla, fechaSinAnio, motivoDelBoton, parrafoDeInvitacion, pasoDe, primerInicioElegible, progreso, puedeAgregarTramo, quienLaTiene, reglaDelPaso, situacionDe, textoDeFechas, textoDeRegreso, textoDelTramo, type DatosDePantalla } from "./pantallaEmpleado.js";
+import { avisoDelPlazo, cuentaRegresiva, diaDeRegreso, nombreDelPeriodo, erroresDelTramoEnPantalla, fechaSinAnio, motivoDelBoton, parrafoDeInvitacion, pasoDe, primerInicioElegible, progreso, puedeAgregarTramo, quienLaTiene, reglaDelPaso, situacionDe, textoDeFechas, textoDeRegreso, textoDelTramo, textoEstadoVacacion, type DatosDePantalla } from "./pantallaEmpleado.js";
 
 const base: DatosDePantalla = {
   estado: "invitado",
@@ -139,6 +139,20 @@ test("paso C: quién la tiene y qué sigue", () => {
   assert.equal(otorgadaSinAcuse.acusePendiente, true);
   assert.equal(situacionDe(con({ estado: "aprobado_notificado", puedeProponer: false, hayAviso: true, acuseOtorgamientoAt: "2026-12-20T10:00:00Z" })).acusePendiente, false);
   assert.equal(situacionDe(con({ estado: "asignado_por_empresa_notificado", puedeProponer: false, hayAviso: true, asignadaPorEmpresa: true })).titulo, "Vacaciones asignadas por la empresa");
+
+  // Aprobada y sin firmar: lo que falta es la firma (11/12/2026).
+  const firma = (signatureStatus: string) => ({ ...v("approved"), requiresSignature: true, signatureStatus });
+  assert.equal(textoEstadoVacacion(firma("sent")), "Solicitud de firma");
+  assert.equal(textoEstadoVacacion(firma("pending")), "Preparando documento");
+  assert.equal(textoEstadoVacacion(firma("signed")), "Aprobada");
+  assert.equal(textoEstadoVacacion(v("approved")), "Aprobada", "sin firma requerida");
+  assert.equal(textoEstadoVacacion(v("pre_approved")), "Esperando a RR.HH.");
+  const enParte = situacionDe(con({ estado: "propuso_fechas", puedeProponer: false, vacaciones: [firma("sent"), v("pre_approved")] }));
+  assert.equal(enParte.titulo, "Falta tu firma");
+  assert.equal(enParte.detalle, "Revisá tu casilla de email y firmá el documento.");
+  const otorgada = (s: string) => situacionDe(con({ estado: "aprobado_notificado", puedeProponer: false, hayAviso: true, acuseOtorgamientoAt: "2026-12-20T10:00:00Z", vacaciones: [firma(s)] }));
+  assert.equal(otorgada("sent").titulo, "Falta tu firma");
+  assert.equal(otorgada("signed").titulo, "Vacaciones aprobadas");
 
   assert.equal(situacionDe(con({ estado: "vencido_sin_definir", puedeProponer: false })).clave, "vencida");
   // Pasó la fecha límite y el cron todavía no la marcó: se lee igual que vencida.

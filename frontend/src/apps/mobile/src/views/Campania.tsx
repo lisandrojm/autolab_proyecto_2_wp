@@ -6,7 +6,7 @@ import { campaniasVacacionesAPI, errorDeCampania, type MiInvitacion, type Tramo 
 import { fechaCorta } from "@compartido/planVacaciones/fechas";
 import { contarDiasTramo, erroresDePropuesta, erroresDelTramo, minimoDelTramo } from "@compartido/vacaciones/campania";
 import { textoDeQuienesRevisan } from "@compartido/vacaciones/etapaDeAprobacion";
-import { TEXTO_ESTADO_VACACION, avisoDelPlazo, diaDeRegreso, fechaSinAnio, nombreDelPeriodo, erroresDelTramoEnPantalla, motivoDelBoton, parrafoDeInvitacion, pasoDe, progreso, puedeAgregarTramo, reglaDelPaso, situacionDe, textoDeFechas, textoDeRegreso, type DatosDePantalla } from "@compartido/vacaciones/pantallaEmpleado";
+import { avisoDelPlazo, faltaFirma, textoEstadoVacacion, diaDeRegreso, fechaSinAnio, nombreDelPeriodo, erroresDelTramoEnPantalla, motivoDelBoton, parrafoDeInvitacion, pasoDe, progreso, puedeAgregarTramo, reglaDelPaso, situacionDe, textoDeFechas, textoDeRegreso, type DatosDePantalla } from "@compartido/vacaciones/pantallaEmpleado";
 import { getImageUrl } from "../../../../utils/imageHelpers";
 import SectionHeader from "../components/SectionHeader";
 import MenuDeTarjetas from "../components/MenuDeTarjetas";
@@ -348,9 +348,12 @@ export default function Campania({ onNavigate }: { onNavigate: (view: ViewType) 
   const elegir = (id: "vacations" | "solicitar" | "approvals") => (id === "solicitar" ? void solicitar() : onNavigate(id === "approvals" ? "approvals_vacaciones" : id));
 
   // Lo propuesto o lo asignado, con su estado (A: lo que quedó de una propuesta rechazada en parte; C: la propuesta).
-  const listaDeVacaciones = datos.vacaciones.length > 0 && (
+  // Con la propuesta enviada, sólo lo que hay que firmar: el resto está en «Saldo y Solicitudes» (11/12/2026, pedido del usuario).
+  const soloPorFirmar = paso === "C" && situacion.clave === "enviada";
+  const enLaLista = soloPorFirmar ? datos.vacaciones.filter((v) => faltaFirma(v) === "solicitud_firma") : datos.vacaciones;
+  const listaDeVacaciones = enLaLista.length > 0 && (
     <div className="mt-2 space-y-2">
-      {datos.vacaciones.map((v) => (
+      {enLaLista.map((v) => (
         <button type="button" key={v._id} onClick={() => abrirDetalle(v._id)} className="flex w-full items-center justify-between gap-2 rounded-lg px-1 py-1 text-left active:bg-slate-100 dark:active:bg-slate-800">
           <span className="min-w-0 flex-1">
             <span className="block text-sm font-semibold text-slate-800 dark:text-slate-200">
@@ -358,7 +361,7 @@ export default function Campania({ onNavigate }: { onNavigate: (view: ViewType) 
             </span>
             <span className="block text-xs text-slate-500 dark:text-slate-400">{textoDeRegreso(iso(v.endDate))}</span>
           </span>
-          <span className={`shrink-0 text-[11px] font-bold ${colorDeEstado(v.status)}`}>{TEXTO_ESTADO_VACACION[v.status] || v.status}</span>
+          <span className={`shrink-0 text-[11px] font-bold ${faltaFirma(v) ? "text-orange-600 dark:text-orange-400" : colorDeEstado(v.status)}`}>{textoEstadoVacacion(v)}</span>
           <FontAwesomeIcon icon={faChevronRight} className="h-3 w-3 shrink-0 text-slate-400" />
         </button>
       ))}
@@ -372,7 +375,9 @@ export default function Campania({ onNavigate }: { onNavigate: (view: ViewType) 
         ARRIBA DE TODO, «2026/2027 · 21 DÍAS» (sin «Vacaciones» ni «Período») (29/11/2026, pedido del usuario), en todos los pasos; debajo, el
         aviso con campanita (color de notificación) sólo con el plazo: «Tenés tiempo de solicitarlas hasta el 18/12 ·
         quedan 19 días». Cuando ya no hay plazo para elegir, el aviso no está.
+        Con todo pedido, «0 días» no dice nada y el saldo está en «Saldo y Solicitudes»: no va (11/12/2026, pedido del usuario).
       */}
+      {!(paso === "C" && datos.diasDisponibles === 0) && (
       <div className={`mx-4 mt-4 ${caja.replace("p-4", "px-4 py-2")}`}>
         <div className="flex items-center justify-between gap-2">
           <p className="flex min-w-0 items-baseline gap-2">
@@ -386,6 +391,7 @@ export default function Campania({ onNavigate }: { onNavigate: (view: ViewType) 
           </button>
         </div>
       </div>
+      )}
       {avisoDelPlazo(pantalla, datos.diasParaLaFechaLimite) && (
         <div className="mx-4 mt-3 flex items-start gap-2 rounded-xl border border-orange-300 bg-orange-50 px-3 py-2.5 text-xs text-orange-700 dark:border-orange-900 dark:bg-orange-950/30 dark:text-orange-300">
           <FontAwesomeIcon icon={faBell} className="mt-0.5 h-3.5 w-3.5 shrink-0" />
@@ -564,6 +570,7 @@ export default function Campania({ onNavigate }: { onNavigate: (view: ViewType) 
       {/* ───────── C: enviada, otorgada, asignada o vencida ───────── */}
       {paso === "C" && (
         <div className="space-y-3 px-4 pt-4">
+          {(!soloPorFirmar || listaDeVacaciones) && (
           <div className={caja}>
             <p className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">{situacion.titulo}</p>
             {listaDeVacaciones}
@@ -576,6 +583,7 @@ export default function Campania({ onNavigate }: { onNavigate: (view: ViewType) 
             {situacion.detalle && <p className="mt-3 text-sm text-slate-700 dark:text-slate-300">{situacion.detalle}</p>}
             {situacion.queSigue && <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{situacion.queSigue}</p>}
           </div>
+          )}
 
           {/* El aviso por escrito del otorgamiento, y su acuse. */}
           {situacion.clave === "otorgada" && inv.notificacion && (

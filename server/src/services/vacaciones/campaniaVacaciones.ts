@@ -944,7 +944,7 @@ export async function miInvitacion(tid: Types.ObjectId, userId: string) {
   if (!c) return null;
   const hoy = hoyArgentina();
   const idsVac = [...(inv.tramos || []).map((t) => t.vacationId), inv.asignacion?.vacationId].filter(Boolean);
-  const vacaciones = idsVac.length ? await Vacation.find({ _id: { $in: idsVac } }).select("status startDate endDate daysRequested pdfPreAprobacionUrl").lean() : [];
+  const vacaciones = idsVac.length ? await Vacation.find({ _id: { $in: idsVac } }).select("status startDate endDate daysRequested pdfPreAprobacionUrl requiresSignature signatureStatus").lean() : [];
   // En plazo, pero puede tener que esperar su turno (eligen primero las más antiguas de su rol).
   const enPlazo = PUEDE_PROPONER.includes(inv.estado) && hoy <= inv.fechaLimite;
   const turno = inv.turnos?.length ? await estadoDelTurnoDe(inv, hoy) : null;

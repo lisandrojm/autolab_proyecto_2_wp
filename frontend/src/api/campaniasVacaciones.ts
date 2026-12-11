@@ -68,6 +68,7 @@ export interface VacacionDeTramo {
   endDate: string;
   daysRequested: number;
   pdfPreAprobacionUrl?: string;
+  requiresSignature?: boolean;
   signatureStatus?: string;
 }
 
