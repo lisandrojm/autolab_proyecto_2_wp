@@ -20,6 +20,7 @@ La conexión va **siempre por variable de entorno**: ningún script tiene creden
 | `unificar-fichas-arca.mts` | Transfiere el CUIL y el vínculo de Histórico ARCA a cada ficha activa aprobada. | Sólo con `--aplicar` |
 | [`sincronizarPersonas.ts`](../server/src/scripts/sincronizarPersonas.ts) | Reconcilia `personas` con las fichas de `users` durante la transición (la aplicación ya lo hace en cada escritura). | Sólo con `--aplicar` |
 | `migrar-personas-usuarios.mts` | Parte cada ficha de `users` en persona y, si corresponde, cuenta (D8), conservando el `_id`. Verifica las referencias. | Sólo con `--aplicar` |
+| `migrar-responsables.mts` | Carga `projects.responsableUsuarioId` (la cuenta del responsable, D8) a partir del legajo de FRAME del proyecto. Informa los casos sin resolver y las discrepancias. | Sólo con `--aplicar` |
 | `proponer-cuits.mts` | Para las fichas que no pueden pasar a `personas`, junta la evidencia de ARCA y calcula el CUIL desde el DNI. | No |
 | `corregir-cuits.mts` | Aplica en la copia las correcciones de CUIT aprobadas, guardando el valor anterior. | Sólo con `--aplicar` |
 | `copiar-base.mjs` | Clona `ORIGEN` en `DESTINO` (colecciones con sus opciones, documentos e índices) y deja `_copia_meta`. **No pisa:** aborta si el destino ya tiene colecciones. | Solo en `DESTINO` |
@@ -102,3 +103,9 @@ DB=weprodu_propuesta node corregir-cuits.mts aprobadas.json
 DB=weprodu_propuesta node corregir-cuits.mts aprobadas.json --aplicar
 ```
 
+Para cargar el responsable de cada proyecto como cuenta (D8), simular primero y aplicar antes de desplegar el código que lee `responsableUsuarioId`: ese código ya no busca al responsable por el legajo. Cada proyecto se resuelve por la persona del tenant con ese legajo, si hay una sola, y su cuenta. No pisa un responsable ya cargado.
+
+```bash
+DB=weprodu_propuesta node migrar-responsables.mts --detalles
+DB=weprodu_propuesta node migrar-responsables.mts --aplicar
+```

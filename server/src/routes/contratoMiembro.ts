@@ -24,7 +24,7 @@ import { esContratoVigente, fechaISO, getContratoActivo, hoyArgentina } from "..
   quien entra por la app no tiene permiso para los catálogos (áreas, turnos, empresas, categorías), así
   que si viajaran los ids la pantalla no tendría con qué traducirlos.
 
-  QUIÉN LO VE: el COORDINADOR DEL PROYECTO (el responsable, `metadata.responsableId`) y un admin. Nadie
+  QUIÉN LO VE: el COORDINADOR DEL PROYECTO (el responsable, `responsableUsuarioId`) y un admin. Nadie
   más: trae sueldos. Quien supervisa áreas y turnos no, aunque tenga a la persona a cargo (así se decidió).
 
   Qué contrato: el que RIGE hoy (`getContratoActivo`), la misma regla que usa el resto de la plataforma.

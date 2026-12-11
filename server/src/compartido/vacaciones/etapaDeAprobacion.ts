@@ -17,7 +17,7 @@
  *
  * OJO CON LOS NOMBRES, ESTÁN CRUZADOS EN EL RESTO DEL CÓDIGO: el rol «Supervisor» es el que está en
  * `Project.coordinatorAssignments` (capacidad `project_coordinator:eligible`) y el rol «Coordinador» es
- * el responsable del proyecto, `Project.metadata.responsableId` (capacidad `project_supervisor:eligible`).
+ * el responsable del proyecto, `Project.responsableUsuarioId` (capacidad `project_supervisor:eligible`).
  * Acá se usan los nombres de negocio, los que ve el usuario.
  *
  * Funciones puras: las usan el server (para decidir) y la bandeja del admin (para mostrar).

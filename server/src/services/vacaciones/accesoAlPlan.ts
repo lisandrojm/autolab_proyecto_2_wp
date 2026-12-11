@@ -6,7 +6,7 @@ import { alcanceDeResponsable } from "../../utils/visibilidadResponsable.js";
  * QUIÉN PUEDE QUÉ EN UN PLAN DE VACACIONES.
  *
  *   · Ver y armar el plan: admin, quien tiene el módulo de Vacaciones (`admin_vacations:view`) o el
- *     COORDINADOR del proyecto (`Project.metadata.responsableId` = su id de FRAME; ver
+ *     COORDINADOR del proyecto (`Project.responsableUsuarioId`, su cuenta; ver
  *     `utils/visibilidadResponsable.ts`).
  *   · Aprobar o rechazar los bloques: sólo el coordinador del proyecto (o admin). Es la decisión del
  *     usuario (18/10/2026): «las vacaciones las tiene que aprobar el coordinador del proyecto antes

@@ -3,7 +3,6 @@ import { claveAreaTurno, clavesDelMiembro, sedePrincipalDe } from "../../compart
 import type { CadenaDeAprobacion, ProyectoDeLaCadena } from "../../compartido/vacaciones/etapaDeAprobacion.js";
 import UserProject from "../../models/UserProject.js";
 import { Project } from "../../models/Project.js";
-import { User } from "../../models/User.js";
 import { proyectosDePersonas } from "../vinculos.js";
 import { esContratoVigente, hoyArgentina } from "../../utils/contratoVigencia.js";
 import { filaSegunContratos } from "../equipoSegunContratos.js";
@@ -15,7 +14,7 @@ import { filaSegunContratos } from "../equipoSegunContratos.js";
  *   · Supervisores: los de `coordinatorAssignments` (rol «Supervisor», nombres cruzados en el código) cuya
  *     combinación área × turno × sede coincide con la de la persona. Su área/turno sale de sus contratos
  *     vigentes (`filaSegunContratos`), el mismo criterio que contratos por vencer y Equipos.
- *   · Coordinadores: el responsable del proyecto (`metadata.responsableId`, el id de FRAME = `User.metadata.id`).
+ *   · Coordinadores: el responsable del proyecto (`responsableUsuarioId`, su cuenta, D8).
  *
  * La persona nunca se aprueba a sí misma: si es la supervisora de su propia área, ese nivel pasa al siguiente.
  * Sin contrato vigente en ningún proyecto, la cadena queda vacía y la solicitud va directo al admin.
@@ -40,13 +39,8 @@ export async function cadenaDeAprobacion(tenantId: Types.ObjectId | string, user
   if (vigentesPorProyecto.size === 0) return { proyectos: [], calculadaAt: new Date() };
 
   const proyectos: any[] = await Project.find({ _id: { $in: [...vigentesPorProyecto.keys()].map((id) => new Types.ObjectId(id)) }, tenantId: tenant })
-    .select("_id teamConfig coordinatorAssignments areasConfig metadata.sedeIds metadata.sedeId metadata.responsableId")
+    .select("_id teamConfig coordinatorAssignments areasConfig metadata.sedeIds metadata.sedeId responsableUsuarioId")
     .lean();
-
-  // Los responsables (id de FRAME) → usuarios, de una sola vez.
-  const idsFrame = [...new Set(proyectos.map((p) => Number(p?.metadata?.responsableId)).filter((n) => Number.isFinite(n)))];
-  const usuarioDeFrame = new Map<number, string>();
-  if (idsFrame.length) for (const u of (await User.find({ tenantId: tenant, "metadata.id": { $in: idsFrame } }).select("_id metadata.id").lean()) as any[]) usuarioDeFrame.set(Number(u.metadata?.id), String(u._id));
 
   const resultado: ProyectoDeLaCadena[] = proyectos.map((p) => {
     const filaEquipo = ((p.teamConfig || []) as any[]).find((f) => String(f?.userId) === yo) || { userId: yo };
@@ -54,7 +48,8 @@ export async function cadenaDeAprobacion(tenantId: Types.ObjectId | string, user
     const mias = clavesDelMiembro(fila?.areaShiftAssignments, { areasConfig: p.areasConfig || [], sedePrincipal: sedePrincipalDe(p.metadata) });
     const supervisores = new Set<string>();
     for (const a of (p.coordinatorAssignments || []) as any[]) if (a?.userId && mias.has(claveAreaTurno(a)) && String(a.userId) !== yo) supervisores.add(String(a.userId));
-    const coordinador = usuarioDeFrame.get(Number(p?.metadata?.responsableId));
+    // El responsable del proyecto: su cuenta (D8).
+    const coordinador = p.responsableUsuarioId ? String(p.responsableUsuarioId) : undefined;
     return { projectId: String(p._id), supervisores: [...supervisores], coordinadores: coordinador && coordinador !== yo ? [coordinador] : [] };
   });
   return { proyectos: resultado, calculadaAt: new Date() };

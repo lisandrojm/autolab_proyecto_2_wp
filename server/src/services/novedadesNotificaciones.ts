@@ -1,7 +1,6 @@
 import { Types } from "mongoose";
 import { Notification } from "../models/Notification.js";
 import { Project } from "../models/Project.js";
-import { User } from "../models/User.js";
 
 /*
   LOS AVISOS DE «ALGUIEN NUEVO»: registros y solicitudes de contratación.
@@ -99,21 +98,15 @@ export async function notificar({ tenantId, destinatarios, type, title, message,
 }
 
 /**
- * QUIÉN ES EL COORDINADOR DEL PROYECTO (el responsable) de cada proyecto, como `_id` de usuario.
- *
- * `Project.metadata.responsableId` NO es un ObjectId: es el id numérico de FRAME, que se corresponde
- * con `User.metadata.id` (ver `utils/visibilidadResponsable.ts`). Sin ese paso intermedio, un `$in`
- * por `_id` no matchea a nadie y el aviso no le llega a quien tiene que aprobar.
+ * QUIÉN ES EL COORDINADOR DEL PROYECTO (el responsable) de cada proyecto, como `_id` de cuenta:
+ * `Project.responsableUsuarioId` (D8). Antes había que pasar del legajo de FRAME a la ficha.
  */
 export async function responsablesDeProyectos(tenantId: Types.ObjectId | string, projectIds: (string | Types.ObjectId)[]): Promise<string[]> {
   try {
     const ids = projectIds.filter(idValido).map((p) => new Types.ObjectId(String(p)));
     if (ids.length === 0) return [];
-    const proyectos: any[] = await Project.find({ _id: { $in: ids }, tenantId }).select("metadata.responsableId").lean();
-    const idsFrame = [...new Set(proyectos.map((p) => Number(p?.metadata?.responsableId)).filter((n) => Number.isFinite(n)))];
-    if (idsFrame.length === 0) return [];
-    const usuarios: any[] = await User.find({ tenantId, "metadata.id": { $in: idsFrame } }).select("_id").lean();
-    return usuarios.map((u) => String(u._id));
+    const proyectos: any[] = await Project.find({ _id: { $in: ids }, tenantId }).select("responsableUsuarioId").lean();
+    return [...new Set(proyectos.map((p) => p.responsableUsuarioId).filter(Boolean).map(String))];
   } catch (e) {
     console.error("[NOVEDADES] No se pudieron resolver los responsables de los proyectos:", e);
     return [];

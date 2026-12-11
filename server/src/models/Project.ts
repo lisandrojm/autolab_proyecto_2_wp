@@ -137,6 +137,12 @@ export interface IProject extends Document {
   createdBy: string;
   createdAt: Date;
   updatedAt: Date;
+  /**
+   * El responsable del proyecto (el «Coordinador del Proyecto» del formulario): una cuenta de `usuarios`
+   * del mismo tenant (D8). Reemplaza a `metadata.responsableId`, el legajo de FRAME, que se sigue
+   * escribiendo mientras el formulario y FRAME lo usen. Lo carga `herramientas-bd/migrar-responsables.mts`.
+   */
+  responsableUsuarioId: Types.ObjectId | null;
   assignedUsers: Types.ObjectId[];
   teamConfig?: {
     userId: Types.ObjectId;
@@ -237,6 +243,7 @@ const projectSchema = new Schema<IProject>(
       },
     ],
     createdBy: { type: String, required: true },
+    responsableUsuarioId: { type: Schema.Types.ObjectId, ref: "Usuario", default: null },
 
     assignedUsers: [{ type: Schema.Types.ObjectId, ref: "User", index: true }],
 
@@ -353,6 +360,8 @@ projectSchema.index({ tenantId: 1, clientId: 1, name: 1 }, { unique: true });
 projectSchema.index({ tenantId: 1, clientId: 1, createdAt: -1 });
 // `alcanceDeResponsable` corre en CADA request de alguien que no es admin (proyectos y clientes)
 // y busca por este campo; sin el índice, cada una escanea todos los proyectos del tenant.
+projectSchema.index({ tenantId: 1, responsableUsuarioId: 1 });
+// El legajo de FRAME del responsable: lo sigue usando la importación. Se retira con el campo.
 projectSchema.index({ tenantId: 1, "metadata.responsableId": 1 });
 // Los proyectos que alguien COORDINA (Contratos por vencer, alcance del coordinador en Usuarios). Sin
 // esto la consulta recorre la colección entera, y los proyectos son documentos pesados.

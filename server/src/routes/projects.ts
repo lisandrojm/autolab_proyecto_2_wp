@@ -20,7 +20,8 @@ import { excepcionDelRol, idDeValoracion, normalizarValoracionesPorRol } from ".
 import { ContratoFrame } from "../models/ContratoFrame.js";
 import { User } from "../models/User.js";
 import { personasRelacionadas, personasRelacionadasPorProyecto, proyectosAlAlcance, proyectosEditables } from "../services/vinculos.js";
-import { actualizarCuentas } from "../services/cuentas.js";
+import { actualizarCuentas, datosDeCuentas } from "../services/cuentas.js";
+import { ErrorDeResponsable, responsableParaGuardar } from "../services/responsables.js";
 import { Info } from "../models/Info.js";
 import { estadoDirectoAContratado } from "../services/contratadoDirecto.js";
 import { CentroCosto } from "../models/CentroCosto.js";
@@ -232,27 +233,18 @@ async function resolveProjectsGlobalConfig(projects: any[], tenantId: any) {
 }
 
 /**
- * EL COORDINADOR DEL PROYECTO, A NOMBRE: `metadata.responsableId` (el id de FRAME de la persona) →
+ * EL COORDINADOR DEL PROYECTO, A NOMBRE: la cuenta de `responsableUsuarioId` (D8) →
  * `metadataResolutions.responsable`. En bloque, una sola consulta para toda la página.
  *
  * Lo usan el listado general Y el de un cliente: el del cliente no lo resolvía y su columna
  * «Coordinador» mostraba «ID: 27» donde el general mostraba el nombre.
  */
-async function resolverResponsables(projects: any[], tenantObjectId: unknown): Promise<void> {
-  const ids = new Set<number>();
-  for (const p of projects) if (p.metadata?.responsableId) ids.add(Number(p.metadata.responsableId));
-  if (ids.size === 0) return;
-  const responsables = await User.find({
-    tenantId: tenantObjectId,
-    // Número y texto: el `metadata.id` de algunos usuarios importados quedó guardado como "27".
-    "metadata.id": { $in: [...ids, ...[...ids].map(String)] },
-  })
-    .select("firstName lastName email metadata")
-    .lean();
-  const porId = new Map<string, any>();
-  for (const r of responsables as any[]) porId.set(String(r.metadata?.id), r);
+async function resolverResponsables(projects: any[], _tenantObjectId: unknown): Promise<void> {
+  const ids = [...new Set(projects.map((p) => p.responsableUsuarioId).filter(Boolean).map(String))];
+  if (ids.length === 0) return;
+  const cuentas = await datosDeCuentas(ids);
   for (const p of projects) {
-    const resp = p.metadata?.responsableId ? porId.get(String(p.metadata.responsableId)) : null;
+    const resp = p.responsableUsuarioId ? cuentas.get(String(p.responsableUsuarioId)) : null;
     if (!resp) continue;
     if (!p.metadataResolutions) p.metadataResolutions = {};
     p.metadataResolutions.responsable = {
@@ -498,12 +490,12 @@ router.get("/projects", requireTenant, authenticateToken, requireAnyRole, async 
     */
     if (req.query.slim === "true") {
       const proyectos: any[] = await Project.find(filter)
-        // `metadata.responsableId`: la solicitud del móvil deja elegir TODAS las áreas y turnos al coordinador del proyecto.
+        // `metadata.responsableId` (y `responsableUsuarioId`, su cuenta): la solicitud del móvil deja elegir TODAS las áreas y turnos al coordinador del proyecto.
         // `valoracionId`/`valoracionManual`: la solicitud del móvil FILTRA las categorías por la valoración del
         // proyecto y muestra su tag. Sin estos dos campos ese filtro no se aplicaba nunca —se ofrecían todas las
         // categorías, de cualquier nivel— y el tag decía «sin valorar» en un proyecto que sí lo estaba.
         // `metadata.centroCosto*`: la solicitud muestra el centro de costo de cada proyecto al elegirlo (19/10/2026).
-        .select("name status clientId contratoEmpresas convenioIds coordinatorAssignments metadata.responsableId metadata.sedeId metadata.sedeIds metadata.centroCostoId metadata.centroCostoEmpresaTangoId valoracionId valoracionManual valoracionesPorRol")
+        .select("name status clientId contratoEmpresas convenioIds coordinatorAssignments responsableUsuarioId metadata.responsableId metadata.sedeId metadata.sedeIds metadata.centroCostoId metadata.centroCostoEmpresaTangoId valoracionId valoracionManual valoracionesPorRol")
         .populate("clientId", "name")
         .populate("coordinatorAssignments.areaId", "name")
         .populate("coordinatorAssignments.shiftId", "name startTime endTime order days")
@@ -876,13 +868,17 @@ router.post("/clients/:clientId/projects", requireTenant, authenticateToken, req
     }
 
     /*
-      EL COORDINADOR ELEGIDO TIENE QUE EXISTIR. `metadata.responsableId` es su id de FRAME (`metadata.id`
-      del usuario). Queda relacionado con el proyecto por eso mismo (`services/vinculos.ts`): ya no se lo
-      anota en `assignedUsers` ni en su `projectIds`, que eran copias de la relación (D1).
+      EL COORDINADOR ELEGIDO ES UNA CUENTA (D8). El formulario manda su legajo de FRAME
+      (`metadata.responsableId`), que el proyecto sigue guardando; de ahí sale la cuenta que se guarda en
+      `responsableUsuarioId` (`services/responsables.ts`). Queda relacionado con el proyecto por eso
+      mismo (`services/vinculos.ts`), sin anotarlo en ninguna lista.
     */
-    const coordinador: any = await User.findOne({ tenantId: req.tenantObjectId, "metadata.id": Number(data.metadata?.responsableId) }).select("_id").lean();
-    if (!coordinador) {
-      res.status(400).json({ error: "El coordinador elegido no existe en el sistema." });
+    let responsableUsuarioId: Types.ObjectId;
+    try {
+      responsableUsuarioId = await responsableParaGuardar(req.tenantObjectId!, data.metadata?.responsableId);
+    } catch (error) {
+      if (!(error instanceof ErrorDeResponsable)) throw error;
+      res.status(400).json({ error: error.message });
       return;
     }
 
@@ -891,6 +887,7 @@ router.post("/clients/:clientId/projects", requireTenant, authenticateToken, req
       tenantId: req.tenantObjectId,
       clientId: clientObjectId,
       createdBy: req.user!.userId,
+      responsableUsuarioId,
     });
 
     /*
@@ -956,7 +953,7 @@ router.post("/clients/:clientId/projects", requireTenant, authenticateToken, req
   usa esto para no ofrecer esa pestaña a quien no tiene nada que reportar.
 
   SE CUENTAN LAS COMBINACIONES ÁREA × TURNO, no los proyectos, con el mismo criterio que «Mis
-  equipos»: quien SUPERVISA un proyecto (`metadata.responsableId`) responde por todas las del
+  equipos»: quien SUPERVISA un proyecto (`responsableUsuarioId`) responde por todas las del
   proyecto; quien COORDINA responde por las suyas (`coordinatorAssignments`).
 
   Devuelve un número y nada más. La pregunta se podría contestar bajando los proyectos con sus
@@ -965,21 +962,17 @@ router.post("/clients/:clientId/projects", requireTenant, authenticateToken, req
 */
 router.get("/projects/mis-areas-turnos", requireTenant, authenticateToken, async (req: AuthenticatedRequest & TenantRequest, res) => {
   try {
-    const yo: any = await User.findById(req.user!.userId).select("metadata.id").lean();
-    const idFrame = Number(yo?.metadata?.id);
-
-    const condiciones: any[] = [{ "coordinatorAssignments.userId": new Types.ObjectId(req.user!.userId) }];
-    // Sin id de FRAME no hay con qué matchear `responsableId`: se pregunta sólo por lo que coordina.
-    if (Number.isFinite(idFrame)) condiciones.push({ "metadata.responsableId": idFrame });
+    const yo = new Types.ObjectId(req.user!.userId);
+    const condiciones: any[] = [{ "coordinatorAssignments.userId": yo }, { responsableUsuarioId: yo }];
 
     const proyectos: any[] = await Project.find({ tenantId: req.tenantObjectId, $or: condiciones })
-      .select("name metadata.responsableId areasConfig coordinatorAssignments")
+      .select("name responsableUsuarioId areasConfig coordinatorAssignments")
       .lean();
 
     let combinaciones = 0;
     const proyectosConAlgo: { _id: string; name: string }[] = [];
     for (const p of proyectos) {
-      const supervisa = Number.isFinite(idFrame) && p.metadata?.responsableId != null && Number(p.metadata.responsableId) === idFrame;
+      const supervisa = !!p.responsableUsuarioId && String(p.responsableUsuarioId) === String(yo);
       const propias = supervisa
         ? (p.areasConfig || []).reduce((n: number, ac: any) => n + (ac.shiftIds || []).length, 0)
         : (p.coordinatorAssignments || []).filter((a: any) => String(a?.userId?._id || a?.userId || "") === String(req.user!.userId) && a?.areaId && a?.shiftId).length;
@@ -1157,15 +1150,13 @@ router.get("/projects/:projectId", requireTenant, authenticateToken, requireAnyR
     // --- Resolución de Metadata ---
     // Son búsquedas independientes entre sí: van en paralelo, no encadenadas.
     if (project.metadata) {
-      const { responsableId, clienteId, centroCostoId } = project.metadata;
+      const { clienteId, centroCostoId } = project.metadata;
+      const responsableUsuarioId = (project as any).responsableUsuarioId;
       const externalProjId = project.metadata.id || project.externalId;
 
       const [responsable, cliente, sedes, centroCosto, userCount] = await Promise.all([
-        responsableId
-          ? User.findOne({ tenantId: req.tenantObjectId, "metadata.id": { $in: [Number(responsableId), String(responsableId)] } })
-              .select("firstName lastName email")
-              .lean()
-          : null,
+        // La cuenta responsable (D8), con el nombre de su persona.
+        responsableUsuarioId ? datosDeCuentas([responsableUsuarioId]).then((m) => m.get(String(responsableUsuarioId)) ?? null) : null,
         clienteId
           ? Client.findOne({
               tenantId: req.tenantObjectId,
@@ -1419,6 +1410,19 @@ router.patch("/projects/:projectId", requireTenant, authenticateToken, requireAn
       return;
     }
 
+    // Otro coordinador: su cuenta pasa a ser la responsable (D8, `services/responsables.ts`).
+    const legajoNuevo = (updateData as any).metadata?.responsableId;
+    let responsableNuevo: Types.ObjectId | null = null;
+    if (legajoNuevo !== undefined && (Number(legajoNuevo) !== Number(currentProject.metadata?.responsableId) || !currentProject.responsableUsuarioId)) {
+      try {
+        responsableNuevo = await responsableParaGuardar(req.tenantObjectId!, legajoNuevo);
+      } catch (error) {
+        if (!(error instanceof ErrorDeResponsable)) throw error;
+        res.status(400).json({ error: error.message });
+        return;
+      }
+    }
+
     /*
       El equipo ya no se edita acá: `assignedUsers` y el `projectIds` de cada persona eran copias de la
       relación, que sale de los vínculos (D1). Un coordinador nuevo queda relacionado con el proyecto por
@@ -1465,6 +1469,7 @@ router.patch("/projects/:projectId", requireTenant, authenticateToken, requireAn
 
     if (updateData.metadata) {
       if (updateData.metadata.responsableId !== undefined) currentProject.metadata.responsableId = updateData.metadata.responsableId;
+      if (responsableNuevo) currentProject.responsableUsuarioId = responsableNuevo;
       const pedidas = sedesPedidas(updateData.metadata);
       if (pedidas) {
         currentProject.metadata.sedeId = pedidas.sedeId as any;

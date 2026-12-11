@@ -2,7 +2,6 @@ import { Types } from "mongoose";
 import UserProject from "../models/UserProject.js";
 import { Project } from "../models/Project.js";
 import { Usuario } from "../models/Usuario.js";
-import { Persona } from "../models/Persona.js";
 
 /**
  * ═══════════════════════════════════════════════════════════════════════
@@ -16,8 +15,7 @@ import { Persona } from "../models/Persona.js";
  * Qué proyectos alcanza una cuenta que no es administradora:
  *  - aquellos donde su persona tiene un vínculo;
  *  - los que coordina (`coordinatorAssignments`);
- *  - los que tiene a cargo como responsable. Por ahora por el legajo de FRAME de su persona; pasa a
- *    `projects.responsableUsuarioId` cuando se cargue.
+ *  - los que tiene a cargo como responsable (`projects.responsableUsuarioId`, D8).
  *
  * Contra la copia de producción del 10/12/2026, esta regla da el mismo alcance que la anterior
  * (`assignedUsers` más los proyectos a cargo) para las 111 cuentas activas que no administran.
@@ -27,10 +25,6 @@ import { Persona } from "../models/Persona.js";
  */
 
 const aObjectId = (id: unknown) => new Types.ObjectId(String(id));
-const legajoValido = (legajo: unknown) => {
-  const n = Number(legajo);
-  return Number.isFinite(n) && n > 0 ? n : null;
-};
 
 /** Los proyectos de cada persona, según sus vínculos. */
 export async function proyectosDePersonas(personaIds: unknown[]): Promise<Map<string, Types.ObjectId[]>> {
@@ -49,13 +43,11 @@ async function alcanceDeCuenta(tenantId: unknown, usuarioId: unknown, conACargo:
   const uid = aObjectId(usuarioId);
   const cuenta = await Usuario.findOne({ _id: uid, tenantId: tid }).select("personaId").lean();
   const personaId = cuenta?.personaId ?? null;
-  const [vinculos, coordina, persona] = await Promise.all([
+  const [vinculos, coordina, aCargo] = await Promise.all([
     personaId ? UserProject.find({ userId: personaId }).select("projectId").lean() : [],
     Project.find({ tenantId: tid, "coordinatorAssignments.userId": uid }).select("_id").lean(),
-    conACargo && personaId ? Persona.findById(personaId).select("legajoFrame").lean() : null,
+    conACargo ? Project.find({ tenantId: tid, responsableUsuarioId: uid }).select("_id").lean() : [],
   ]);
-  const legajo = legajoValido(persona?.legajoFrame);
-  const aCargo = legajo ? await Project.find({ tenantId: tid, "metadata.responsableId": legajo }).select("_id").lean() : [];
   const ids = new Map<string, Types.ObjectId>();
   for (const p of [...(vinculos as any[]).map((v) => v.projectId), ...coordina.map((p) => p._id), ...aCargo.map((p) => p._id)]) ids.set(String(p), p as Types.ObjectId);
   return [...ids.values()];
@@ -172,20 +164,19 @@ export async function proyectosRelacionados(personaIds: unknown[]): Promise<Map<
   const resultado = new Map<string, Map<string, Types.ObjectId>>(ids.map((id) => [String(id), new Map()]));
   if (!ids.length) return new Map();
   const sumar = (persona: unknown, proyecto: unknown) => resultado.get(String(persona))?.set(String(proyecto), proyecto as Types.ObjectId);
-  const [vinculos, coordinados, personas] = await Promise.all([
+  const [vinculos, coordinados, cuentas] = await Promise.all([
     UserProject.find({ userId: { $in: ids } }).select("userId projectId").lean(),
     Project.find({ "coordinatorAssignments.userId": { $in: ids } }).select("_id coordinatorAssignments.userId").lean(),
-    Persona.find({ _id: { $in: ids }, legajoFrame: { $ne: null } }).select("tenantId legajoFrame").lean(),
+    Usuario.find({ personaId: { $in: ids } }).select("tenantId personaId").lean(),
   ]);
   for (const v of vinculos) sumar(v.userId, v.projectId);
   for (const p of coordinados) for (const a of (p as any).coordinatorAssignments ?? []) if (resultado.has(String(a.userId))) sumar(a.userId, p._id);
-  // El legajo de FRAME se repite entre tenants: el proyecto a cargo tiene que ser del tenant de la persona.
-  const porLegajo = new Map<string, string>();
-  for (const p of personas) if (legajoValido(p.legajoFrame)) porLegajo.set(`${p.tenantId}:${legajoValido(p.legajoFrame)}`, String(p._id));
-  if (porLegajo.size) {
-    for (const p of await Project.find({ "metadata.responsableId": { $in: [...new Set(personas.map((x) => legajoValido(x.legajoFrame)).filter(Boolean))] } }).select("_id tenantId metadata.responsableId").lean()) {
-      const persona = porLegajo.get(`${p.tenantId}:${legajoValido((p as any).metadata?.responsableId)}`);
-      if (persona) sumar(persona, p._id);
+  // Los que tiene a cargo: el responsable es la cuenta de la persona, del mismo tenant que el proyecto.
+  const personaDeCuenta = new Map(cuentas.map((c) => [String(c._id), { persona: String(c.personaId), tenant: String(c.tenantId) }]));
+  if (personaDeCuenta.size) {
+    for (const p of await Project.find({ responsableUsuarioId: { $in: cuentas.map((c) => c._id) } }).select("_id tenantId responsableUsuarioId").lean()) {
+      const c = personaDeCuenta.get(String(p.responsableUsuarioId));
+      if (c && c.tenant === String(p.tenantId)) sumar(c.persona, p._id);
     }
   }
   return new Map([...resultado.entries()].map(([id, m]) => [id, [...m.values()]]));
@@ -193,7 +184,7 @@ export async function proyectosRelacionados(personaIds: unknown[]): Promise<Map<
 
 /**
  * Las personas relacionadas con cada proyecto (ver arriba), en este orden: las de los vínculos, quienes
- * lo coordinan y quien lo tiene a cargo. Reemplaza a `Project.assignedUsers`.
+ * lo coordinan y la persona de la cuenta responsable. Reemplaza a `Project.assignedUsers`.
  */
 export async function personasRelacionadasPorProyecto(projectIds: unknown[]): Promise<Map<string, Types.ObjectId[]>> {
   const ids = [...new Set(projectIds.map(String))].filter((id) => Types.ObjectId.isValid(id)).map(aObjectId);
@@ -202,21 +193,19 @@ export async function personasRelacionadasPorProyecto(projectIds: unknown[]): Pr
   const sumar = (proyecto: unknown, persona: unknown) => persona && resultado.get(String(proyecto))?.set(String(persona), persona as Types.ObjectId);
   const [vinculos, proyectos] = await Promise.all([
     UserProject.find({ projectId: { $in: ids } }).select("userId projectId").sort({ _id: 1 }).lean(),
-    Project.find({ _id: { $in: ids } }).select("tenantId coordinatorAssignments.userId metadata.responsableId").lean(),
+    Project.find({ _id: { $in: ids } }).select("tenantId coordinatorAssignments.userId responsableUsuarioId").lean(),
   ]);
   for (const v of vinculos) sumar(v.projectId, v.userId);
   for (const p of proyectos as any[]) for (const a of p.coordinatorAssignments ?? []) sumar(p._id, a.userId);
-  // El responsable, por su legajo de FRAME dentro del tenant del proyecto.
-  const conLegajo = (proyectos as any[]).filter((p) => legajoValido(p.metadata?.responsableId));
-  if (conLegajo.length) {
-    const tenants = [...new Set(conLegajo.map((p) => String(p.tenantId)))];
-    const personas = await Persona.find({
-      $or: tenants.map((t) => ({ tenantId: aObjectId(t), legajoFrame: { $in: conLegajo.filter((p) => String(p.tenantId) === t).map((p) => legajoValido(p.metadata.responsableId)) } })),
-    })
-      .select("tenantId legajoFrame")
-      .lean();
-    for (const p of conLegajo) {
-      for (const persona of personas) if (String(persona.tenantId) === String(p.tenantId) && legajoValido(persona.legajoFrame) === legajoValido(p.metadata.responsableId)) sumar(p._id, persona._id);
+  // El responsable: la persona de su cuenta, del mismo tenant que el proyecto.
+  const conResponsable = (proyectos as any[]).filter((p) => p.responsableUsuarioId);
+  if (conResponsable.length) {
+    const cuentas = new Map(
+      (await Usuario.find({ _id: { $in: conResponsable.map((p) => p.responsableUsuarioId) } }).select("tenantId personaId").lean()).map((c) => [String(c._id), c]),
+    );
+    for (const p of conResponsable) {
+      const c = cuentas.get(String(p.responsableUsuarioId));
+      if (c?.personaId && String(c.tenantId) === String(p.tenantId)) sumar(p._id, c.personaId);
     }
   }
   return new Map([...resultado.entries()].map(([id, m]) => [id, [...m.values()]]));

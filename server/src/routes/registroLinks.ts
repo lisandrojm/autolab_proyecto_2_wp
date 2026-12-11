@@ -239,7 +239,7 @@ router.get("/registrados", requireTenant, authenticateToken, requirePermission("
 
   El coordinador, sólo los de su link. El supervisor, además, los de los coordinadores de los proyectos
   que tiene a cargo: responde por lo que ellos suman al equipo, y sin esto no tenía forma de saber quién
-  entró por dónde. «A cargo» es lo mismo que usa el resto del sistema (`metadata.responsableId` del
+  entró por dónde. «A cargo» es lo mismo que usa el resto del sistema (`responsableUsuarioId` del
   proyecto, ver `alcanceDeResponsable`), no un permiso: el permiso dice qué ve, no de quién.
 */
 async function invitadoresVisibles(tenantId: Types.ObjectId, userId: string): Promise<Types.ObjectId[]> {

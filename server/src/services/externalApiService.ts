@@ -13,6 +13,7 @@ import {
     USER_FRAME_WHITELIST,
     USERPROJECT_FRAME_WHITELIST,
 } from "../utils/additiveSync.js";
+import { cuentaDeLegajo } from "./responsables.js";
 import { resolveRoleFrameRefs, FrameRolFrame } from "../utils/roleFrameSync.js";
 import { valoracionParaMargen } from "./valoracionDelTenant.js";
 
@@ -163,6 +164,13 @@ export class ExternalApiService {
                     externalId: extId,
                     valoracionId: valoracionDeAlta,
                     valoracionManual: false,
+                    // La cuenta del responsable (D8). Si su legajo todavía no tiene cuenta, queda vacío y
+                    // lo completa `herramientas-bd/migrar-responsables.mts` cuando la tenga.
+                    responsableUsuarioId: await (async () => {
+                        const { cuentaId } = await cuentaDeLegajo(tenantObjectId, fp.responsableId);
+                        if (!cuentaId) console.warn(`[EXTERNAL API] Proyecto ${extId} "${fp.nombre}": el responsable (legajo ${fp.responsableId}) no tiene cuenta todavía.`);
+                        return cuentaId;
+                    })(),
                     metadata: {
                         id: extId,
                         nombre: fp.nombre,
