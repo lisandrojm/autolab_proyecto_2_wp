@@ -124,7 +124,8 @@ router.get('/', async (req, res) => {
                 console.error('Error fetching roles:', roleError);
             }
         }
-        const extraVacationDays = user?.extraVacationDays || 0;
+        // Los Días Extra son de la campaña del año (11/12/2026): salen del saldo, más abajo.
+        let extraVacationDays = 0;
         const carryOverVacationDays = user?.carryOverVacationDays || 0;
         // Explicitly send projectIds for frontend selectors
         const projectIds = user?.projectIds?.map((id) => id.toString()) || [];
@@ -258,6 +259,7 @@ router.get('/', async (req, res) => {
         try {
             const anio = Number(hoyArgentina().slice(0, 4));
             const [s] = await saldosDeVacaciones(req.tenantId, req.tenantObjectId, anio, { userIds: [String(user._id)] });
+            extraVacationDays = s?.extraVacationDays || 0;
             if (s)
                 saldoVacaciones = { anio, totalAnnual: s.display.totalAnnual, disponibles: s.display.available, usaDiasEmpresa: !!(s.usarDiasEmpresa && s.diasEmpresa), calculado: s.calculated.totalAnnual, diasLey: s.antiguedad.diasLey, antiguedad: s.seniority, empresaComputo: s.antiguedad.empresaComputo, sumaEntreEmpresas: s.antiguedad.sumaEntreEmpresas };
         }
@@ -477,7 +479,8 @@ router.get('/stats', async (req, res) => {
         // If no contracts found (calculatedTotalDays === 0), fallback to User virtual (hireDate based)
         const baseLawDays = calculatedTotalDays > 0 ? lawDays : user?.vacationDays?.lawDays || 14;
         // Add Extras and CarryOver
-        const extraDays = user?.extraVacationDays || 0;
+        const { lectorDeDiasPorCampania } = await import('../services/vacaciones/diasPorCampania.js');
+        const extraDays = user ? (await lectorDeDiasPorCampania(tenantId, new Date().getFullYear(), [user._id])).de(user).diasExtra : 0;
         const carryOverDays = user?.carryOverVacationDays || 0;
         const annualDays = baseLawDays + extraDays + carryOverDays;
         console.log(`Stats for user ${user.email}: Seniority Days (Calc): ${calculatedTotalDays}, Projected: ${projectedTotalDays}, LawDays: ${baseLawDays}, Annual: ${annualDays}`);

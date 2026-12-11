@@ -319,6 +319,12 @@ const tipoDe = (f) => f.antiguedad?.contratoVigenteComputo?.tipoContratoId ?? nu
  */
 const CACHE_TIPOS_MS = 10 * 60 * 1000;
 const cacheTipos = new Map();
+/** Cambiaron los Días Extra o el Días Empresa: la próxima lectura del tablero los calcula de nuevo. */
+export function olvidarDiasDeLasCampanias(tid) {
+    for (const clave of [...cacheTipos.keys()])
+        if (clave.startsWith(`${tid}:`))
+            cacheTipos.delete(clave);
+}
 export async function tiposDeContratoDeLaCampania(tid, id, refrescar = false) {
     const c = await cargarCampania(tid, id);
     const clave = `${String(tid)}:${String(c._id)}`;

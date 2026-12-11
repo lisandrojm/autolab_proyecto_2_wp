@@ -54,7 +54,7 @@ export declare function tablero(tid: Types.ObjectId, id: string): Promise<{
 }>;
 /**
  * DE QUÉ SE COMPONEN SUS DÍAS, HOY (29/11/2026, pedido del usuario): los de ley y de qué empresa, los Días Extra de la
- * persona, el beneficio y el arrastre; lo tomado y lo pendiente; y si el saldo tiene un ajuste manual. Sale del mismo
+ * campaña, el beneficio y el arrastre; lo tomado y lo pendiente; y si el saldo tiene un ajuste manual. Sale del mismo
  * saldo que el tipo de contrato, así que viaja con él.
  */
 export interface ComposicionDeDias {
@@ -77,6 +77,8 @@ type TiposYDias = {
     } | null>;
     dias: Record<string, ComposicionDeDias>;
 };
+/** Cambiaron los Días Extra o el Días Empresa: la próxima lectura del tablero los calcula de nuevo. */
+export declare function olvidarDiasDeLasCampanias(tid: string): void;
 export declare function tiposDeContratoDeLaCampania(tid: Types.ObjectId, id: string, refrescar?: boolean): Promise<TiposYDias>;
 /**
  * ÁREA, TURNO, SUPERVISOR Y COORDINADOR DE CADA INVITADA (29/11/2026, pedido del usuario), aparte del tablero como
