@@ -19,7 +19,7 @@ import { valoracionParaMargen } from "./valoracionDelTenant.js";
 
 import { conClaveNueva } from "../utils/identidadContrato.js";
 import { conEstadoCalculado } from "./estadoContratoAlGuardar.js";
-import { Contrato } from "../models/Contrato.js";
+import { TipoContrato } from "../models/TipoContrato.js";
 import { DiscrepanciaFrame } from "../models/DiscrepanciaFrame.js";
 export class ExternalApiService {
     private api: AxiosInstance;
@@ -299,7 +299,7 @@ export class ExternalApiService {
         let thresholdDate: Date | null = null;
         // Los tipos de contrato del catálogo: con ellos el import reconoce un contrato aunque FRAME mande
         // su tipo con otro id o nombre (ver `findNewContracts`).
-        const catalogoTipos: string[] = (await Contrato.find({}).select("name").lean()).map((c: any) => String(c.name || "").trim()).filter(Boolean);
+        const catalogoTipos: string[] = (await TipoContrato.find({}).select("name").lean()).map((c: any) => String(c.name || "").trim()).filter(Boolean);
 
         // Se guarda ANTES de recorrer los empleados (puede tardar varios minutos con ~1900+
         // empleados, cada uno con llamadas secuenciales a FRAME) para que el frontend pueda hacer

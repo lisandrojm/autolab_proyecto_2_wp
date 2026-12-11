@@ -20,6 +20,7 @@ La conexión va **siempre por variable de entorno**: ningún script tiene creden
 | `unificar-fichas-arca.mts` | Transfiere el CUIL y el vínculo de Histórico ARCA a cada ficha activa aprobada. | Sólo con `--aplicar` |
 | [`sincronizarPersonas.ts`](../server/src/scripts/sincronizarPersonas.ts) | Reconcilia `personas` con las fichas de `users` durante la transición (la aplicación ya lo hace en cada escritura). | Sólo con `--aplicar` |
 | `migrar-personas-usuarios.mts` | Parte cada ficha de `users` en persona y, si corresponde, cuenta (D8), conservando el `_id`. Verifica las referencias. | Sólo con `--aplicar` |
+| `migrar-tipos-contratos.mts` | Renombra el catálogo `contratos` a `tipos_contratos` (mismos `_id` e índices) para liberar `contratos` (D3). Informa cuántas referencias al catálogo resuelven. Usa `renombrar-coleccion.mts`, igual que el de partes. | Sólo con `--aplicar` |
 | `migrar-partes-novedades.mts` | Renombra `requests` a `partes_novedades` (mismos `_id` e índices). Si el código viejo volvió a crear `requests`, mueve esos partes. Informa si autor y asistencia resuelven en `usuarios` y `personas`. | Sólo con `--aplicar` |
 | `inicializar-contadores.mts` | Deja los contadores de pedidos y partes de cada tenant (`contadores`) en el mayor número existente e informa formatos raros y repetidos. | Sólo con `--aplicar` |
 | `migrar-accesos-clientes.mts` | Carga `usuarios_clientes` (D2) desde `clients.usuarios`, `clients.assignedUsers` y los `clientIds` de cuentas y fichas. Informa por tenant los accesos otorgados, perdidos y conservados. | Sólo con `--aplicar` |
@@ -132,4 +133,11 @@ Para renombrar la colección de partes, pausar la aplicación, aplicar y despleg
 ```bash
 DB=weprodu_propuesta node migrar-partes-novedades.mts
 DB=weprodu_propuesta node migrar-partes-novedades.mts --aplicar
+```
+
+Para el catálogo de tipos de contrato vale lo mismo que para los partes: pausar la aplicación, aplicar y desplegar enseguida el código que usa `tipos_contratos`. Repetir si el código anterior llegó a crear algún tipo en `contratos`.
+
+```bash
+DB=weprodu_propuesta node migrar-tipos-contratos.mts
+DB=weprodu_propuesta node migrar-tipos-contratos.mts --aplicar
 ```

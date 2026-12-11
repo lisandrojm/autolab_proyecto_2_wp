@@ -24,7 +24,7 @@ const main = async () => {
   const db = mongoose.connection.db!;
   console.log(`Base: ${db.databaseName}\n`);
 
-  const contratos = await db.collection("contratos").find({}).project({ name: 1 }).toArray();
+  const contratos = await db.collection("tipos_contratos").find({}).project({ name: 1 }).toArray();
   const frames = await db.collection("contratos-frame").find({}).project({ name: 1, contratoId: 1 }).toArray();
 
   const idsContrato = new Set(contratos.map((c) => String(c._id)));

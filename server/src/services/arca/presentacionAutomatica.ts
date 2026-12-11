@@ -4,7 +4,7 @@ import { Project } from "../../models/Project.js";
 import { User } from "../../models/User.js";
 import { Client } from "../../models/Client.js";
 import { Company } from "../../models/Company.js";
-import { Contrato } from "../../models/Contrato.js";
+import { TipoContrato } from "../../models/TipoContrato.js";
 import { Convenio } from "../../models/Convenio.js";
 import { ObraSocial } from "../../models/ObraSocial.js";
 import { Info } from "../../models/Info.js";
@@ -76,7 +76,7 @@ async function leerCatalogosArca(): Promise<AfipCatalogs> {
   const [defaults, categorias, tipos, obrasSociales, sedes, empresas, sucursales, convenios, roleFrames, estados, modalidadesLiquidacion] = await Promise.all([
     getArcaDefaults(),
     listarCategoriasCompat(),
-    Contrato.find().sort({ orden: 1, name: 1 }).lean(),
+    TipoContrato.find().sort({ orden: 1, name: 1 }).lean(),
     // Sólo lo que mira el generador: convenios enteros eran 841 KB y 8 s por pedido.
     ObraSocial.find().select("externalId name data.id").sort({ name: 1 }).lean(),
     Info.find({ type: "sede" }).lean(),

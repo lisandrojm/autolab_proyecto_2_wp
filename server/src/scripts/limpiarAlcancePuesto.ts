@@ -98,7 +98,7 @@ async function limpiarAlcancePuesto() {
     }
 
     // 1.c Por las dudas, suelto en la raíz de solicitudes, usuarios y contratos sueltos.
-    for (const col of ["partes_novedades", "users", "contratos"]) {
+    for (const col of ["partes_novedades", "users", "tipos_contratos"]) {
       const filtro = { alcanceSnapshot: { $exists: true } };
       const n = await db().collection(col).countDocuments(filtro);
       if (n === 0) {

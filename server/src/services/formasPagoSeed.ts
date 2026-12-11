@@ -1,5 +1,5 @@
 import { FormaPago } from "../models/FormaPago.js";
-import { Contrato } from "../models/Contrato.js";
+import { TipoContrato } from "../models/TipoContrato.js";
 import { SemillaAplicada } from "../models/SemillaAplicada.js";
 import { CODIGO_POR_DEFECTO } from "../compartido/formasPago.js";
 
@@ -52,12 +52,12 @@ export async function sembrarFormasPagoUnaVez(): Promise<void> {
 
     let detalleTipo = "No hay un tipo de contrato «Servicios Intercambio».";
     const compensacion = await FormaPago.findOne({ externalId: "COMPENSACION_INTERCAMBIO" }).select("_id").lean();
-    const tipo = await Contrato.findOne({ name: { $regex: /^\s*servicios\s+intercambio\s*$/i } });
+    const tipo = await TipoContrato.findOne({ name: { $regex: /^\s*servicios\s+intercambio\s*$/i } });
     if (tipo && compensacion) {
       const yaTiene = Array.isArray((tipo.data as any)?.formasPagoIds) && (tipo.data as any).formasPagoIds.length > 0;
       if (yaTiene) detalleTipo = `«${tipo.name}» ya tenía formas de pago: no se tocó.`;
       else {
-        await Contrato.updateOne({ _id: tipo._id }, { $set: { "data.formasPagoIds": [compensacion._id], "data.formaPagoDefaultId": compensacion._id } });
+        await TipoContrato.updateOne({ _id: tipo._id }, { $set: { "data.formasPagoIds": [compensacion._id], "data.formaPagoDefaultId": compensacion._id } });
         detalleTipo = `«${tipo.name}» quedó con «Compensación / Intercambio» como única habilitada y predeterminada.`;
       }
     }
@@ -85,7 +85,7 @@ export async function transferenciaPorDefectoUnaVez(): Promise<void> {
   if (marca.upsertedCount === 0) return;
   try {
     const sinFormas = { $and: [{ $or: [{ "data.formasPagoIds": { $exists: false } }, { "data.formasPagoIds": { $size: 0 } }] }, { $or: [{ "data.formaPagoDefaultId": { $exists: false } }, { "data.formaPagoDefaultId": null }] }] };
-    const r = await Contrato.updateMany(sinFormas, { $set: { "data.formasPagoIds": [transferencia._id] } });
+    const r = await TipoContrato.updateMany(sinFormas, { $set: { "data.formasPagoIds": [transferencia._id] } });
     const detalle = `Transferencia bancaria por defecto: ${r.modifiedCount} tipo(s) de contrato sin forma de pago.`;
     await SemillaAplicada.updateOne({ clave: CLAVE_POR_DEFECTO }, { $set: { detalle } });
     console.log(`💳 ${detalle}`);

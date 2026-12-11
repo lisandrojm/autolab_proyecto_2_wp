@@ -238,7 +238,7 @@ const projectSchema = new Schema<IProject>(
       {
         _id: false,
         rolFrameId: { type: Number, required: true },
-        contratoId: { type: Schema.Types.ObjectId, ref: "Contrato", default: null },
+        contratoId: { type: Schema.Types.ObjectId, ref: "TipoContrato", default: null },
         valoracionId: { type: Schema.Types.ObjectId, ref: "Valoracion", required: true },
       },
     ],

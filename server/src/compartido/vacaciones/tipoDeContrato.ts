@@ -5,7 +5,7 @@
  * número de la plantilla de FRAME. Los contratos creados en WeProdu tienen ahí un 0 —y su tipo real en
  * `contrato_id`—, así que todos caían en el mismo cajón: en la lista aparecía un segundo «Tiempo Indeterminado» que
  * eran en realidad Jornadas, Plazos fijos y Servicios juntos, y la regla «Jornada sin vacaciones» no alcanzaba a las
- * Jornadas cargadas en WeProdu. Ahora el tipo es el del catálogo (`contratos`, por su `_id`), resuelto acá:
+ * Jornadas cargadas en WeProdu. Ahora el tipo es el del catálogo (`tipos_contratos`, por su `_id`), resuelto acá:
  *
  *   1. `contrato_id`, si está en el catálogo (todo lo creado en WeProdu).
  *   2. El nombre del contrato contra el catálogo (`buscarTipoContrato`: tolera el sufijo de la empleadora de FRAME,

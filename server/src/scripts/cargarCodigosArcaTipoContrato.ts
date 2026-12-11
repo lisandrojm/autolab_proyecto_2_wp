@@ -1,6 +1,6 @@
 import mongoose from "mongoose";
 import { writeFileSync } from "node:fs";
-import { Contrato } from "../models/Contrato.js";
+import { TipoContrato } from "../models/TipoContrato.js";
 
 /**
  * Carga los tres códigos de ARCA en cada tipo de contrato.
@@ -93,7 +93,7 @@ async function run() {
   await mongoose.connect(uri, { dbName });
   console.log(`\nDB: ${dbName}   |   modo: ${DRY_RUN ? "DRY RUN (no escribe)" : "ESCRITURA"}\n`);
 
-  const tipos: any[] = await Contrato.find({}).lean();
+  const tipos: any[] = await TipoContrato.find({}).lean();
   const porNombre = new Map(tipos.map((t) => [String(t.name), t]));
   const problemas: string[] = [];
   const pendientes: string[] = [];
@@ -125,7 +125,7 @@ async function run() {
     }
 
     log.push({ _id: String(t._id), name: t.name, antes: { ...(t.data || {}) }, set });
-    if (!DRY_RUN && Object.keys(set).length > 0) await Contrato.updateOne({ _id: t._id }, { $set: set });
+    if (!DRY_RUN && Object.keys(set).length > 0) await TipoContrato.updateOne({ _id: t._id }, { $set: set });
   }
 
   const noAsignados = tipos.filter((t) => !ASIGNACIONES.some((a) => a.nombre === t.name));

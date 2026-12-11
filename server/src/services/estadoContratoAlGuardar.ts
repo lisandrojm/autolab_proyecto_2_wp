@@ -20,7 +20,7 @@
  * número sube, apareció un camino nuevo (pedido del usuario, 19/11).
  */
 import mongoose, { type Schema } from "mongoose";
-import { Contrato } from "../models/Contrato.js";
+import { TipoContrato } from "../models/TipoContrato.js";
 import { hoyArgentina, fechaISO } from "../utils/contratoVigencia.js";
 import { estadoSegunDatosLocales, tipoEsIndeterminado } from "../utils/estadoDeContrato.js";
 
@@ -30,7 +30,7 @@ const VIDA_MS = 5 * 60 * 1000;
 /** El catálogo de tipos (¿es de tiempo indeterminado?), cacheado unos minutos. */
 export async function catalogoDeTipos(): Promise<{ porId: Map<string, boolean>; porNombre: Map<string, boolean> }> {
   if (cache && Date.now() - cache.el < VIDA_MS) return cache;
-  const tipos: any[] = await Contrato.find({}).select("name data.esTiempoIndeterminado").lean();
+  const tipos: any[] = await TipoContrato.find({}).select("name data.esTiempoIndeterminado").lean();
   cache = {
     el: Date.now(),
     porId: new Map(tipos.map((t) => [String(t._id), !!t.data?.esTiempoIndeterminado])),

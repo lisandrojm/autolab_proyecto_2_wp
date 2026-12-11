@@ -1,6 +1,6 @@
 import mongoose from "mongoose";
 import { ContratoFrame } from "../models/ContratoFrame.js";
-import { Contrato } from "../models/Contrato.js";
+import { TipoContrato } from "../models/TipoContrato.js";
 import { analizarPlantilla } from "../utils/variablesPlantilla.js";
 
 /**
@@ -16,7 +16,7 @@ import { analizarPlantilla } from "../utils/variablesPlantilla.js";
 async function run() {
   await mongoose.connect(process.env.MONGO_URI!, { dbName: process.env.MONGO_DB_NAME! });
 
-  const tipos: any[] = await Contrato.find({}).select("name").lean();
+  const tipos: any[] = await TipoContrato.find({}).select("name").lean();
   const porTipoId = new Map(tipos.map((t) => [String(t._id), t.name]));
   const plantillas: any[] = await ContratoFrame.find({}).select("name content contratoId").sort({ name: 1 }).lean();
 

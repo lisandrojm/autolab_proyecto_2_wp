@@ -8,7 +8,7 @@ import { RoleFrame } from "../models/RoleFrame.js";
 import { Categoria } from "../models/Categoria.js";
 import { ConvenioGrupo } from "../models/ConvenioGrupo.js";
 import UserProject from "../models/UserProject.js";
-import { Contrato } from "../models/Contrato.js";
+import { TipoContrato } from "../models/TipoContrato.js";
 import { armarPlanilla, PlanillaJornaleros, rangoDelMes, SolicitudJornada } from "../utils/planillaJornaleros.js";
 import { generarXlsxJornaleros } from "./planillaJornalerosXlsx.js";
 
@@ -84,7 +84,7 @@ export async function datosPlanillaJornaleros(tenantId: Types.ObjectId, mes: str
   ]);
   for (const c of contratos) contratoPorSolicitud.set(String(c.solicitudId), c);
   const idsTipos = [...new Set([...contratoPorSolicitud.values()].map((c) => c.contrato_id).filter(Boolean).map(String))];
-  const nombreDeTipo = new Map((await Contrato.find({ _id: { $in: idsTipos } }, { name: 1 }).lean()).map((t: any) => [String(t._id), t.name]));
+  const nombreDeTipo = new Map((await TipoContrato.find({ _id: { $in: idsTipos } }, { name: 1 }).lean()).map((t: any) => [String(t._id), t.name]));
   const tipoDe = (s: any) => {
     const c = contratoPorSolicitud.get(String(s._id));
     const delContrato = c ? c.nombre_contrato || nombreDeTipo.get(String(c.contrato_id || "")) : null;

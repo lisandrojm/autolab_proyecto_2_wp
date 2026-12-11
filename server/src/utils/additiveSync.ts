@@ -250,7 +250,7 @@ export interface FindNewContractsResult {
  * the ones that are genuinely new (see the block above for what «the same» means).
  *
  * - If a FRAME contract matches itself (duplicate in incoming batch), only one copy is pushed.
- * - `catalogo`: los nombres de los tipos de contrato (colección `contratos`). Sin él, sólo las claves 1 y 2.
+ * - `catalogo`: los nombres de los tipos de contrato (colección `tipos_contratos`). Sin él, sólo las claves 1 y 2.
  */
 export function findNewContracts(
   frameContracts: Record<string, any>[],

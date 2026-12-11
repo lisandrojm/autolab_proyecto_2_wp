@@ -554,7 +554,7 @@ const contractSchema = new Schema<IContract>(
       default: undefined,
     },
     tipo_contrato_id: { type: Number },
-    contrato_id: { type: Schema.Types.ObjectId, ref: "Contrato" },
+    contrato_id: { type: Schema.Types.ObjectId, ref: "TipoContrato" },
     forma_pago_id: { type: Schema.Types.ObjectId, ref: "FormaPago", default: null },
     cantidad_jornadas_laborales: { type: Number },
     dias_por_semana: { type: Number },

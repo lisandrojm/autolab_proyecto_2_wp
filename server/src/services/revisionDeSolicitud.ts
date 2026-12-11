@@ -2,7 +2,7 @@ import { Types } from "mongoose";
 import { Area } from "../models/Area.js";
 import { Shift } from "../models/Shift.js";
 import { Company } from "../models/Company.js";
-import { Contrato } from "../models/Contrato.js";
+import { TipoContrato } from "../models/TipoContrato.js";
 import { Info } from "../models/Info.js";
 import { Categoria } from "../models/Categoria.js";
 import { Project } from "../models/Project.js";
@@ -116,7 +116,7 @@ export async function cambiosAlAprobar(meta: any, contrato: any, proyecto: { _id
     RoleFrame.find({ _id: { $in: soloValidos(idsRolesEmpresa) } }).select("name").lean(),
     Project.find({ _id: { $in: soloValidos(idsProyectos) } }).select("name").lean(),
     Types.ObjectId.isValid(id(meta.empresaContratoId)) ? Company.findById(id(meta.empresaContratoId)).select("razonSocial").lean() : null,
-    Types.ObjectId.isValid(id(meta.contratoId)) ? Contrato.findById(id(meta.contratoId)).select("name").lean() : null,
+    Types.ObjectId.isValid(id(meta.contratoId)) ? TipoContrato.findById(id(meta.contratoId)).select("name").lean() : null,
     Types.ObjectId.isValid(id(meta.categoriaSatId)) ? buscarCategoriaPorId(id(meta.categoriaSatId)) : null,
     /*
       El catálogo ENTERO de estados, no el primero que matchee el trámite.

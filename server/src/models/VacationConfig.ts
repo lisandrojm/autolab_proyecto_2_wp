@@ -83,7 +83,7 @@ export interface IVacationConfig extends Document {
   // Contract rules
   /**
    * «Visibilidad por tipo de Contrato». Desde el 23/11/2026 la clave es `tipoContratoId`, el tipo del catálogo
-   * (`contratos`). `contractId` es la clave vieja (el número de FRAME): las reglas viejas se traducen al leer
+   * (`tipos_contratos`). `contractId` es la clave vieja (el número de FRAME): las reglas viejas se traducen al leer
    * (`compartido/vacaciones/tipoDeContrato.ts`) y desaparecen con el próximo guardado.
    */
   contractRules?: {

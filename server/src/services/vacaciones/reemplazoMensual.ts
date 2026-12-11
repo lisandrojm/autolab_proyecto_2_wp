@@ -2,7 +2,7 @@ import { Types } from "mongoose";
 import { User } from "../../models/User.js";
 import { Project } from "../../models/Project.js";
 import { Shift } from "../../models/Shift.js";
-import { Contrato } from "../../models/Contrato.js";
+import { TipoContrato } from "../../models/TipoContrato.js";
 import { RequestConfig } from "../../models/RequestConfig.js";
 import type { IPlanVacaciones, IMiembroDelPlan } from "../../models/PlanVacaciones.js";
 import { createUserSchema, normalizarRolesFrame } from "../../validators/usuarioSchemas.js";
@@ -83,7 +83,7 @@ export async function armarReemplazoMensual(tenantObjectId: Types.ObjectId, plan
 
   const [persona, contrato, shift, project, motivos, primeroUser]: any[] = await Promise.all([
     User.findOne({ _id: pedido.userId, tenantId: tenantObjectId }).select("firstName lastName email metadata.fullName metadata.activo metadata.isSolicitud metadata.id").lean(),
-    Contrato.findById(pedido.contratoId).select("name data").lean(),
+    TipoContrato.findById(pedido.contratoId).select("name data").lean(),
     Shift.findById(pedido.shiftId).select("name days startTime endTime").lean(),
     Project.findOne({ _id: plan.projectId, tenantId: tenantObjectId }).select("name metadata.sedeId metadata.sedeIds areasConfig").lean(),
     RequestConfig.find({ tenantId: tenantObjectId, isActive: true }).select("name").lean(),

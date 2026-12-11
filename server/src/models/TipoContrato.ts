@@ -9,7 +9,7 @@ import mongoose, { Schema, Document, Model } from "mongoose";
  * membrete) y apunta a un Contrato vía `contratoId`. Un Contrato puede tener varias Plantillas
  * (por ejemplo variantes con/sin membrete, o por empresa); el wizard resuelve cuál usar.
  */
-export interface IContrato extends Document {
+export interface ITipoContrato extends Document {
   name: string;
   data: {
     /**
@@ -116,7 +116,7 @@ export interface IContrato extends Document {
   updatedAt: Date;
 }
 
-const contratoSchema = new Schema<IContrato>(
+const tipoContratoSchema = new Schema<ITipoContrato>(
   {
     // `unique` evita duplicados aunque dos requests concurrentes disparen el backfill al mismo
     // tiempo (ver `ensureContratosBackfilled` en routes/contratos.ts).
@@ -149,8 +149,14 @@ const contratoSchema = new Schema<IContrato>(
   },
   {
     timestamps: true,
-    collection: "contratos",
+    collection: "tipos_contratos",
   },
 );
 
-export const Contrato: Model<IContrato> = mongoose.model<IContrato>("Contrato", contratoSchema);
+/*
+  EL CATÁLOGO DE TIPOS DE CONTRATO (D3). Antes el modelo se llamaba `Contrato` y la colección `contratos`;
+  se renombraron a `TipoContrato` y `tipos_contratos` con los mismos `_id` (ver
+  `herramientas-bd/migrar-tipos-contratos.mts`), para dejar libre el nombre `contratos` para los contratos
+  de las personas. Las referencias a un tipo (`contrato_id`, `contratoId`) guardan el mismo `_id`.
+*/
+export const TipoContrato: Model<ITipoContrato> = mongoose.model<ITipoContrato>("TipoContrato", tipoContratoSchema);

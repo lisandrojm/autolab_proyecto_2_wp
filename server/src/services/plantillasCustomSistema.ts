@@ -1,5 +1,5 @@
 import { Types } from "mongoose";
-import { Contrato } from "../models/Contrato.js";
+import { TipoContrato } from "../models/TipoContrato.js";
 import { ContratoFrame } from "../models/ContratoFrame.js";
 import { Release } from "../models/Release.js";
 import { ReleaseTipo } from "../models/ReleaseTipo.js";
@@ -31,12 +31,12 @@ const tenantsListos = new Map<string, Promise<void>>();
 
 async function asegurarGlobales(): Promise<void> {
   // El tipo de contrato: por la marca, o el que se llama así (el nombre es único).
-  let contrato: any = (await Contrato.findOne({ delSistema: true }).lean()) || (await Contrato.findOne({ name: NOMBRE_CONTRATO_CUSTOM }).lean());
+  let contrato: any = (await TipoContrato.findOne({ delSistema: true }).lean()) || (await TipoContrato.findOne({ name: NOMBRE_CONTRATO_CUSTOM }).lean());
   if (!contrato) {
-    contrato = (await Contrato.create({ name: NOMBRE_CONTRATO_CUSTOM, isActive: true, delSistema: true })).toObject();
+    contrato = (await TipoContrato.create({ name: NOMBRE_CONTRATO_CUSTOM, isActive: true, delSistema: true })).toObject();
     console.log(`[plantillas-custom] tipo de contrato «${NOMBRE_CONTRATO_CUSTOM}» creado`);
   } else if (!contrato.delSistema) {
-    await Contrato.updateOne({ _id: contrato._id }, { $set: { delSistema: true } });
+    await TipoContrato.updateOne({ _id: contrato._id }, { $set: { delSistema: true } });
   }
 
   const plantilla: any = (await ContratoFrame.findOne({ delSistema: true }).lean()) || (await ContratoFrame.findOne({ name: NOMBRE_CONTRATO_CUSTOM, esCustom: true }).lean());

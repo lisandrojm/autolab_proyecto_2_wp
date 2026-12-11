@@ -4,7 +4,7 @@ import { Project } from "../models/Project.js";
 import { User } from "../models/User.js";
 import UserProject from "../models/UserProject.js";
 import { Info } from "../models/Info.js";
-import { Contrato } from "../models/Contrato.js";
+import { TipoContrato } from "../models/TipoContrato.js";
 import { DocumentoGenerado } from "../models/DocumentoGenerado.js";
 import { buscarArchivos, getTenantDropboxConfig } from "../services/dropboxService.js";
 import { estadoDestinoPorProposito } from "../services/estadoTransicionAutomaticaService.js";
@@ -50,7 +50,7 @@ async function main() {
   const despues: any[] = await Info.find({ type: "estado-empleado", "data.ordenDependencia": { $gt: ordenGenerar }, "data.esSolicitud": { $ne: true } }).select("name data.id").lean();
   const idsDespues = despues.map((e) => e.data?.id).filter((x) => typeof x === "number");
   const nombreEstado = new Map(despues.map((e) => [e.data.id, e.name]));
-  const tipos = new Map((await Contrato.find({}).select("name data.requiereFirma data.requiereFirmaRelease").lean()).map((t: any) => [String(t._id), t]));
+  const tipos = new Map((await TipoContrato.find({}).select("name data.requiereFirma data.requiereFirmaRelease").lean()).map((t: any) => [String(t._id), t]));
   const generaDocumentos = (c: any) => {
     const t: any = tipos.get(String(c.contrato_id || ""));
     return !t || t.data?.requiereFirma !== false || t.data?.requiereFirmaRelease !== false;

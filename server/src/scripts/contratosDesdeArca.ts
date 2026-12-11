@@ -3,7 +3,7 @@ import { Tenant } from "../models/Tenant.js";
 import UserProject from "../models/UserProject.js";
 import { User } from "../models/User.js";
 import { Info } from "../models/Info.js";
-import { Contrato } from "../models/Contrato.js";
+import { TipoContrato } from "../models/TipoContrato.js";
 import { RelacionLaboralArca } from "../models/RelacionLaboralArca.js";
 import { ArcaModalidadContratacion } from "../models/ArcaModalidadContratacion.js";
 import { listaBajasArca } from "../services/arca/listaBajasArca.js";
@@ -110,7 +110,7 @@ async function main() {
       }
       const base = [...deLaEmpresa].sort((a: any, b: any) => dia(a.c.fecha_alta_contrato).localeCompare(dia(b.c.fecha_alta_contrato))).pop()!;
       const tipoId = tipoDe(base.c);
-      const tipo: any = tipoId ? await Contrato.findById(tipoId).select(`name isActive data.diasPorSemana data.requiereFirmaRelease data.afipModalidadContrato ${CAMPOS_DEL_TIPO_PARA_IMPORTES}`).lean() : null;
+      const tipo: any = tipoId ? await TipoContrato.findById(tipoId).select(`name isActive data.diasPorSemana data.requiereFirmaRelease data.afipModalidadContrato ${CAMPOS_DEL_TIPO_PARA_IMPORTES}`).lean() : null;
       if (!tipo) {
         console.log(`  — ${quien}: el tipo del contrato base («${base.c.nombre_contrato}») no está en el catálogo, no se crea.`);
         continue;
@@ -176,7 +176,7 @@ async function main() {
 async function crearFichas(tenantId: any, filas: any[]) {
   const proyecto: any = PROYECTO ? await Project.findOne({ tenantId, name: PROYECTO }).lean() : null;
   if (!proyecto) throw new Error(`--crear-fichas necesita --proyecto=<nombre exacto de un proyecto del tenant> («${PROYECTO}» no existe).`);
-  const tipo: any = await Contrato.findOne({ name: "Tiempo Indeterminado", isActive: true }).select(`name data.afipModalidadContrato ${CAMPOS_DEL_TIPO_PARA_IMPORTES}`).lean();
+  const tipo: any = await TipoContrato.findOne({ name: "Tiempo Indeterminado", isActive: true }).select(`name data.afipModalidadContrato ${CAMPOS_DEL_TIPO_PARA_IMPORTES}`).lean();
   const final: any = await estadoContratado();
   if (!tipo || !final?.data?.id) throw new Error("Falta el tipo «Tiempo Indeterminado» o el estado final (Contratados).");
   const porCuil = new Map<string, any[]>();

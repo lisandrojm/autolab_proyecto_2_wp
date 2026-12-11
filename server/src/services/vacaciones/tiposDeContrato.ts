@@ -5,7 +5,7 @@
  *  · `tiposParaVacaciones`: la lista que muestran «Visibilidad por tipo de Contrato» y la campaña de goce.
  */
 import { Types } from "mongoose";
-import { Contrato } from "../../models/Contrato.js";
+import { TipoContrato } from "../../models/TipoContrato.js";
 import { ContratoFrame } from "../../models/ContratoFrame.js";
 import { User } from "../../models/User.js";
 import UserProject from "../../models/UserProject.js";
@@ -19,7 +19,7 @@ export interface CatalogoDeTipos {
 
 export async function cargarCatalogoDeTipos(): Promise<CatalogoDeTipos> {
   const [tipos, plantillas]: [any[], any[]] = await Promise.all([
-    Contrato.find({}).select("name isActive orden data.afipModalidadContrato data.afipTipoServicio data.afipModalidadLiquidacion").lean(),
+    TipoContrato.find({}).select("name isActive orden data.afipModalidadContrato data.afipTipoServicio data.afipModalidadLiquidacion").lean(),
     ContratoFrame.find({}).select("name data.id data.nombre contratoId contratoIds").lean(),
   ]);
   return {

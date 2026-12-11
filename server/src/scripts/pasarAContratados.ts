@@ -1,7 +1,7 @@
 import mongoose from "mongoose";
 import UserProject from "../models/UserProject.js";
 import { User } from "../models/User.js";
-import { Contrato } from "../models/Contrato.js";
+import { TipoContrato } from "../models/TipoContrato.js";
 import { Info } from "../models/Info.js";
 import { quedaContratadoAlCrearse, tipoEnviaAFirmar } from "../compartido/estadosFirma.js";
 import { estadoContratado, copiarConstanciaAContratados } from "../services/contratadoDirecto.js";
@@ -36,7 +36,7 @@ async function main() {
   const ordenDestino = Number(destino.data.ordenDependencia) || 0;
   console.log(`Estado «Contratados»: ${destino.name} (id ${destino.data.id}, paso ${ordenDestino})`);
 
-  const tipos: any[] = await Contrato.find().select("name data.requiereFirma data.requiereFirmaRelease data.requiereFirmaAlta data.validaCuit").lean();
+  const tipos: any[] = await TipoContrato.find().select("name data.requiereFirma data.requiereFirmaRelease data.requiereFirmaAlta data.validaCuit").lean();
   const sinFirma = tipos.filter((t) => !tipoEnviaAFirmar({ ...(t.data || {}), generaAlta: false }));
   console.log(`Tipos que no mandan nada a firmar: ${sinFirma.map((t) => t.name).join(", ") || "ninguno"}\n`);
   if (!sinFirma.length) return;

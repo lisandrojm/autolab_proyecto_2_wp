@@ -2,7 +2,7 @@ import mongoose, { Schema, Document, Model, Types } from "mongoose";
 
 /**
  * ContratoFrame = la Plantilla: el documento PDF (contenido + membrete) de un Contrato.
- * `contratoId` apunta al Contrato (colección `contratos`) que define el tipo real (jornadas,
+ * `contratoId` apunta al Contrato (colección `tipos_contratos`) que define el tipo real (jornadas,
  * multiplicador, tiempo indeterminado). Los campos de `data` se mantienen sincronizados con los
  * del Contrato elegido (se copian al guardar) para que el resto del código, que ya lee
  * `data.cantidadJornadas` / `data.esTiempoIndeterminado` de la Plantilla, siga funcionando igual.
@@ -61,8 +61,8 @@ const contratoFrameSchema = new Schema<IContratoFrame>(
       default: "",
       maxlength: 200000,
     },
-    contratoIds: { type: [{ type: Schema.Types.ObjectId, ref: "Contrato" }], default: undefined },
-    contratoId: { type: Schema.Types.ObjectId, ref: "Contrato" },
+    contratoIds: { type: [{ type: Schema.Types.ObjectId, ref: "TipoContrato" }], default: undefined },
+    contratoId: { type: Schema.Types.ObjectId, ref: "TipoContrato" },
     data: {
       id: { type: Number },
       nombre: { type: String },

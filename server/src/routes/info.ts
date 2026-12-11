@@ -7,7 +7,7 @@ import { Tenant } from "../models/Tenant.js";
 import { getTenantDropboxConfig, listFolder } from "../services/dropboxService.js";
 import mongoose from "mongoose";
 import { ContratoFrame } from "../models/ContratoFrame.js";
-import { Contrato } from "../models/Contrato.js";
+import { TipoContrato } from "../models/TipoContrato.js";
 import { esEstadoDeFirma, tipoEnviaAFirmar } from "../compartido/estadosFirma.js";
 import { ESTADO_TYPE, PASO_IMPOSITIVOS, esEstadoDeSistema, ensureEstadosImpositivosSistema } from "../utils/estadosImpositivosSistema.js";
 import { claveEstado } from "../utils/estadoClave.js";
@@ -297,7 +297,7 @@ async function conflictoFirma(data: any, plantillasAntes: string[] = []): Promis
     for (const id of lista) tipoIds.add(String(id));
   }
   if (tipoIds.size === 0) return null;
-  const tipos: any[] = await Contrato.find({ _id: { $in: [...tipoIds] } }).select("name data.requiereFirma data.requiereFirmaRelease data.requiereFirmaAlta data.generaAlta").lean();
+  const tipos: any[] = await TipoContrato.find({ _id: { $in: [...tipoIds] } }).select("name data.requiereFirma data.requiereFirmaRelease data.requiereFirmaAlta data.generaAlta").lean();
   const sinFirma = tipos.filter((t) => !tipoEnviaAFirmar(t.data)).map((t) => t.name);
   if (sinFirma.length === 0) return null;
   return `Es un estado vinculado a firma y ${sinFirma.length === 1 ? "el tipo de contrato" : "los tipos de contrato"} ${sinFirma.map((n) => `«${n}»`).join(", ")} no ${sinFirma.length === 1 ? "manda" : "mandan"} nada a firmar. Marcá algo en «Envío a firmar» del tipo, o desmarcá «Vinculado a firma» en el estado.`;

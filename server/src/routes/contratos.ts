@@ -1,5 +1,5 @@
 import { Router, Response } from "express";
-import { Contrato } from "../models/Contrato.js";
+import { TipoContrato } from "../models/TipoContrato.js";
 import { ContratoFrame } from "../models/ContratoFrame.js";
 import { FormaPago } from "../models/FormaPago.js";
 import { CODIGO_POR_DEFECTO, normalizarFormasDelTipo } from "../compartido/formasPago.js";
@@ -39,7 +39,7 @@ async function leerFormasDePago(body: any): Promise<{ error?: string; valor?: { 
  */
 async function buscarOCrearContrato(nombre: string, plantilla: { data?: any; isActive?: boolean }) {
   try {
-    return await Contrato.findOneAndUpdate(
+    return await TipoContrato.findOneAndUpdate(
       { name: nombre },
       {
         $setOnInsert: {
@@ -57,7 +57,7 @@ async function buscarOCrearContrato(nombre: string, plantilla: { data?: any; isA
     );
   } catch (error: any) {
     if (error?.code === 11000) {
-      const existente = await Contrato.findOne({ name: nombre });
+      const existente = await TipoContrato.findOne({ name: nombre });
       if (existente) return existente;
     }
     throw error;
@@ -104,7 +104,7 @@ router.get("/", authenticateToken, async (req: AuthenticatedRequest, res: Respon
       selectores: el wizard, las plantillas, los releases, la app. Los que todavía no se ordenaron
       (orden 0) van al final, por nombre. Ningún consumidor debe volver a ordenar por nombre.
     */
-    const items = await Contrato.find().sort({ orden: 1, name: 1 }).lean();
+    const items = await TipoContrato.find().sort({ orden: 1, name: 1 }).lean();
     const ordenados = items.filter((c: any) => Number(c.orden) > 0);
     const sinOrdenar = items.filter((c: any) => !(Number(c.orden) > 0));
     res.json([...ordenados, ...sinOrdenar]);
@@ -122,7 +122,7 @@ router.patch("/reorder", authenticateToken, async (req: AuthenticatedRequest, re
       res.status(400).json({ error: "Se requiere un array de items { id, orden }" });
       return;
     }
-    await Contrato.bulkWrite(items.map((i: any) => ({ updateOne: { filter: { _id: i.id }, update: { $set: { orden: Number(i.orden) } } } })));
+    await TipoContrato.bulkWrite(items.map((i: any) => ({ updateOne: { filter: { _id: i.id }, update: { $set: { orden: Number(i.orden) } } } })));
     res.json({ message: "Orden actualizado correctamente" });
   } catch (error) {
     console.error("Reorder contratos error:", error);
@@ -166,15 +166,15 @@ router.post("/", authenticateToken, async (req: AuthenticatedRequest, res: Respo
       return;
     }
 
-    const existente = await Contrato.findOne({ name }).lean();
+    const existente = await TipoContrato.findOne({ name }).lean();
     if (existente) {
       res.status(409).json({ error: "Ya existe un contrato con ese nombre" });
       return;
     }
 
     // Un tipo nuevo entra al final del orden manual, no entre medio.
-    const ultimo: any = await Contrato.findOne().sort({ orden: -1 }).select("orden").lean();
-    const created = await Contrato.create({
+    const ultimo: any = await TipoContrato.findOne().sort({ orden: -1 }).select("orden").lean();
+    const created = await TipoContrato.create({
       name,
       orden: (Number(ultimo?.orden) || 0) + 1,
       data: {
@@ -222,7 +222,7 @@ router.put("/:id", authenticateToken, async (req: AuthenticatedRequest, res: Res
       res.status(400).json({ error: limites.error });
       return;
     }
-    const item = await Contrato.findById(req.params.id);
+    const item = await TipoContrato.findById(req.params.id);
     if (!item) {
       res.status(404).json({ error: "Contrato no encontrado" });
       return;
@@ -239,7 +239,7 @@ router.put("/:id", authenticateToken, async (req: AuthenticatedRequest, res: Res
         res.status(400).json({ error: "El nombre es obligatorio" });
         return;
       }
-      const duplicado = await Contrato.findOne({ name, _id: { $ne: item._id } }).lean();
+      const duplicado = await TipoContrato.findOne({ name, _id: { $ne: item._id } }).lean();
       if (duplicado) {
         res.status(409).json({ error: "Ya existe un contrato con ese nombre" });
         return;
@@ -299,7 +299,7 @@ router.put("/:id", authenticateToken, async (req: AuthenticatedRequest, res: Res
 // DELETE /:id - eliminar
 router.delete("/:id", authenticateToken, async (req: AuthenticatedRequest, res: Response) => {
   try {
-    if (await Contrato.exists({ _id: req.params.id, delSistema: true })) {
+    if (await TipoContrato.exists({ _id: req.params.id, delSistema: true })) {
       res.status(409).json({ error: MENSAJE_DEL_SISTEMA });
       return;
     }
@@ -310,7 +310,7 @@ router.delete("/:id", authenticateToken, async (req: AuthenticatedRequest, res: 
       return;
     }
 
-    const item = await Contrato.findByIdAndDelete(req.params.id);
+    const item = await TipoContrato.findByIdAndDelete(req.params.id);
     if (!item) {
       res.status(404).json({ error: "Contrato no encontrado" });
       return;

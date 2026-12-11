@@ -154,7 +154,7 @@ import { cerrarSinFirma, CierreInvalido } from "../services/cierreSinFirma.js";
 import { esLapida, ultimoNoAnulado } from "../utils/anulacionContrato.js";
 import { contratoQueYaTieneLaSolicitud } from "../utils/unaSolicitudUnContrato.js";
 import { modalidadParaGuardar } from "../services/modalidades.js";
-import { Contrato } from "../models/Contrato.js";
+import { TipoContrato } from "../models/TipoContrato.js";
 import { FormaPago } from "../models/FormaPago.js";
 import { formasDelTipo, rechazoPorDatosBancarios } from "../compartido/formasPago.js";
 import { registrarAltaDeContrato } from "../services/altaTempranaService.js";
@@ -2208,7 +2208,7 @@ router.post("/projects/:projectId/assign-member", requireTenant, authenticateTok
     */
     delete contract.forma_pago_id;
     if (esContratoNuevo && contract.contrato_id) {
-      const tipoDePago: any = await Contrato.findById(contract.contrato_id).select("data.formasPagoIds data.formaPagoDefaultId").lean();
+      const tipoDePago: any = await TipoContrato.findById(contract.contrato_id).select("data.formasPagoIds data.formaPagoDefaultId").lean();
       const formas: any[] = tipoDePago?.data?.formaPagoDefaultId || tipoDePago?.data?.formasPagoIds?.length ? await FormaPago.find({ _id: { $in: [tipoDePago.data.formaPagoDefaultId, ...(tipoDePago.data.formasPagoIds || [])].filter(Boolean) } }).lean() : [];
       const delTipo = formasDelTipo(formas.map((f) => ({ ...f, _id: String(f._id) })), tipoDePago?.data);
       const rechazo = rechazoPorDatosBancarios(delTipo, (user as any).metadata);
@@ -2304,7 +2304,7 @@ router.post("/projects/:projectId/assign-member", requireTenant, authenticateTok
       contract.puestoDesempenado = puesto.valor || "";
     }
 
-    const tipoContrato: any = isValidId(contract.contrato_id) ? await Contrato.findById(contract.contrato_id).select(CAMPOS_DEL_TIPO_PARA_IMPORTES).lean() : null;
+    const tipoContrato: any = isValidId(contract.contrato_id) ? await TipoContrato.findById(contract.contrato_id).select(CAMPOS_DEL_TIPO_PARA_IMPORTES).lean() : null;
     const fijas = jornadasQueFijaElTipo(contract, tipoContrato);
     // Salvo que se hayan ajustado a mano en el alta, con motivo (12/11/2026): ésas se respetan.
     contract.jornadas_ajustadas = !!contract.jornadas_ajustadas && Number(contract.cantidad_jornadas_laborales) > 0;
@@ -4568,7 +4568,7 @@ router.patch("/projects/:projectId/members/:userId/contracts/:index/categoria-sa
     const camposDeValoracion = veredicto.aGuardar(req.user!.userId);
 
     // Los sueldos con la escala de la categoría NUEVA y el importe por jornada que ya tenía el contrato.
-    const tipoDelContrato: any = Types.ObjectId.isValid(String(contrato.contrato_id || "")) ? await Contrato.findById(contrato.contrato_id).select("data.cantidadJornadas data.multiplicadorDiario data.importesEnCero").lean() : null;
+    const tipoDelContrato: any = Types.ObjectId.isValid(String(contrato.contrato_id || "")) ? await TipoContrato.findById(contrato.contrato_id).select("data.cantidadJornadas data.multiplicadorDiario data.importesEnCero").lean() : null;
     const sueldos = await sueldosConEscala({ ...contrato.toObject(), categoria_sat_id: categoriaSatId }, tipoDelContrato);
     const { sueldo_neto, sueldo_bruto, sueldo_diario_neto, diferencia_diaria_neto } = sueldos;
 

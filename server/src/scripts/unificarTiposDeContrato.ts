@@ -199,7 +199,7 @@ async function main() {
   console.log(`Base: ${db.databaseName}${aplicar ? "" : "   (reporte: no se escribe nada)"}\n`);
 
   /* ── El catálogo, tal como lo muestra Configuración → Contratos → Tipos ── */
-  const catalogo = (await db.collection("contratos").find({}).toArray()).map((c: any) => String(c.name || "").trim()).filter(Boolean);
+  const catalogo = (await db.collection("tipos_contratos").find({}).toArray()).map((c: any) => String(c.name || "").trim()).filter(Boolean);
   console.log(`Catálogo (${catalogo.length} tipos): ${catalogo.join(" · ")}\n`);
 
   /* ── Las empresas, para poder guardar el id y no sólo el nombre ── */

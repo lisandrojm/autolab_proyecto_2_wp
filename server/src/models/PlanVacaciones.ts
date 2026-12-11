@@ -177,7 +177,7 @@ const reemplazoSchema = new Schema<IReemplazoDelPlan>(
     nombreRol: { type: String, default: "" },
     mes: { type: String, required: true },
     userId: { type: Schema.Types.ObjectId, ref: "User", required: true },
-    contratoId: { type: Schema.Types.ObjectId, ref: "Contrato", required: true },
+    contratoId: { type: Schema.Types.ObjectId, ref: "TipoContrato", required: true },
     nombreContrato: { type: String, default: "" },
     desde: { type: String, required: true },
     hasta: { type: String, required: true },

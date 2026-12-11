@@ -3,7 +3,7 @@ import { CAMPOS_DE_CONDICIONES, CAMPOS_DE_EQUIPO, PlantillaEquipo, IPlantillaEqu
 import { LoteContratacion } from "../models/LoteContratacion.js";
 import { User } from "../models/User.js";
 import { Project } from "../models/Project.js";
-import { Contrato } from "../models/Contrato.js";
+import { TipoContrato } from "../models/TipoContrato.js";
 import { Convenio } from "../models/Convenio.js";
 // Las categorías viven en `categorias` (con la escala en el grupo); `categorias-sat` es la foto vieja.
 // Se resuelven como en el resto del server: `resolverCategoriasCompatPorId` (ver `utils/categoriaCompat.ts`).
@@ -138,7 +138,7 @@ async function escalaDe(plantilla: any, puesto: any): Promise<number | null> {
   const categoriaSatId = puesto?.categoriaSatId;
   if (!idOk(categoriaSatId)) return null;
   const contratoId = puesto?.contratoId || plantilla.contratoId;
-  const [[cat], contrato]: any[] = await Promise.all([resolverCategoriasCompatPorId([oid(categoriaSatId)]), contratoId ? Contrato.findById(contratoId).select("data.multiplicadorDiario data.cantidadJornadas").lean() : null]);
+  const [[cat], contrato]: any[] = await Promise.all([resolverCategoriasCompatPorId([oid(categoriaSatId)]), contratoId ? TipoContrato.findById(contratoId).select("data.multiplicadorDiario data.cantidadJornadas").lean() : null]);
   return cat ? importePorJornada(cat.data, contrato?.data?.multiplicadorDiario, contrato?.data?.cantidadJornadas) : null;
 }
 
@@ -269,7 +269,7 @@ async function contratosPorDiasSueltos(plantillas: any[]): Promise<(contratoId: 
     }
   }
   const validos = [...ids].filter(idOk).map(oid);
-  const contratos: any[] = validos.length ? await Contrato.find({ _id: { $in: validos } }).select("data.modoFechas").lean() : [];
+  const contratos: any[] = validos.length ? await TipoContrato.find({ _id: { $in: validos } }).select("data.modoFechas").lean() : [];
   const dias = new Set(contratos.filter((c) => c.data?.modoFechas === "dias").map((c) => String(c._id)));
   return (id: string) => dias.has(id);
 }
@@ -905,8 +905,8 @@ async function contextoDe(tenantId: Types.ObjectId, p: any, integrantes: Integra
   // Los de los puestos, el general del pedido y los puntuales: cualquiera de ellos puede terminar rigiendo una fila.
   const contratoIds = [...new Set([p.contratoId, fechas.contratoId, ...integrantes.map((i) => i.contratoId), ...Object.values(puntuales).map((x) => x.contratoId)].filter(idOk).map(String))].map(oid);
   const [contratos, hayContratos, convenio, hayConvenios, categorias, personas, equipo, motivos, proyecto]: any[] = await Promise.all([
-    contratoIds.length ? Contrato.find({ _id: { $in: contratoIds } }).select("name data").lean() : [],
-    Contrato.exists({ isActive: { $ne: false } }),
+    contratoIds.length ? TipoContrato.find({ _id: { $in: contratoIds } }).select("name data").lean() : [],
+    TipoContrato.exists({ isActive: { $ne: false } }),
     p.convenioId ? Convenio.findById(p.convenioId).select("externalId").lean() : null,
     Convenio.exists({}),
     categoriaIds.length ? resolverCategoriasCompatPorId(categoriaIds) : [],

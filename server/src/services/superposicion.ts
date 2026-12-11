@@ -13,7 +13,7 @@ import { plantillaDelContrato } from "../compartido/plantillaDelContrato.js";
 import "../models/Client.js";
 import { fechaISO, hoyArgentina } from "../utils/contratoVigencia.js";
 import { CompromisoExistente, PedidoDeAlta, Superposicion, contratoEnLasFechas, superposiciones } from "../utils/superposicionContratos.js";
-import { Contrato } from "../models/Contrato.js";
+import { TipoContrato } from "../models/TipoContrato.js";
 import { getArcaDefaults } from "../models/ArcaDefault.js";
 import { ArcaModalidadContratacion } from "../models/ArcaModalidadContratacion.js";
 import { ArcaModalidadLiquidacion } from "../models/ArcaModalidadLiquidacion.js";
@@ -205,7 +205,7 @@ async function contratosConBajasDeArca(tenantId: Types.ObjectId, userId: string,
  */
 async function lectorDeCodigosArca(): Promise<(tipo: CompromisoExistente["tipo"]) => { liquidacion: string; liquidacionTexto: string; modalidadTexto: string }> {
   const [tipos, dg, modalidades, liquidaciones]: [any[], any, any[], any[]] = await Promise.all([
-    Contrato.find().select("name data.afipModalidadLiquidacion data.afipModalidadContrato").lean(),
+    TipoContrato.find().select("name data.afipModalidadLiquidacion data.afipModalidadContrato").lean(),
     getArcaDefaults().catch(() => null),
     ArcaModalidadContratacion.find().select("externalId name").lean(),
     ArcaModalidadLiquidacion.find().select("externalId name").lean(),

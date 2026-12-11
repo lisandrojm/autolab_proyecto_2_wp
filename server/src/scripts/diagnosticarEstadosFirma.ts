@@ -1,6 +1,6 @@
 import mongoose from "mongoose";
 import { Info } from "../models/Info.js";
-import { Contrato } from "../models/Contrato.js";
+import { TipoContrato } from "../models/TipoContrato.js";
 import { ContratoFrame } from "../models/ContratoFrame.js";
 import { ESTADO_TYPE } from "../utils/estadosImpositivosSistema.js";
 import { pareceEstadoDeFirma, tipoEnviaAFirmar } from "../compartido/estadosFirma.js";
@@ -35,7 +35,7 @@ async function main() {
   }
   if (!deFirma.length) console.log("  ninguno");
 
-  const tipos: any[] = await Contrato.find().select("name data.requiereFirma data.requiereFirmaRelease data.requiereFirmaAlta data.generaAlta").lean();
+  const tipos: any[] = await TipoContrato.find().select("name data.requiereFirma data.requiereFirmaRelease data.requiereFirmaAlta data.generaAlta").lean();
   const sinFirma = tipos.filter((t) => !tipoEnviaAFirmar(t.data));
   console.log(`\nTipos de contrato que no mandan nada a firmar: ${sinFirma.length}`);
 

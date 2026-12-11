@@ -51,7 +51,7 @@ async function main() {
   }
 
   const hoy = hoyArgentina();
-  const tipos = await db().collection("contratos").find({}).project({ name: 1, "data.esTiempoIndeterminado": 1 }).toArray();
+  const tipos = await db().collection("tipos_contratos").find({}).project({ name: 1, "data.esTiempoIndeterminado": 1 }).toArray();
   const porId = new Map(tipos.map((t: any) => [String(t._id), !!t.data?.esTiempoIndeterminado]));
   const porNombre = new Map(tipos.map((t: any) => [String(t.name || "").trim().toLowerCase(), !!t.data?.esTiempoIndeterminado]));
 

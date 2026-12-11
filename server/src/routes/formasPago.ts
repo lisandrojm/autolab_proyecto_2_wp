@@ -1,7 +1,7 @@
 import { Router, Response, NextFunction } from "express";
 import { Types } from "mongoose";
 import { FormaPago } from "../models/FormaPago.js";
-import { Contrato } from "../models/Contrato.js";
+import { TipoContrato } from "../models/TipoContrato.js";
 import UserProject from "../models/UserProject.js";
 import { createSimpleCatalogRouter } from "./_simpleCatalogRouter.js";
 import { authenticateToken, AuthenticatedRequest } from "../middleware/auth.js";
@@ -22,7 +22,7 @@ export async function usoDeFormaPago(id: Types.ObjectId | string): Promise<{ con
   const _id = new Types.ObjectId(String(id));
   const [porContratos, tipos] = await Promise.all([
     UserProject.aggregate([{ $match: { "contracts.forma_pago_id": _id } }, { $unwind: "$contracts" }, { $match: { "contracts.forma_pago_id": _id } }, { $count: "n" }]),
-    Contrato.countDocuments({ $or: [{ "data.formasPagoIds": _id }, { "data.formaPagoDefaultId": _id }] }),
+    TipoContrato.countDocuments({ $or: [{ "data.formasPagoIds": _id }, { "data.formaPagoDefaultId": _id }] }),
   ]);
   return { contratos: Number(porContratos[0]?.n) || 0, tipos };
 }

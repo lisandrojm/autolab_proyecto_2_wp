@@ -170,7 +170,7 @@ const puestoSchema = new Schema<IPuesto>({
   dailyRateManual: { type: Number, default: null },
   escalaAlFijar: { type: Number, default: null },
   comentarios: { type: String, default: null },
-  contratoId: { type: Schema.Types.ObjectId, ref: "Contrato", default: null },
+  contratoId: { type: Schema.Types.ObjectId, ref: "TipoContrato", default: null },
   nombreContrato: { type: String, default: null },
   tipoImpositivo: { type: String, default: null },
 });
@@ -205,7 +205,7 @@ const plantillaEquipoSchema = new Schema<IPlantillaEquipo>(
     nombre: { type: String, required: true, trim: true, maxlength: 120 },
     empresaContratoId: { type: Schema.Types.ObjectId, ref: "Company", default: null },
     convenioId: { type: Schema.Types.ObjectId, default: null },
-    contratoId: { type: Schema.Types.ObjectId, ref: "Contrato", default: null },
+    contratoId: { type: Schema.Types.ObjectId, ref: "TipoContrato", default: null },
     nombreContrato: { type: String, default: "" },
     tipoImpositivo: { type: String, default: "" },
     comentarios: { type: String, default: "" },

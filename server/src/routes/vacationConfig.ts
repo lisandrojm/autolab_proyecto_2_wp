@@ -14,7 +14,7 @@ router.use(authenticateToken);
 
 /**
  * GET /vacation-config/tipos-contrato — LOS TIPOS DE CONTRATO PARA VACACIONES (23/11/2026): uno por tipo del catálogo
- * (`contratos`), los activos y los inactivos que todavía tienen gente vigente, con sus códigos de ARCA, cuántas
+ * (`tipos_contratos`), los activos y los inactivos que todavía tienen gente vigente, con sus códigos de ARCA, cuántas
  * personas lo tienen vigente y si tiene vacaciones según «Visibilidad por tipo de Contrato». Lo usan esa pantalla y
  * la campaña de goce. `contracts-available` (abajo) queda para Órdenes.
  */

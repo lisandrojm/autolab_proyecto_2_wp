@@ -1,6 +1,6 @@
 import mongoose from "mongoose";
 import { User } from "../models/User.js";
-import { Contrato } from "../models/Contrato.js";
+import { TipoContrato } from "../models/TipoContrato.js";
 import { Categoria } from "../models/Categoria.js";
 import { ConvenioGrupo } from "../models/ConvenioGrupo.js";
 import { buscarCategoriaCompatPorLegacyId, resolverCategoriasCompatPorId } from "../utils/categoriaCompat.js";
@@ -41,7 +41,7 @@ async function main() {
     const m = s.metadata || {};
     console.log(`── ${m.fullName}  (${s._id})`);
     console.log(`   creada ${s.createdAt ? new Date(s.createdAt).toISOString() : "?"} · modificada ${s.updatedAt ? new Date(s.updatedAt).toISOString() : "?"}`);
-    const tipo: any = m.contratoId ? await Contrato.findById(m.contratoId).lean() : null;
+    const tipo: any = m.contratoId ? await TipoContrato.findById(m.contratoId).lean() : null;
     const mult = Number(tipo?.data?.multiplicadorDiario) || null;
     const jornadasTipo = Number(tipo?.data?.cantidadJornadas) || null;
     console.log(`   tipo de contrato: ${tipo ? `${tipo.name} · multiplicador ${mult ?? "—"} · jornadas ${jornadasTipo ?? "—"}` : `NO RESUELVE (${m.contratoId ?? "sin contratoId"})`}`);

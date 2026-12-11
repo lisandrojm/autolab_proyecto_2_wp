@@ -445,7 +445,7 @@ const userSchema = new Schema<IUser>(
       isReplacement: Boolean,
       // Ver el comentario de la interfaz: esto viajaba desde la app y se perdía al guardar.
       tipoImpositivo: { type: String, enum: ["alta_temprana_afip", "constancia_cuit"] },
-      contratoId: { type: Schema.Types.ObjectId, ref: "Contrato" },
+      contratoId: { type: Schema.Types.ObjectId, ref: "TipoContrato" },
       nombre_contrato: String,
       areaShiftAssignments: [
         {

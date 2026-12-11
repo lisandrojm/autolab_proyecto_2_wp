@@ -6,7 +6,7 @@ import { normalizarCuit } from "./constanciaPdf.js";
 import { periodoNomenclatura } from "./nomenclatura.js";
 import { Project } from "../models/Project.js";
 import { Client } from "../models/Client.js";
-import { Contrato } from "../models/Contrato.js";
+import { TipoContrato } from "../models/TipoContrato.js";
 import { Info } from "../models/Info.js";
 
 const num = (n: any): string => (n != null && n !== "" && !isNaN(Number(n)) ? Number(n).toLocaleString("es-AR") : "");
@@ -482,7 +482,7 @@ export async function buildEmployeeDocData(user: any, up: any, contract: any, em
   let tramite = "";
   try {
     if (c.contrato_id) {
-      const tipo: any = await Contrato.findById(c.contrato_id).select("data.diasPorSemana data.cantidadJornadas data.multiplicadorDiario").lean();
+      const tipo: any = await TipoContrato.findById(c.contrato_id).select("data.diasPorSemana data.cantidadJornadas data.multiplicadorDiario").lean();
       tipoDiasPorSemana = tipo?.data?.diasPorSemana;
       tipoJornadasPorMes = tipo?.data?.cantidadJornadas;
       tipoMultiplicador = tipo?.data?.multiplicadorDiario;

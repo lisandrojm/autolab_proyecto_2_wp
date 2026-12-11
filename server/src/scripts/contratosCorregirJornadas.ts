@@ -2,7 +2,7 @@ import mongoose from "mongoose";
 import UserProject from "../models/UserProject.js";
 import { User } from "../models/User.js";
 import { Project } from "../models/Project.js";
-import { Contrato } from "../models/Contrato.js";
+import { TipoContrato } from "../models/TipoContrato.js";
 import { CAMPOS_DEL_TIPO_PARA_IMPORTES, jornadasQueFijaElTipo, sueldosConEscala } from "../services/importesDelContrato.js";
 import { solicitudSegunElContrato } from "../services/revisionDeSolicitud.js";
 
@@ -41,7 +41,7 @@ async function main() {
   console.log(`Base ${dbName} · ${APLICAR ? "APLICANDO" : "solo lectura"} · corrige altas desde ${DESDE}\n`);
 
   // Los tipos que fijan jornadas por período (los de días sueltos no: cada día marcado es un jornal).
-  const tipos: any[] = await Contrato.find({ "data.cantidadJornadas": { $gt: 0 }, "data.modoFechas": { $ne: "dias" } })
+  const tipos: any[] = await TipoContrato.find({ "data.cantidadJornadas": { $gt: 0 }, "data.modoFechas": { $ne: "dias" } })
     .select(`name ${CAMPOS_DEL_TIPO_PARA_IMPORTES}`)
     .lean();
   const tipoPorId = new Map(tipos.map((t) => [String(t._id), t]));

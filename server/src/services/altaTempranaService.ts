@@ -6,7 +6,7 @@ import { Types } from "mongoose";
 import { Info } from "../models/Info.js";
 import { fichaDePersona } from "./personas.js";
 import { Company } from "../models/Company.js";
-import { Contrato } from "../models/Contrato.js";
+import { TipoContrato } from "../models/TipoContrato.js";
 import { Tenant } from "../models/Tenant.js";
 import { IUserProject } from "../models/UserProject.js";
 import { evaluarConstancia, leerConstanciaTrabajador, leerConstanciaTrabajadorPdf } from "../utils/constanciaTrabajadorPdf.js";
@@ -98,7 +98,7 @@ export async function registrarAltaDeContrato(o: {
   let ruteo: RuteoAlta | undefined;
   let altaConstancia: Record<string, unknown> | undefined;
   if (validarConstancia) {
-    const tipoContrato: any = Types.ObjectId.isValid(String(contratoActual.contrato_id || "")) ? await Contrato.findById(contratoActual.contrato_id).select("data.requiereFirmaAlta").lean() : null;
+    const tipoContrato: any = Types.ObjectId.isValid(String(contratoActual.contrato_id || "")) ? await TipoContrato.findById(contratoActual.contrato_id).select("data.requiereFirmaAlta").lean() : null;
     // Sin el dato, sí: el mismo criterio que la pantalla (`contratoRequiereFirmaAlta`).
     ruteo = { vaAFirma: tipoContrato?.data?.requiereFirmaAlta !== false };
     let enviadaComo: string | undefined;

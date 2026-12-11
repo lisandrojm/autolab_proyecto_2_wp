@@ -3,7 +3,7 @@ import { ContratoFrame } from "../models/ContratoFrame.js";
 import { Info } from "../models/Info.js";
 import { ESTADO_TYPE } from "../utils/estadosImpositivosSistema.js";
 import { Types } from "mongoose";
-import { Contrato } from "../models/Contrato.js";
+import { TipoContrato } from "../models/TipoContrato.js";
 import { Company } from "../models/Company.js";
 import { Project } from "../models/Project.js";
 import UserProject from "../models/UserProject.js";
@@ -59,7 +59,7 @@ async function contratosDelBody(body: any): Promise<{ contratos: any[] } | { err
   const ids = [...new Set(crudos.map((x) => String(x || "")).filter(Boolean))];
   if (ids.length === 0) return { error: "Elegí a qué Contrato(s) pertenece esta plantilla" };
   if (ids.some((id) => !Types.ObjectId.isValid(id))) return { error: "Hay un Contrato inválido en la lista" };
-  const encontrados: any[] = await Contrato.find({ _id: { $in: ids } }).lean();
+  const encontrados: any[] = await TipoContrato.find({ _id: { $in: ids } }).lean();
   if (encontrados.length !== ids.length) return { error: "Alguno de los Contratos elegidos no existe" };
   return { contratos: ids.map((id) => encontrados.find((c) => String(c._id) === id)) };
 }
@@ -69,7 +69,7 @@ router.get("/", authenticateToken, async (req: AuthenticatedRequest, res: Respon
   try {
     await asegurarPlantillasCustomSinRomper(req.tenantObjectId);
     await ensureContratosBackfilled();
-    const items = await ContratoFrame.find().sort({ name: 1 }).populate({ path: "contratoId", select: "name isActive data.requiereFirma data.requiereFirmaRelease data.requiereFirmaAlta", model: Contrato }).lean();
+    const items = await ContratoFrame.find().sort({ name: 1 }).populate({ path: "contratoId", select: "name isActive data.requiereFirma data.requiereFirmaRelease data.requiereFirmaAlta", model: TipoContrato }).lean();
     res.json(items);
   } catch (error) {
     console.error("Get contratos-frame error:", error);

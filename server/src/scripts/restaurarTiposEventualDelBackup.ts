@@ -46,6 +46,8 @@ const BACKUP = process.env.BACKUP || "weprodu_production_integration_2026-09-10_
 const TENANT_SLUG = process.env.TENANT_SLUG || "demo-tenant";
 const APLICAR = process.env.APLICAR === "true";
 const COLECCIONES = ["contratos", "contratos-frame"];
+// En los respaldos de antes de D3 el catálogo de tipos se llama `contratos`; en la base, `tipos_contratos`.
+const EN_LA_BASE: Record<string, string> = { contratos: "tipos_contratos" };
 
 const parsearEjsonPorLinea = (buf: Buffer): any[] =>
   buf
@@ -71,7 +73,7 @@ const main = async () => {
 
   for (const coleccion of COLECCIONES) {
     const docs = parsearEjsonPorLinea(await downloadFileContent(tenantId, cfg, `${CARPETA_BACKUPS}/${BACKUP}/${coleccion}.json`));
-    const presentes = new Set((await db.collection(coleccion).find({}).project({ _id: 1 }).toArray()).map((d) => String(d._id)));
+    const presentes = new Set((await db.collection(EN_LA_BASE[coleccion] ?? coleccion).find({}).project({ _id: 1 }).toArray()).map((d) => String(d._id)));
     const faltantes = docs.filter((d) => !presentes.has(String(d._id)));
 
     console.log(`── ${coleccion}: ${docs.length} en la copia, ${presentes.size} hoy → a restaurar ${faltantes.length}`);
@@ -83,7 +85,7 @@ const main = async () => {
         continue;
       }
       try {
-        await db.collection(coleccion).insertOne(doc);
+        await db.collection(EN_LA_BASE[coleccion] ?? coleccion).insertOne(doc);
         ok++;
         console.log(`   ✓ ${doc.name}  _id=${String(doc._id)}`);
       } catch (e: any) {

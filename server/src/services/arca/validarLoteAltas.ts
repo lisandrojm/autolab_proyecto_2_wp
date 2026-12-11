@@ -18,7 +18,7 @@ import { listarCategoriasCompat } from "../../utils/categoriaCompat.js";
 import { claveEstado } from "../../utils/estadoClave.js";
 import { ESTADO_TYPE } from "../../utils/estadosImpositivosSistema.js";
 import { unirRegistros } from "../../compartido/layoutAltaArca.js";
-import { Contrato } from "../../models/Contrato.js";
+import { TipoContrato } from "../../models/TipoContrato.js";
 import { buscarTipoContrato } from "../../compartido/arca/afipCompleteness.js";
 import { conCascada } from "../../compartido/arca/cascadaArca.js";
 import { campoDeModalidad, retribucionPactada } from "../../compartido/arca/retribucionPactada.js";
@@ -142,7 +142,7 @@ export async function validarLoteAltas(o: { tenantObjectId: any; modo: ModoAltas
     ArcaModalidadLiquidacion.find().select("externalId retribucionPactada").lean(),
     ArcaTipoServicio.find().select("externalId").lean(),
     // De la modalidad de liquidación del tipo sale qué importe del contrato es la retribución pactada.
-    Contrato.find().select("name data.afipModalidadLiquidacion data.cantidadJornadas data.diasPorSemana data.esTiempoIndeterminado").lean(),
+    TipoContrato.find().select("name data.afipModalidadLiquidacion data.cantidadJornadas data.diasPorSemana data.esTiempoIndeterminado").lean(),
   ]);
   const clavesAltaTemprana = new Set(
     (estados as any[]).filter((e) => e?.data?.esImpositivo && e?.data?.tipoImpositivo === "alta_temprana_afip").map((e) => claveEstado(String(e.name || ""))),

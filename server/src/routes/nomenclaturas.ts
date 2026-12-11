@@ -80,7 +80,7 @@ async function valoresMasLargos(): Promise<Record<string, string>> {
   const col = (n: string, f: string): Promise<any[]> => (db ? db.collection(n).find({ [f]: { $type: "string" } }).project({ [f]: 1 }).toArray().catch(vacio) : Promise.resolve([]));
   const [proyectos, contratos, plantillas, empresas, usuarios, centros] = await Promise.all([
     col("projects", "name"),
-    col("contratos", "name"),
+    col("tipos_contratos", "name"),
     col("contratos-frame", "name"),
     col("companies", "razonSocial"),
     db ? db.collection("users").find({}).project({ lastName: 1, firstName: 1, email: 1 }).toArray().catch(vacio) : Promise.resolve([]),

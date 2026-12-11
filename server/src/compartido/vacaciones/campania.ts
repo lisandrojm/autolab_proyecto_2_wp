@@ -36,7 +36,7 @@ export interface ConfigCampania {
    * Con qué tipos de contrato (`tipo_contrato_id`) arranca tildada una campaña nueva. Vacío = todos los
    * habilitados. Cada campaña guarda su propia lista: ver «A QUIÉN SE INVITA», más abajo.
    */
-  /** Los tipos del catálogo (`_id` de `contratos`), no el número de FRAME: ver `vacaciones/tipoDeContrato.ts`. */
+  /** Los tipos del catálogo (`_id` de `tipos_contratos`), no el número de FRAME: ver `vacaciones/tipoDeContrato.ts`. */
   tiposContratoInvitar: string[];
   /**
    * En qué días de la semana puede EMPEZAR un tramo (0 = domingo … 6 = sábado). Vacío = cualquier día. Una campaña
