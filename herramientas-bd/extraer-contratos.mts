@@ -1,5 +1,5 @@
 import { BSON, MongoClient, ObjectId, type Db, type Document } from 'mongodb';
-import { tipoDelCatalogo } from '../server/src/compartido/vacaciones/tipoDeContrato.ts';
+import { contratosDelVinculo, type Anulado } from '../server/src/compartido/contratoComoDocumento.ts';
 
 /*
   ETAPA contratos-1 (D3, §3.2 de la propuesta): un documento por contrato en `contratos`.
@@ -46,17 +46,9 @@ const ETAPA = 'contratos-1';
 const DESTINO = 'contratos';
 
 const s = (v: unknown) => (v == null ? '' : String(v));
-/** El día que usa la app (`fechaISO`): los diez primeros caracteres de «AAAA-MM-DD…», o «DD/MM/AAAA». */
-function dia(v: unknown): string | null {
-  if (v instanceof Date) return v.toISOString().slice(0, 10);
-  const t = s(v).trim();
-  if (!t || ['null', 'undefined', '-', '—'].includes(t.toLowerCase())) return null;
-  if (/^\d{4}-\d{2}-\d{2}/.test(t)) return t.slice(0, 10);
-  const p = t.split(/[-/]/);
-  return p.length === 3 && p[2].length === 4 ? `${p[2]}-${p[1].padStart(2, '0')}-${p[0].padStart(2, '0')}` : null;
-}
 const canonico = (d: Document) => BSON.EJSON.stringify(Object.fromEntries(Object.entries(d).filter(([k]) => k !== 'migracion')), { relaxed: false });
 
+/** Todos los documentos, con la transformación compartida (`server/src/compartido/contratoComoDocumento.ts`). */
 async function construir(db: Db) {
   const [tipos, plantillas, proyectos, anulados] = await Promise.all([
     db.collection('tipos_contratos').find({}, { projection: { name: 1 } }).toArray(),
@@ -64,61 +56,34 @@ async function construir(db: Db) {
     db.collection('projects').find({}, { projection: { tenantId: 1 } }).toArray(),
     db.collection('contratos_anulados').find({}).toArray(),
   ]);
-  const catalogo = tipos.map((t) => ({ _id: s(t._id), name: s(t.name) }));
+  const ctx = { catalogo: tipos.map((t) => ({ _id: s(t._id), name: s(t.name) })), plantillas: plantillas as any[], aObjectId: (id: string) => new ObjectId(id) };
   const tenantDe = new Map(proyectos.map((p) => [s(p._id), p.tenantId ?? null]));
-  const archivado = new Map(anulados.map((a) => [s(a.contratoKey), a]));
+  const tenantDelProyecto = (id: unknown) => tenantDe.get(s(id)) ?? null;
+  const esObjectId = (v: unknown) => v instanceof ObjectId;
+  const archivadosDe = new Map<string, Anulado[]>();
+  for (const a of anulados) archivadosDe.set(s(a.userProjectId), [...(archivadosDe.get(s(a.userProjectId)) ?? []), a as unknown as Anulado]);
+
   const docs = new Map<string, Document>();
   const informe: Record<string, number> = {};
   const sumar = (k: string) => { informe[k] = (informe[k] ?? 0) + 1; };
   const casos: Document[] = [];
-
-  const armar = (c: Document, base: { clave: ObjectId; tenantId: unknown; userProjectId: ObjectId; posicion: number }, anulado?: Document) => {
-    const { contratoKey: _k, ...resto } = c;
-    const alta = dia(resto.fecha_alta_contrato), baja = dia(resto.fecha_baja_contrato);
-    const tipo = tipoDelCatalogo(resto as any, catalogo, plantillas as any);
-    const doc: Document = {
-      _id: base.clave,
-      tenantId: base.tenantId,
-      userProjectId: base.userProjectId,
-      posicion: base.posicion,
-      ...resto,
-      fecha_alta_contrato: alta,
-      fecha_baja_contrato: baja,
-      tipoContratoId: tipo ? new ObjectId(tipo) : null,
-    };
-    if (anulado) {
-      doc.estadoContrato = 'ANULADO';
-      doc.anulacion = { el: anulado.anuladoEl ?? null, por: anulado.anuladoPor ?? null, porNombre: anulado.anuladoPorNombre ?? '', motivo: anulado.motivo ?? '', origen: anulado.origen ?? null };
-      if (anulado.vinculoEliminado) doc.vinculoEliminado = true;
+  const agregar = (m: Map<string, Document>) => {
+    for (const [k, d] of m) {
+      if (docs.has(k)) { sumar('clave repetida: no se extrae la segunda'); continue; }
+      docs.set(k, d);
+      sumar(d.estadoContrato === 'ANULADO' ? (d.vinculoEliminado ? 'anulados de vínculos borrados' : d.anulacion && (d.anulacion as any).origen === null && !(d.anulacion as any).el ? 'lápidas sin archivo' : 'anulados (de su archivo)') : 'contratos vivos');
+      if (d.tipoContratoId == null) { sumar(`sin tipo del catálogo${d.estadoContrato === 'ANULADO' ? ' (anulado)' : ''}`); if (detalles) casos.push({ caso: 'sin tipo', _id: s(k), nombre: s(d.nombre_contrato) }); }
+      if (d.tenantId == null) sumar('sin tenant (el proyecto no existe)');
     }
-    if (!tipo) { sumar(`sin tipo del catálogo${anulado ? ' (anulado)' : ''}`); if (detalles) casos.push({ caso: 'sin tipo', _id: s(base.clave), nombre: s(resto.nombre_contrato) }); }
-    if (!alta && !anulado) sumar('sin fecha de alta');
-    if (base.tenantId == null) sumar('sin tenant (el proyecto no existe)');
-    return doc;
   };
-
+  const vistos = new Set<string>();
   for await (const up of db.collection('users_&_projects').find({}, { projection: { projectId: 1, contracts: 1 } })) {
-    (up.contracts ?? []).forEach((c: Document, posicion: number) => {
-      const clave = c?.contratoKey;
-      if (!(clave instanceof ObjectId)) { sumar('sin clave: no se extrae'); return; }
-      if (docs.has(s(clave))) { sumar('clave repetida: no se extrae la segunda'); return; }
-      const base = { clave, tenantId: tenantDe.get(s(up.projectId)) ?? null, userProjectId: up._id as ObjectId, posicion };
-      if (c.estadoContrato === 'ANULADO') {
-        const a = archivado.get(s(clave));
-        if (a) { docs.set(s(clave), armar(a.contrato ?? {}, base, a)); sumar('anulados (de su archivo)'); }
-        else { docs.set(s(clave), armar(c, base, { origen: null })); sumar('lápidas sin archivo'); }
-      } else {
-        docs.set(s(clave), armar(c, base));
-        sumar('contratos vivos');
-      }
-    });
+    vistos.add(s(up._id));
+    for (const c of up.contracts ?? []) if (!(c?.contratoKey instanceof ObjectId)) sumar('sin clave: no se extrae');
+    agregar(contratosDelVinculo(up._id, up as any, archivadosDe.get(s(up._id)) ?? [], tenantDelProyecto, ctx, esObjectId));
   }
-  // Anulados cuyo vínculo se borró: no tienen lápida en ningún array.
-  for (const a of anulados) {
-    if (docs.has(s(a.contratoKey))) continue;
-    docs.set(s(a.contratoKey), armar(a.contrato ?? {}, { clave: a.contratoKey, tenantId: a.tenantId ?? tenantDe.get(s(a.projectId)) ?? null, userProjectId: a.userProjectId, posicion: a.posicion ?? null }, a));
-    sumar('anulados de vínculos borrados');
-  }
+  // Anulados cuyo vínculo se borró al anularlos.
+  for (const [up, lista] of archivadosDe) if (!vistos.has(up)) agregar(contratosDelVinculo(lista[0].userProjectId, null, lista, tenantDelProyecto, ctx, esObjectId));
   return { docs, informe, casos };
 }
 

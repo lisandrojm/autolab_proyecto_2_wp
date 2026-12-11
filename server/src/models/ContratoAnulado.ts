@@ -1,4 +1,5 @@
 import { Schema, model, Document, Types } from "mongoose";
+import { instalarContratosAlDiaEnAnulados } from "../services/contratosAlDia.js";
 
 /**
  * UN CONTRATO ANULADO, ENTERO (etapa 2b, 18/11/2026; ver `utils/anulacionContrato.ts`).
@@ -54,5 +55,7 @@ contratoAnuladoSchema.index({ contratoKey: 1 }, { unique: true });
 contratoAnuladoSchema.index({ userId: 1, anuladoEl: -1 });
 contratoAnuladoSchema.index({ userProjectId: 1 });
 
+// Transición D3: archivar un anulado cambia el documento de su contrato en `contratos` (ver `services/contratosAlDia.ts`).
+instalarContratosAlDiaEnAnulados(contratoAnuladoSchema);
 export const ContratoAnulado = model<IContratoAnulado>("ContratoAnulado", contratoAnuladoSchema);
 export default ContratoAnulado;

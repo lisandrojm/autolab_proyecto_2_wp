@@ -1,6 +1,7 @@
 import { Schema, model, Document, Types } from "mongoose";
 import { clavesAPoner } from "../utils/identidadContrato.js";
 import { instalarAuditoriaDeContratos } from "../services/auditoriaContratos.js";
+import { instalarContratosAlDia } from "../services/contratosAlDia.js";
 import { instalarEstadoAlGuardar } from "../services/estadoContratoAlGuardar.js";
 import { camposDeContratoEnLapida } from "../utils/anulacionContrato.js";
 
@@ -839,6 +840,8 @@ userProjectSchema.index(
 
 // Auditoría de contratos (etapa 3): cada escritura de `contracts[]` queda registrada por `contratoKey`.
 instalarAuditoriaDeContratos(userProjectSchema);
+// Transición D3: cada escritura de los contratos se refleja en la colección `contratos` (ver `services/contratosAlDia.ts`).
+instalarContratosAlDia(userProjectSchema);
 // Estado del contrato (etapa 3): se calcula al guardar si falta o si cambiaron sus fechas o su tipo.
 instalarEstadoAlGuardar(userProjectSchema);
 

@@ -840,14 +840,34 @@ Si la copia histórica ya está restaurada, usarla y registrar qué datos e índ
     - `users_&_projects` y `contratos_anulados` quedaron con el mismo hash.
     - La reejecución dio 9.740 sin cambios. En la copia tarda unos 4 segundos.
   - **Cómo se usa.** Mientras la app siga leyendo el array, el array es la fuente. El migrador se puede volver a correr y sincroniza: agrega lo nuevo, reemplaza lo que cambió y saca lo que ya no está. Crea índices por vínculo y posición, por tipo, por fecha de baja y por solicitud. Está aplicado en `weprodu_propuesta_20261210`.
-  - **Qué sigue.** Pasar el código del array a la colección. Hoy leen o escriben el array 146 archivos del servidor (501 líneas, 22 escrituras directas) y 20 del frontend, que reciben los contratos en las respuestas. El orden sugerido es el de D1:
-    1. un servicio único de escritura de contratos (D4);
+  - **Qué sigue.** Pasar el código del array a la colección. Hoy leen o escriben el array 146 archivos del servidor (501 líneas, 22 escrituras directas) y 20 del frontend, que reciben los contratos en las respuestas. El orden es el de D1 y D8:
+    1. `contratos` al día mientras la app escribe el array (hecho, ver abajo);
     2. los lectores, de a grupos, comparando contra el código anterior;
-    3. los escritores;
-    4. la recuperación de los 9 vínculos borrados como vínculos inactivos;
+    3. los escritores, con un servicio único de escritura (D4);
+    4. la recuperación de los vínculos borrados como vínculos inactivos;
     5. dejar de escribir el array.
 
     El array se retira recién cuando nadie lo lea.
+- **`contratos` al día durante la transición (11/12/2026, D3).** Mientras la app siga escribiendo el array, cada escritura se refleja en `contratos`, como se hizo con `personas`.
+  - **Una sola transformación.** La lógica que arma cada documento pasó a [`compartido/contratoComoDocumento.ts`](../server/src/compartido/contratoComoDocumento.ts). La usan el migrador y la app, así que producen el mismo documento. El migrador refactorizado dio los 9.740 documentos de la copia sin cambios.
+  - **La sincronización.** [`services/contratosAlDia.ts`](../server/src/services/contratosAlDia.ts) trabaja por vínculo: arma los documentos que el vínculo tiene que tener (su array y sus anulados archivados), escribe sólo la diferencia y saca lo que sobra. Eso cubre también el vínculo que se borra al anular su último contrato. Dentro de una transacción escribe en la misma sesión. Si falla, avisa en el log y no rompe la operación; el migrador reconcilia lo que se escape. No hace nada mientras no exista la colección `contratos` de personas, así que el código se puede desplegar antes de la extracción sin armar una colección a medias.
+  - **Dónde se dispara.**
+    - En `UserProject`, en los mismos puntos que la auditoría de contratos: guardar, crear, actualizar por consulta y borrar. También el borrado de un documento suelto (`eliminarVinculo`), que la auditoría no ve.
+    - En `ContratoAnulado`, al archivar un anulado o deshacerlo.
+    - En `escribirContratosAuditado`, el camino obligado de los scripts que escriben con el driver.
+
+    Las actualizaciones que no tocan los contratos ni el proyecto del vínculo no disparan nada. Un cambio en el catálogo de tipos o en una plantilla puede cambiar `tipoContratoId` sin pasar por acá: lo corrige el migrador.
+  - **Prueba en un clon de la copia con `contratos` extraída.** Con el backend nuevo se hicieron:
+    - la edición de un contrato;
+    - dos anulaciones, una con lápida y otra del último contrato, que borra el vínculo;
+    - quitar a alguien del equipo;
+    - la aprobación vieja de una solicitud;
+    - un `updateMany` con `arrayFilters` sobre los 1.281 vínculos de un proyecto, que cambió 124 contratos;
+    - un `findOneAndUpdate`;
+    - una escritura cruda con `escribirContratosAuditado`.
+
+    Después, la simulación del migrador encontró los 9.738 documentos sin diferencias. La auditoría siguió registrando y el log no mostró fallas de sincronización. Sincronizar un vínculo tarda unos 30 ms y los 1.281 del proyecto más grande unos 200 ms.
+  - **Pruebas existentes.** `test:auditoria-contratos`, `test:contrato-solicitud` y `test:identidad-contrato` pasan. En `test:anulacion-contrato` falla una prueba, «una lápida no se vuelve a escribir», que ya fallaba antes de este cambio.
 - **Entorno del ensayo.** Durante las pruebas, Mongo se detuvo por superar el límite de 1.024 archivos abiertos del contenedor. Se recuperó desde su último punto de control y las colecciones de la etapa validaron sin errores. El contenedor `weprodu-propuesta-mongo` se recreó con los mismos volúmenes y un límite de 65.536 archivos. El anterior quedó detenido como `weprodu-propuesta-mongo-anterior`.
 - **Seguridad en paralelo.** Gestionar con quien administra Atlas la rotación de la credencial versionada (S1), verificar qué conexiones la usan y pasar los scripts a configuración externa.
 - **Cierre de cada etapa.** Registrar tiempo, conteos por tenant y excepciones. Verificar que las referencias conservadas resuelvan al mismo tenant o queden en un listado de excepciones históricas revisadas, y que la etapa no genere huérfanos nuevos. Repetir sobre la misma copia para verificar la idempotencia y desde el respaldo inicial para verificar la reproducibilidad y la reversión.

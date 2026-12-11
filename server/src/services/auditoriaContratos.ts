@@ -14,6 +14,7 @@
  * Si registrar falla, la escritura ya ocurrió: se avisa fuerte en el log y no se rompe la operación.
  */
 import { Types } from "mongoose";
+import { contratosAlDia } from "./contratosAlDia.js";
 import type { Schema, Collection } from "mongoose";
 import { AuditoriaContrato } from "../models/AuditoriaContrato.js";
 import { contextoActual } from "../utils/contextoAuditoria.js";
@@ -87,7 +88,11 @@ export async function escribirContratosAuditado(coleccion: Collection, filtro: a
     return (solo1 ? c.limit(1) : c).toArray();
   };
   const t = camposTocados(update);
-  return auditarAlrededor(leer, filtro, t, uno, () => (uno ? coleccion.updateOne(filtro, update, opciones) : coleccion.updateMany(filtro, update, opciones)), uno ? "crudo:updateOne" : "crudo:updateMany");
+  // Transición D3: los vínculos tocados se reflejan en `contratos` (ver `services/contratosAlDia.ts`).
+  const afectados = t.toca ? (await leer(filtro, { _id: 1 }, uno)).map((d: any) => d._id) : [];
+  const r: any = await auditarAlrededor(leer, filtro, t, uno, () => (uno ? coleccion.updateOne(filtro, update, opciones) : coleccion.updateMany(filtro, update, opciones)), uno ? "crudo:updateOne" : "crudo:updateMany");
+  if (t.toca) await contratosAlDia([...afectados, ...(r?.upsertedId ? [r.upsertedId] : [])], opciones?.session ?? null);
+  return r;
 }
 
 const pendientes = new WeakMap<object, { antes: any[]; proy: Record<string, 1>; t: CamposTocados; filtro: any }>();
