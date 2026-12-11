@@ -30,6 +30,3 @@ export const diaDe = (valor?: string | Date | null): string => {
 
 /** ¿El día cae en el rango? Sin fecha, no: quien filtra por una fecha busca a los que la tienen. */
 export const enRango = (dia: string, r: Rango): boolean => !!dia && (!r.desde || dia >= r.desde) && (!r.hasta || dia <= r.hasta);
-
-/** ¿El período [alta, baja] toca el rango aunque sea un día? Sin baja, el período sigue abierto. */
-export const seCruzaConRango = (alta: string, baja: string, r: Rango): boolean => !!alta && (!r.hasta || alta <= r.hasta) && (!r.desde || !baja || baja >= r.desde);

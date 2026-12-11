@@ -25,8 +25,6 @@ export interface DateRangeFilter {
   onEndDateChange: (value: string) => void;
   /** De qué fecha se trata («Fecha de inicio»): titula la sección del modal y la etiqueta del filtro aplicado. Sin esto, «Filtrar por Fecha». */
   label?: string;
-  /** Una línea debajo del título, cuando el nombre solo no alcanza. */
-  ayuda?: string;
 }
 
 export interface SelectFilter {
@@ -196,6 +194,9 @@ export const SearchAndFilters: React.FC<SearchAndFiltersProps> = ({ searchTerm, 
 
   const rangos = dateFilter ? [dateFilter, ...dateFilters] : dateFilters;
   const rangosPuestos = rangos.filter((f) => f.startDate || f.endDate);
+  /** Con varios rangos el modal ocupa el 90% de la pantalla y cada sección se reparte en tres columnas (11/12/2026). */
+  const modalAncho = rangos.length > 1;
+  const enColumnas = "grid gap-x-6 gap-y-4 md:grid-cols-3";
   const hasDateFilters = rangosPuestos.length > 0;
   const hasSelectFilters = selectFilters.some((sf) => sf.value !== "");
   const hasSwitchFilters = switchFilters.some((sw) => sw.value);
@@ -265,13 +266,10 @@ export const SearchAndFilters: React.FC<SearchAndFiltersProps> = ({ searchTerm, 
   };
 
   const seccionDeFechas = (
-    <div className={`pb-4 border-b border-gray-200 dark:border-gray-700 ${rangos.length > 1 ? "grid sm:grid-cols-2 gap-x-6 gap-y-5 items-end" : ""}`}>
+    <div className={`pb-4 border-b border-gray-200 dark:border-gray-700 ${modalAncho ? enColumnas : ""}`}>
       {rangos.map((f, idx) => (
         <div key={f.label || idx} className="space-y-3">
-          <div>
-            <h4 className="text-sm font-semibold text-gray-700 dark:text-gray-300">{f.label || "Filtrar por Fecha"}</h4>
-            {f.ayuda && <p className="text-xs text-gray-500 dark:text-gray-400">{f.ayuda}</p>}
-          </div>
+          <h4 className="text-sm font-semibold text-gray-700 dark:text-gray-300">{f.label || "Filtrar por Fecha"}</h4>
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1">Desde</label>
@@ -455,7 +453,7 @@ export const SearchAndFilters: React.FC<SearchAndFiltersProps> = ({ searchTerm, 
           onClose={() => setShowFilterModal(false)}
           title="Filtros Avanzados"
           subtitle="Configura los filtros para refinar los resultados"
-          size={rangos.length > 1 ? "lg" : "sm"}
+          size={modalAncho ? "90" : "sm"}
           footer={
             <>
               <button onClick={handleClearAll} className="btn-secondary">
@@ -468,11 +466,11 @@ export const SearchAndFilters: React.FC<SearchAndFiltersProps> = ({ searchTerm, 
           }
         >
           <div className="space-y-4">
-            {rangos.length > 1 && seccionDeFechas}
+            {modalAncho && seccionDeFechas}
 
             {/* Radio Filters Section (Top) */}
             {radioFilters.length > 0 && (
-              <div className="space-y-4 pb-4 border-b border-gray-200 dark:border-gray-700">
+              <div className={`${modalAncho ? enColumnas : "space-y-4"} pb-4 border-b border-gray-200 dark:border-gray-700`}>
                 {radioFiltersUI.map((rf, idx) => (
                   <div key={`modal-radio-${idx}`} className="space-y-2">
                     <h4 className="text-sm font-semibold text-gray-700 dark:text-gray-300">{rf.label}</h4>
@@ -500,8 +498,8 @@ export const SearchAndFilters: React.FC<SearchAndFiltersProps> = ({ searchTerm, 
 
             {/* Select Filters Section */}
             {selectFilters.length > 0 && (
-              <div className={`space-y-3 ${multiSelectFilters.length > 0 ? "" : "pb-4 border-b border-gray-200 dark:border-gray-700"}`}>
-                <h4 className="text-sm font-semibold text-gray-700 dark:text-gray-300">Filtros por Categoría</h4>
+              <div className={`${modalAncho ? enColumnas : "space-y-3"} ${multiSelectFilters.length > 0 ? "" : "pb-4 border-b border-gray-200 dark:border-gray-700"}`}>
+                <h4 className="col-span-full text-sm font-semibold text-gray-700 dark:text-gray-300">Filtros por Categoría</h4>
                 {selectFiltersUI.map((sf, idx) => (
                   <div key={idx}>
                     <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1">{sf.label}</label>
@@ -544,8 +542,8 @@ export const SearchAndFilters: React.FC<SearchAndFiltersProps> = ({ searchTerm, 
 
             {/* Multi-select: un campo como select que abre un modal de casillas; lo elegido, como badges. */}
             {multiSelectFilters.length > 0 && (
-              <div className="space-y-3 pb-4 border-b border-gray-200 dark:border-gray-700">
-                {selectFilters.length === 0 && <h4 className="text-sm font-semibold text-gray-700 dark:text-gray-300">Filtros por Categoría</h4>}
+              <div className={`${modalAncho ? enColumnas : "space-y-3"} pb-4 border-b border-gray-200 dark:border-gray-700`}>
+                {selectFilters.length === 0 && <h4 className="col-span-full text-sm font-semibold text-gray-700 dark:text-gray-300">Filtros por Categoría</h4>}
                 {multiSelectFilters.map((mf, idx) => (
                   <div key={`multi-${idx}`}>
                     <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1">{mf.label}</label>

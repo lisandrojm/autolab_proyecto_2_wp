@@ -9,7 +9,7 @@ interface ModalProps {
   title: string | React.ReactNode;
   subtitle?: string | React.ReactNode;
   children: React.ReactNode;
-  size?: "sm" | "md" | "lg" | "xl" | "95" | "fullscreen" | "full";
+  size?: "sm" | "md" | "lg" | "xl" | "90" | "95" | "fullscreen" | "full";
   footer?: React.ReactNode;
   zIndex?: number;
   customHeader?: React.ReactNode;
@@ -57,6 +57,9 @@ export const Modal: React.FC<ModalProps> = ({ isOpen, onClose, title, subtitle, 
         return "max-w-4xl";
       case "xl":
         return "max-w-6xl";
+      case "90":
+        // El 90% de la pantalla, de ancho y de alto, tenga lo que tenga adentro.
+        return "max-w-[90vw] h-[90svh]";
       case "95":
         return "max-w-[95vw]";
       case "fullscreen":
