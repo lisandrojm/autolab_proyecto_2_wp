@@ -22,6 +22,7 @@ La conexión va **siempre por variable de entorno**: ningún script tiene creden
 | `migrar-personas-usuarios.mts` | Parte cada ficha de `users` en persona y, si corresponde, cuenta (D8), conservando el `_id`. Verifica las referencias. | Sólo con `--aplicar` |
 | `diagnosticar-contratos.mts` | Diagnóstico previo a extraer los contratos (D3): claves, lápidas y anulados, vínculos borrados, referencias por clave, posición o fechas en doce fuentes, y formato de las fechas. `--detalles` lista cada caso (con IDs: guardarlo fuera de Git). | No |
 | `proponer-tipos-contratos.mts` | Propone el tipo del catálogo para los contratos que no lo tienen, por nombre, sufijo del cliente, proyecto y familia, con la evidencia de cada grupo. Informa los contratos duplicados (mismo vínculo y fechas). `SALIDA` guarda la propuesta contrato por contrato (fuera de Git). | No |
+| `aplicar-tipos-contratos.mts` | Aplica las resoluciones aprobadas de `resoluciones/tipos-contratos.json`: escribe `contrato_id` en los contratos vivos sin tipo con ese nombre y proyecto, con respaldo y auditoría. `--deshacer <respaldo>` lo revierte. | Sólo con `--aplicar` |
 | `migrar-tipos-contratos.mts` | Renombra el catálogo `contratos` a `tipos_contratos` (mismos `_id` e índices) para liberar `contratos` (D3). Informa cuántas referencias al catálogo resuelven. Usa `renombrar-coleccion.mts`, igual que el de partes. | Sólo con `--aplicar` |
 | `migrar-partes-novedades.mts` | Renombra `requests` a `partes_novedades` (mismos `_id` e índices). Si el código viejo volvió a crear `requests`, mueve esos partes. Informa si autor y asistencia resuelven en `usuarios` y `personas`. | Sólo con `--aplicar` |
 | `inicializar-contadores.mts` | Deja los contadores de pedidos y partes de cada tenant (`contadores`) en el mayor número existente e informa formatos raros y repetidos. | Sólo con `--aplicar` |
@@ -142,4 +143,12 @@ Para el catálogo de tipos de contrato vale lo mismo que para los partes: pausar
 ```bash
 DB=weprodu_propuesta node migrar-tipos-contratos.mts
 DB=weprodu_propuesta node migrar-tipos-contratos.mts --aplicar
+```
+
+Para aplicar los tipos de contrato aprobados, simular y aplicar con el respaldo fuera de Git. El respaldo es lo que usa `--deshacer`.
+
+```bash
+DB=weprodu_propuesta node aplicar-tipos-contratos.mts
+umask 077; DB=weprodu_propuesta RESPALDO=../privado/tipos-contratos-respaldo.json node aplicar-tipos-contratos.mts --aplicar
+DB=weprodu_propuesta node aplicar-tipos-contratos.mts --deshacer ../privado/tipos-contratos-respaldo.json
 ```

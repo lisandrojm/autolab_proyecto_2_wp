@@ -1,0 +1,66 @@
+{
+  "aprobado": "2026-12-11",
+  "descripcion": "Tipo del catálogo para contratos importados de FRAME sin contrato_id (D3). Propuesto por proponer-tipos-contratos.mts y aprobado por el responsable de la tarea. Lo aplica aplicar-tipos-contratos.mts sólo a contratos vivos sin contrato_id con ese nombre exacto en ese proyecto.",
+  "reglas": [
+    {
+      "nombre": "Eventual Crew Reelshort",
+      "proyecto": "REELSHORT 2H 2026",
+      "projectId": "6a591a1b40ebfaac03e05a84",
+      "tipo": "Eventual Crew Reelshort - STMP - MSLIHB",
+      "tipoId": "6a6a6d75bcadd174805690a4",
+      "regla": "por proyecto",
+      "confianza": "media",
+      "contratosEnLaCopia": 42
+    },
+    {
+      "nombre": "Eventual Crew My secret - Reelshort",
+      "proyecto": "REELSHORT MYSECRETLOVER",
+      "projectId": "6a591a1b40ebfaac03e05a96",
+      "tipo": "Eventual Crew My secret",
+      "tipoId": "6a6a6d75bcadd174805690bd",
+      "regla": "sin el sufijo del cliente",
+      "confianza": "alta",
+      "contratosEnLaCopia": 13
+    },
+    {
+      "nombre": "Eventual Crew Surrender - Reelshort",
+      "proyecto": "REELSHORT SURRENDER",
+      "projectId": "6a591a1b40ebfaac03e05a89",
+      "tipo": "Eventual Crew Surrender",
+      "tipoId": "6a6a6d75bcadd174805690b5",
+      "regla": "sin el sufijo del cliente",
+      "confianza": "alta",
+      "contratosEnLaCopia": 4
+    },
+    {
+      "nombre": "Eventual Crew Reelshort",
+      "proyecto": "REELSHORT SURRENDER",
+      "projectId": "6a591a1b40ebfaac03e05a89",
+      "tipo": "Eventual Crew Surrender",
+      "tipoId": "6a6a6d75bcadd174805690b5",
+      "regla": "por proyecto",
+      "confianza": "media",
+      "contratosEnLaCopia": 2
+    },
+    {
+      "nombre": "Eventual Crew Reelshort",
+      "proyecto": "REELSHORT MYSECRETLOVER",
+      "projectId": "6a591a1b40ebfaac03e05a96",
+      "tipo": "Eventual Crew My secret",
+      "tipoId": "6a6a6d75bcadd174805690bd",
+      "regla": "por proyecto",
+      "confianza": "media",
+      "contratosEnLaCopia": 1
+    },
+    {
+      "nombre": "Eventual Musico - STMP - MSLIHB - Reelshort",
+      "proyecto": "REELSHORT 2H 2026",
+      "projectId": "6a591a1b40ebfaac03e05a84",
+      "tipo": "Eventual Musico Reelshort",
+      "tipoId": "6a6a6d75bcadd17480569096",
+      "regla": "único de la familia",
+      "confianza": "media",
+      "contratosEnLaCopia": 1
+    }
+  ]
+}
