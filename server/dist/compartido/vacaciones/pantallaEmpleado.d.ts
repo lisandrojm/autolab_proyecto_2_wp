@@ -26,6 +26,8 @@ export interface VacacionDePantalla {
     startDate: string;
     endDate: string;
     daysRequested: number;
+    requiresSignature?: boolean;
+    signatureStatus?: string;
 }
 /** Lo que la pantalla toma de `MiInvitacion` (lo que manda el server), sin acoplarse al tipo del API. */
 export interface DatosDePantalla {
@@ -126,6 +128,14 @@ export interface Situacion {
     acusePendiente: boolean;
 }
 export declare const TEXTO_ESTADO_VACACION: Record<string, string>;
+/**
+ * LO APROBADO QUE FALTA FIRMAR (11/12/2026, pedido del usuario): «Aprobada» confundía, porque todavía falta la firma.
+ * `solicitud_firma`: el documento ya salió a firmar. `preparando`: aprobada, el documento todavía no salió.
+ * null = no falta firma (no la requiere, ya firmó, o la solicitud está en otro estado).
+ */
+export declare function faltaFirma(v: Pick<VacacionDePantalla, "status" | "requiresSignature" | "signatureStatus">): "solicitud_firma" | "preparando" | null;
+/** El estado de un tramo, como se lee en la lista. */
+export declare function textoEstadoVacacion(v: Pick<VacacionDePantalla, "status" | "requiresSignature" | "signatureStatus">): string;
 /** Quién tiene la propuesta, según en qué paso está cada tramo (lo que la app sabe de cada vacación). */
 export declare function quienLaTiene(vacaciones: Pick<VacacionDePantalla, "status">[]): string;
 export declare function situacionDe(d: DatosDePantalla): Situacion;
