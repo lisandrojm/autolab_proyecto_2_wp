@@ -771,6 +771,38 @@ Si la copia histórica ya está restaurada, usarla y registrar qué datos e índ
     2. Dónde quedan los contratos de las 12 fichas sin persona.
     3. El vínculo borrado que no se puede recuperar solo.
     4. Las referencias ambiguas: 3 documentos, 2 renovaciones, 2 solicitudes de renovación y 2 calificaciones.
+- **Propuesta de tipo para los contratos sin tipo del catálogo (11/12/2026, D3).** [`proponer-tipos-contratos.mts`](../herramientas-bd/proponer-tipos-contratos.mts) sólo lee. La propuesta contrato por contrato quedó en `privado/`, para que la extracción tome de ahí las resoluciones aprobadas (§9.4).
+  - **De dónde sale.** El nombre de un contrato de FRAME es la mejor pista, pero no alcanza solo:
+    - FRAME tenía tipos genéricos: 5 «Eventual», 7 «Eventual Talento» y 8 «Eventual Musico».
+    - El catálogo los partió por producción (Crew, Talento y Músico de Surrender, My secret y STMP-MSLIHB). Todos esos tipos están inactivos.
+    - La producción la dice el proyecto.
+
+    Por eso se agrupa por nombre y proyecto, y se aplican estas reglas en orden: nombre exacto, nombre sin el sufijo « - Reelshort», el único tipo de la misma familia que usan los demás contratos del proyecto, y el único tipo de la familia en el catálogo.
+
+  | Contratos | Nombre | Proyecto | Propuesta | Confianza |
+  |---|---|---|---|---|
+  | 13 | Eventual Crew My secret - Reelshort | REELSHORT MYSECRETLOVER | Eventual Crew My secret | alta |
+  | 4 | Eventual Crew Surrender - Reelshort | REELSHORT SURRENDER | Eventual Crew Surrender | alta |
+  | 42 | Eventual Crew Reelshort | REELSHORT 2H 2026 | Eventual Crew Reelshort - STMP - MSLIHB (el único tipo Crew del proyecto) | media |
+  | 2 | Eventual Crew Reelshort | REELSHORT SURRENDER | Eventual Crew Surrender | media |
+  | 1 | Eventual Crew Reelshort | REELSHORT MYSECRETLOVER | Eventual Crew My secret | media |
+  | 1 | Eventual Musico - STMP - MSLIHB - Reelshort | REELSHORT 2H 2026 | Eventual Musico Reelshort (el único tipo Músico) | media |
+  | 63 | Eventual Talento (FRAME 7) | REEL SHORT CDDUJDF (2025) | a decidir | — |
+  | 53 | Eventual Reelshort (FRAME 5) | REEL SHORT CDDUJDF (2025) | a decidir | — |
+  | 1 | Eventual talento Reelshort (FRAME 8, «Eventual Musico») | REEL SHORT CDDUJDF (2025) | a decidir | — |
+  | 58 | Plazo fijo 5x10 2030 SRL + Release JSA FZERO (FRAME 16) | TELECOM JSA PROD POST | a decidir | — |
+  | 7 | Servicios Jornada (tipo borrado) | LN+ (octubre de 2026) | a decidir | — |
+
+  - **Lo que hay que decidir.**
+    1. **Las 63 asignaciones de confianza alta y media.** Se pueden aprobar como están.
+    2. **La producción de 2025 (117 contratos).** No tiene tipos en el catálogo: los genéricos de FRAME se borraron (`scripts/diagnosticarTiposEventualBorrados.ts`). La propuesta es crear o restaurar como inactivos «Eventual», «Eventual Talento» y «Eventual Musico» y asignarlos. No conviene usar los tipos de otra producción. Además, los 63 «Eventual Talento» tienen cada uno un duplicado con las mismas fechas, llamado «Eventual Talento Surrender Nudity rider - Reelshort». Es el nombre de una producción de 2026 sobre un contrato de 2025: parece que la importación agregó un contrato nuevo cuando FRAME renombró su tipo 7. Hay que elegir cuál queda de cada par. Lo razonable es el que tenga documentos, constancias o recibos, y tipado como «Eventual Talento».
+    3. **«Plazo fijo 5x10» (58 contratos).** No existe en el catálogo ni en el de FRAME. Hay que crear el tipo y, como hace `unificarTiposDeContrato`, guardar la empresa (2030 SRL) y el release (JSA FZERO) en sus campos y no en el nombre. Dos de esos contratos están duplicados.
+    4. **«Servicios Jornada» (7 contratos de solicitudes).** El tipo se creó y se borró en octubre, y la auditoría no muestra que se haya reemplazado por otro. Cinco de esos siete tienen un contrato «Jornada» con las mismas fechas, como si se hubieran vuelto a cargar con otro tipo. Las opciones son recrear el tipo con su `_id` (inactivo) o anular los cinco duplicados y asignar un tipo a los otros dos.
+  - **Contratos duplicados.** Fuera del tipo, el cruce encontró 534 pares de contratos vivos del mismo vínculo con las mismas fechas de alta y de baja, en 245 vínculos:
+    - 162 pares son de tipos distintos, como un plazo fijo y un servicio en el mismo período, y pueden ser legítimos;
+    - 372 son del mismo tipo: en 244 coinciden sueldo, área, turno, horario, rol, empresa y estado, y casi seguro son duplicados (199 son «Plazo fijo 6x6» en LN+); los otros 128 difieren sobre todo en el horario y pueden ser dos turnos del mismo día.
+
+    La extracción conserva los dos de cada par, porque cada uno tiene su clave. Conviene revisar y anular los duplicados antes de extraer, con la anulación que ya existe, que conserva el contrato en `contratos_anulados`.
 - **Entorno del ensayo.** Durante las pruebas, Mongo se detuvo por superar el límite de 1.024 archivos abiertos del contenedor. Se recuperó desde su último punto de control y las colecciones de la etapa validaron sin errores. El contenedor `weprodu-propuesta-mongo` se recreó con los mismos volúmenes y un límite de 65.536 archivos. El anterior quedó detenido como `weprodu-propuesta-mongo-anterior`.
 - **Seguridad en paralelo.** Gestionar con quien administra Atlas la rotación de la credencial versionada (S1), verificar qué conexiones la usan y pasar los scripts a configuración externa.
 - **Cierre de cada etapa.** Registrar tiempo, conteos por tenant y excepciones. Verificar que las referencias conservadas resuelvan al mismo tenant o queden en un listado de excepciones históricas revisadas, y que la etapa no genere huérfanos nuevos. Repetir sobre la misma copia para verificar la idempotencia y desde el respaldo inicial para verificar la reproducibilidad y la reversión.
