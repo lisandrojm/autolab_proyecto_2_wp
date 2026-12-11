@@ -5,6 +5,7 @@ import { faCommentDots, faStethoscope, faFileInvoiceDollar, faFileSignature, faC
 import { BotonOrden, useOrdenTabla, type Orden } from '../ui/OrdenTabla';
 import { MenuOrdenar, type OpcionOrden } from '../ui/MenuOrdenar';
 import { fechaISO } from '../../utils/contratoVigencia';
+import { RANGO_VACIO, diaDe, enRango, hayRango, seCruzaConRango, type Rango } from '../../utils/rangoDeFechas';
 import { usersAPI, ContractOverviewRow, Contract, SinCuitValidacion, SolicitudPendienteDeContrato } from '../../api/users';
 import { MOBILE_ACTIVITY_LOGS as PERMISO_NOVEDADES_MOBILE } from '../../utils/permisosMobile';
 import { projectsAPI } from '../../api/projects';
@@ -4175,6 +4176,25 @@ export const contarContratados = async (): Promise<number | null> => {
 /** Una fila del padrón: un contrato, o una solicitud que todavía no lo es (`solicitudPendienteId`). */
 type FilaPadron = FilaConArca & { solicitudPendienteId?: string; /** El horario pedido en la solicitud, ya como texto. */ horarioSolicitud?: string };
 
+/*
+  LOS FILTROS DE FECHAS DEL PADRÓN (11/12/2026, pedido del usuario: «todos los filtros de fechas posibles»).
+  Cada uno es un rango desde/hasta, se combinan entre sí, y una fila sin esa fecha queda afuera cuando el
+  rango está puesto: un contrato sin baja no aparece filtrando por fecha de baja. «En curso» es el único
+  que mira el período entero y no una fecha.
+*/
+const FECHAS_DEL_PADRON: { clave: string; label: string; ayuda?: string; pasa: (r: FilaPadron, rango: Rango, arca?: SituacionArca) => boolean }[] = [
+  { clave: 'alta', label: 'Fecha de alta', pasa: (r, rango) => enRango(diaDe(r.fecha_alta_contrato), rango) },
+  { clave: 'baja', label: 'Fecha de baja', pasa: (r, rango) => enRango(diaDe(r.fecha_baja_contrato), rango) },
+  { clave: 'solicitud', label: 'Fecha de solicitud', pasa: (r, rango) => enRango(diaDe(r.fecha_carga), rango) },
+  { clave: 'enCurso', label: 'En curso entre', ayuda: 'Entre su alta y su baja hay al menos un día del rango.', pasa: (r, rango) => seCruzaConRango(diaDe(r.fecha_alta_contrato), diaDe(r.fecha_baja_contrato), rango) },
+  { clave: 'generado', label: 'Documentos generados', pasa: (r, rango) => [r.firmaGeneradoAt, r.firmaReleasesGeneradoAt].some((f) => enRango(diaDe(f), rango)) },
+  { clave: 'firma', label: 'Enviado a la firma', pasa: (r, rango) => enRango(diaDe(r.firmaEnviadaAt), rango) },
+  // La misma fecha que muestra la columna «ARCA».
+  { clave: 'altaArca', label: 'Alta presentada en ARCA', ayuda: 'El día del trámite, no el de inicio.', pasa: (_r, rango, arca) => enRango(diaDe(arca?.fecha), rango) },
+  { clave: 'bajaArca', label: 'Baja presentada en ARCA', ayuda: 'Sólo las hechas desde WeProdu.', pasa: (r, rango) => r.bajaArcaPresentada?.resultado === 'presentada' && enRango(diaDe(r.bajaArcaPresentada.fecha), rango) },
+  { clave: 'cuit', label: 'CUIT consultado en ARCA', ayuda: 'La última consulta al Padrón.', pasa: (r, rango) => enRango(diaDe(r.constanciaAfipConsultadaAt), rango) },
+];
+
 /** La solicitud con la forma de una fila: lo que el padrón muestra, filtra y ordena. No tiene contrato atrás. */
 const filaDeSolicitud = (s: SolicitudPendienteDeContrato, estado: string): FilaPadron =>
   ({
@@ -4274,6 +4294,8 @@ export const ContractBulkContratadosTab: React.FC<{
   const [filterRolMobile, setFilterRolMobile] = useState('');
   const [filterReemplazo, setFilterReemplazo] = useState('');
   const [filterArca, setFilterArca] = useState('');
+  const [filterFechas, setFilterFechas] = useState<Record<string, Rango>>({});
+  const cambiarFecha = (clave: string, punta: keyof Rango, valor: string) => setFilterFechas((f) => ({ ...f, [clave]: { ...(f[clave] || RANGO_VACIO), [punta]: valor } }));
   const [filterImpositivo, setFilterImpositivo] = useState<string[]>([]);
   // Sólo para ordenar el filtro de Tipo de contrato como en Configuración → Contratos.
   const [tiposContrato, setTiposContrato] = useState<ContratoItem[]>([]);
@@ -4386,7 +4408,9 @@ export const ContractBulkContratadosTab: React.FC<{
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
+    const fechasPuestas = FECHAS_DEL_PADRON.filter((f) => hayRango(filterFechas[f.clave]));
     return rows.filter((r) => {
+      if (!fechasPuestas.every((f) => f.pasa(r, filterFechas[f.clave], situacionDe.get(r)))) return false;
       // Una solicitud todavía no es un contrato: ni vigente ni no vigente, ni tiene usuario activo o roles.
       if ((filterVigencia || filterUserStatus || filterRolMobile) && r.solicitudPendienteId) return false;
       if (filterArca && situacionDe.get(r)?.grupo !== filterArca) return false;
@@ -4395,7 +4419,7 @@ export const ContractBulkContratadosTab: React.FC<{
       if (q && ![r.userName, r.userEmail, r.clientName, r.projectName, r.nombre_contrato, r.cuit].some((v) => String(v || '').toLowerCase().includes(q))) return false;
       return true;
     });
-  }, [rows, search, filterVigencia, filterUserStatus, filterRolMobile, filterReemplazo, filterTipoContrato, filterEstado, filterArca, situacionDe, filterImpositivo, impositivoDe]);
+  }, [rows, search, filterVigencia, filterUserStatus, filterRolMobile, filterReemplazo, filterTipoContrato, filterEstado, filterArca, filterFechas, situacionDe, filterImpositivo, impositivoDe]);
 
   const clientOptions = useMemo(() => {
     const m = new Map<string, string>();
@@ -4459,6 +4483,14 @@ export const ContractBulkContratadosTab: React.FC<{
               // Qué está dado de alta en ARCA y qué no (09/11/2026, pedido del usuario).
               { label: 'ARCA', value: filterArca, onChange: setFilterArca, options: OPCIONES_FILTRO_ARCA },
             ]}
+            dateFilters={FECHAS_DEL_PADRON.map((f) => ({
+              label: f.label,
+              ayuda: f.ayuda,
+              startDate: filterFechas[f.clave]?.desde || '',
+              endDate: filterFechas[f.clave]?.hasta || '',
+              onStartDateChange: (v: string) => cambiarFecha(f.clave, 'desde', v),
+              onEndDateChange: (v: string) => cambiarFecha(f.clave, 'hasta', v),
+            }))}
             // Tipo de contrato y estado: varios a la vez, en el modal de casillas (07/11/2026, pedido del usuario).
             multiSelectFilters={[
               { label: 'Tipo de contrato', values: filterTipoContrato, onChange: setFilterTipoContrato, placeholder: 'Todos los tipos', options: tipoContratoOptions },

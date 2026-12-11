@@ -25,6 +25,8 @@ export interface DateRangeFilter {
   onEndDateChange: (value: string) => void;
   /** De qué fecha se trata («Fecha de inicio»): titula la sección del modal y la etiqueta del filtro aplicado. Sin esto, «Filtrar por Fecha». */
   label?: string;
+  /** Una línea debajo del título, cuando el nombre solo no alcanza. */
+  ayuda?: string;
 }
 
 export interface SelectFilter {
@@ -85,6 +87,8 @@ interface SearchAndFiltersProps {
   searchPlaceholder?: string;
   filters?: FilterProps[];
   dateFilter?: DateRangeFilter;
+  /** Varios rangos de fechas, cada uno con su `label` y su etiqueta de filtro aplicado (11/12/2026, Contratos). */
+  dateFilters?: DateRangeFilter[];
   // New filter props for modal
   selectFilters?: SelectFilter[];
   multiSelectFilters?: MultiSelectFilter[];
@@ -183,20 +187,22 @@ const RenderedSelect: React.FC<SelectFilter> = ({ value, onChange, options, plac
   );
 };
 
-export const SearchAndFilters: React.FC<SearchAndFiltersProps> = ({ searchTerm, onSearchChange, searchPlaceholder = "Buscar...", filters = [], dateFilter, selectFilters = [], multiSelectFilters = [], switchFilters = [], radioFilters = [], className = "", extraActions, antesDeLosFiltros }) => {
+export const SearchAndFilters: React.FC<SearchAndFiltersProps> = ({ searchTerm, onSearchChange, searchPlaceholder = "Buscar...", filters = [], dateFilter, dateFilters = [], selectFilters = [], multiSelectFilters = [], switchFilters = [], radioFilters = [], className = "", extraActions, antesDeLosFiltros }) => {
   const [showFilterModal, setShowFilterModal] = useState(false);
   /** El filtro múltiple que tiene abierto su modal de casillas, y lo que se va marcando hasta «Aplicar». */
   const [eligiendo, setEligiendo] = useState<{ idx: number; marcados: string[]; busqueda?: string } | null>(null);
   /** El filtro de UNA opción (`enModal`) que tiene abierto su modal, con lo que se va buscando. */
   const [eligiendoUno, setEligiendoUno] = useState<{ idx: number; busqueda: string } | null>(null);
 
-  const hasDateFilters = dateFilter && (dateFilter.startDate || dateFilter.endDate);
+  const rangos = dateFilter ? [dateFilter, ...dateFilters] : dateFilters;
+  const rangosPuestos = rangos.filter((f) => f.startDate || f.endDate);
+  const hasDateFilters = rangosPuestos.length > 0;
   const hasSelectFilters = selectFilters.some((sf) => sf.value !== "");
   const hasSwitchFilters = switchFilters.some((sw) => sw.value);
   const hasRadioFilters = radioFilters.some((rf) => rf.value !== "");
   const hasMultiFilters = multiSelectFilters.some((mf) => mf.values.length > 0);
   const hasActiveFilters = hasDateFilters || hasSelectFilters || hasSwitchFilters || hasRadioFilters || hasMultiFilters;
-  const activeFilterCount = [hasDateFilters, ...selectFilters.map((sf) => sf.value !== ""), ...multiSelectFilters.map((mf) => mf.values.length > 0), ...switchFilters.map((sw) => sw.value), ...radioFilters.map((rf) => rf.value !== "")].filter(Boolean).length;
+  const activeFilterCount = [...rangosPuestos.map(() => true), ...selectFilters.map((sf) => sf.value !== ""), ...multiSelectFilters.map((mf) => mf.values.length > 0), ...switchFilters.map((sw) => sw.value), ...radioFilters.map((rf) => rf.value !== "")].filter(Boolean).length;
   const shouldShowBadges = hasDateFilters || hasSelectFilters || hasSwitchFilters || hasMultiFilters || radioFilters.length > 0;
   const etiquetaDe = (mf: MultiSelectFilter, v: string) => mf.options.find((o) => o.value === v)?.label || v;
   /** Quitar UNA opción de un filtro múltiple (la ✕ de su badge), con el mismo aviso que los demás filtros. */
@@ -236,11 +242,13 @@ export const SearchAndFilters: React.FC<SearchAndFiltersProps> = ({ searchTerm, 
     setShowFilterModal(false);
   };
 
+  const quitarRango = (f: DateRangeFilter) => {
+    f.onStartDateChange("");
+    f.onEndDateChange("");
+  };
+
   const handleClearAll = () => {
-    if (dateFilter) {
-      dateFilter.onStartDateChange("");
-      dateFilter.onEndDateChange("");
-    }
+    rangos.forEach(quitarRango);
     selectFilters.forEach((sf) => sf.onChange(""));
     multiSelectFilters.forEach((mf) => mf.onChange([]));
     switchFilters.forEach((sw) => sw.onChange(false));
@@ -250,26 +258,14 @@ export const SearchAndFilters: React.FC<SearchAndFiltersProps> = ({ searchTerm, 
     setShowFilterModal(false);
   };
 
-  const getDateBadgeText = () => {
-    const texto = textoDelRangoDeFechas();
-    return dateFilter?.label && texto ? `${dateFilter.label}: ${texto.charAt(0).toLowerCase()}${texto.slice(1)}` : texto;
-  };
-
-  const textoDelRangoDeFechas = () => {
-    if (!dateFilter) return "";
-
-    if (dateFilter.startDate && dateFilter.endDate) {
-      return `Desde ${fechaDeCalendario(dateFilter.startDate)?.toLocaleDateString()} hasta ${fechaDeCalendario(dateFilter.endDate)?.toLocaleDateString()}`;
-    } else if (dateFilter.startDate) {
-      return `Desde ${fechaDeCalendario(dateFilter.startDate)?.toLocaleDateString()}`;
-    } else if (dateFilter.endDate) {
-      return `Hasta ${fechaDeCalendario(dateFilter.endDate)?.toLocaleDateString()}`;
-    }
-    return "";
+  const textoDelRango = (f: DateRangeFilter) => {
+    const dia = (v: string) => fechaDeCalendario(v)?.toLocaleDateString();
+    const texto = [f.startDate && `desde ${dia(f.startDate)}`, f.endDate && `hasta ${dia(f.endDate)}`].filter(Boolean).join(" ");
+    return f.label ? `${f.label}: ${texto}` : texto.charAt(0).toUpperCase() + texto.slice(1);
   };
 
   // Check if filter modal should be shown (date filter OR new filters exist)
-  const showFilterButton = dateFilter || selectFilters.length > 0 || multiSelectFilters.length > 0 || switchFilters.length > 0 || radioFilters.length > 0;
+  const showFilterButton = rangos.length > 0 || selectFilters.length > 0 || multiSelectFilters.length > 0 || switchFilters.length > 0 || radioFilters.length > 0;
 
   return (
     <>
@@ -316,25 +312,19 @@ export const SearchAndFilters: React.FC<SearchAndFiltersProps> = ({ searchTerm, 
         {(shouldShowBadges || !!antesDeLosFiltros) && (
           <div className="flex flex-wrap items-center gap-2">
             {antesDeLosFiltros}
-            {hasDateFilters && (
+            {rangosPuestos.map((f, idx) => (
               <span
+                key={`fecha-${f.label || idx}`}
                 className="inline-flex items-center gap-2 px-3 py-1.5 rounded text-sm font-medium
                              bg-primary-100 dark:bg-primary-900/30 text-primary-800 dark:text-primary-200
                              border border-primary-300 dark:border-primary-700"
               >
-                {getDateBadgeText()}
-                <button
-                  onClick={() => {
-                    dateFilter?.onStartDateChange("");
-                    dateFilter?.onEndDateChange("");
-                  }}
-                  className="p-0.5 rounded hover:bg-primary-200 dark:hover:bg-primary-800/50 transition-colors"
-                  title="Quitar filtro de fecha"
-                >
+                {textoDelRango(f)}
+                <button onClick={() => quitarRango(f)} className="p-0.5 rounded hover:bg-primary-200 dark:hover:bg-primary-800/50 transition-colors" title={f.label ? `Quitar filtro de ${f.label}` : "Quitar filtro de fecha"}>
                   <FontAwesomeIcon icon={faXmark} className="h-3 w-3" />
                 </button>
               </span>
-            )}
+            ))}
             {selectFiltersUI
               .filter((sf) => sf.value !== "")
               .map((sf, idx) => (
@@ -427,7 +417,7 @@ export const SearchAndFilters: React.FC<SearchAndFiltersProps> = ({ searchTerm, 
           onClose={() => setShowFilterModal(false)}
           title="Filtros Avanzados"
           subtitle="Configura los filtros para refinar los resultados"
-          size="sm"
+          size={rangos.length > 1 ? "lg" : "sm"}
           footer={
             <>
               <button onClick={handleClearAll} className="btn-secondary">
@@ -466,31 +456,41 @@ export const SearchAndFilters: React.FC<SearchAndFiltersProps> = ({ searchTerm, 
             )}
 
             {/* Date Filter Section */}
-            {dateFilter && (
-              <div className="space-y-3 pb-4 border-b border-gray-200 dark:border-gray-700">
-                <h4 className="text-sm font-semibold text-gray-700 dark:text-gray-300">{dateFilter.label || "Filtrar por Fecha"}</h4>
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1">Desde</label>
-                    <input
-                      type="date"
-                      value={dateFilter.startDate}
-                      onChange={(e) => dateFilter.onStartDateChange(e.target.value)}
-                      className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded
-                                 focus:ring-2 focus:ring-primary-500 focus:border-primary-500 dark:bg-gray-700 dark:text-white text-sm"
-                    />
+            {rangos.length > 0 && (
+              <div className={`pb-4 border-b border-gray-200 dark:border-gray-700 ${rangos.length > 1 ? "grid sm:grid-cols-2 gap-x-6 gap-y-5 items-end" : ""}`}>
+                {rangos.map((f, idx) => (
+                  <div key={f.label || idx} className="space-y-3">
+                    <div>
+                      <h4 className="text-sm font-semibold text-gray-700 dark:text-gray-300">{f.label || "Filtrar por Fecha"}</h4>
+                      {f.ayuda && <p className="text-xs text-gray-500 dark:text-gray-400">{f.ayuda}</p>}
+                    </div>
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1">Desde</label>
+                        <input
+                          type="date"
+                          aria-label={`${f.label || "Fecha"}: desde`}
+                          value={f.startDate}
+                          onChange={(e) => f.onStartDateChange(e.target.value)}
+                          className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded
+                                     focus:ring-2 focus:ring-primary-500 focus:border-primary-500 dark:bg-gray-700 dark:text-white text-sm"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1">Hasta</label>
+                        <input
+                          type="date"
+                          aria-label={`${f.label || "Fecha"}: hasta`}
+                          value={f.endDate}
+                          onChange={(e) => f.onEndDateChange(e.target.value)}
+                          className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded
+                                     focus:ring-2 focus:ring-primary-500 focus:border-primary-500 dark:bg-gray-700 dark:text-white text-sm"
+                        />
+                      </div>
+                    </div>
+                    {f.startDate && f.endDate && f.startDate > f.endDate && <p className="text-xs text-red-600 dark:text-red-400">«Desde» es posterior a «Hasta»: así no aparece nada.</p>}
                   </div>
-                  <div>
-                    <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1">Hasta</label>
-                    <input
-                      type="date"
-                      value={dateFilter.endDate}
-                      onChange={(e) => dateFilter.onEndDateChange(e.target.value)}
-                      className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded
-                                 focus:ring-2 focus:ring-primary-500 focus:border-primary-500 dark:bg-gray-700 dark:text-white text-sm"
-                    />
-                  </div>
-                </div>
+                ))}
               </div>
             )}
 
