@@ -142,7 +142,8 @@ router.get('/', async (req: AuthenticatedRequest & TenantRequest, res) => {
       }
     }
 
-    const extraVacationDays = user?.extraVacationDays || 0;
+    // Los Días Extra son de la campaña del año (11/12/2026): salen del saldo, más abajo.
+    let extraVacationDays = 0;
     const carryOverVacationDays = user?.carryOverVacationDays || 0;
 
     // Explicitly send projectIds for frontend selectors
@@ -277,6 +278,7 @@ router.get('/', async (req: AuthenticatedRequest & TenantRequest, res) => {
     try {
       const anio = Number(hoyArgentina().slice(0, 4));
       const [s]: any[] = await saldosDeVacaciones(req.tenantId, req.tenantObjectId, anio, { userIds: [String((user as any)._id)] });
+      extraVacationDays = s?.extraVacationDays || 0;
       if (s) saldoVacaciones = { anio, totalAnnual: s.display.totalAnnual, disponibles: s.display.available, usaDiasEmpresa: !!(s.usarDiasEmpresa && s.diasEmpresa), calculado: s.calculated.totalAnnual, diasLey: s.antiguedad.diasLey, antiguedad: s.seniority, empresaComputo: s.antiguedad.empresaComputo, sumaEntreEmpresas: s.antiguedad.sumaEntreEmpresas };
     } catch (e: any) {
       console.error("[PERFIL] No se pudo calcular el saldo de vacaciones:", e?.message || e);
@@ -504,7 +506,8 @@ router.get('/stats', async (req: AuthenticatedRequest & TenantRequest, res) => {
     const baseLawDays = calculatedTotalDays > 0 ? lawDays : user?.vacationDays?.lawDays || 14;
 
     // Add Extras and CarryOver
-    const extraDays = user?.extraVacationDays || 0;
+    const { lectorDeDiasPorCampania } = await import('../services/vacaciones/diasPorCampania.js');
+    const extraDays = user ? (await lectorDeDiasPorCampania(tenantId, new Date().getFullYear(), [user._id])).de(user).diasExtra : 0;
     const carryOverDays = user?.carryOverVacationDays || 0;
     const annualDays = baseLawDays + extraDays + carryOverDays;
 

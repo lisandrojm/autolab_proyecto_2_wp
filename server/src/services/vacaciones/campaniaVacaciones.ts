@@ -368,7 +368,7 @@ const tipoDe = (f: any): string | null => f.antiguedad?.contratoVigenteComputo?.
 const CACHE_TIPOS_MS = 10 * 60 * 1000;
 /**
  * DE QUÉ SE COMPONEN SUS DÍAS, HOY (29/11/2026, pedido del usuario): los de ley y de qué empresa, los Días Extra de la
- * persona, el beneficio y el arrastre; lo tomado y lo pendiente; y si el saldo tiene un ajuste manual. Sale del mismo
+ * campaña, el beneficio y el arrastre; lo tomado y lo pendiente; y si el saldo tiene un ajuste manual. Sale del mismo
  * saldo que el tipo de contrato, así que viaja con él.
  */
 export interface ComposicionDeDias {
@@ -385,6 +385,10 @@ export interface ComposicionDeDias {
 }
 type TiposYDias = { tipos: Record<string, { id: string; nombre: string; empresa: string } | null>; dias: Record<string, ComposicionDeDias> };
 const cacheTipos = new Map<string, { at: number; datos: Promise<TiposYDias> }>();
+/** Cambiaron los Días Extra o el Días Empresa: la próxima lectura del tablero los calcula de nuevo. */
+export function olvidarDiasDeLasCampanias(tid: string): void {
+  for (const clave of [...cacheTipos.keys()]) if (clave.startsWith(`${tid}:`)) cacheTipos.delete(clave);
+}
 export async function tiposDeContratoDeLaCampania(tid: Types.ObjectId, id: string, refrescar = false) {
   const c = await cargarCampania(tid, id);
   const clave = `${String(tid)}:${String(c._id)}`;

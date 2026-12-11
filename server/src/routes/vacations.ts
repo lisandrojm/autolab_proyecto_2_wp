@@ -27,6 +27,7 @@ import { ErrorVacacion, adjustBalanceOnRequestChange, crearVacacionParaPersona, 
 import { etapaDe } from "../compartido/vacaciones/etapaDeAprobacion.js";
 import { aprobarComoAdmin, aprobarEtapa, bandejaDeAprobaciones, contarParaAprobar, historialDeAprobaciones, iniciarAprobacion, rechazarEtapa, rechazarVacacion, recordarAlSupervisor } from "../services/vacaciones/aprobacionPorEtapas.js";
 import { requirePermission, tienePermiso } from "../middleware/permissions.js";
+import { ErrorDiasPorCampania, guardarDiasPorCampania } from "../services/vacaciones/diasPorCampania.js";
 import { alAprobarConFirma, yaEnDropboxSign } from "../services/firmaVacacionesPedidos.js";
 
 const router = express.Router();
@@ -248,7 +249,28 @@ router.post("/users-balance", soloAdminVacaciones, async (req: any, res) => {
   }
 });
 
-// GET /api/vacations - Get all vacation requests
+/*
+  LOS DÍAS EXTRA Y EL «DÍAS EMPRESA» DE LA CAMPAÑA DE UN AÑO (11/12/2026, pedido del usuario: a nivel campaña y no más a
+  nivel usuario). Cada ítem trae lo que cambió: { userId, diasExtra?, usarDiasEmpresa? }.
+*/
+router.put("/dias-campania", soloAdminVacaciones, async (req: any, res) => {
+  try {
+    const anio = Number(req.body?.year);
+    const items: any[] = Array.isArray(req.body?.items) ? req.body.items : [];
+    if (!Number.isInteger(anio) || !items.length) return res.status(400).json({ error: "Datos incompletos." });
+    const limpios = items.map((i) => ({ userId: String(i?.userId || ""), ...(i?.diasExtra !== undefined ? { diasExtra: Number(i.diasExtra) } : {}), ...(i?.usarDiasEmpresa !== undefined ? { usarDiasEmpresa: i.usarDiasEmpresa === true } : {}) }));
+    if (limpios.some((i) => !Types.ObjectId.isValid(i.userId) || (i.diasExtra !== undefined && (!Number.isInteger(i.diasExtra) || i.diasExtra < 0)))) return res.status(400).json({ error: "Los días extra tienen que ser un número entero, de cero en adelante." });
+    const guardados = await guardarDiasPorCampania(req.tenantObjectId, anio, limpios, String(req.user!.userId));
+    // El tablero de la campaña guarda un rato la composición de los días: que la vuelva a leer.
+    await import("../services/vacaciones/campaniaVacaciones.js").then((m) => m.olvidarDiasDeLasCampanias(String(req.tenantObjectId)));
+    res.json({ guardados });
+  } catch (error: any) {
+    if (error instanceof ErrorDiasPorCampania) return res.status(400).json({ error: error.message });
+    console.error("Error saving campaign days:", error);
+    res.status(500).json({ error: "No se pudieron guardar los días de la campaña" });
+  }
+});
+
 // GET /api/vacations - Get all vacation requests
 router.get("/", async (req, res) => {
   try {

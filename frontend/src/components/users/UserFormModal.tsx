@@ -123,7 +123,6 @@ interface UserFormData {
   /** Puede quedar a cargo de un proyecto. No sale de los roles: es un atributo de la persona. */
   isProjectResponsible: boolean;
   hireDate: string;
-  extraVacationDays: number;
   clientIds: string[];
   isSolicitud?: boolean;
   // Metadata fields
@@ -172,7 +171,6 @@ const emptyForm = (): UserFormData => ({
   roles: [],
   isProjectResponsible: false,
   hireDate: new Date().toISOString().split("T")[0],
-  extraVacationDays: 0,
   clientIds: [],
   nacionalizado: false,
   afiliadoAlSindicato: false,
@@ -452,7 +450,6 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({ isOpen, onClose, u
   const [tieneCuil, setTieneCuil] = useState(true);
   /** Explicación del circuito "Sin CUIT" de Contratos (modal del ⓘ al lado del CUIT/CUIL). */
   const [sinCuitInfoOpen, setSinCuitInfoOpen] = useState(false);
-  const [vacacionesInfoOpen, setVacacionesInfoOpen] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
 
   // Password mode
@@ -602,7 +599,6 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({ isOpen, onClose, u
         roles: user.roles.map((r) => r._id),
         isProjectResponsible: !!(user as any).isProjectResponsible,
         hireDate,
-        extraVacationDays: user.extraVacationDays || 0,
         clientIds: user.clientIds ? user.clientIds.map((c) => c._id) : [],
         isSolicitud,
         generoId: user.metadata?.generoId,
@@ -790,7 +786,6 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({ isOpen, onClose, u
         lastName: formData.lastName,
         roles: formData.roles,
         hireDate: formData.hireDate,
-        extraVacationDays: formData.extraVacationDays,
         clientIds: formData.clientIds,
         metadata: {
           ...(user?.metadata || {}),
@@ -1756,8 +1751,8 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({ isOpen, onClose, u
                   ARCA completa, y acá no hay ninguno. Igual la pestaña no se puede abrir sin validar,
                   como las otras dos.
                 */}
-                {/* La fecha de ingreso y los días extra son del VÍNCULO con la empresa, no de la
-                    persona: por eso viajan con los roles y el estado de la cuenta. */}
+                {/* La fecha de ingreso es del VÍNCULO con la empresa, no de la persona: por eso viaja con los
+                    roles y el estado de la cuenta. Los días extra se fueron a la campaña de vacaciones (11/12/2026). */}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
                     <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">
@@ -1767,20 +1762,6 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({ isOpen, onClose, u
                   </div>
                 </div>
 
-                {/* Debajo de la fecha de ingreso y no al lado: es una EXCEPCIÓN, y ponerla en la misma
-                    fila la hacía ver como un dato de carga habitual. El ⓘ va fuera del <label>: uno
-                    que contiene un control se asocia a él y toda la fila queda como área activa. */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div>
-                    <div className="flex items-center gap-1.5 mb-2">
-                      <span className="text-xs font-bold text-gray-500 uppercase tracking-wider">Vacaciones (Días Extra)</span>
-                      <button type="button" onClick={() => setVacacionesInfoOpen(true)} title="¿Para qué sirven los días extra?" className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300">
-                        <FontAwesomeIcon icon={faCircleInfo} className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                    <input type="number" min="0" value={formData.extraVacationDays} onChange={(e) => setFormData((prev) => ({ ...prev, extraVacationDays: parseInt(e.target.value) || 0 }))} className="input-field" />
-                  </div>
-                </div>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
                     <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">Legajo Tango</label>
@@ -2129,22 +2110,6 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({ isOpen, onClose, u
               <strong>Se puede elegir más de uno.</strong> Es lo normal: alguien puede ser Asistente de Cámara en un proyecto y Foquista en otro. Marcá todos los que correspondan.
             </p>
             <p className="text-[11px] text-gray-500">No tiene que ver con los permisos del sistema: eso se define en Usuarios → Roles.</p>
-          </div>
-        </Modal>
-      )}
-
-      {vacacionesInfoOpen && (
-        <Modal isOpen={vacacionesInfoOpen} onClose={() => setVacacionesInfoOpen(false)} title="Vacaciones: días extra" size="md" zIndex={90}>
-          <div className="space-y-3 text-sm text-gray-600 dark:text-gray-300">
-            <p>
-              Son días que <strong>se suman</strong> a los que ya le corresponden a la persona por antigüedad. No los reemplazan: el cálculo habitual sigue funcionando igual y esto se agrega arriba.
-            </p>
-            <p>
-              Es una <strong>excepción</strong>, no la regla. Se usa cuando la empresa decide reconocerle días adicionales a alguien en particular —una política interna, un acuerdo puntual, una situación que se quiera compensar— y por eso se carga persona por persona y no en una configuración general.
-            </p>
-            <p>
-              Se aplica solo a quienes la empresa defina. Si a esta persona no le corresponde ninguno, dejalo en <strong>0</strong>.
-            </p>
           </div>
         </Modal>
       )}

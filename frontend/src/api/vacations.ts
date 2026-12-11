@@ -277,6 +277,11 @@ export const vacationsAPI = {
     return response.data;
   },
 
+  /** Días Extra y Días Empresa de la campaña de ese año (11/12/2026: ya no son de la persona). Cada ítem, sólo lo que cambió. */
+  guardarDiasDeCampania: async (year: number, items: { userId: string; diasExtra?: number; usarDiasEmpresa?: boolean }[]): Promise<void> => {
+    await axios.put("/vacations/dias-campania", { year, items });
+  },
+
   saveUsersBalance: async (updates: any[]): Promise<void> => {
     await axios.post("/vacations/users-balance", { updates });
   },

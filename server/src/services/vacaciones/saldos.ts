@@ -4,6 +4,7 @@ import { Vacation } from "../../models/Vacation.js";
 import { VacationConfig } from "../../models/VacationConfig.js";
 import { User } from "../../models/User.js";
 import UserProject from "../../models/UserProject.js";
+import { lectorDeDiasPorCampania } from "./diasPorCampania.js";
 import { AntiguedadArca } from "../../models/AntiguedadArca.js";
 import { Company } from "../../models/Company.js";
 import { textoAntiguedad } from "../../compartido/antiguedadTexto.js";
@@ -131,6 +132,8 @@ export async function saldosDeVacaciones(tenantId: any, tenantObjectId: any, sel
     $or: [{ periodoSaldo: selectedYear }, { periodoSaldo: null, startDate: { $gte: new Date(selectedYear, 0, 1), $lte: new Date(selectedYear, 11, 31, 23, 59, 59, 999) } }],
   }).lean().exec();
   const configPedido = VacationConfig.findOne({ tenantId }).exec();
+  // Los Días Extra y el «Días Empresa» de la campaña de este año (11/12/2026: ya no son de la persona).
+  const diasCampaniaPedido = lectorDeDiasPorCampania(tenantObjectId || tenantId, selectedYear, opciones.userIds ? idsUsuarios : undefined);
   const arcaGlobalPedido: Promise<any[]> = cuilsDeUsuarios.length
     ? AntiguedadArca.find({ tenantId: tenantObjectId || tenantId, empleadoraCuit: null, cuil: { $in: cuilsDeUsuarios } })
         .select("cuil primeraAlta ultimaFecha diasTrabajados antiguedadDesdePrimeraAlta cantidadContratos empresas tieneRelacionAbierta calculadoEl")
@@ -224,6 +227,7 @@ export async function saldosDeVacaciones(tenantId: any, tenantObjectId: any, sel
   // Get global vacation config for benefit days & carry over settings
   const globalConfig = await configPedido;
   const globalBenefitDays = globalConfig?.diasBeneficio || 0;
+  const diasCampania = await diasCampaniaPedido;
   const isArrastreEnabled = globalConfig?.permiteArrastre || false;
 
   /*
@@ -509,7 +513,8 @@ export async function saldosDeVacaciones(tenantId: any, tenantObjectId: any, sel
     }
 
     // D. Total Dynamic allowed days
-    const extraDays = user.extraVacationDays || 0;
+    const deLaCampania = diasCampania.de(user);
+    const extraDays = deLaCampania.diasExtra;
     const carryOverDays = user.carryOverVacationDays || 0;
     let calculatedTotalAnnual = lawDays + extraDays + globalBenefitDays + (isArrastreEnabled ? carryOverDays : 0);
 
@@ -600,12 +605,12 @@ export async function saldosDeVacaciones(tenantId: any, tenantObjectId: any, sel
     const diasEmpresaAbierta = conEmpresa.some((e) => e.tieneRelacionAbierta) && user.metadata?.activo !== false;
     const diasEmpresa = conEmpresa.length > 0 ? { antiguedadDias: diasEmpresaAntiguedad, texto: textoAntiguedad(diasEmpresaAntiguedad), proyectaAl31: diasEmpresaAbierta, ley: diasPorLeyDe(diasEmpresaAntiguedad, diasEmpresaAbierta ? yearEndDeProyeccion : null) } : null;
     /*
-      EL SWITCH DE LA PERSONA (10/12/2026, pedido del usuario): con `usarDiasEmpresa`, el total anual queda como
+      EL SWITCH «DÍAS EMPRESA» (10/12/2026; desde el 11/12 es de la persona EN LA CAMPAÑA): con `usarDiasEmpresa`, el total anual queda como
       siempre (el de la empresa de cómputo, la configuración) y lo que cambia son los DISPONIBLES: se cuentan con los
       días por ley de «Días Empresa» (más extras, beneficio y arrastre) en vez de los de cómputo. Este saldo es el de
       todos lados (app, solicitud, campaña), así que el switch cambia lo que puede pedir. Sin empresas, sigue igual.
     */
-    const usaDiasEmpresa = !!user.usarDiasEmpresa && !!diasEmpresa;
+    const usaDiasEmpresa = deLaCampania.usarDiasEmpresa && !!diasEmpresa;
     const totalAnualComputo = calculatedTotalAnnual;
     // La base de los disponibles: el total anual, o el de Días Empresa con el switch prendido.
     const baseDisponibles = usaDiasEmpresa ? diasEmpresa!.ley + extraDays + globalBenefitDays + (isArrastreEnabled ? carryOverDays : 0) : calculatedTotalAnnual;
@@ -631,7 +636,9 @@ export async function saldosDeVacaciones(tenantId: any, tenantObjectId: any, sel
       empresas,
       porEmpresa,
       diasEmpresa,
-      usarDiasEmpresa: !!user.usarDiasEmpresa,
+      usarDiasEmpresa: deLaCampania.usarDiasEmpresa,
+      // La campaña de ese año, a la que pertenecen los Días Extra y el Días Empresa; null = no hay (no se pueden cargar).
+      campania: diasCampania.campania,
       totalAnualComputo,
       // Sobre qué se cuentan los disponibles (= total anual, salvo con «Días Empresa» forzado).
       baseDisponibles,
@@ -670,7 +677,7 @@ export async function saldosDeVacaciones(tenantId: any, tenantObjectId: any, sel
       extraVacationDays: extraDays,
       /*
         DE QUÉ SE COMPONE EL TOTAL ANUAL (29/11/2026, pedido del usuario: «ver cómo se componen esos días»): los de ley
-        (de la empresa de cómputo), los Días Extra de la persona, el beneficio global y el arrastre (si está habilitado).
+        (de la empresa de cómputo), los Días Extra de la campaña, el beneficio global y el arrastre (si está habilitado).
         Suman `calculated.totalAnnual`; si hay un ajuste manual (`override`), `display` puede no coincidir.
       */
       composicion: {

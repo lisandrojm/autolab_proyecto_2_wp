@@ -223,8 +223,7 @@ const updateUserSchema = z
       .or(z.date())
       .transform((val) => new Date(val))
       .optional(),
-    extraVacationDays: z.number().optional(),
-    usarDiasEmpresa: z.boolean().optional(),
+    // Días Extra y Días Empresa ya no se editan acá (11/12/2026): son de la campaña (`PUT /vacations/dias-campania`).
     clientIds: z.array(z.string()).optional(),
     projectIds: z.array(z.string()).optional(),
     name: z.string().optional(),

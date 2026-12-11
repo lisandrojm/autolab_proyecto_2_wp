@@ -1522,16 +1522,6 @@ export const UsersPage: React.FC = () => {
                       </div>
                     )}
 
-                    {/* Sin condición: 0 días extra es una respuesta, y esconderla obligaría a abrir el
-                        formulario para saber si tiene o no. */}
-                    <div className="space-y-1">
-                      <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest flex items-center gap-2">
-                        <FontAwesomeIcon icon={faUmbrellaBeach} className="text-gray-300" />
-                        Vacaciones (días extra)
-                      </label>
-                      <p className="text-sm font-semibold text-gray-700 dark:text-gray-200">{viewUser.extraVacationDays || 0}</p>
-                    </div>
-
                     {/*
                       SIN CONDICIÓN, a diferencia de los demás campos de la ficha: acá el "no" es
                       información. Los otros se esconden cuando están vacíos porque un dato que falta

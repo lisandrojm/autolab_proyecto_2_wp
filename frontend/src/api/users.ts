@@ -823,7 +823,6 @@ class UsersAPI {
       roles?: string[];
       isProjectResponsible?: boolean;
       hireDate?: string;
-      extraVacationDays?: number;
       clientIds?: string[];
       projectIds?: string[];
     },
