@@ -9,6 +9,7 @@ import { IVacation } from "../models/Vacation.js";
 import { savePdfToStorage, savePdfVacationToStorage } from "./pdfStorage.js";
 import { buildIdentidadTag, emailNomenclatura } from "./employeeDocData.js";
 import { Company } from "../models/Company.js";
+import { Project } from "../models/Project.js";
 import { resolveContractEmpresa } from "./contractEmpresa.js";
 import { centroDeCostoDelProyecto } from "../services/nomenclaturaService.js";
 import { prepareVariables, prepareVacationVariables, replacePdfVariables, getDummyVariables, getSystemVariables, sanitizeHtml } from "./pdfVariableReplacer.js";
@@ -40,6 +41,17 @@ async function resolverIdentidadTag(user: any): Promise<string> {
  * patrón es configurable —y por pedido explícito, arranca con el proyecto y termina con la
  * empleadora— hay que juntar esos datos acá y pasarlos al guardado.
  */
+async function nombreDelProyecto(projectId: unknown): Promise<string> {
+  const id = String(projectId || "");
+  if (!/^[a-f0-9]{24}$/i.test(id)) return "";
+  try {
+    const p: any = await Project.findById(id).select("name").lean();
+    return String(p?.name || "").trim();
+  } catch {
+    return "";
+  }
+}
+
 async function datosNombrePdf(user: any, company: any, resolucion: any): Promise<Record<string, string>> {
   const cuit = String(company?.cuit || "").replace(/\D/g, "");
   return {
@@ -47,7 +59,10 @@ async function datosNombrePdf(user: any, company: any, resolucion: any): Promise
     apellido: String(user?.lastName || ""),
     nombres: String(user?.firstName || ""),
     email: emailNomenclatura(user?.email),
-    proyecto: String(resolucion?.externalProjectId || resolucion?.projectId || ""),
+    // El NOMBRE del proyecto, como en la grilla y en los contratos (11/12/2026): antes iba el id externo o,
+    // sin él, el `_id` de Mongo, y el archivo decía «695d5ef1…». El id externo sigue en `{{proyectoId}}`.
+    proyecto: await nombreDelProyecto(resolucion?.projectId),
+    proyectoId: String(resolucion?.externalProjectId || ""),
     empresa: String(company?.razonSocial || ""),
     // Pelado, como en los documentos de contrato: la etiqueta vive en el patrón (`EMPRESA-…`).
     empresaCuit: cuit,
@@ -443,7 +458,11 @@ export async function generateVacationPDF(vacation: IVacation, template: IPdf, u
     console.log("[PDF GENERATOR] Tenant ID:", tenantId);
     console.log("[PDF GENERATOR] User ID:", userId);
 
-    const pdfUrl = await savePdfVacationToStorage(tenantId, userId, vacationNumber, pdfBuffer, await resolverIdentidadTag(user), await datosNombrePdf(user, company, resolucion));
+    const pdfUrl = await savePdfVacationToStorage(tenantId, userId, vacationNumber, pdfBuffer, await resolverIdentidadTag(user), {
+      ...(await datosNombrePdf(user, company, resolucion)),
+      // `{{anio}}` = el año en que empiezan las vacaciones (el del período).
+      ...(vacation.startDate ? { anio: String(new Date(vacation.startDate).getUTCFullYear()) } : {}),
+    });
     console.log("[PDF GENERATOR] Vacation PDF saved successfully!");
     console.log("[PDF GENERATOR] PDF URL:", pdfUrl);
 
