@@ -6540,7 +6540,10 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
           <LoadingSpinner message="Cargando equipo..." />
         </div>
       ) : project ? (
-        <div className="flex flex-col gap-6">
+        // Lo de adentro de las pestañas se pega DEBAJO de la barra de pestañas, no debajo del encabezado de la página:
+        // los títulos de columna de la grilla del plan de vacaciones se metían detrás de «Equipo | Supervisores…»
+        // (12/12/2026). La barra misma lee `--wp-sticky-top-pagina`, así que no se corre.
+        <div className="flex flex-col gap-6" style={altoBarraTabs ? ({ '--wp-sticky-top': `calc(var(--wp-sticky-top-pagina, 144px) + ${altoBarraTabs}px)` } as React.CSSProperties) : undefined}>
           {/* TABS */}
           <div ref={barraTabsRef} className="sticky top-[var(--wp-sticky-top-pagina,144px)] pb-1 pt-3 z-[40] bg-[#f3f4f6] dark:bg-gray-900 border-b border-gray-200 dark:border-gray-700 -mx-4 px-4 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8 flex items-center justify-between shadow-sm lg:shadow-none hover:shadow-md transition-shadow">
             <div className="flex items-center gap-1 overflow-x-auto custom-scrollbar flex-nowrap">
