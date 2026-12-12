@@ -211,6 +211,9 @@ export const VacationsPage: React.FC = () => {
   }, [esTodas]);
   /** Las filas que se están yendo (aprobadas): se deslizan antes de salir de la lista. */
   const [saliendo, setSaliendo] = useState<Set<string>>(new Set());
+  /** Las tildadas en la tabla, para resetearlas juntas (12/12/2026). */
+  const [tildadas, setTildadas] = useState<Set<string>>(new Set());
+  const [reseteandoMasivo, setReseteandoMasivo] = useState<{ hechos: number; total: number } | null>(null);
   const [projectFilter, setProjectFilter] = useState<string>('all');
   const [stats, setStats] = useState({ pending: 0, pre_approved: 0, approved: 0, rejected: 0, delivered: 0, cancelled: 0 });
   const [currentVacationIndex, setCurrentVacationIndex] = useState<number>(0);
@@ -496,6 +499,46 @@ export const VacationsPage: React.FC = () => {
     }
   };
 
+  /*
+    RESETEAR VARIAS JUNTAS (12/12/2026, «botón para eliminar masivo con multicheck»). Lo mismo que el tacho de cada
+    fila (`handleDelete`), una por una contra el server: cada una vuelve al saldo y la persona recibe su aviso. Sólo
+    cuentan las tildadas que se ven con el filtro de ahora; si alguna falla, sigue con las demás y al final se dice cuáles.
+  */
+  const handleBulkReset = async (ids: string[]) => {
+    if (!ids.length || reseteandoMasivo) return;
+    const elegidas = mockVacations.filter((v) => ids.includes(v.id));
+    const deCampania = elegidas.filter((v) => v.campaniaId).length;
+    const result = await sweetAlert.confirm(
+      `¿Resetear ${elegidas.length} solicitud${elegidas.length === 1 ? '' : 'es'}?`,
+      `Se borran y sus días vuelven al saldo: cada persona la puede pedir de nuevo y le llega un aviso.${deCampania ? ` ${deCampania} ${deCampania === 1 ? 'es' : 'son'} de la campaña: vuelve${deCampania === 1 ? '' : 'n'} a elegir sus fechas desde cero.` : ''}`,
+      'Sí, resetear',
+      'Cancelar',
+    );
+    if (!result.isConfirmed) return;
+
+    const fallidas: string[] = [];
+    setReseteandoMasivo({ hechos: 0, total: elegidas.length });
+    for (const [i, v] of elegidas.entries()) {
+      try {
+        await vacationsAPI.delete(v.id);
+        setMockVacations((prev) => prev.filter((x) => x.id !== v.id));
+      } catch (error: any) {
+        fallidas.push(`${getFormattedVacationNumber(v.numeroPedido)} (${getUserName(v.solicitante)}): ${error?.response?.data?.error || 'no se pudo'}`);
+      }
+      setReseteandoMasivo({ hechos: i + 1, total: elegidas.length });
+    }
+    setReseteandoMasivo(null);
+    setTildadas(new Set());
+    if (selectedVacation && ids.includes(selectedVacation.id)) {
+      setSelectedVacation(null);
+      setShowDetailModal(false);
+    }
+    const hechas = elegidas.length - fallidas.length;
+    if (fallidas.length) await sweetAlert.error(`Se resetearon ${hechas} de ${elegidas.length}`, `No se pudieron resetear: ${fallidas.join(' · ')}`);
+    else await sweetAlert.success(`${hechas} reseteada${hechas === 1 ? '' : 's'}`, 'Las personas las pueden pedir de nuevo');
+    await loadRecords();
+  };
+
   const handleRegeneratePdf = async (id: string) => {
     try {
       setIsRegeneratingPdf(true);
@@ -743,6 +786,10 @@ export const VacationsPage: React.FC = () => {
 
     return matchesSearch && matchesStatus && matchesProject;
   });
+
+  /* Las tildadas que se ven con el filtro de ahora: una tildada que el filtro escondió no se resetea sin verla. */
+  const idsTildadas = filteredVacations.filter((v) => tildadas.has(v.id)).map((v) => v.id);
+  const todasTildadas = filteredVacations.length > 0 && idsTildadas.length === filteredVacations.length;
 
   const uniqueProjects = React.useMemo(() => {
     const map = new Map<string, string>();
@@ -1089,11 +1136,51 @@ export const VacationsPage: React.FC = () => {
                 {viewMode === 'cards' ? (
                   renderCardsView()
                 ) : (
+                  <>
+                  {/* Barra de selección masiva, como la de Para Firmar en Contratos. */}
+                  {idsTildadas.length > 0 && (
+                    <div className="mb-3 flex items-center justify-between gap-3 rounded-lg border border-blue-200 dark:border-blue-900/50 bg-blue-50 dark:bg-blue-900/20 px-4 py-2.5">
+                      <span className="text-sm font-medium text-blue-700 dark:text-blue-300">
+                        {idsTildadas.length} solicitud{idsTildadas.length === 1 ? '' : 'es'} seleccionada{idsTildadas.length === 1 ? '' : 's'}
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <button type="button" onClick={() => setTildadas(new Set())} disabled={!!reseteandoMasivo} className="text-xs text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 whitespace-nowrap disabled:opacity-60">
+                          Deseleccionar
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleBulkReset(idsTildadas)}
+                          disabled={!!reseteandoMasivo}
+                          title="Resetear las tildadas: se borran y cada persona la puede pedir de nuevo"
+                          className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold bg-red-600 text-white hover:bg-red-700 transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
+                        >
+                          <FontAwesomeIcon icon={reseteandoMasivo ? faSpinner : faTrash} spin={!!reseteandoMasivo} />
+                          {reseteandoMasivo ? `Reseteando ${reseteandoMasivo.hechos} de ${reseteandoMasivo.total}…` : `Eliminar (${idsTildadas.length})`}
+                        </button>
+                      </div>
+                    </div>
+                  )}
                   <TablaConEncabezadoFijo className="rounded border dark:border-slate-800" tabla="w-full dark:bg-slate-800/80 table-auto">
                     <thead>
                       <tr>
-                        {/* Colaborador primero y fija a la izquierda: es lo que identifica la fila al correr la tabla. */}
-                        <th className={`text-left py-3 px-4 font-semibold text-gray-700 dark:text-gray-300 sticky -left-px z-[15] bg-white dark:bg-gray-800 ${FIN_COL_FIJA}`}>Colaborador</th>
+                        {/* Colaborador primero y fija a la izquierda: es lo que identifica la fila al correr la tabla. La casilla va adentro, así queda fija con el nombre. */}
+                        <th className={`text-left py-3 px-4 font-semibold text-gray-700 dark:text-gray-300 sticky -left-px z-[15] bg-white dark:bg-gray-800 ${FIN_COL_FIJA}`}>
+                          <span className="flex items-center gap-3">
+                            <input
+                              type="checkbox"
+                              className="cursor-pointer accent-blue-600"
+                              checked={todasTildadas}
+                              ref={(el) => {
+                                if (el) el.indeterminate = !todasTildadas && idsTildadas.length > 0;
+                              }}
+                              onChange={() => setTildadas(todasTildadas ? new Set() : new Set(filteredVacations.map((v) => v.id)))}
+                              disabled={filteredVacations.length === 0 || !!reseteandoMasivo}
+                              title="Seleccionar todas las solicitudes de la lista"
+                              aria-label="Seleccionar todas"
+                            />
+                            Colaborador
+                          </span>
+                        </th>
                         <th className="text-left py-3 px-4 font-semibold text-gray-700 dark:text-gray-300 text-nowrap">Período</th>
                         <th className="text-left py-3 px-4 font-semibold text-gray-700 dark:text-gray-300 text-nowrap">Fecha</th>
                         <th className="text-left text-nowrap py-3 px-4 font-semibold text-gray-700 dark:text-gray-300">N° Solicitud</th>
@@ -1122,6 +1209,22 @@ export const VacationsPage: React.FC = () => {
                           */}
                           <td className={`py-3 px-4 sticky -left-px z-[5] bg-white dark:bg-[#1b2637] group-hover:bg-gray-50 dark:group-hover:bg-[#293344] ${FIN_COL_FIJA}`}>
                             <p className="flex items-center gap-1.5 font-medium text-gray-900 dark:text-white text-sm whitespace-nowrap">
+                              <input
+                                type="checkbox"
+                                className="mr-1.5 cursor-pointer accent-blue-600"
+                                checked={tildadas.has(vacation.id)}
+                                onClick={(e) => e.stopPropagation()}
+                                onChange={() =>
+                                  setTildadas((prev) => {
+                                    const nuevo = new Set(prev);
+                                    if (nuevo.has(vacation.id)) nuevo.delete(vacation.id);
+                                    else nuevo.add(vacation.id);
+                                    return nuevo;
+                                  })
+                                }
+                                disabled={!!reseteandoMasivo}
+                                aria-label={`Seleccionar la solicitud de ${getUserName(vacation.solicitante)}`}
+                              />
                               <span>{getUserName(vacation.solicitante)}</span>
                               {vacation.arcaNombre && <NombreArca estado={estadoNombreArca({ cuit: vacation.arcaNombre.cuit || undefined, sinCuit: vacation.arcaNombre.sinCuit, validadoAt: vacation.arcaNombre.validadoAt })} fecha={vacation.arcaNombre.validadoAt} rotuloEnTooltip />}
                             </p>
@@ -1273,6 +1376,7 @@ export const VacationsPage: React.FC = () => {
                       ))}
                     </tbody>
                   </TablaConEncabezadoFijo>
+                  </>
                 )}
 
                 {!loading && filteredVacations.length === 0 && (
