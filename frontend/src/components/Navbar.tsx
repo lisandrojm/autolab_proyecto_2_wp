@@ -16,11 +16,11 @@ import { SettingsModal } from './SettingsModal';
 import { useClientContextStore } from '../stores/clientContextStore';
 import { useEmpresaContextStore } from '../stores/empresaContextStore';
 import { createNavbarEventListener } from '../utils/navbarEvents';
-import { BANDEJAS, contadorDeBandeja, sumaAccionable } from '../config/bandejasContratacion';
+import { BANDEJAS, BANDEJAS_DEL_FLUJO, RUTA_CONTRATOS_TODOS, contadorDeBandeja, sumaAccionable } from '../config/bandejasContratacion';
 import { useContadoresContratacionStore } from '../stores/contadoresContratacionStore';
 import { RUTAS_REGLAS_VACACIONES, SECCIONES_REGLAS_VACACIONES } from '../config/seccionesReglasVacaciones';
 import { RUTAS_VACACIONES, SECCIONES_VACACIONES } from '../config/seccionesVacaciones';
-import { pasosDeFlujo, PERMISO_FLUJO, type EntidadFlujo } from '../config/flujoFirma';
+import { pasosDeFlujo, PERMISO_FLUJO, RUTA_TODAS_LAS_VACACIONES, RUTA_TODOS_LOS_PEDIDOS, TODOS_DEL_FLUJO, type EntidadFlujo } from '../config/flujoFirma';
 import { useFlujoFirmaStore } from '../stores/flujoFirmaStore';
 import { RUTAS_PESTANAS_CONTRATOS } from './contratos/PestanasContratos';
 
@@ -176,8 +176,15 @@ const USUARIOS_PATHS_GENERAL = ['/areas', '/shifts', '/roles-empresa', USUARIOS_
  *  · GESTIÓN: lo que se hace sobre contratos que ya existen.
  *  · AUTOMATIZACIONES Y ARCHIVO: lo que corre solo, y dónde queda lo firmado.
  */
+/*
+  «TODOS» / «TODAS» PRIMERO, SIN TÍTULO DE BLOQUE (12/12/2026, pedido del usuario: unificar Contratos, Vacaciones y
+  Pedidos). La lista completa del módulo no es un paso del flujo: va arriba de «Flujo», sin número. Un bloque con
+  `titulo: ''` no dibuja el rótulo de sección. El nombre del ítem es exactamente lo que dice el título de la pantalla
+  después de «Módulo |».
+*/
 const CONTRATACION_BLOQUES: { titulo: string; paths: string[] }[] = [
-  { titulo: 'Flujo', paths: BANDEJAS.map((b) => b.ruta) },
+  { titulo: '', paths: [RUTA_CONTRATOS_TODOS] },
+  { titulo: 'Flujo', paths: BANDEJAS_DEL_FLUJO.map((b) => b.ruta) },
   { titulo: 'Automatizaciones y archivo', paths: ['/admin/validacion-obras-sociales', '/admin/presentaciones-arca', '/admin/descargas-arca', '/admin/bajas-automaticas-arca', '/documents', '/admin/plantillas-equipo', '/admin/contratos-sin-dias'] },
 ];
 const CONTRATACION_PATHS = CONTRATACION_BLOQUES.flatMap((b) => b.paths);
@@ -244,11 +251,16 @@ const VACACIONES_PATHS = RUTAS_REGLAS_VACACIONES;
 */
 const VACACIONES_FLUJO_PATHS = pasosDeFlujo('vacacion').map((p) => p.ruta);
 const VACACIONES_BLOQUES: { titulo: string; paths: string[] }[] = [
+  { titulo: '', paths: [RUTA_TODAS_LAS_VACACIONES] },
   { titulo: 'Flujo', paths: VACACIONES_FLUJO_PATHS },
-  { titulo: 'Gestión', paths: RUTAS_VACACIONES.filter((r) => !VACACIONES_FLUJO_PATHS.includes(r)) },
+  { titulo: 'Gestión', paths: RUTAS_VACACIONES.filter((r) => !VACACIONES_FLUJO_PATHS.includes(r) && r !== RUTA_TODAS_LAS_VACACIONES) },
 ];
 const VACACIONES_GENERAL_PATHS = VACACIONES_BLOQUES.flatMap((b) => b.paths);
-const PEDIDOS_GENERAL_PATHS = pasosDeFlujo('pedido').map((p) => p.ruta);
+const PEDIDOS_BLOQUES: { titulo: string; paths: string[] }[] = [
+  { titulo: '', paths: [RUTA_TODOS_LOS_PEDIDOS] },
+  { titulo: 'Flujo', paths: pasosDeFlujo('pedido').map((p) => p.ruta) },
+];
+const PEDIDOS_GENERAL_PATHS = PEDIDOS_BLOQUES.flatMap((b) => b.paths);
 
 /**
  * Subgrupos colapsables de Configuración. `storageKey` persiste el abierto/cerrado y
@@ -513,7 +525,7 @@ export const MobileNavbar: React.FC = () => {
       // Las bandejas del circuito de Contratación, cada una con su número (el permiso, el de la pestaña que reemplaza).
       for (const b of BANDEJAS) {
         if (!puedeAbrir(b.ruta)) continue;
-        base.push({ permiso: b.permisos[0], path: b.ruta, icon: b.clave === 'solicitudes' ? faUserPlus : faFileContract, label: b.label, scope: 'global', paso: b.numero, accionable: b.accionable, title: `${b.label}: ${b.descripcion}`, pendientes: contadorDeBandeja(contadores, b.clave) ?? undefined });
+        base.push({ permiso: b.permisos[0], path: b.ruta, icon: b.clave === 'solicitudes' ? faUserPlus : faFileContract, label: b.label, scope: 'global', paso: b.todos ? undefined : b.numero, accionable: b.accionable, title: `${b.label}: ${b.descripcion}`, pendientes: contadorDeBandeja(contadores, b.clave) ?? undefined });
       }
       // Recibos de sueldo, Renovaciones y Bajas ARCA ya no son ítems del menú: son pestañas de «Contratos» (06/12/2026, ver PestanasContratos).
       // Las altas que se presentan solas a las 14 h del día de alta, con su cuenta regresiva.
@@ -524,7 +536,7 @@ export const MobileNavbar: React.FC = () => {
       // Las obras sociales que esperan validarse solas, con el estado de cada una.
       if (puedeAbrir('/admin/validacion-obras-sociales')) base.push({ permiso: 'admin_contracts:view', path: '/admin/validacion-obras-sociales', icon: faShieldHeart, label: 'O.S Validación Automática', scope: 'global' });
       // Las plantillas GENERALES de equipo (puestos por rol): cada supervisor las copia en el móvil.
-      if (puedeAbrir('/admin/plantillas-equipo')) base.push({ permiso: 'admin_hiring_templates:view', path: '/admin/plantillas-equipo', icon: faPeopleGroup, label: 'Plantillas', scope: 'global' });
+      if (puedeAbrir('/admin/plantillas-equipo')) base.push({ permiso: 'admin_hiring_templates:view', path: '/admin/plantillas-equipo', icon: faPeopleGroup, label: 'Plantillas de equipo', scope: 'global' });
       // Los vigentes que no dicen qué días se trabaja (casi todos vienen de FRAME): se completan ahí.
       if (puedeAbrir('/admin/contratos-sin-dias')) base.push({ permiso: 'admin_contracts:view', path: '/admin/contratos-sin-dias', icon: faCalendarXmark, label: 'Sin días', scope: 'global' });
       if (puedeAbrir('/requests')) base.push({ permiso: 'admin_activity_logs:view', path: '/requests', icon: faFileText, label: 'Novedades', scope: 'global', dividerTop: true });
@@ -536,9 +548,11 @@ export const MobileNavbar: React.FC = () => {
           base.push({ permiso: PERMISO_FLUJO[entidad], path: p.ruta, icon: entidad === 'pedido' ? faShoppingCart : faUmbrellaBeach, label: p.label, scope: 'global', paso: p.numero, accionable: p.accionable, title: `${p.label}: ${p.descripcion}`, pendientes: typeof n === 'number' ? n : undefined });
         }
       }
+      // «Pedidos | Todos»: la lista completa, arriba del flujo (12/12/2026). La de vacaciones es una de sus secciones.
+      if (puedeAbrir(RUTA_TODOS_LOS_PEDIDOS)) base.push({ permiso: PERMISO_FLUJO.pedido, path: RUTA_TODOS_LOS_PEDIDOS, icon: faShoppingCart, label: TODOS_DEL_FLUJO.pedido.label, scope: 'global', title: `${TODOS_DEL_FLUJO.pedido.label}: ${TODOS_DEL_FLUJO.pedido.descripcion}` });
       // Las secciones de Vacaciones: cada una es un ítem del grupo «Vacaciones» (ver VACACIONES_GENERAL_PATHS).
       for (const s of SECCIONES_VACACIONES) {
-        // Solicitudes y Vacaciones (todas) ya entraron como pasos 1 y 6 del flujo.
+        // Solicitudes ya entró como paso 1 del flujo.
         if (VACACIONES_FLUJO_PATHS.includes(s.ruta)) continue;
         if (puedeAbrir(s.ruta)) base.push({ permiso: 'admin_vacations:view', path: s.ruta, icon: faUmbrellaBeach, label: s.label, scope: 'global' });
       }
@@ -727,18 +741,20 @@ export const MobileNavbar: React.FC = () => {
     // Cada bloque con su título; un bloque sin nada que mostrar no deja el título solo.
     const contratacionChildren = CONTRATACION_BLOQUES.flatMap((bloque) => {
       const items = contratacionItems.filter((item) => bloque.paths.includes(item.path));
-      return items.length > 0 ? [{ path: `#contratacion-${bloque.titulo}`, section: bloque.titulo } as any, ...items] : [];
+      if (items.length === 0) return [];
+      return bloque.titulo ? [{ path: `#contratacion-${bloque.titulo}`, section: bloque.titulo } as any, ...items] : items;
     });
     /*
       El número del grupo es LO ACCIONABLE de adentro: lo que espera que alguien haga algo
-      (Solicitudes, Trámite impositivo, Generar documentos, Para Firmar). Sumar también enviados,
+      (Solicitudes, Trámite impositivo, Generar documentos, Para firmar). Sumar también enviados,
       firmados y el padrón daba un «99+» que no decía nada.
     */
     const contratacionGroup = {
       path: '#contratacion',
       groupKey: 'contratacion',
       icon: faFileSignature,
-      label: 'Contratación',
+      // «Contratos» (12/12/2026): el nombre del módulo, como dicen los títulos («Contratos | Para firmar»). Antes «Contratación».
+      label: 'Contratos',
       scope: 'global' as const,
       children: contratacionChildren,
       accionable: true,
@@ -757,13 +773,14 @@ export const MobileNavbar: React.FC = () => {
     const conBloques = (bloques: { titulo: string; paths: string[] }[], clave: string) =>
       bloques.flatMap((bloque) => {
         const items = bloque.paths.map((p) => adminItems.find((item) => item.path === p)).filter(Boolean) as typeof adminItems;
-        return items.length > 0 ? [{ path: `#${clave}-${bloque.titulo}`, section: bloque.titulo } as any, ...items] : [];
+        if (items.length === 0) return [];
+        return bloque.titulo ? [{ path: `#${clave}-${bloque.titulo}`, section: bloque.titulo } as any, ...items] : items;
       });
-    // El número del grupo: lo accionable del flujo (Solicitudes, Generar documentos, Para Firmar).
+    // El número del grupo: lo accionable del flujo (Solicitudes, Generar documentos, Para firmar).
     const accionableDe = (entidad: EntidadFlujo) => pasosDeFlujo(entidad).filter((p) => p.accionable).reduce((acc, p) => acc + (numerosFlujo[entidad][p.clave] || 0), 0);
     const vacacionesGeneralChildren = conBloques(VACACIONES_BLOQUES, 'vacaciones');
     const vacacionesGeneralGroup = { path: '#vacaciones-general', groupKey: 'vacacionesGeneral', icon: faUmbrellaBeach, label: 'Vacaciones', scope: 'global' as const, children: vacacionesGeneralChildren, accionable: true, pendientes: accionableDe('vacacion') || undefined };
-    const pedidosGeneralChildren = conBloques([{ titulo: 'Flujo', paths: PEDIDOS_GENERAL_PATHS }], 'pedidos');
+    const pedidosGeneralChildren = conBloques(PEDIDOS_BLOQUES, 'pedidos');
     const pedidosGeneralGroup = { path: '#pedidos-general', groupKey: 'pedidosGeneral', icon: faShoppingCart, label: 'Pedidos', scope: 'global' as const, children: pedidosGeneralChildren, accionable: true, pendientes: accionableDe('pedido') || undefined };
     /*
       «Centros de Costos» y «Clientes» van AL FINAL, después de Vacaciones, y no en el orden alfabético

@@ -1,4 +1,6 @@
 import React, { useState, useEffect } from "react";
+import { useLocation } from "react-router-dom";
+import { RUTA_TODOS_LOS_PEDIDOS, TODOS_DEL_FLUJO, tituloDelFlujo } from "../config/flujoFirma";
 
 import { rolDelMiembroHoy } from '@compartido/configDelEquipo';
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
@@ -42,10 +44,22 @@ export const OrdersPage: React.FC = () => {
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [searchTerm, setSearchTerm] = useState("");
-  /* El paso 1 del flujo muestra lo que espera aprobación (como Solicitudes de Contratación); el filtro deja ver el resto. */
-  const [statusFilter, setStatusFilter] = useState<string>("por_aprobar");
+  /*
+    DOS PANTALLAS, UNA TABLA (12/12/2026, como «Vacaciones | Todas»): `/orders` es «Pedidos | Solicitudes», el paso 1 del
+    flujo, que abre con lo que espera aprobación; `/orders/todos` es «Pedidos | Todos», todos en cualquier estado, que no
+    es un paso (va arriba de «Flujo» en el menú). Cambia con qué filtro abre y si el aprobado se va de la lista.
+  */
+  const location = useLocation();
+  const esTodos = location.pathname.replace(/\/+$/, "") === RUTA_TODOS_LOS_PEDIDOS;
+  const [statusFilter, setStatusFilter] = useState<string>(esTodos ? "all" : "por_aprobar");
+  useEffect(() => {
+    setStatusFilter(esTodos ? "all" : "por_aprobar");
+  }, [esTodos]);
   /** Los pedidos que se están yendo (aprobados): se deslizan antes de salir de la lista. */
   const [saliendo, setSaliendo] = useState<Set<string>>(new Set());
+  /** Los tildados en la tabla, para eliminarlos juntos (12/12/2026). */
+  const [tildados, setTildados] = useState<Set<string>>(new Set());
+  const [eliminandoMasivo, setEliminandoMasivo] = useState<{ hechos: number; total: number } | null>(null);
   const [projectFilter, setProjectFilter] = useState<string>("all");
   const [stats, setStats] = useState<any>({ pending: 0, pre_approved: 0, approved: 0, rejected: 0, delivered: 0, cancelled: 0 });
   const [docStats, setDocStats] = useState({ total: 0, normal: 0, urgent: 0, overdue: 0, uploaded: 0 });
@@ -314,7 +328,7 @@ export const OrdersPage: React.FC = () => {
     try {
       setUpdatingStatus(true);
       await hrManagementAPI.orders.approve(selectedOrder._id);
-      // El menú del flujo cuenta de nuevo (pasa de Solicitudes a Generar documentos o a Para Firmar).
+      // El menú del flujo cuenta de nuevo (pasa de Solicitudes a Generar documentos o a Para firmar).
       useFlujoFirmaStore.getState().cargar(true);
 
       /*
@@ -327,6 +341,11 @@ export const OrdersPage: React.FC = () => {
       setShowDetailModal(false);
       setSelectedOrder(null);
       await sweetAlert.successBreve("Pedido aprobado", `${getUserName(selectedOrder.userId)} ${requiereFirma ? "pasa a Generar documentos" : "queda aprobado (no requiere firma)"}.`);
+      // En «Pedidos | Todos» la fila se queda: sólo cambia de estado.
+      if (esTodos) {
+        await loadOrders();
+        return;
+      }
       setSaliendo((prev) => new Set(prev).add(id));
       window.setTimeout(() => {
         setSaliendo((prev) => {
@@ -461,6 +480,44 @@ export const OrdersPage: React.FC = () => {
     }
   };
 
+  /*
+    ELIMINAR VARIOS JUNTOS (12/12/2026, como en Vacaciones): lo mismo que el tacho de cada fila, uno por uno contra el
+    server. Sólo cuentan los tildados que se ven con el filtro de ahora; si alguno falla sigue con los demás y al final
+    dice cuáles.
+  */
+  const handleBulkDelete = async (ids: string[]) => {
+    if (!ids.length || eliminandoMasivo) return;
+    const elegidos = orders.filter((o) => ids.includes(o._id));
+    const result = await sweetAlert.confirm(
+      `¿Eliminar ${elegidos.length} pedido${elegidos.length === 1 ? "" : "s"}?`,
+      `Se eliminan permanentemente: ${elegidos.map((o) => getFormattedOrderNumber(o.orderNumber)).join(", ")}. Esta acción no se puede deshacer.`,
+      "Sí, eliminar",
+      "Cancelar",
+    );
+    if (!result.isConfirmed) return;
+
+    const fallidos: string[] = [];
+    setEliminandoMasivo({ hechos: 0, total: elegidos.length });
+    for (const [i, o] of elegidos.entries()) {
+      try {
+        await hrManagementAPI.orders.delete(o._id);
+      } catch (error: any) {
+        fallidos.push(`${getFormattedOrderNumber(o.orderNumber)}: ${error?.response?.data?.error || "no se pudo"}`);
+      }
+      setEliminandoMasivo({ hechos: i + 1, total: elegidos.length });
+    }
+    setEliminandoMasivo(null);
+    setTildados(new Set());
+    if (selectedOrder && ids.includes(selectedOrder._id)) {
+      setSelectedOrder(null);
+      setShowDetailModal(false);
+    }
+    await loadOrders();
+    const hechos = elegidos.length - fallidos.length;
+    if (fallidos.length) await sweetAlert.error(`Se eliminaron ${hechos} de ${elegidos.length}`, `No se pudieron eliminar: ${fallidos.join(" · ")}`);
+    else await sweetAlert.success(`${hechos} eliminado${hechos === 1 ? "" : "s"}`, "Los pedidos se eliminaron correctamente");
+  };
+
   const pasaFiltros = (order: Order) => {
     const categoryName = typeof order.categoryId === "object" && order.categoryId?.name ? order.categoryId.name : order.category;
     const subcategoryText = order.subcategories?.join(", ") || "";
@@ -492,6 +549,9 @@ export const OrdersPage: React.FC = () => {
       })
     ).filter(pasaFiltros),
   );
+  /* Los tildados que se ven en la tabla: uno que el filtro escondió no se elimina sin verlo. */
+  const idsTildados = pedidosEnTabla.filter((o) => tildados.has(o._id)).map((o) => o._id);
+  const todosTildados = pedidosEnTabla.length > 0 && idsTildados.length === pedidosEnTabla.length;
 
   const uniqueProjects = React.useMemo(() => {
     const map = new Map<string, string>();
@@ -989,11 +1049,11 @@ export const OrdersPage: React.FC = () => {
 
   return (
     <PageLayout
-      title="Pedidos | Solicitudes"
-      // Solicitudes es el paso 1 del flujo de pedidos (08/12/2026, ver config/flujoFirma.ts).
-      titleBadge={<PasoDelFlujoFirma entidad="pedido" clave="solicitudes" />}
+      title={tituloDelFlujo("pedido", esTodos ? TODOS_DEL_FLUJO.pedido.label : "Solicitudes")}
+      // Solicitudes es el paso 1 del flujo de pedidos (08/12/2026, ver config/flujoFirma.ts); «Todos» no es un paso.
+      titleBadge={esTodos ? undefined : <PasoDelFlujoFirma entidad="pedido" clave="solicitudes" />}
       itemCount={filteredOrders.length}
-      subtitle="Administra todos los pedidos del personal"
+      subtitle={esTodos ? TODOS_DEL_FLUJO.pedido.descripcion : "Administra todos los pedidos del personal"}
       faIcon={{ icon: faShoppingCart }}
       infoModal={{
         isOpen: openInfo,
@@ -1077,10 +1137,50 @@ export const OrdersPage: React.FC = () => {
               {viewMode === "cards" ? (
                 renderCardsView()
               ) : (
+                <>
+                {/* Barra de selección masiva, como la de Vacaciones y la de Para firmar en Contratos. */}
+                {idsTildados.length > 0 && (
+                  <div className="mb-3 flex items-center justify-between gap-3 rounded-lg border border-blue-200 dark:border-blue-900/50 bg-blue-50 dark:bg-blue-900/20 px-4 py-2.5">
+                    <span className="text-sm font-medium text-blue-700 dark:text-blue-300">
+                      {idsTildados.length} pedido{idsTildados.length === 1 ? "" : "s"} seleccionado{idsTildados.length === 1 ? "" : "s"}
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <button type="button" onClick={() => setTildados(new Set())} disabled={!!eliminandoMasivo} className="text-xs text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 whitespace-nowrap disabled:opacity-60">
+                        Deseleccionar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleBulkDelete(idsTildados)}
+                        disabled={!!eliminandoMasivo}
+                        title="Eliminar los pedidos tildados"
+                        className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold bg-red-600 text-white hover:bg-red-700 transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
+                      >
+                        <FontAwesomeIcon icon={eliminandoMasivo ? faSpinner : faTrash} spin={!!eliminandoMasivo} />
+                        {eliminandoMasivo ? `Eliminando ${eliminandoMasivo.hechos} de ${eliminandoMasivo.total}…` : `Eliminar (${idsTildados.length})`}
+                      </button>
+                    </div>
+                  </div>
+                )}
                 <TablaConEncabezadoFijo todasLasFilas={todosLosPedidos} className="rounded border dark:border-slate-800" tabla="w-full dark:bg-slate-800/80 table-auto">
                   <thead>
                     <tr>
-                      <th className="text-left text-nowrap py-3 px-4 font-semibold text-gray-700 dark:text-gray-300">N° Pedido</th>
+                      <th className="text-left text-nowrap py-3 px-4 font-semibold text-gray-700 dark:text-gray-300">
+                        <span className="flex items-center gap-3">
+                          <input
+                            type="checkbox"
+                            className="cursor-pointer accent-blue-600"
+                            checked={todosTildados}
+                            ref={(el) => {
+                              if (el) el.indeterminate = !todosTildados && idsTildados.length > 0;
+                            }}
+                            onChange={() => setTildados(todosTildados ? new Set() : new Set(pedidosEnTabla.map((o) => o._id)))}
+                            disabled={pedidosEnTabla.length === 0 || !!eliminandoMasivo}
+                            title="Seleccionar todos los pedidos de la lista"
+                            aria-label="Seleccionar todos"
+                          />
+                          N° Pedido
+                        </span>
+                      </th>
                       <th className="text-left py-3 px-4 font-semibold text-gray-700 dark:text-gray-300 text-nowrap">Fecha Sol.</th>
                       <th className="text-left py-3 px-4 font-semibold text-gray-700 dark:text-gray-300">Tipo</th>
                       <th className="text-left py-3 px-4 font-semibold text-gray-700 dark:text-gray-300">Solicitante</th>
@@ -1107,7 +1207,25 @@ export const OrdersPage: React.FC = () => {
                           }}
                         >
                           <td className="py-3 px-4">
-                            <span className="bg-gray-50 dark:bg-gray-600/20 text-xs text-nowrap text-gray-600 dark:text-gray-400 px-2 rounded">{getFormattedOrderNumber(order.orderNumber)}</span>
+                            <span className="flex items-center gap-3">
+                              <input
+                                type="checkbox"
+                                className="cursor-pointer accent-blue-600"
+                                checked={tildados.has(order._id)}
+                                onClick={(e) => e.stopPropagation()}
+                                onChange={() =>
+                                  setTildados((prev) => {
+                                    const nuevo = new Set(prev);
+                                    if (nuevo.has(order._id)) nuevo.delete(order._id);
+                                    else nuevo.add(order._id);
+                                    return nuevo;
+                                  })
+                                }
+                                disabled={!!eliminandoMasivo}
+                                aria-label={`Seleccionar el pedido ${getFormattedOrderNumber(order.orderNumber)}`}
+                              />
+                              <span className="bg-gray-50 dark:bg-gray-600/20 text-xs text-nowrap text-gray-600 dark:text-gray-400 px-2 rounded">{getFormattedOrderNumber(order.orderNumber)}</span>
+                            </span>
                           </td>
                           <td className="py-3 px-4 text-sm text-gray-600 dark:text-gray-400 text-nowrap">{formatDateShort(order.requestedAt)}</td>
                           <td className="py-3 px-4">
@@ -1157,6 +1275,7 @@ export const OrdersPage: React.FC = () => {
                     })}
                   </tbody>
                 </TablaConEncabezadoFijo>
+                </>
               )}
 
               {filteredOrders.length === 0 && (

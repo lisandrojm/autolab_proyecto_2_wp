@@ -34,6 +34,7 @@ import { calificacionesAPI } from "../api/calificaciones";
 // La pantalla del equipo, montada en modo «sólo aprobación»: de ahí sale el wizard de contratación.
 import { ProjectTeamPage } from "./ProjectTeamPage";
 
+import { tituloDeContratos } from "../config/bandejasContratacion";
 /**
  * SOLICITUDES, TODAS, EN UN SOLO LUGAR.
  *
@@ -786,7 +787,7 @@ export const SolicitudesPage: React.FC = () => {
 
   return (
     <PageLayout
-      title="Solicitudes"
+      title={tituloDeContratos("Solicitudes")}
       subtitle="Todas las solicitudes de alta, de todos los clientes y proyectos."
       faIcon={{ icon: faUserPlus }}
       itemCount={total}

@@ -1,9 +1,9 @@
 import { matchPath } from "react-router-dom";
 import { esPermisoMobile, esPermisoPlataforma } from "../utils/permisosMobile";
-import { BANDEJAS, RUTA_CONTRATACION } from "./bandejasContratacion";
+import { BANDEJAS, RUTA_CONTRATACION, RUTA_VIEJA_CONTRATOS } from "./bandejasContratacion";
 import { RUTAS_REGLAS_VACACIONES } from "./seccionesReglasVacaciones";
 import { RUTAS_VACACIONES } from "./seccionesVacaciones";
-import { PASOS_CON_PANTALLA_PROPIA, PASOS_FLUJO_FIRMA, PERMISO_FLUJO } from "./flujoFirma";
+import { PASOS_CON_PANTALLA_PROPIA, PASOS_FLUJO_FIRMA, PERMISO_FLUJO, RUTA_TODOS_LOS_PEDIDOS } from "./flujoFirma";
 
 /**
  * ═══════════════════════════════════════════════════════════════════════
@@ -83,6 +83,8 @@ export const REGLAS_RUTAS: ReglaRuta[] = [
   { path: "/admin/contracts", permisos: ["admin_contracts:view"] },
   // Las bandejas de Contratación: cada una con el permiso de la pestaña que reemplaza (ver `config/bandejasContratacion.ts`).
   ...BANDEJAS.filter((b) => b.ruta.startsWith(RUTA_CONTRATACION)).map((b) => ({ path: b.ruta, permisos: b.permisos })),
+  // La URL vieja de «Contratos» (hoy «Todos», 12/12/2026): redirige, con el mismo permiso.
+  { path: RUTA_VIEJA_CONTRATOS, permisos: ["admin_contracts:view"] },
   { path: "/admin/renovaciones", permisos: ["admin_contracts:view"] },
   { path: "/admin/presentaciones-arca", permisos: ["admin_contracts:view"] },
   // Configuración › Automatizaciones: las de Contratación (28/11/2026). Las ven quienes ven las bandejas.
@@ -101,9 +103,11 @@ export const REGLAS_RUTAS: ReglaRuta[] = [
   { path: "/admin/solicitudes", permisos: ["admin_users:view"] },
   { path: "/requests", permisos: ["admin_activity_logs:view"] },
   { path: "/orders", permisos: ["admin_orders:view"] },
+  // «Pedidos | Todos» (12/12/2026): la lista completa, con el mismo permiso que Solicitudes.
+  { path: RUTA_TODOS_LOS_PEDIDOS, permisos: ["admin_orders:view"] },
   // Solicitudes (`/vacations`) y cada sección del grupo Vacaciones de Admin GENERAL, con el mismo permiso.
   ...RUTAS_VACACIONES.map((path) => ({ path, permisos: ["admin_vacations:view"] })),
-  // El flujo de vacaciones y de pedidos (08/12/2026): las bandejas 2 a 5 (la 1 es /vacations y /orders; la 6 de vacaciones es una sección de arriba).
+  // El flujo de vacaciones y de pedidos (08/12/2026): las bandejas 2 a 5 (la 1 es /vacations y /orders; «Todas» de vacaciones es una sección de arriba).
   ...PASOS_FLUJO_FIRMA.filter((p) => !PASOS_CON_PANTALLA_PROPIA.includes(p.clave)).map((p) => ({ path: p.ruta, permisos: [PERMISO_FLUJO[p.entidad]] })),
   { path: "/vacations/calendar", permisos: ["admin_vacations:view"] },
   { path: "/documents", permisos: ["admin_hr_documents:view"] },

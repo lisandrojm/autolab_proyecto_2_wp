@@ -421,7 +421,7 @@ export interface GrupoTrabados {
   items: Array<{ archivo: string; codigo: string; detalle: string; firmante: string; verificadaAt: string | null }>;
 }
 
-/** El estado de un archivo del listado «Para Firmar» frente al bot. */
+/** El estado de un archivo del listado «Para firmar» frente al bot. */
 export interface EstadoArchivoFirma {
   archivo: string;
   codigo: string;

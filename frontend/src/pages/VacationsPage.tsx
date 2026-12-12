@@ -601,7 +601,7 @@ export const VacationsPage: React.FC = () => {
     setUpdating(true);
     try {
       await vacationsAPI.approve(v.id);
-      // El menú del flujo cuenta de nuevo (pasa de Solicitudes a Generar documentos o a Para Firmar).
+      // El menú del flujo cuenta de nuevo (pasa de Solicitudes a Generar documentos o a Para firmar).
       useFlujoFirmaStore.getState().cargar(true);
 
       /*
@@ -1029,7 +1029,8 @@ export const VacationsPage: React.FC = () => {
       subtitle={activeTab === 'solicitudes' ? 'Gestión de solicitudes de vacaciones del personal' : esTodas ? 'Todas las solicitudes, cada una con el estado de la instancia en la que está' : undefined}
       faIcon={{ icon: faCalendar }}
       // Solicitudes es el paso 1 del flujo de vacaciones y «Vacaciones» (todas), el 6 (ver config/flujoFirma.ts).
-      titleBadge={esLista ? <PasoDelFlujoFirma entidad="vacacion" clave={esTodas ? 'vacaciones' : 'solicitudes'} /> : undefined}
+      // «Todas» no es un paso del flujo (12/12/2026): va arriba de «Flujo» en el menú, sin número.
+      titleBadge={activeTab === 'solicitudes' ? <PasoDelFlujoFirma entidad="vacacion" clave="solicitudes" /> : undefined}
       infoModal={{
         isOpen: openInfo,
         onOpen: () => setOpenInfo(true),
@@ -1137,7 +1138,7 @@ export const VacationsPage: React.FC = () => {
                   renderCardsView()
                 ) : (
                   <>
-                  {/* Barra de selección masiva, como la de Para Firmar en Contratos. */}
+                  {/* Barra de selección masiva, como la de Para firmar en Contratos. */}
                   {idsTildadas.length > 0 && (
                     <div className="mb-3 flex items-center justify-between gap-3 rounded-lg border border-blue-200 dark:border-blue-900/50 bg-blue-50 dark:bg-blue-900/20 px-4 py-2.5">
                       <span className="text-sm font-medium text-blue-700 dark:text-blue-300">

@@ -9,6 +9,7 @@ import { sweetAlert } from "../utils/sweetAlert";
 import { faltaDefinirDias } from "@compartido/diasDeTrabajo";
 import { TablaConEncabezadoFijo } from "../components/ui/TablaConEncabezadoFijo";
 
+import { tituloDeContratos } from "../config/bandejasContratacion";
 /*
   CONTRATOS SIN DÍAS: los vigentes o futuros que no dicen qué días de la semana trabaja la persona.
 
@@ -114,7 +115,7 @@ export const ContratosSinDiasPage: React.FC = () => {
 
   return (
     <PageLayout
-      title="Contratos sin días"
+      title={tituloDeContratos("Sin días")}
       subtitle="Vigentes o futuros que no dicen qué días de la semana se trabaja."
       faIcon={{ icon: faCalendarXmark }}
       itemCount={filas?.length ?? 0}

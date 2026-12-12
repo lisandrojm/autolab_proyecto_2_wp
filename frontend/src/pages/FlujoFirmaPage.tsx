@@ -12,13 +12,13 @@ import { estadosFirmaAPI, type ItemParaGenerar } from "../api/estadosFirma";
 import { firmaDigitalAPI } from "../api/firmaDigital";
 import { useFlujoFirmaStore } from "../stores/flujoFirmaStore";
 import { sweetAlert } from "../utils/sweetAlert";
-import { pasoDeRuta, type EntidadFlujo } from "../config/flujoFirma";
+import { pasoDeRuta, tituloDelFlujo, type EntidadFlujo } from "../config/flujoFirma";
 
 /**
  * LAS BANDEJAS 2 A 5 DEL FLUJO DE VACACIONES Y DE PEDIDOS (08/12/2026, «el mismo flujo que Contratos»). La 1
  * (Solicitudes) es la pantalla de solicitudes de siempre. Ver `config/flujoFirma.ts`.
  *   · Generar documentos: lo aprobado que requiere firma y todavía no está en Dropbox Sign → «Enviar al Outbox».
- *   · Para Firmar / Enviado a la firma / Firmados: la misma bandeja de Dropbox Sign que Contratación, con los
+ *   · Para firmar / Enviado a la firma / Firmados: la misma bandeja de Dropbox Sign que Contratación, con los
  *     archivos de este circuito (-VAC- / -ORD-).
  */
 const fechaCorta = (v?: string | null) => (v ? new Date(v).toLocaleDateString("es-AR", { timeZone: "UTC" }) : "—");
@@ -89,13 +89,13 @@ const GenerarDocumentos: React.FC<{ entidad: EntidadFlujo; onCount: (n: number) 
 
   const enviar = async (ids: string[]) => {
     if (!ids.length) return;
-    const r0 = await sweetAlert.confirm(ids.length === 1 ? "¿Mandar al Outbox?" : `¿Mandar ${ids.length} al Outbox?`, "El documento va al Outbox de Dropbox Sign (Firma pendiente): desde Para Firmar se manda a firmar con el bot, como los contratos.", "Sí, mandar", "Cancelar");
+    const r0 = await sweetAlert.confirm(ids.length === 1 ? "¿Mandar al Outbox?" : `¿Mandar ${ids.length} al Outbox?`, "El documento va al Outbox de Dropbox Sign (Firma pendiente): desde Para firmar se manda a firmar con el bot, como los contratos.", "Sí, mandar", "Cancelar");
     if (!r0.isConfirmed) return;
     setEnviando(true);
     try {
       const r = await estadosFirmaAPI.enviarAlOutbox(entidad, ids);
       const fallidos = r.resultados.filter((x) => !x.ok);
-      if (!fallidos.length) sweetAlert.success("En el Outbox", `${r.enviados} documento${r.enviados === 1 ? "" : "s"} en Para Firmar.`);
+      if (!fallidos.length) sweetAlert.success("En el Outbox", `${r.enviados} documento${r.enviados === 1 ? "" : "s"} en Para firmar.`);
       else sweetAlert.warning("Algunos no se mandaron", `${r.enviados} en el Outbox; ${fallidos.length} no:\n${fallidos.slice(0, 8).map((f) => `${f.numero}: ${f.error}`).join("\n")}`);
       await cargar();
       recargarMenu();
@@ -260,7 +260,7 @@ export const FlujoFirmaPage: React.FC = () => {
   const paso = pasoDeRuta(location.pathname);
   const [cantidad, setCantidad] = useState<number | undefined>(undefined);
   const onCount = useCallback((n: number) => setCantidad(n), []);
-  const titulo = useMemo(() => (paso ? `${paso.entidad === "vacacion" ? "Vacaciones" : "Pedidos"} | ${paso.label}` : ""), [paso]);
+  const titulo = useMemo(() => (paso ? tituloDelFlujo(paso.entidad, paso.label) : ""), [paso]);
   useEffect(() => setCantidad(undefined), [location.pathname]);
   if (!paso) return <Navigate to="/vacations" replace />;
   return (

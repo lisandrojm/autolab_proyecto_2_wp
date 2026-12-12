@@ -8,6 +8,7 @@ import { projectsAPI, type ContratoDeValidacionOS, type EstadoValidacionAutomati
 import { sweetAlert } from "../utils/sweetAlert";
 import { TablaConEncabezadoFijo } from "../components/ui/TablaConEncabezadoFijo";
 
+import { tituloDeContratos } from "../config/bandejasContratacion";
 /*
   O.S VALIDACIÓN AUTOMÁTICA: qué está esperando que ARCA le valide la obra social, en qué estado está
   cada uno y qué hicieron las últimas corridas automáticas. Es la pantalla que faltaba: la validación
@@ -140,7 +141,7 @@ export const ValidacionObrasSocialesPage: React.FC = () => {
 
   return (
     <PageLayout
-      title="O.S Validación Automática"
+      title={tituloDeContratos("O.S Validación Automática")}
       subtitle="Las obras sociales que esperan validarse solas contra ARCA, y cómo van."
       faIcon={{ icon: faShieldHeart }}
       itemCount={estado?.pendientes.length ?? 0}

@@ -3623,7 +3623,7 @@ export const ContractBulkFirmaTab: React.FC<{
   /*
     LO ENVIADO A FIRMAR SALE DE LA BANDEJA en el momento (28/10/2026). El estado sigue siendo «Envío de
     documentación» hasta que Dropbox Sign lo importa y el cron lo mueve, pero para esta bandeja ya está
-    hecho: se sigue en «Para Firmar» (Outbox). Antes quedaba con «Enviado» hasta recargar la página.
+    hecho: se sigue en «Para firmar» (Outbox). Antes quedaba con «Enviado» hasta recargar la página.
   */
   const rowsEnEnvio = useMemo(() => (claveEnvio ? rows.filter((r) => claveEstado(r.nombre_estado_empleado || '') === claveEnvio && !r.firmaEnviadaAt) : []), [rows, claveEnvio]);
   // Con cliente o proyecto elegidos el server ya trae una parte: ese número no es el de la bandeja.
@@ -3807,7 +3807,7 @@ export const ContractBulkFirmaTab: React.FC<{
 
   /*
     Marca como enviadas las filas que el server confirmó: salen de la bandeja sin esperar la relectura.
-    Antes, SE DESPIDEN (15/11/2026, pedido del usuario): el aviso «pasa a Para Firmar» y la fila a la
+    Antes, SE DESPIDEN (15/11/2026, pedido del usuario): el aviso «pasa a Para firmar» y la fila a la
     izquierda, como en Solicitudes al aprobar (ver `useSalidaDeFilas`).
   */
   const sacarEnviadas = async (res: { resultados: { projectId: string; userId: string; contractIndex: number; ok: boolean }[] }) => {
@@ -3817,7 +3817,7 @@ export const ContractBulkFirmaTab: React.FC<{
     const seVan = rows.filter(esEnviada);
     await salida.despedir(
       seVan.map(rowKey),
-      seVan.map((r) => ({ nombre: r.userName, destino: 'Para Firmar' })),
+      seVan.map((r) => ({ nombre: r.userName, destino: 'Para firmar' })),
       () => {
         onEnviados?.(ok.size);
         const ahora = new Date().toISOString();
@@ -4088,7 +4088,7 @@ export const ContractBulkFirmaTab: React.FC<{
                       <input type="checkbox" checked={selected.has(rowKey(r))} disabled={r.firmaEnviadaAt ? true : !pendientePorFila.get(rowKey(r))?.algoAplica} onChange={() => toggleSel(rowKey(r))} title={r.firmaEnviadaAt ? 'Ya se envió a firmar' : enviable ? 'Incluir en el envío a firmar' : pendientePorFila.get(rowKey(r))?.motivo ? `No se puede generar solo: ${pendientePorFila.get(rowKey(r))!.motivo}` : 'Seleccionar: el contrato y/o el release que falten se generan con «Generar contratos» / «Generar releases»'} className="rounded border-gray-300 text-blue-600 focus:ring-blue-500 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed" />
                     </td>
                     <td className={`sticky left-12 z-[5] px-4 py-3 bg-white dark:bg-gray-800 group-hover:bg-gray-50 dark:group-hover:bg-[#1c2634] border-r border-gray-200 dark:border-gray-700 ${FIRMA_ANCHO_ACCIONES} ${selected.has(rowKey(r)) ? '!bg-[#f7faff] dark:!bg-[#1f2b3f]' : ''}`}>
-                      <FirmaEnviarCell record={r} contratoAplica={contratoAplica} releasesAplicables={releasesFila} altaAplica={altaVaAFirma(r, template, tipo)} tipoImpositivo={tipo} onEnviado={(patch) => (patch?.firmaEnviadaAt ? void salida.despedir([rowKey(r)], [{ nombre: r.userName, destino: 'Para Firmar' }], () => aplicarCambio(r, patch), 'Enviado a firmar') : aplicarCambio(r, patch))} />
+                      <FirmaEnviarCell record={r} contratoAplica={contratoAplica} releasesAplicables={releasesFila} altaAplica={altaVaAFirma(r, template, tipo)} tipoImpositivo={tipo} onEnviado={(patch) => (patch?.firmaEnviadaAt ? void salida.despedir([rowKey(r)], [{ nombre: r.userName, destino: 'Para firmar' }], () => aplicarCambio(r, patch), 'Enviado a firmar') : aplicarCambio(r, patch))} />
                     </td>
                     <td className={`sticky ${FIRMA_IZQ_FECHA} z-[5] px-4 py-3 text-sm text-gray-500 dark:text-gray-400 whitespace-nowrap bg-white dark:bg-gray-800 group-hover:bg-gray-50 dark:group-hover:bg-[#1c2634] border-r border-gray-200 dark:border-gray-700 ${FIRMA_ANCHO_FECHA} ${selected.has(rowKey(r)) ? '!bg-[#f7faff] dark:!bg-[#1f2b3f]' : ''}`}>
                       <FechaHoraCelda valor={r.fecha_carga} vacio={<span className="text-gray-300 dark:text-gray-600" title="Contrato importado sin fecha de carga">—</span>} />

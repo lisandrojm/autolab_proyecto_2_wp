@@ -108,7 +108,7 @@ export const contarCarpetasDropbox = async (alContar: (tipo: TipoBandejaDropbox,
 
 /**
  * Instructivo de cómo enviar a firmar en Dropbox Sign. Se muestra en dos lugares (el ⓘ del paso
- * "Para Firmar" del stepper y el ⓘ de la propia pestaña), así que vive acá para no duplicarlo.
+ * "Para firmar" del stepper y el ⓘ de la propia pestaña), así que vive acá para no duplicarlo.
  */
 export { InstructivoParaFirmar } from "./FirmaBotParaFirmar";
 
@@ -152,7 +152,7 @@ export const ContractDropboxTab: React.FC<{ tipo: TipoBandejaDropbox; onCount?: 
   const [filtro, setFiltro] = useState("");
   /** Explicación de cómo se importan los contratos desde Outbox (modal del ⓘ). */
   const [infoOpen, setInfoOpen] = useState(false);
-  // El bot de envío a la firma: estado por archivo, corrida en vivo y acciones (sólo en «Para Firmar»).
+  // El bot de envío a la firma: estado por archivo, corrida en vivo y acciones (sólo en «Para firmar»).
   const nombresDeArchivos = useMemo(() => entries.map((e) => e.name), [entries]);
   // El hash de cada archivo: con eso, una verificación de un PDF que después cambió sale como desactualizada.
   const hashesDeArchivos = useMemo(() => Object.fromEntries(entries.filter((e) => e.contentHash).map((e) => [e.name, e.contentHash as string])), [entries]);
@@ -406,7 +406,7 @@ export const ContractDropboxTab: React.FC<{ tipo: TipoBandejaDropbox; onCount?: 
 
   /**
    * ELIMINAR LOS TILDADOS. Se borran de a uno con el mismo endpoint que el tacho de cada fila (no hay
-   * borrado en lote en Dropbox desde acá) y se informa cuántos salieron y cuáles no. En «Para Firmar»,
+   * borrado en lote en Dropbox desde acá) y se informa cuántos salieron y cuáles no. En «Para firmar»,
    * los que estaban en la cola del bot se sacan de la cola: si quedaran, el planificador los marcaría
    * «requiere revisión» por no estar más en Outbox, que es ruido para algo que se borró a propósito.
    */

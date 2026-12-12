@@ -25,7 +25,7 @@ export const RUTA_AUTOMATIZACION: Record<ClaveAutomatizacion, string> = {
 const TEXTO: Record<ClaveAutomatizacion, { titulo: string; que: string; alActivar: string }> = {
   generacionDocumentos: {
     titulo: 'Generación y envío automáticos',
-    que: 'Cada tanto toma lo que está en «Envío de documentación» sin enviar, genera el contrato y los releases que falten y lo manda a «Para Firmar». Lo que necesita una decisión (varias empresas sin elegir, contrato custom sin texto, plantilla vacía) queda en esta bandeja y se lista abajo.',
+    que: 'Cada tanto toma lo que está en «Envío de documentación» sin enviar, genera el contrato y los releases que falten y lo manda a «Para firmar». Lo que necesita una decisión (varias empresas sin elegir, contrato custom sin texto, plantilla vacía) queda en esta bandeja y se lista abajo.',
     alActivar: 'Se van a generar y enviar a firmar, sin que nadie apriete nada, todos los contratos que lleguen a esta bandeja con todo lo necesario. Lo que necesite una decisión queda acá.',
   },
   validacionCuit: {
@@ -178,7 +178,7 @@ export const AutomatizacionCard: React.FC<{
           <FontAwesomeIcon icon={corriendo || estado.enCurso ? faSpinner : faPlay} spin={corriendo || estado.enCurso} className="h-3 w-3" />
           {corriendo || estado.enCurso ? 'Corriendo…' : 'Correr ahora'}
         </button>
-        {/* Como en «Para Firmar» (28/11/2026): a su página de Configuración, que explica qué hace. */}
+        {/* Como en «Para firmar» (28/11/2026): a su página de Configuración, que explica qué hace. */}
         {!enConfiguracion && (
           <Link to={RUTA_AUTOMATIZACION[clave]} className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-700 dark:text-blue-400" title="Configuración: qué hace esta automatización, cuándo corre y qué deja para una persona">
             <FontAwesomeIcon icon={faGear} /> Configuración

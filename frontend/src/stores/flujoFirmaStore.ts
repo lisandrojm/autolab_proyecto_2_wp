@@ -6,7 +6,7 @@ import type { ClavePasoFlujo, EntidadFlujo } from "../config/flujoFirma";
 
 /**
  * LOS NÚMEROS DEL FLUJO DE VACACIONES Y PEDIDOS en el menú (08/12/2026), como los de las bandejas de Contratación.
- * Solicitudes y Generar documentos salen de la base; Para Firmar / Enviado / Firmados, de UNA lectura de cada carpeta de
+ * Solicitudes y Generar documentos salen de la base; Para firmar / Enviado / Firmados, de UNA lectura de cada carpeta de
  * Dropbox Sign, contando los -VAC- y los -ORD- (así no se lee tres veces lo mismo).
  */
 type Numeros = Partial<Record<ClavePasoFlujo, number | null>>;

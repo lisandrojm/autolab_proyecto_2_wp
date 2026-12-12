@@ -17,6 +17,7 @@ import { TablaConEncabezadoFijo, useAltoDeBarra } from "../components/ui/TablaCo
 import { AccionDelDocumento, BotonRetomarCircuito, BotonVolverABajar, ChipConstancia, esFueraDelCircuito, esNoUbicada } from "../components/contratos/HistorialAltasArca";
 
 import { anularContratoConRevision } from "../utils/anularContrato";
+import { tituloDeContratos } from "../config/bandejasContratacion";
 /*
   A.R.C.A ALTAS AUTOMÁTICAS: cada alta temprana se presenta sola a la hora configurada (14:00 argentinas
   por defecto) del día de su alta, o con la anticipación configurada (Configuración → ARCA → Altas Automáticas). Acá se ve qué va a salir y cuándo —con la cuenta regresiva de cada una—, qué todavía
@@ -750,7 +751,7 @@ export const PresentacionesArcaPage: React.FC = () => {
 
   return (
     <PageLayout
-      title="A.R.C.A Altas Automáticas"
+      title={tituloDeContratos("A.R.C.A Altas Automáticas")}
       subtitle={`Cada alta temprana se presenta sola en ARCA: ${horarioTexto(estado?.config)}.`}
       faIcon={{ icon: faClock }}
       itemCount={estado?.contratos.length ?? 0}

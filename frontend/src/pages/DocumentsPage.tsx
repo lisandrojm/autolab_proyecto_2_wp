@@ -10,6 +10,7 @@ import { DropboxTab } from "../components/documents/DropboxTab";
 import { getHelp, hasHelp } from "../data/help/helpContent";
 import { usePuedeAbrir } from "../hooks/usePuedeAbrir";
 
+import { tituloDeContratos } from "../config/bandejasContratacion";
 type TabKey = "dropbox" | "afip" | "paritarias" | "registros" | "solicitudes";
 
 export function DocumentsPage() {
@@ -33,7 +34,7 @@ export function DocumentsPage() {
   return (
     <PageLayout
       // "Documentos" a secas, igual que en el menú: el ícono ya dice que vienen de Dropbox.
-      title="Documentos"
+      title={tituloDeContratos("Documentos")}
       faIcon={{ icon: faDropbox }}
       itemCount={itemCount}
       shouldShowInfo={hasHelp("documents")}

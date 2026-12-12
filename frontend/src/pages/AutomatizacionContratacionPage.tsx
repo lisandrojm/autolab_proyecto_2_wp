@@ -10,7 +10,7 @@ import { RUTA_CONTRATACION } from "../config/bandejasContratacion";
 /*
   CONFIGURACIÓN › AUTOMATIZACIONES › UNA AUTOMATIZACIÓN DE CONTRATACIÓN (28/11/2026, pedido del usuario): la misma
   tarjeta que está arriba de su bandeja (prender o apagar, cada cuánto, «Correr ahora», la última corrida) y, debajo,
-  qué hace con detalle. Desde la bandeja se llega con el botón «Configuración», como en «Para Firmar». La regla vive
+  qué hace con detalle. Desde la bandeja se llega con el botón «Configuración», como en «Para firmar». La regla vive
   en el server (`services/automatizacionesContratacion/`); el texto de acá la cuenta.
 */
 
@@ -22,7 +22,7 @@ const DETALLE: Record<ClaveAutomatizacion, { titulo: string; subtitulo: string; 
     que: [
       "Cada tanto (la frecuencia de arriba) mira los contratos que están en «Envío de documentación» y todavía no se mandaron a firmar: los que llegan solos cuando ARCA confirma el alta temprana o cuando se valida la constancia de CUIT.",
       "A cada uno le genera lo que le falte —el contrato y/o los releases— con la misma regla y los mismos servicios que los botones de la bandeja.",
-      "Con todo generado, lo manda a «Para Firmar».",
+      "Con todo generado, lo manda a «Para firmar».",
       "Va de a uno: cada PDF lo arma el servidor y el reloj no tiene apuro.",
     ],
     queda: [
@@ -31,7 +31,7 @@ const DETALLE: Record<ClaveAutomatizacion, { titulo: string; subtitulo: string; 
     ],
     despues: (
       <>
-        Lo que llega a «Para Firmar» lo envía a Dropbox Sign otra automatización, la del envío a la firma, que se configura en{" "}
+        Lo que llega a «Para firmar» lo envía a Dropbox Sign otra automatización, la del envío a la firma, que se configura en{" "}
         <Link to="/dropbox-sign?tab=envio" className="font-semibold text-blue-600 hover:underline dark:text-blue-400">
           DropboxSign › Envío
         </Link>

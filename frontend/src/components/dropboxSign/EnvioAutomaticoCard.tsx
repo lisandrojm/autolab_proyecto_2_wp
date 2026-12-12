@@ -11,7 +11,7 @@ import { TrabadosPorMotivo } from "../contratos/ColaDeEnvioFirma";
 
 /*
   «ENVÍO AUTOMÁTICO A LA FIRMA» (22/10/2026): el bot que manda a firmar, por la web de Dropbox Sign,
-  los documentos del tab «Para Firmar» (Outbox), sin que nadie entre más a app.sign.dropbox.com.
+  los documentos del tab «Para firmar» (Outbox), sin que nadie entre más a app.sign.dropbox.com.
   Acá se configuran la cuenta, el throttle (la web frena a los ~55-60 envíos por día) y se sigue la
   corrida en vivo. El circuito IMAP de arriba sigue igual: con el CC correcto, mueve lo enviado a Pendbox.
 */
@@ -246,7 +246,7 @@ export const EnvioAutomaticoCard: React.FC = () => {
             <FontAwesomeIcon icon={faRobot} /> Envío automático a la firma
           </p>
           <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
-            Un navegador del servidor entra a Dropbox Sign y manda a firmar los documentos de <strong>Para Firmar</strong> (Outbox): título = nombre exacto del archivo, firmante desde la base, CC a{" "}
+            Un navegador del servidor entra a Dropbox Sign y manda a firmar los documentos de <strong>Para firmar</strong> (Outbox): título = nombre exacto del archivo, firmante desde la base, CC a{" "}
             <span className="font-mono">{cfg?.cc || "la casilla de arriba"}</span>. Dropbox Sign frena a los ~55-60 envíos por día: por eso va por tandas.
           </p>
         </div>
@@ -505,7 +505,7 @@ export const EnvioAutomaticoCard: React.FC = () => {
         ) : (
           <div className="space-y-4 text-xs max-h-[65vh] overflow-y-auto">
             {cola.datos.motivoNoCorre && <p className="text-amber-700 dark:text-amber-300">El scheduler ahora no correría: {cola.datos.motivoNoCorre}</p>}
-            <p className="text-gray-500">La cola se arma desde Contratos → Para Firmar («Enviar a la firma» o «Encolar todo lo elegible»).</p>
+            <p className="text-gray-500">La cola se arma desde Contratos → Para firmar («Enviar a la firma» o «Encolar todo lo elegible»).</p>
             <div>
               <p className="font-bold text-gray-700 dark:text-gray-200 mb-1">Se enviarían ({cola.datos.tanda.length})</p>
               {cola.datos.tanda.length === 0 ? (

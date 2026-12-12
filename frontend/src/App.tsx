@@ -37,7 +37,8 @@ import { BajasArcaPage } from "./pages/BajasArcaPage";
 import { AntiguedadArcaPage } from "./pages/AntiguedadArcaPage";
 import { AuditoriaArcaPage } from "./pages/AuditoriaArcaPage";
 import { SolicitudesPage } from "./pages/SolicitudesPage";
-import { BANDEJAS, RUTA_CONTRATACION, rutaNuevaDeContratos, type ClaveBandeja } from "./config/bandejasContratacion";
+import { BANDEJAS, RUTA_CONTRATACION, RUTA_CONTRATOS_TODOS, RUTA_VIEJA_CONTRATOS, rutaNuevaDeContratos, type ClaveBandeja } from "./config/bandejasContratacion";
+import { RUTA_TODOS_LOS_PEDIDOS } from "./config/flujoFirma";
 
 /**
  * /admin/contracts ya no es una pantalla (11/11/2026): cada paso es una bandeja con su URL. Los links
@@ -45,6 +46,8 @@ import { BANDEJAS, RUTA_CONTRATACION, rutaNuevaDeContratos, type ClaveBandeja } 
  * parámetros (`projectId`, `buscar`). Ver `rutaNuevaDeContratos`.
  */
 const RedirigirContratos: React.FC = () => <Navigate to={rutaNuevaDeContratos(useLocation().search)} replace />;
+/** «Contratos» pasó a llamarse «Todos» (12/12/2026): la ruta vieja lleva a la nueva con su query (avisos, favoritos). */
+const RedirigirContratosATodos: React.FC = () => <Navigate to={`${RUTA_CONTRATOS_TODOS}${useLocation().search}`} replace />;
 import { ContratosSinDiasPage } from "./pages/ContratosSinDiasPage";
 import { PlantillasGeneralesPage } from "./pages/PlantillasGeneralesPage";
 import { ProjectDetailPage } from "./pages/ProjectDetailPage";
@@ -357,6 +360,14 @@ function App() {
                   </ProtectedRoute>
                 }
               />
+              <Route
+                path={RUTA_VIEJA_CONTRATOS}
+                element={
+                  <ProtectedRoute>
+                    <RedirigirContratosATodos />
+                  </ProtectedRoute>
+                }
+              />
               {/* Las bandejas de Contratación (11/11/2026): una página por paso del circuito. Solicitudes tiene la suya. */}
               {BANDEJAS.filter((b) => b.ruta.startsWith(RUTA_CONTRATACION)).map((b) => (
                 <Route
@@ -576,6 +587,15 @@ function App() {
               />
               <Route
                 path="/orders"
+                element={
+                  <ProtectedRoute>
+                    <OrdersPage />
+                  </ProtectedRoute>
+                }
+              />
+              {/* «Pedidos | Todos» (12/12/2026): la misma pantalla, con todos los pedidos (ver OrdersPage). */}
+              <Route
+                path={RUTA_TODOS_LOS_PEDIDOS}
                 element={
                   <ProtectedRoute>
                     <OrdersPage />

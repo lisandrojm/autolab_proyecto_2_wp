@@ -12,6 +12,7 @@ import { usePuedeAbrir } from "../hooks/usePuedeAbrir";
 import { TablaConEncabezadoFijo, useAltoDeBarra } from "../components/ui/TablaConEncabezadoFijo";
 import { AccionDelDocumento, BotonRetomarCircuito, BotonVolverABajar, ChipConstancia, esFueraDelCircuito } from "../components/contratos/HistorialAltasArca";
 
+import { tituloDeContratos } from "../config/bandejasContratacion";
 /*
   DESDE EL 11/11/2026 LAS CONSTANCIAS SE BAJAN AL PRESENTARSE EL ALTA (`alPresentar`): cada corrida de
   altas, al terminar, baja las constancias de lo que ARCA aceptó. La corrida diaria de esta pantalla pasó
@@ -294,7 +295,7 @@ export const DescargasArcaPage: React.FC = () => {
 
   return (
     <PageLayout
-      title="A.R.C.A Descargas Automáticas"
+      title={tituloDeContratos("A.R.C.A Descargas Automáticas")}
       itemCount={pendientes.length}
       faIcon={{ icon: faFileArrowDown }}
       subtitle="Las altas ya presentadas que esperan su constancia, cuándo se bajan solas, y forzar la descarga"

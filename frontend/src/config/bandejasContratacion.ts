@@ -41,9 +41,19 @@ export interface Bandeja {
   contenido: ContenidoBandeja;
   /** Si su número es trabajo para hacer (suma en el grupo del menú) o sólo un recuento. */
   accionable: boolean;
+  /**
+   * La lista completa del módulo, no un paso (12/12/2026): va primera en el menú, arriba de «Flujo», sin número ni
+   * «Paso N de N». Es «Contratos | Todos».
+   */
+  todos?: boolean;
 }
 
 export const RUTA_CONTRATACION = '/admin/contratacion';
+/** «Contratos | Todos». Hasta el 12/12/2026 era la bandeja 7, «Contratos», en `/admin/contratacion/contratos` (redirige). */
+export const RUTA_CONTRATOS_TODOS = `${RUTA_CONTRATACION}/todos`;
+export const RUTA_VIEJA_CONTRATOS = `${RUTA_CONTRATACION}/contratos`;
+/** La primera mitad del título de cada pantalla del módulo: «Contratos | Para firmar». */
+export const MODULO_CONTRATOS = 'Contratos';
 const PERMISO_CONTRATOS = ['admin_contracts:view'];
 
 export const BANDEJAS: Bandeja[] = [
@@ -87,7 +97,7 @@ export const BANDEJAS: Bandeja[] = [
   {
     clave: 'para-firmar',
     numero: 4,
-    label: 'Para Firmar',
+    label: 'Para firmar',
     ruta: `${RUTA_CONTRATACION}/para-firmar`,
     permisos: PERMISO_CONTRATOS,
     carpeta: 'Outbox',
@@ -123,9 +133,10 @@ export const BANDEJAS: Bandeja[] = [
   },
   {
     clave: 'contratos',
-    numero: 7,
-    label: 'Contratos',
-    ruta: `${RUTA_CONTRATACION}/contratos`,
+    numero: 0,
+    label: 'Todos',
+    ruta: RUTA_CONTRATOS_TODOS,
+    todos: true,
     permisos: PERMISO_CONTRATOS,
     descripcion: 'Todos los contratos en cualquier estado, y las solicitudes pendientes desde que se envían.',
     explicacion:
@@ -137,14 +148,25 @@ export const BANDEJAS: Bandeja[] = [
 
 export const bandejaPorClave = (clave: ClaveBandeja): Bandeja => BANDEJAS.find((b) => b.clave === clave)!;
 
+/** Los pasos numerados del circuito, sin «Todos». */
+export const BANDEJAS_DEL_FLUJO: Bandeja[] = BANDEJAS.filter((b) => !b.todos);
+/** «Todos»: la lista completa, primera en el menú. */
+export const BANDEJA_TODOS: Bandeja = BANDEJAS.find((b) => b.todos)!;
+
+/** «Contratos | Vista»: el título de cada pantalla del módulo, con el mismo rótulo que el menú. */
+export const tituloDeContratos = (vista: string): string => `${MODULO_CONTRATOS} | ${vista}`;
+
 /** La bandeja de una ruta (`/admin/contratacion/firmados` → Firmados). Sin query ni barra final. */
 export const bandejaDeRuta = (pathname: string): Bandeja | undefined => {
   const limpia = pathname.split('?')[0].replace(/\/+$/, '');
   return BANDEJAS.find((b) => b.ruta === limpia);
 };
 
-/** La que sigue en el circuito, para el «siguiente paso →». La última no tiene. */
-export const siguienteBandeja = (clave: ClaveBandeja): Bandeja | undefined => BANDEJAS[BANDEJAS.findIndex((b) => b.clave === clave) + 1];
+/** La que sigue en el circuito, para el «siguiente paso →». La última (Firmados) y «Todos» no tienen. */
+export const siguienteBandeja = (clave: ClaveBandeja): Bandeja | undefined => {
+  const i = BANDEJAS_DEL_FLUJO.findIndex((b) => b.clave === clave);
+  return i < 0 ? undefined : BANDEJAS_DEL_FLUJO[i + 1];
+};
 
 /* ─── Las tres variantes del Trámite impositivo: quedan adentro de la bandeja, con `?variante=`. ─── */
 
@@ -218,7 +240,7 @@ export const contadorDeBandeja = (c: ContadoresContratacion, clave: ClaveBandeja
 
 /**
  * El número del grupo «Contratación» cerrado: la suma de lo que espera que alguien haga algo
- * (Solicitudes, Trámite, Generar, Para Firmar). Enviados, firmados y el padrón son recuentos, no
+ * (Solicitudes, Trámite, Generar, Para firmar). Enviados, firmados y el padrón son recuentos, no
  * trabajo: sumarlos daba el «99+» de siempre, que no decía nada. Sólo de las bandejas que se ven.
  */
 export const sumaAccionable = (c: ContadoresContratacion, visibles: ClaveBandeja[] = BANDEJAS.map((b) => b.clave)): number =>
