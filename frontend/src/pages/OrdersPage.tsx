@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from "react";
-import { useLocation } from "react-router-dom";
-import { RUTA_TODOS_LOS_PEDIDOS, TODOS_DEL_FLUJO, tituloDelFlujo } from "../config/flujoFirma";
+import { Link, useLocation } from "react-router-dom";
+import { RUTA_TODOS_LOS_PEDIDOS, TODOS_DEL_FLUJO, tituloDelFlujo, ubicacionEnElFlujo, ubicacionesDelFlujo, type ClaveUbicacion } from "../config/flujoFirma";
 
 import { rolDelMiembroHoy } from '@compartido/configDelEquipo';
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
@@ -52,8 +52,15 @@ export const OrdersPage: React.FC = () => {
   const location = useLocation();
   const esTodos = location.pathname.replace(/\/+$/, "") === RUTA_TODOS_LOS_PEDIDOS;
   const [statusFilter, setStatusFilter] = useState<string>(esTodos ? "all" : "por_aprobar");
+  /*
+    «PEDIDOS | TODOS» COMO «CONTRATOS | TODOS» (12/12/2026, pedido del usuario): todos los pedidos juntos —no la página
+    de 50—, cada uno con el paso del flujo en el que está (columna «Paso del flujo») y una fila de botones con cuántos
+    hay en cada paso que filtra la tabla. "" = todos.
+  */
+  const [pasoFiltro, setPasoFiltro] = useState<ClaveUbicacion | "">("");
   useEffect(() => {
     setStatusFilter(esTodos ? "all" : "por_aprobar");
+    setPasoFiltro("");
   }, [esTodos]);
   /** Los pedidos que se están yendo (aprobados): se deslizan antes de salir de la lista. */
   const [saliendo, setSaliendo] = useState<Set<string>>(new Set());
@@ -173,7 +180,16 @@ export const OrdersPage: React.FC = () => {
   const loadOrders = async () => {
     try {
       setLoading(true);
-      const data = await hrManagementAPI.orders.list({ page, limit: 50 });
+      // En «Todos» van todos juntos (los botones por paso cuentan sobre el total, no sobre una página).
+      const data = esTodos
+        ? {
+            orders: await traerTodas(async (n) => {
+              const r = await hrManagementAPI.orders.list({ page: n, limit: 500 });
+              return { filas: r.orders, total: r.pagination.total };
+            }),
+            pagination: { pages: 1 },
+          }
+        : await hrManagementAPI.orders.list({ page, limit: 50 });
       setOrders(data.orders);
       setTotalPages(data.pagination.pages);
 
@@ -217,7 +233,7 @@ export const OrdersPage: React.FC = () => {
 
   useEffect(() => {
     loadOrders();
-  }, [page]);
+  }, [page, esTodos]);
 
   // Cargamos proyectos (con sus contratoEmpresas) y empresas una sola vez para poder mostrar
   // las empresas del proyecto en la tabla de pedidos.
@@ -518,7 +534,16 @@ export const OrdersPage: React.FC = () => {
     else await sweetAlert.success(`${hechos} eliminado${hechos === 1 ? "" : "s"}`, "Los pedidos se eliminaron correctamente");
   };
 
-  const pasaFiltros = (order: Order) => {
+  /** En qué paso del flujo está el pedido (la misma regla que la columna «Firma»). */
+  const ubicacionDelPedido = (order: Order) =>
+    ubicacionEnElFlujo("pedido", {
+      status: order.status,
+      requiere: typeof order.categoryId === "object" ? !!(order.categoryId as any)?.requiresSignature : false,
+      signatureStatus: order.signatureStatus,
+      enCircuito: !!(order as any).firmaEnCircuito,
+    });
+
+  const pasaFiltrosSinPaso = (order: Order) => {
     const categoryName = typeof order.categoryId === "object" && order.categoryId?.name ? order.categoryId.name : order.category;
     const subcategoryText = order.subcategories?.join(", ") || "";
     const orderDisplayName = `${categoryName} ${subcategoryText}`.toLowerCase();
@@ -540,6 +565,17 @@ export const OrdersPage: React.FC = () => {
 
     return matchesSearch && matchesStatus && matchesProject;
   };
+  /** Todos los filtros, también el paso del flujo (sólo en «Todos»). */
+  const pasaFiltros = (order: Order) => pasaFiltrosSinPaso(order) && (!esTodos || !pasoFiltro || ubicacionDelPedido(order).clave === pasoFiltro);
+  /* Cuántos hay en cada paso con los demás filtros puestos: el número de cada botón de «Todos». */
+  const porUbicacion = new Map<ClaveUbicacion, number>();
+  if (esTodos)
+    for (const o of orders) {
+      if (!pasaFiltrosSinPaso(o)) continue;
+      const clave = ubicacionDelPedido(o).clave;
+      porUbicacion.set(clave, (porUbicacion.get(clave) || 0) + 1);
+    }
+  const totalSinPaso = Array.from(porUbicacion.values()).reduce((a, b) => a + b, 0);
   const filteredOrders = orders.filter(pasaFiltros);
   const { filas: pedidosEnTabla, todas: todosLosPedidos } = useTodasLasFilas(filteredOrders, async () =>
     (
@@ -1134,6 +1170,29 @@ export const OrdersPage: React.FC = () => {
             </div>
           ) : (
             <>
+              {/* «Todos»: cuántos hay en cada paso del flujo; tocar uno filtra la tabla (como «Todo / De solicitudes» de Para firmar). */}
+              {esTodos && (
+                <div className="mb-4 overflow-x-auto">
+                  <div className="inline-flex rounded-lg border border-gray-300 dark:border-gray-600 overflow-hidden text-xs" role="group" aria-label="Paso del flujo">
+                    {[{ clave: "" as const, label: "Todos", numero: undefined as number | undefined }, ...ubicacionesDelFlujo("pedido")].map((u) => {
+                      const cantidad = u.clave ? porUbicacion.get(u.clave) || 0 : totalSinPaso;
+                      const activo = pasoFiltro === u.clave;
+                      return (
+                        <button
+                          key={u.clave || "todos"}
+                          type="button"
+                          onClick={() => setPasoFiltro(u.clave)}
+                          aria-pressed={activo}
+                          className={`flex items-center gap-1.5 px-3 py-1.5 font-semibold whitespace-nowrap transition-colors border-l first:border-l-0 border-gray-300 dark:border-gray-600 ${activo ? "bg-blue-600 text-white" : cantidad === 0 ? "bg-white dark:bg-gray-800 text-gray-400 dark:text-gray-500 hover:bg-gray-50 dark:hover:bg-gray-700" : "bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700"}`}
+                        >
+                          {u.numero !== undefined && <span className={`inline-flex h-4 w-4 items-center justify-center rounded-full text-[10px] ${activo ? "bg-white/25" : "bg-gray-200 dark:bg-gray-700"}`}>{u.numero}</span>}
+                          {u.label} ({cantidad})
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
               {viewMode === "cards" ? (
                 renderCardsView()
               ) : (
@@ -1188,6 +1247,7 @@ export const OrdersPage: React.FC = () => {
                       <th className="text-left py-3 px-4 font-semibold text-gray-700 dark:text-gray-300">Proyecto/s</th>
                       <th className="text-left py-3 px-4 font-semibold text-gray-700 dark:text-gray-300">Rol</th>
                       <th className="text-left py-3 px-4 font-semibold text-gray-700 dark:text-gray-300">Estado</th>
+                      {esTodos && <th className="text-left py-3 px-4 font-semibold text-gray-700 dark:text-gray-300 text-nowrap">Paso del flujo</th>}
                       <th className="text-left py-3 px-4 font-semibold text-gray-700 dark:text-gray-300">Documento</th>
                       <th className="text-left py-3 px-4 font-semibold text-gray-700 dark:text-gray-300">Firma</th>
                       <th className="text-left py-3 px-4 font-semibold text-gray-700 dark:text-gray-300"></th>
@@ -1251,6 +1311,26 @@ export const OrdersPage: React.FC = () => {
                           <td className="py-3 px-4">
                             <StatusBadge type={mapOrderStatusToStatusType(order.status)} size="sm" />
                           </td>
+                          {esTodos && (
+                            <td className="py-3 px-4">
+                              {(() => {
+                                const u = ubicacionDelPedido(order);
+                                const rotulo = (
+                                  <>
+                                    {u.numero !== undefined && <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-blue-100 dark:bg-blue-900/50 text-[10px] font-bold text-blue-700 dark:text-blue-300">{u.numero}</span>}
+                                    {u.label}
+                                  </>
+                                );
+                                return u.ruta ? (
+                                  <Link to={u.ruta} onClick={(e) => e.stopPropagation()} title={`Ir a Pedidos | ${u.label}`} className="inline-flex items-center gap-1.5 text-xs font-medium text-nowrap text-blue-600 hover:text-blue-700 hover:underline dark:text-blue-400">
+                                    {rotulo}
+                                  </Link>
+                                ) : (
+                                  <span className="inline-flex items-center gap-1.5 text-xs text-nowrap text-gray-500 dark:text-gray-400">{rotulo}</span>
+                                );
+                              })()}
+                            </td>
+                          )}
                           <td className="py-3 px-4">
                             {(() => {
                               const futureAction = order.futureActions && order.futureActions.length > 0 ? order.futureActions[0] : null;
@@ -1281,7 +1361,7 @@ export const OrdersPage: React.FC = () => {
               {filteredOrders.length === 0 && (
                 <div className="text-center py-12">
                   <FontAwesomeIcon icon={faShoppingCart} className="h-16 w-16 text-gray-400 mb-4" />
-                  <p className="text-gray-600 dark:text-gray-400">{searchTerm || statusFilter !== "all" ? "No se encontraron pedidos con los filtros aplicados" : "No hay pedidos registrados"}</p>
+                  <p className="text-gray-600 dark:text-gray-400">{searchTerm || statusFilter !== "all" || pasoFiltro ? "No se encontraron pedidos con los filtros aplicados" : "No hay pedidos registrados"}</p>
                 </div>
               )}
 

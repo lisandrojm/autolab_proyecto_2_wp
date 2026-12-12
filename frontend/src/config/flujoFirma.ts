@@ -1,4 +1,5 @@
 import type { TipoBandejaDropbox } from "../components/contratos/ContractDropboxTabs";
+import { etapaDeFirma, type BaseFirma } from "@compartido/firmaDocumentos";
 
 /**
  * EL FLUJO DE VACACIONES Y DE PEDIDOS (08/12/2026, pedido del usuario: «que tengan el mismo flujo que Contratos y las
@@ -44,7 +45,7 @@ export const MODULO_FLUJO: Record<EntidadFlujo, string> = { vacacion: "Vacacione
 /** La lista completa de cada módulo: primera en el menú, arriba de «Flujo». El rótulo concuerda en género. */
 export const TODOS_DEL_FLUJO: Record<EntidadFlujo, { label: string; ruta: string; descripcion: string }> = {
   vacacion: { label: "Todas", ruta: RUTA_TODAS_LAS_VACACIONES, descripcion: "Todas las solicitudes de vacaciones, cada una con el estado de la instancia en la que está. Las firmadas figuran como Disponible." },
-  pedido: { label: "Todos", ruta: RUTA_TODOS_LOS_PEDIDOS, descripcion: "Todos los pedidos, en cualquier estado." },
+  pedido: { label: "Todos", ruta: RUTA_TODOS_LOS_PEDIDOS, descripcion: "Todos los pedidos juntos, en cualquier estado, cada uno con el paso del flujo en el que está." },
 };
 /** «Módulo | Vista»: el título de cada pantalla de vacaciones y pedidos sale de acá, con el mismo rótulo que el menú. */
 export const tituloDelFlujo = (entidad: EntidadFlujo, vista: string): string => `${MODULO_FLUJO[entidad]} | ${vista}`;
@@ -74,4 +75,64 @@ export const PASOS_CON_PANTALLA_PROPIA: ClavePasoFlujo[] = ["solicitudes"];
 /** El paso de una ruta de flujo (`/vacations/flujo/para-firmar`), o undefined. Los de pantalla propia no entran. */
 export const pasoDeRuta = (pathname: string): PasoFlujo | undefined => PASOS_FLUJO_FIRMA.find((p) => !PASOS_CON_PANTALLA_PROPIA.includes(p.clave) && p.ruta === pathname.replace(/\/+$/, ""));
 export const pasoDeFlujo = (entidad: EntidadFlujo, clave: ClavePasoFlujo): PasoFlujo => pasosDeFlujo(entidad).find((p) => p.clave === clave)!;
+
+/*
+  DÓNDE ESTÁ CADA UNO (12/12/2026, pedido del usuario: «Pedidos | Todos» inspirado en «Contratos | Todos»). La lista
+  completa dice en qué paso del flujo está cada registro, como el padrón de Contratos. Lo que no está en ningún paso
+  —aprobado sin firma, entregado, rechazado, cancelado— va aparte, sin número. La etapa de la firma es la regla del
+  server (`etapaDeFirma`), la misma que pinta la columna «Firma».
+*/
+export type ClaveUbicacion = ClavePasoFlujo | "sin-firma" | "entregado" | "rechazado" | "cancelado";
+export interface UbicacionEnFlujo {
+  clave: ClaveUbicacion;
+  label: string;
+  /** El número del paso; sin número = fuera del flujo. */
+  numero?: number;
+  /** La bandeja del paso, para ir a verlo ahí. */
+  ruta?: string;
+}
+
+/** Lo que queda fuera del flujo, en el orden en que se muestra después de los pasos. */
+export const FUERA_DEL_FLUJO: { clave: Exclude<ClaveUbicacion, ClavePasoFlujo>; label: string }[] = [
+  { clave: "sin-firma", label: "Aprobado sin firma" },
+  { clave: "entregado", label: "Entregado" },
+  { clave: "rechazado", label: "Rechazado" },
+  { clave: "cancelado", label: "Cancelado" },
+];
+
+const PASO_DE_ETAPA: Record<BaseFirma, ClavePasoFlujo> = {
+  solicitud: "solicitudes",
+  envio_documentacion: "generar-documentos",
+  pending: "para-firmar",
+  sent: "enviado-a-la-firma",
+  signed: "firmados",
+};
+
+/** Las ubicaciones posibles de un módulo, en orden: los pasos numerados y después lo de afuera. */
+export const ubicacionesDelFlujo = (entidad: EntidadFlujo): UbicacionEnFlujo[] => [
+  ...pasosDeFlujo(entidad).map((p) => ({ clave: p.clave, label: p.label, numero: p.numero, ruta: p.ruta })),
+  ...FUERA_DEL_FLUJO,
+];
+
+export function ubicacionEnElFlujo(
+  entidad: EntidadFlujo,
+  r: { status?: string | null; requiere?: boolean | null; signatureStatus?: string | null; enCircuito?: boolean | null },
+): UbicacionEnFlujo {
+  const status = String(r.status || "");
+  // "firmado" es un valor viejo de la firma de los pedidos.
+  const signatureStatus = r.signatureStatus === "firmado" ? "signed" : r.signatureStatus;
+  const etapa = etapaDeFirma({ requiere: r.requiere, status, signatureStatus, enCircuito: r.enCircuito });
+  const clave: ClaveUbicacion = etapa
+    ? PASO_DE_ETAPA[etapa]
+    : status === "pending" || status === "pre_approved"
+      ? "solicitudes"
+      : status === "rejected"
+        ? "rechazado"
+        : status === "cancelled"
+          ? "cancelado"
+          : status === "delivered"
+            ? "entregado"
+            : "sin-firma";
+  return ubicacionesDelFlujo(entidad).find((u) => u.clave === clave)!;
+}
 export const siguientePaso = (entidad: EntidadFlujo, clave: ClavePasoFlujo): PasoFlujo | undefined => pasosDeFlujo(entidad).find((p) => p.numero === pasoDeFlujo(entidad, clave).numero + 1);
