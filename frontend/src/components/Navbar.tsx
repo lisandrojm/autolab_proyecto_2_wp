@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useAuthStore } from '../stores/authStore';
 import { ClientSelector } from './ClientSelector';
 import { ClientContextMenu } from './ClientContextMenu';
@@ -325,6 +325,24 @@ export const MobileNavbar: React.FC = () => {
   const [openAdminSection, setOpenAdminSection] = useState<string | null>(() => {
     const guardado = localStorage.getItem('adminOpenSection');
     return guardado === 'config' ? 'config' : 'general';
+  });
+
+  /*
+    AL ENTRAR A UNA PANTALLA SE ABRE SU SECCIÓN (13/12/2026, «saber dónde estoy parado»): si la ruta es de
+    Configuración y estaba abierta Admin GENERAL (o al revés), se abre la de la ruta. Una vez por ruta: si después
+    la persona la cierra a mano, no se vuelve a abrir hasta que cambie de pantalla. La sección de la ruta la calcula
+    el render (es donde están los ítems con permisos) y la deja en `seccionDeLaRuta`.
+  */
+  const seccionDeLaRuta = useRef<'general' | 'config' | null>(null);
+  const rutaYaAbierta = useRef<string | null>(null);
+  useEffect(() => {
+    const seccion = seccionDeLaRuta.current;
+    if (!seccion || rutaYaAbierta.current === location.pathname) return;
+    rutaYaAbierta.current = location.pathname;
+    if (openAdminSection !== seccion) {
+      setOpenAdminSection(seccion);
+      localStorage.setItem('adminOpenSection', seccion);
+    }
   });
 
   const toggleAdminSection = (section: 'general' | 'config') => {
@@ -921,7 +939,7 @@ export const MobileNavbar: React.FC = () => {
     const empresasChildren = [...(fichaEmpresaItem ? [fichaEmpresaLabel, fichaEmpresaItem] : []), ...(empresasItem ? [empresasItem] : [])] as any[];
     const empresasGroup = { path: '#empresas', groupKey: 'empresas', icon: faBuilding, label: 'Empresas', scope: 'global' as const, children: empresasChildren };
 
-    const configItems = [
+    const configTodos = [
       ...adminItems.filter((item) => configPaths.includes(item.path)),
       ...(puedeAbrir('/mi-perfil') ? [profileItem] : []),
       ...(plantillasChildren.length > 0 ? [plantillasGroup] : []),
@@ -932,10 +950,35 @@ export const MobileNavbar: React.FC = () => {
       ...(documentosChildren.length > 0 ? [documentosGroup] : []),
       ...(usuariosConfigChildren.length > 0 ? [usuariosConfigGroup] : []),
       ...(empresasChildren.length > 0 ? [empresasGroup] : []),
-      // «Import WP» es un módulo temporal, y aun así entra por su nombre: colgado al final era el
-      // único ítem del menú que no se podía encontrar leyendo en orden.
       ...(adminItems.filter((item) => item.path === '/users/import-wp')),
-    ].sort(byLabel) as any[];
+    ] as any[];
+    /*
+      CONFIGURACIÓN EN BLOQUES CON TÍTULO (13/12/2026, pedido del usuario: «como Admin GENERAL»):
+       · «Operación»: las reglas de los módulos de Admin GENERAL, en el MISMO orden que allá (Novedades, Pedidos,
+         Contratos, Vacaciones), así quien busca la configuración de un módulo la encuentra en el mismo lugar.
+       · «Organización»: quién es la empresa y quién entra (Empresas, Sedes, Usuarios, Mi Perfil).
+       · «Catálogos»: las listas que se eligen en los formularios.
+       · «Sistema»: integraciones, documentos y la base.
+      Adentro de Organización, Catálogos y Sistema, alfabético. Lo que no esté en ninguna lista cae en «Sistema»,
+      para que una pantalla nueva no desaparezca del menú sin que nada avise.
+    */
+    const BLOQUES_CONFIG: { titulo: string; rutas: string[]; alfabetico?: boolean }[] = [
+      { titulo: 'Operación', rutas: ['/requests/config', '/order-types', '/contratos', '#vacaciones-reglas'] },
+      { titulo: 'Organización', rutas: ['#empresas', '/admin/sedes', '#usuarios-config', '/mi-perfil'], alfabetico: true },
+      { titulo: 'Catálogos', rutas: ['/calificaciones-config', '/bancos', '/holidays', '/formas-de-pago', '/paises-residencia', '/sindicatos'], alfabetico: true },
+      { titulo: 'Sistema', rutas: ['#arca', '#automatizaciones', '#ddbb', '#documentos', '/users/import-wp', '#plantillas', '/releases-tipos'], alfabetico: true },
+    ];
+    const rutasConBloque = BLOQUES_CONFIG.flatMap((bloque) => bloque.rutas);
+    const configSueltos = configTodos.filter((item) => !rutasConBloque.includes(item.path));
+    const configItems = BLOQUES_CONFIG.flatMap((bloque, i) => {
+      const items = [
+        ...bloque.rutas.map((ruta) => configTodos.find((item) => item.path === ruta)).filter(Boolean),
+        ...(i === BLOQUES_CONFIG.length - 1 ? configSueltos : []),
+      ] as any[];
+      if (bloque.alfabetico) items.sort(byLabel);
+      if (items.length === 0) return [];
+      return [{ path: `#config-${bloque.titulo}`, section: bloque.titulo }, ...items];
+    }) as any[];
 
     const renderMenuItem = (item: any, isChild = false) => {
       /*
@@ -1113,14 +1156,24 @@ export const MobileNavbar: React.FC = () => {
       );
     };
 
+    /*
+      CADA SECCIÓN CON SU COLOR (13/12/2026, pedido del usuario: «saber dónde estoy parado»): el ícono de Admin GENERAL
+      va en celeste y el de Configuración en ámbar, siempre; y el rótulo de la sección donde está la pantalla abierta
+      toma ese mismo color.
+    */
+    const contieneLaRuta = (items: any[]): boolean => items.some((item) => item.path === location.pathname || (Array.isArray(item.children) && contieneLaRuta(item.children)));
+    const enGeneral = contieneLaRuta(generalAdminItems);
+    const enConfig = !enGeneral && contieneLaRuta(configItems);
+    seccionDeLaRuta.current = enGeneral ? 'general' : enConfig ? 'config' : null;
+
     return (
       <div className="lg:text-[13px]">
         {/* ADMIN GENERAL (RRHH) */}
         {generalAdminItems.length > 0 && (
           <div className="px-2 mb-2">
             <button onClick={() => toggleAdminSection('general')} className="w-full flex items-center justify-between text-sm lg:text-xs font-medium text-gray-500 dark:text-gray-400 tracking-wider hover:text-gray-700 dark:hover:text-gray-300 transition-colors pb-2 pt-2">
-              <span>
-                <FontAwesomeIcon icon={faUsersGear} className="mr-2 h-4 w-4" />
+              <span className={enGeneral ? 'text-sky-600 dark:text-sky-400 font-semibold' : undefined}>
+                <FontAwesomeIcon icon={faUsersGear} className="mr-2 h-4 w-4 text-sky-600 dark:text-sky-400" />
                 Admin <span className="uppercase">General</span>
               </span>
               <FontAwesomeIcon icon={openAdminSection === 'general' ? faChevronDown : faChevronRight} className="h-3 w-3" />
@@ -1137,8 +1190,8 @@ export const MobileNavbar: React.FC = () => {
         {configItems.length > 0 && (
           <div className="px-2 mb-2">
             <button onClick={() => toggleAdminSection('config')} className="w-full flex items-center justify-between text-sm lg:text-xs font-medium text-gray-500 dark:text-gray-400 tracking-wider hover:text-gray-700 dark:hover:text-gray-300 transition-colors pb-2 pt-2">
-              <span>
-                <FontAwesomeIcon icon={faCog} className="mr-2 h-4 w-4" />
+              <span className={enConfig ? 'text-amber-600 dark:text-amber-400 font-semibold' : undefined}>
+                <FontAwesomeIcon icon={faCog} className="mr-2 h-4 w-4 text-amber-600 dark:text-amber-400" />
                 Configuración
               </span>
               <FontAwesomeIcon icon={openAdminSection === 'config' ? faChevronDown : faChevronRight} className="h-3 w-3" />
