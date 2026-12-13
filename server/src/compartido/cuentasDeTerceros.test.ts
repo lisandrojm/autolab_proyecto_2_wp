@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { cobraEnDe, faltasDeCuentaDeTercero, hayTerceroConCuenta, normalizarCuentaDeTercero, regexCuitParcial, tercerosParaCobrar, tieneCuentaPropia } from "./cuentasDeTerceros.js";
+import { cobraEnDe, cuentasParaMostrar, faltasDeCuentaDeTercero, hayTerceroConCuenta, normalizarCuentaDeTercero, regexCuitParcial, tercerosParaCobrar, tieneCuentaPropia } from "./cuentasDeTerceros.js";
 
 const completa = { nombre: "Productora Sur SRL", cuit: "30-71706837-4", bancoId: 11, cbu: "0110599530000044626315" };
 
@@ -24,6 +24,15 @@ describe("cuentas de terceros", () => {
     assert.equal(tieneCuentaPropia({}), false);
     assert.equal(tieneCuentaPropia({ aliasBancario: "ALBITO" }), true);
     assert.equal(tieneCuentaPropia({ bancoId: 0 }), true);
+  });
+  it("cuentas para mostrar: la propia con datos de cuenta y los terceros que cuentan", () => {
+    const propia = { bancoId: 11, cbu: "0110599530000044626315", aliasBancario: "ALBITO" };
+    assert.deepEqual(cuentasParaMostrar({ ...propia }).map((c) => c.tipo), ["propia"]);
+    assert.deepEqual(cuentasParaMostrar({ ...propia, cobraEn: "ambas", cuentasDeTerceros: [completa] }).map((c) => c.tipo), ["propia", "tercero"]);
+    assert.deepEqual(cuentasParaMostrar({ ...propia, cobraEn: "tercero", cuentasDeTerceros: [completa] }).map((c) => c.titular), ["Productora Sur SRL"]);
+    assert.deepEqual(cuentasParaMostrar({ bancoId: 11 }), []);
+    assert.deepEqual(cuentasParaMostrar({ ...propia, cuentasDeTerceros: [completa] }).length, 1);
+    assert.equal(cuentasParaMostrar({ cobraEn: "ambas", cuentasDeTerceros: [completa] })[0].cuit, "30717068374");
   });
   it("busca un CUIT con o sin guiones", () => {
     const r = new RegExp(regexCuitParcial("30717068")!);

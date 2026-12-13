@@ -58,6 +58,31 @@ export function tercerosParaCobrar(m) {
 }
 /** ¿Hay al menos un tercero completo (entidad + CBU o alias) para pagarle? Puro. */
 export const hayTerceroConCuenta = (m) => tercerosParaCobrar(m).some((c) => c.bancoId !== undefined && (!!c.cbu || !!c.aliasBancario));
+/**
+ * Las cuentas con las que se le paga a la persona, en orden: la propia y después los terceros.
+ *
+ * La propia cuenta si tiene CBU, alias o número de cuenta (un banco elegido sin nada más no es una
+ * cuenta) y si no cobra sólo por un tercero. Los terceros, los que cuentan para cobrar
+ * (`tercerosParaCobrar`). Puro.
+ */
+export function cuentasParaMostrar(m) {
+    const salida = [];
+    if (m && cobraEnDe(m) !== "tercero" && (txt(m.cbu) || txt(m.aliasBancario) || txt(m.nroDeCuentaBancaria))) {
+        const banco = Number(m.bancoId);
+        salida.push({
+            tipo: "propia",
+            ...(m.bancoId !== null && m.bancoId !== undefined && m.bancoId !== "" && Number.isFinite(banco) ? { bancoId: banco } : {}),
+            ...(txt(m.tipoDeCuentaBancaria) ? { tipoDeCuentaBancaria: txt(m.tipoDeCuentaBancaria) } : {}),
+            ...(txt(m.cbu) ? { cbu: txt(m.cbu) } : {}),
+            ...(txt(m.aliasBancario) ? { aliasBancario: txt(m.aliasBancario) } : {}),
+            ...(txt(m.nroDeCuentaBancaria) ? { nroDeCuentaBancaria: txt(m.nroDeCuentaBancaria) } : {}),
+        });
+    }
+    for (const c of tercerosParaCobrar(m)) {
+        salida.push({ tipo: "tercero", titular: c.nombre, cuit: c.cuit, bancoId: c.bancoId ?? undefined, tipoDeCuentaBancaria: c.tipoDeCuentaBancaria, cbu: c.cbu, aliasBancario: c.aliasBancario, nroDeCuentaBancaria: c.nroDeCuentaBancaria });
+    }
+    return salida;
+}
 /** La expresión para buscar un CUIT tipeado con o sin guiones («20-12345678-9» o «20123456789»). `null` si no son dígitos suficientes. Puro. */
 export function regexCuitParcial(texto, minimo = 7) {
     const d = dig(texto);

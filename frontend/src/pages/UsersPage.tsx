@@ -1,4 +1,4 @@
-import { cobraEnDe } from "@compartido/cuentasDeTerceros";
+import { cobraEnDe, cuentasParaMostrar } from "@compartido/cuentasDeTerceros";
 import { soloSeleccionables } from "@compartido/proyectoSeleccionable";
 import React, { useState, useEffect, useRef } from 'react';
 import { diasComoAniosMesesDias } from "../utils/antiguedadTexto";
@@ -41,6 +41,7 @@ import { useParams } from 'react-router-dom';
 import { getImageUrl } from '../utils/imageHelpers';
 import { cachedFetch, invalidateRefCache } from '../utils/refCache';
 import { formatCuit } from '../utils/cuit';
+import { CuentasBancariasResumen } from '../components/users/CuentasBancariasResumen';
 import { cargaNovedades, MOBILE_ACTIVITY_LOGS } from '../utils/permisosMobile';
 import { noPoseeCuit } from '../components/contratos/ConstanciaBulk';
 import { calificacionesAPI, ResumenCalificacion } from '../api/calificaciones';
@@ -329,6 +330,9 @@ export const UsersPage: React.FC = () => {
     init();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Para las cuentas bancarias de la tarjeta y la tabla: el nombre de la entidad por su id.
+  const nombreDeBanco = (id?: number) => (id === undefined ? undefined : banks.find((b) => b.data.id === id)?.name);
 
   const fetchInfo = async () => {
     try {
@@ -2165,6 +2169,7 @@ export const UsersPage: React.FC = () => {
                     onCalificar={canManage && !user.metadata?.isSolicitud ? () => setCalificandoA(user) : undefined}
                     userLookup={userLookup}
                     allRoleFrames={allRoleFrames}
+                    nombreDeBanco={nombreDeBanco}
                     actions={
                       canManage
                         ? [
@@ -2254,6 +2259,7 @@ export const UsersPage: React.FC = () => {
                     <SortableTh columna="name" activa={sortBy} direccion={sortDir} onSort={toggleSort}>Usuario</SortableTh>
                     <SortableTh columna="roles" activa={sortBy} direccion={sortDir} onSort={toggleSort} className="hidden md:table-cell">Roles</SortableTh>
                     <SortableTh columna="cuit" activa={sortBy} direccion={sortDir} onSort={toggleSort} className="hidden lg:table-cell">CUIT</SortableTh>
+                    <th className="py-4 px-6 text-xs font-bold text-gray-400 uppercase tracking-widest text-left hidden xl:table-cell" title="La cuenta propia y las de terceros que facturan por la persona">Cuenta bancaria</th>
                     <SortableTh columna="contratos" activa={sortBy} direccion={sortDir} onSort={toggleSort} className="hidden md:table-cell text-center">Contratos</SortableTh>
                     <th className="py-4 px-6 text-xs font-bold text-gray-400 uppercase tracking-widest text-left" title="Nombre confirmado contra el Padrón de ARCA">ARCA</th>
                     {/* `hidden lg:table-cell`: la tabla ya venía con siete columnas, y en pantallas
@@ -2351,9 +2357,16 @@ export const UsersPage: React.FC = () => {
                       </td>
                       <td className="py-4 px-6 hidden lg:table-cell">
                         {user.metadata?.cuit ? (
-                          <span className="text-xs font-mono text-gray-700 dark:text-gray-300 select-all" onClick={(e) => e.stopPropagation()}>
+                          <span className="text-xs font-mono text-gray-700 dark:text-gray-300 select-all whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
                             {formatCuit(user.metadata.cuit)}
                           </span>
+                        ) : (
+                          <span className="text-xs text-gray-400 dark:text-gray-600">—</span>
+                        )}
+                      </td>
+                      <td className="py-4 px-6 hidden xl:table-cell">
+                        {cuentasParaMostrar(user.metadata).length > 0 ? (
+                          <CuentasBancariasResumen metadata={user.metadata} nombreDeBanco={nombreDeBanco} variante="tabla" />
                         ) : (
                           <span className="text-xs text-gray-400 dark:text-gray-600">—</span>
                         )}

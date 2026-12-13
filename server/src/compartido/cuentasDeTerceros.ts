@@ -85,6 +85,46 @@ export function tercerosParaCobrar(m: { cobraEn?: unknown; cuentasDeTerceros?: u
 export const hayTerceroConCuenta = (m: Parameters<typeof tercerosParaCobrar>[0]): boolean =>
   tercerosParaCobrar(m).some((c) => c.bancoId !== undefined && (!!c.cbu || !!c.aliasBancario));
 
+/** Una cuenta lista para mostrar en la tarjeta o la tabla de Usuarios. */
+export interface CuentaParaMostrar {
+  /** `propia`: a nombre de la persona; `tercero`: de quien factura por ella. */
+  tipo: "propia" | "tercero";
+  /** Sólo en las de terceros: nombre o razón social y CUIT (sólo dígitos). */
+  titular?: string;
+  cuit?: string;
+  bancoId?: number;
+  tipoDeCuentaBancaria?: string;
+  cbu?: string;
+  aliasBancario?: string;
+  nroDeCuentaBancaria?: string;
+}
+
+/**
+ * Las cuentas con las que se le paga a la persona, en orden: la propia y después los terceros.
+ *
+ * La propia cuenta si tiene CBU, alias o número de cuenta (un banco elegido sin nada más no es una
+ * cuenta) y si no cobra sólo por un tercero. Los terceros, los que cuentan para cobrar
+ * (`tercerosParaCobrar`). Puro.
+ */
+export function cuentasParaMostrar(m: (Parameters<typeof tercerosParaCobrar>[0] & { bancoId?: unknown; tipoDeCuentaBancaria?: unknown; cbu?: unknown; aliasBancario?: unknown; nroDeCuentaBancaria?: unknown }) | null | undefined): CuentaParaMostrar[] {
+  const salida: CuentaParaMostrar[] = [];
+  if (m && cobraEnDe(m) !== "tercero" && (txt(m.cbu) || txt(m.aliasBancario) || txt(m.nroDeCuentaBancaria))) {
+    const banco = Number(m.bancoId);
+    salida.push({
+      tipo: "propia",
+      ...(m.bancoId !== null && m.bancoId !== undefined && m.bancoId !== "" && Number.isFinite(banco) ? { bancoId: banco } : {}),
+      ...(txt(m.tipoDeCuentaBancaria) ? { tipoDeCuentaBancaria: txt(m.tipoDeCuentaBancaria) } : {}),
+      ...(txt(m.cbu) ? { cbu: txt(m.cbu) } : {}),
+      ...(txt(m.aliasBancario) ? { aliasBancario: txt(m.aliasBancario) } : {}),
+      ...(txt(m.nroDeCuentaBancaria) ? { nroDeCuentaBancaria: txt(m.nroDeCuentaBancaria) } : {}),
+    });
+  }
+  for (const c of tercerosParaCobrar(m)) {
+    salida.push({ tipo: "tercero", titular: c.nombre, cuit: c.cuit, bancoId: c.bancoId ?? undefined, tipoDeCuentaBancaria: c.tipoDeCuentaBancaria, cbu: c.cbu, aliasBancario: c.aliasBancario, nroDeCuentaBancaria: c.nroDeCuentaBancaria });
+  }
+  return salida;
+}
+
 /** La expresión para buscar un CUIT tipeado con o sin guiones («20-12345678-9» o «20123456789»). `null` si no son dígitos suficientes. Puro. */
 export function regexCuitParcial(texto: string, minimo = 7): string | null {
   const d = dig(texto);

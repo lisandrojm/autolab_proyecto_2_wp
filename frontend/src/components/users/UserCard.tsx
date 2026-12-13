@@ -17,6 +17,7 @@ import { InfoModal } from "../ui/InfoModal";
 import { MOBILE_ACTIVITY_LOGS } from "../../utils/permisosMobile";
 import { ResumenCalificacion } from "../../api/calificaciones";
 import { CalificacionPromedio } from "../calificaciones/Estrellas";
+import { CuentasBancariasResumen } from "./CuentasBancariasResumen";
 
 interface UserCardProps {
   user: User;
@@ -51,9 +52,14 @@ interface UserCardProps {
    */
   calificacion?: ResumenCalificacion;
   onCalificar?: () => void;
+  /**
+   * El nombre de la entidad financiera por su id. Sólo la lista de Usuarios lo pasa, y sin él no se
+   * dibujan las cuentas bancarias (la propia y las de terceros que facturan por la persona).
+   */
+  nombreDeBanco?: (id?: number) => string | undefined;
 }
 
-export const UserCard: React.FC<UserCardProps> = ({ user, allProjects, allClients, vacations = [], projectContext, userConfig, userLookup, allRoleFrames = [], onClick, actions, seleccionado, seleccionable = true, motivoNoSeleccionable, onToggleSeleccion, calificacion, onCalificar }) => {
+export const UserCard: React.FC<UserCardProps> = ({ user, allProjects, allClients, vacations = [], projectContext, userConfig, userLookup, allRoleFrames = [], onClick, nombreDeBanco, actions, seleccionado, seleccionable = true, motivoNoSeleccionable, onToggleSeleccion, calificacion, onCalificar }) => {
   const [vacationModalOpen, setVacationModalOpen] = React.useState(false);
   const [selectedVacationUser, setSelectedVacationUser] = React.useState<{ id: string; name: string } | null>(null);
 
@@ -468,6 +474,8 @@ export const UserCard: React.FC<UserCardProps> = ({ user, allProjects, allClient
           );
         })()}
       </div>
+
+      {nombreDeBanco && <CuentasBancariasResumen metadata={user.metadata} nombreDeBanco={nombreDeBanco} variante="tarjeta" />}
 
       {/* Roles */}
       <div className="mb-3">
