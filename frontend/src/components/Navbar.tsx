@@ -984,24 +984,25 @@ export const MobileNavbar: React.FC = () => {
       EL COLOR DE CADA SECCIÓN (13/12/2026, pedido del usuario: «saber dónde estoy parado», «sólo el fondo de los
       íconos, transparente, y el hover o la selección; no los textos»): Admin GENERAL en celeste y Configuración en
       amarillo. Se pinta la cajita del ícono (un tinte transparente), el hover de la fila y la fila elegida. Los textos
-      quedan como estaban. Sin tono (otros menús) se ve como antes.
+      quedan como estaban. Tonos SUAVES (pedido del usuario): tintes bajos y el ícono apagado, no saturado.
+      Sin tono (otros menús) se ve como antes.
     */
     const TONOS = {
       general: {
-        caja: 'bg-sky-100 text-sky-700 dark:bg-sky-500/20 dark:text-sky-300 group-hover:bg-sky-200 dark:group-hover:bg-sky-500/30',
-        cajaActiva: 'bg-sky-600 text-white dark:bg-sky-500/50 dark:text-white',
-        hover: 'hover:bg-sky-50 dark:hover:bg-sky-500/10',
-        filaActiva: 'bg-sky-50 dark:bg-sky-500/20 border-sky-300 dark:border-sky-700',
-        hijoActivo: 'bg-sky-50 dark:bg-sky-500/10',
-        paso: 'bg-sky-600',
+        caja: 'bg-sky-50 text-sky-600/80 dark:bg-sky-400/10 dark:text-sky-200/70 group-hover:bg-sky-100 dark:group-hover:bg-sky-400/15',
+        cajaActiva: 'bg-sky-200/70 text-sky-800 dark:bg-sky-400/25 dark:text-sky-100',
+        hover: 'hover:bg-sky-50/70 dark:hover:bg-sky-400/5',
+        filaActiva: 'bg-sky-50 dark:bg-sky-400/10 border-sky-200 dark:border-sky-400/20',
+        hijoActivo: 'bg-sky-50/70 dark:bg-sky-400/5',
+        paso: 'bg-sky-500/70',
       },
       config: {
-        caja: 'bg-yellow-100 text-yellow-700 dark:bg-yellow-500/20 dark:text-yellow-300 group-hover:bg-yellow-200 dark:group-hover:bg-yellow-500/30',
-        cajaActiva: 'bg-yellow-600 text-white dark:bg-yellow-500/50 dark:text-white',
-        hover: 'hover:bg-yellow-50 dark:hover:bg-yellow-500/10',
-        filaActiva: 'bg-yellow-50 dark:bg-yellow-500/20 border-yellow-300 dark:border-yellow-700',
-        hijoActivo: 'bg-yellow-50 dark:bg-yellow-500/10',
-        paso: 'bg-yellow-600',
+        caja: 'bg-yellow-50 text-yellow-600/80 dark:bg-yellow-400/10 dark:text-yellow-200/70 group-hover:bg-yellow-100 dark:group-hover:bg-yellow-400/15',
+        cajaActiva: 'bg-yellow-200/70 text-yellow-800 dark:bg-yellow-400/25 dark:text-yellow-100',
+        hover: 'hover:bg-yellow-50/70 dark:hover:bg-yellow-400/5',
+        filaActiva: 'bg-yellow-50 dark:bg-yellow-400/10 border-yellow-200 dark:border-yellow-400/20',
+        hijoActivo: 'bg-yellow-50/70 dark:bg-yellow-400/5',
+        paso: 'bg-yellow-500/70',
       },
     } as const;
     const renderMenuItem = (item: any, isChild = false, tono?: keyof typeof TONOS) => {
@@ -1198,7 +1199,7 @@ export const MobileNavbar: React.FC = () => {
           <div className="px-2 mb-2">
             <button onClick={() => toggleAdminSection('general')} className="w-full flex items-center justify-between text-sm lg:text-xs font-medium text-gray-500 dark:text-gray-400 tracking-wider hover:text-gray-700 dark:hover:text-gray-300 transition-colors pb-2 pt-2">
               <span>
-                <FontAwesomeIcon icon={faUsersGear} className="mr-2 h-4 w-4 text-sky-600 dark:text-sky-400" />
+                <FontAwesomeIcon icon={faUsersGear} className="mr-2 h-4 w-4 text-sky-500/80 dark:text-sky-300/70" />
                 Admin <span className="uppercase">General</span>
               </span>
               <FontAwesomeIcon icon={openAdminSection === 'general' ? faChevronDown : faChevronRight} className="h-3 w-3" />
@@ -1216,7 +1217,7 @@ export const MobileNavbar: React.FC = () => {
           <div className="px-2 mb-2">
             <button onClick={() => toggleAdminSection('config')} className="w-full flex items-center justify-between text-sm lg:text-xs font-medium text-gray-500 dark:text-gray-400 tracking-wider hover:text-gray-700 dark:hover:text-gray-300 transition-colors pb-2 pt-2">
               <span>
-                <FontAwesomeIcon icon={faCog} className="mr-2 h-4 w-4 text-yellow-600 dark:text-yellow-400" />
+                <FontAwesomeIcon icon={faCog} className="mr-2 h-4 w-4 text-yellow-500/80 dark:text-yellow-200/70" />
                 Configuración
               </span>
               <FontAwesomeIcon icon={openAdminSection === 'config' ? faChevronDown : faChevronRight} className="h-3 w-3" />
