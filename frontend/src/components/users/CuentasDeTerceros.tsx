@@ -1,0 +1,238 @@
+import React, { useState } from "react";
+import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import { faBuildingColumns, faPen, faPlus, faTrash, faUser, faUserGroup, faUsers } from "@fortawesome/free-solid-svg-icons";
+import type { SimpleCatalogItem } from "../../api/simpleCatalog";
+import type { TipoEntidadFinanciera } from "../../api/tiposEntidadFinanciera";
+import { CuitInput, formatCuit } from "../ui/CuitInput";
+import { CBU_DIGITOS, completarCvu, contadorCbu, cbuIncompleto, soloDigitosCbu } from "../../utils/cbu";
+import { camposDe, declaraSinBanco, labelTipo, opcionesTipoEntidad } from "../../utils/bancarios";
+import { faltasDeCuentaDeTercero, normalizarCuentaDeTercero, type CobraEn, type CuentaDeTercero } from "@compartido/cuentasDeTerceros";
+
+/*
+  CUENTAS DE TERCEROS EN LA FICHA (13/12/2026, ver `compartido/cuentasDeTerceros.ts`).
+
+  La pestaña Bancarios arranca con UNA pregunta —¿a nombre de quién se cobra?— y lo que sigue depende de la
+  respuesta: la cuenta propia, la de uno o más terceros, o las dos. Cada tercero pide lo mismo que la cuenta propia
+  más quién es: nombre o razón social y CUIT, que es lo que trae la factura y lo que después se busca en Usuarios.
+*/
+
+const label = "block text-xs font-bold text-gray-500 uppercase tracking-wider mb-2";
+
+const OPCIONES: { value: CobraEn; titulo: string; texto: string; icono: typeof faUser }[] = [
+  { value: "propia", titulo: "Su cuenta", texto: "La cuenta está a nombre de la persona.", icono: faUser },
+  { value: "tercero", titulo: "De un tercero", texto: "Factura y cobra otra persona o empresa: su productora, un familiar…", icono: faUserGroup },
+  { value: "ambas", titulo: "Ambas", texto: "Tiene cuenta propia y además factura un tercero.", icono: faUsers },
+];
+
+/** ¿A nombre de quién se cobra? Tres tarjetas, una elegida. */
+export const SelectorCobraEn: React.FC<{ value: CobraEn; onChange: (v: CobraEn) => void }> = ({ value, onChange }) => (
+  <div>
+    <p className={label}>¿A nombre de quién se cobra?</p>
+    <div className="grid grid-cols-1 md:grid-cols-3 gap-3" role="radiogroup">
+      {OPCIONES.map((o) => {
+        const elegida = value === o.value;
+        return (
+          <button
+            key={o.value}
+            type="button"
+            role="radio"
+            aria-checked={elegida}
+            onClick={() => onChange(o.value)}
+            className={`text-left rounded-lg border px-4 py-3 transition-colors ${elegida ? "border-blue-500 bg-blue-50 dark:bg-blue-900/30 dark:border-blue-500" : "border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800/60"}`}
+          >
+            <span className="flex items-center gap-2 font-semibold text-gray-800 dark:text-gray-100">
+              <FontAwesomeIcon icon={o.icono} className={elegida ? "text-blue-500" : "text-gray-400"} />
+              {o.titulo}
+            </span>
+            <span className="block mt-1 text-[12px] text-gray-500 dark:text-gray-400">{o.texto}</span>
+          </button>
+        );
+      })}
+    </div>
+  </div>
+);
+
+interface Props {
+  cuentas: CuentaDeTercero[];
+  onChange: (cuentas: CuentaDeTercero[]) => void;
+  banks: SimpleCatalogItem[];
+  tiposEntidad: TipoEntidadFinanciera[] | null;
+  /** Avisa si hay un tercero a medio cargar: el modal no guarda con uno abierto. */
+  onEditando?: (editando: boolean) => void;
+  /** Abrir el formulario de alta apenas se muestra (cuando se llega desde «Agregar un tercero»). */
+  abrirAlta?: boolean;
+}
+
+const VACIA: Partial<CuentaDeTercero> = { nombre: "", cuit: "", vinculo: "", tipoEntidadFinanciera: "", cbu: "", aliasBancario: "", tipoDeCuentaBancaria: "", nroDeCuentaBancaria: "" };
+
+export const CuentasDeTerceros: React.FC<Props> = ({ cuentas, onChange, banks, tiposEntidad, onEditando, abrirAlta }) => {
+  // null = nada abierto; -1 = uno nuevo; n = editando el n.º n.
+  const [abierta, setAbierta] = useState<number | null>(abrirAlta && cuentas.length === 0 ? -1 : null);
+  const [borrador, setBorrador] = useState<Partial<CuentaDeTercero>>(VACIA);
+  const [faltan, setFaltan] = useState<string[]>([]);
+
+  const abrir = (i: number) => {
+    setAbierta(i);
+    setBorrador(i >= 0 ? { ...VACIA, ...cuentas[i] } : VACIA);
+    setFaltan([]);
+    onEditando?.(true);
+  };
+  const cerrar = () => {
+    setAbierta(null);
+    setFaltan([]);
+    onEditando?.(false);
+  };
+  const guardar = () => {
+    const c = normalizarCuentaDeTercero(borrador);
+    const f = faltasDeCuentaDeTercero(c);
+    if (cuentas.some((o, i) => i !== abierta && o.cuit === c.cuit)) f.push("un CUIT que no esté ya en otra cuenta");
+    if (f.length > 0) return setFaltan(f);
+    onChange(abierta !== null && abierta >= 0 ? cuentas.map((o, i) => (i === abierta ? { ...c, creadaEl: o.creadaEl } : o)) : [...cuentas, c]);
+    cerrar();
+  };
+
+  // La misma cascada que la cuenta propia: tipo → entidad → datos de la cuenta.
+  const tipo = borrador.tipoEntidadFinanciera || "";
+  const campos = camposDe(tipo, tiposEntidad);
+  const entidades = banks.filter((it) => !tipo || String((it as { tipoEntidad?: string }).tipoEntidad || "banco") === tipo);
+  const nombreEntidad = (id?: number | null) => banks.find((b) => Number(b.data?.id) === Number(id))?.name || "";
+  const set = (cambios: Partial<CuentaDeTercero>) => setBorrador((p) => ({ ...p, ...cambios }));
+
+  // El formulario se dibuja como un JSX y no como un componente interno, para que no se remonte en cada tecla.
+  const formulario = (
+    <div className="rounded-lg border border-blue-300 dark:border-blue-800 bg-blue-50/40 dark:bg-blue-900/10 p-4 space-y-4">
+      <p className="text-sm font-semibold text-gray-800 dark:text-gray-100">{abierta === -1 ? "Nuevo tercero" : "Editar tercero"}</p>
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div>
+          <label className={label}>Nombre o razón social *</label>
+          <input type="text" value={borrador.nombre || ""} onChange={(e) => set({ nombre: e.target.value })} className="input-field" placeholder="Ej: Productora Sur SRL" />
+        </div>
+        <div>
+          <label className={label}>CUIT / CUIL *</label>
+          <CuitInput value={borrador.cuit || ""} onChange={(v) => set({ cuit: v })} className="input-field" />
+          <p className="text-[11px] mt-1 text-gray-400">El que figura en la factura: con él se encuentra a la persona desde Usuarios.</p>
+        </div>
+        <div>
+          <label className={label}>Vínculo</label>
+          <input type="text" value={borrador.vinculo || ""} onChange={(e) => set({ vinculo: e.target.value })} className="input-field" placeholder="Ej: Productora propia, cónyuge" />
+        </div>
+        <div>
+          <label className={label}>Email</label>
+          <input type="email" value={borrador.email || ""} onChange={(e) => set({ email: e.target.value })} className="input-field" placeholder="Opcional" />
+        </div>
+      </div>
+
+      <div className="rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-900/20 px-4 py-3 text-[12.5px] text-blue-800 dark:text-blue-300">
+        <span className="font-semibold">IMPORTANTE:</span> La cuenta debe estar a nombre del tercero, el del CUIT de arriba.
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div>
+          <label className={label}>Tipo de entidad financiera *</label>
+          <select value={tipo} onChange={(e) => set({ tipoEntidadFinanciera: e.target.value, bancoId: undefined, tipoDeCuentaBancaria: "", nroDeCuentaBancaria: "", cbu: "" })} className="input-field">
+            <option value="">Seleccionar...</option>
+            {opcionesTipoEntidad(tiposEntidad, tipo)
+              .filter((o) => !declaraSinBanco(o.value))
+              .map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
+                </option>
+              ))}
+          </select>
+        </div>
+        <div>
+          <label className={label}>{tipo ? labelTipo(tipo, tiposEntidad) : "Entidad"} *</label>
+          <select value={borrador.bancoId ?? ""} onChange={(e) => set({ bancoId: parseInt(e.target.value) || undefined })} className="input-field" disabled={!tipo}>
+            <option value="">{tipo ? "Seleccionar..." : "Elegí primero el tipo de entidad"}</option>
+            {entidades.map((it) => (
+              <option key={it._id} value={it.data?.id}>
+                {it.name}
+              </option>
+            ))}
+          </select>
+        </div>
+        {campos.tipoCuenta && (
+          <div>
+            <label className={label}>Tipo de cuenta</label>
+            <select value={borrador.tipoDeCuentaBancaria || ""} onChange={(e) => set({ tipoDeCuentaBancaria: e.target.value })} className="input-field">
+              <option value="">Seleccionar...</option>
+              <option value="Caja de ahorro $">Caja de ahorro $</option>
+              <option value="Cuenta Corriente $">Cuenta Corriente $</option>
+              <option value="Caja de ahorro u$s">Caja de ahorro u$s</option>
+            </select>
+          </div>
+        )}
+        <div>
+          <label className={label}>
+            {campos.cbuLabel} <span className="normal-case tracking-normal font-medium text-gray-400">(sin guiones)</span>
+          </label>
+          <input type="text" inputMode="numeric" value={borrador.cbu || ""} onChange={(e) => set({ cbu: soloDigitosCbu(e.target.value) })} onBlur={() => campos.cbuLabel === "CVU" && set({ cbu: completarCvu(borrador.cbu || "") })} className="input-field" placeholder={`${CBU_DIGITOS} dígitos, sin guiones`} />
+          <p className={`text-[11px] mt-1 ${cbuIncompleto(borrador.cbu || "") ? "text-amber-700 dark:text-amber-400" : "text-gray-400"}`}>{contadorCbu(borrador.cbu || "")}</p>
+        </div>
+        <div>
+          <label className={label}>Alias</label>
+          <input type="text" value={borrador.aliasBancario || ""} onChange={(e) => set({ aliasBancario: e.target.value })} className="input-field" placeholder="Ej: LUNES.MALETA.CUNA" />
+        </div>
+        {campos.nroCuenta && (
+          <div>
+            <label className={label}>Nro. de cuenta</label>
+            <input type="text" value={borrador.nroDeCuentaBancaria || ""} onChange={(e) => set({ nroDeCuentaBancaria: e.target.value })} className="input-field" placeholder="Ej: 347-333020/7" />
+          </div>
+        )}
+      </div>
+
+      {faltan.length > 0 && <p className="text-[12.5px] text-red-600 dark:text-red-400">Falta: {faltan.join(", ")}.</p>}
+      <div className="flex justify-end gap-2">
+        <button type="button" onClick={cerrar} className="px-4 py-2 rounded-md border border-gray-300 dark:border-gray-600 text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-800">
+          Cancelar
+        </button>
+        <button type="button" onClick={guardar} className="px-4 py-2 rounded-md bg-blue-600 hover:bg-blue-700 text-sm font-semibold text-white">
+          {abierta === -1 ? "Agregar tercero" : "Guardar cambios"}
+        </button>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="space-y-3">
+      <p className={label}>Terceros que facturan y cobran por la persona</p>
+      {cuentas.length === 0 && abierta === null && (
+        <p className="rounded-lg border border-dashed border-gray-300 dark:border-gray-600 px-4 py-3 text-[12.5px] text-gray-500 dark:text-gray-400">Todavía no hay ningún tercero cargado. Agregá quien factura por la persona: su CUIT y su cuenta.</p>
+      )}
+      {cuentas.map((c, i) =>
+        abierta === i ? (
+          <React.Fragment key={c.cuit || i}>{formulario}</React.Fragment>
+        ) : (
+          <div key={c.cuit || i} className="flex items-start justify-between gap-3 rounded-lg border border-gray-200 dark:border-gray-700 px-4 py-3">
+            <div className="min-w-0">
+              <p className="font-semibold text-gray-800 dark:text-gray-100">
+                {c.nombre} <span className="ml-1 font-mono text-[12px] font-normal text-gray-500 dark:text-gray-400">{formatCuit(c.cuit)}</span>
+              </p>
+              {c.vinculo && <p className="text-[12px] text-gray-500 dark:text-gray-400">{c.vinculo}</p>}
+              <p className="mt-1 text-[12px] text-gray-600 dark:text-gray-300">
+                <FontAwesomeIcon icon={faBuildingColumns} className="mr-1.5 text-gray-400" />
+                {[nombreEntidad(c.bancoId), c.tipoDeCuentaBancaria, c.cbu && `${camposDe(c.tipoEntidadFinanciera || "", tiposEntidad).cbuLabel} ${c.cbu}`, c.aliasBancario && `Alias ${c.aliasBancario}`].filter(Boolean).join(" · ")}
+              </p>
+            </div>
+            {abierta === null && (
+              <div className="flex shrink-0 gap-1">
+                <button type="button" onClick={() => abrir(i)} title="Editar" className="p-2 rounded text-gray-500 hover:text-blue-600 hover:bg-gray-100 dark:hover:bg-gray-800">
+                  <FontAwesomeIcon icon={faPen} />
+                </button>
+                <button type="button" onClick={() => onChange(cuentas.filter((_, j) => j !== i))} title="Quitar" className="p-2 rounded text-gray-500 hover:text-red-600 hover:bg-gray-100 dark:hover:bg-gray-800">
+                  <FontAwesomeIcon icon={faTrash} />
+                </button>
+              </div>
+            )}
+          </div>
+        ),
+      )}
+      {abierta === -1 && formulario}
+      {abierta === null && (
+        <button type="button" onClick={() => abrir(-1)} className="inline-flex items-center gap-2 rounded-md border border-blue-300 dark:border-blue-700 px-4 py-2 text-sm font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-50 dark:hover:bg-blue-900/20">
+          <FontAwesomeIcon icon={faPlus} /> Agregar un tercero
+        </button>
+      )}
+    </div>
+  );
+};

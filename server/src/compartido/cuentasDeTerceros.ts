@@ -1,0 +1,93 @@
+import { cuitEsValido } from "./cuit.js";
+
+/*
+  CUENTAS DE TERCEROS (13/12/2026, pedido del usuario: «que se pueda agregar una persona para facturarle; puede ser un
+  tercero… o es tu cuenta, o es de terceros, o ambas… así se puede identificar desde la factura a qué usuario está
+  asociada esa cuenta de terceros»).
+
+  Hay gente que no cobra en una cuenta a su nombre: factura y cobra otro —su productora, un familiar, una sociedad—.
+  Ese tercero queda en la ficha de la persona con su CUIT y sus datos bancarios (los mismos que la cuenta propia). El
+  CUIT es la llave: el que figura en la factura. Buscándolo en Usuarios aparece la persona a la que está asociado.
+
+  `cobraEn` dice a nombre de quién se cobra: la cuenta propia, la de un tercero o las dos. Sin elegir (fichas
+  anteriores), vale la propia.
+
+  Puro: lo usan el server (modelo, PATCH, chequeo de datos bancarios del alta) y la pantalla.
+*/
+
+export type CobraEn = "propia" | "tercero" | "ambas";
+
+export interface CuentaDeTercero {
+  /** Nombre y apellido o razón social del titular: quien factura. */
+  nombre: string;
+  /** CUIT/CUIL del titular, 11 dígitos sin guiones. Es lo que trae la factura. */
+  cuit: string;
+  /** Qué es de la persona: «Productora propia», «Cónyuge»… Texto libre, opcional. */
+  vinculo?: string;
+  email?: string;
+  tipoEntidadFinanciera?: string;
+  bancoId?: number | null;
+  tipoDeCuentaBancaria?: string;
+  cbu?: string;
+  aliasBancario?: string;
+  nroDeCuentaBancaria?: string;
+  creadaEl?: string | Date;
+}
+
+const dig = (v: unknown) => String(v ?? "").replace(/\D/g, "");
+const txt = (v: unknown) => String(v ?? "").trim();
+
+/** La cuenta como se guarda: CUIT y CBU sólo dígitos, textos sin espacios de más, sin campos vacíos. Puro. */
+export function normalizarCuentaDeTercero(c: Partial<CuentaDeTercero> | null | undefined): CuentaDeTercero {
+  const x = c || {};
+  const banco = x.bancoId === null || x.bancoId === undefined || String(x.bancoId).trim() === "" ? null : Number(x.bancoId);
+  const out: CuentaDeTercero = { nombre: txt(x.nombre), cuit: dig(x.cuit) };
+  if (txt(x.vinculo)) out.vinculo = txt(x.vinculo);
+  if (txt(x.email)) out.email = txt(x.email);
+  if (txt(x.tipoEntidadFinanciera)) out.tipoEntidadFinanciera = txt(x.tipoEntidadFinanciera);
+  if (banco !== null && Number.isFinite(banco)) out.bancoId = banco;
+  if (txt(x.tipoDeCuentaBancaria)) out.tipoDeCuentaBancaria = txt(x.tipoDeCuentaBancaria);
+  if (dig(x.cbu)) out.cbu = dig(x.cbu);
+  if (txt(x.aliasBancario)) out.aliasBancario = txt(x.aliasBancario);
+  if (txt(x.nroDeCuentaBancaria)) out.nroDeCuentaBancaria = txt(x.nroDeCuentaBancaria);
+  if (x.creadaEl) out.creadaEl = x.creadaEl;
+  return out;
+}
+
+/** Lo que le falta a una cuenta de tercero para guardarse. Vacío = está bien. Puro. */
+export function faltasDeCuentaDeTercero(c: Partial<CuentaDeTercero>): string[] {
+  const n = normalizarCuentaDeTercero(c);
+  const faltan: string[] = [];
+  if (!n.nombre) faltan.push("nombre o razón social");
+  if (!n.cuit) faltan.push("CUIT");
+  else if (!cuitEsValido(n.cuit)) faltan.push("un CUIT válido");
+  if (n.bancoId === undefined) faltan.push("entidad financiera");
+  if (!n.cbu && !n.aliasBancario) faltan.push("CBU o alias");
+  if (n.cbu && n.cbu.length !== 22) faltan.push("CBU de 22 dígitos");
+  return faltan;
+}
+
+/** ¿La persona tiene cargada una cuenta a su nombre? Basta con algún dato de cuenta. Puro. */
+export function tieneCuentaPropia(m: { cbu?: unknown; aliasBancario?: unknown; bancoId?: unknown; nroDeCuentaBancaria?: unknown } | null | undefined): boolean {
+  return !!(m && (txt(m.cbu) || txt(m.aliasBancario) || txt(m.nroDeCuentaBancaria) || (m.bancoId !== null && m.bancoId !== undefined && String(m.bancoId).trim() !== "")));
+}
+
+/** A nombre de quién se cobra; sin elegir, la propia. Puro. */
+export const cobraEnDe = (m: { cobraEn?: unknown } | null | undefined): CobraEn => (m?.cobraEn === "tercero" || m?.cobraEn === "ambas" ? m.cobraEn : "propia");
+
+/** Las cuentas de terceros que cuentan para cobrar: con `cobraEn` propia no cuenta ninguna. Puro. */
+export function tercerosParaCobrar(m: { cobraEn?: unknown; cuentasDeTerceros?: unknown } | null | undefined): CuentaDeTercero[] {
+  if (cobraEnDe(m) === "propia" || !Array.isArray(m?.cuentasDeTerceros)) return [];
+  return (m!.cuentasDeTerceros as Partial<CuentaDeTercero>[]).map(normalizarCuentaDeTercero);
+}
+
+/** ¿Hay al menos un tercero completo (entidad + CBU o alias) para pagarle? Puro. */
+export const hayTerceroConCuenta = (m: Parameters<typeof tercerosParaCobrar>[0]): boolean =>
+  tercerosParaCobrar(m).some((c) => c.bancoId !== undefined && (!!c.cbu || !!c.aliasBancario));
+
+/** La expresión para buscar un CUIT tipeado con o sin guiones («20-12345678-9» o «20123456789»). `null` si no son dígitos suficientes. Puro. */
+export function regexCuitParcial(texto: string, minimo = 7): string | null {
+  const d = dig(texto);
+  if (d.length < minimo || /[a-zA-Z]/.test(texto)) return null;
+  return d.split("").join("-?");
+}

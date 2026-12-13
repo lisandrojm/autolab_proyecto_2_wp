@@ -1,0 +1,67 @@
+import { cuitEsValido } from "./cuit.js";
+const dig = (v) => String(v ?? "").replace(/\D/g, "");
+const txt = (v) => String(v ?? "").trim();
+/** La cuenta como se guarda: CUIT y CBU sólo dígitos, textos sin espacios de más, sin campos vacíos. Puro. */
+export function normalizarCuentaDeTercero(c) {
+    const x = c || {};
+    const banco = x.bancoId === null || x.bancoId === undefined || String(x.bancoId).trim() === "" ? null : Number(x.bancoId);
+    const out = { nombre: txt(x.nombre), cuit: dig(x.cuit) };
+    if (txt(x.vinculo))
+        out.vinculo = txt(x.vinculo);
+    if (txt(x.email))
+        out.email = txt(x.email);
+    if (txt(x.tipoEntidadFinanciera))
+        out.tipoEntidadFinanciera = txt(x.tipoEntidadFinanciera);
+    if (banco !== null && Number.isFinite(banco))
+        out.bancoId = banco;
+    if (txt(x.tipoDeCuentaBancaria))
+        out.tipoDeCuentaBancaria = txt(x.tipoDeCuentaBancaria);
+    if (dig(x.cbu))
+        out.cbu = dig(x.cbu);
+    if (txt(x.aliasBancario))
+        out.aliasBancario = txt(x.aliasBancario);
+    if (txt(x.nroDeCuentaBancaria))
+        out.nroDeCuentaBancaria = txt(x.nroDeCuentaBancaria);
+    if (x.creadaEl)
+        out.creadaEl = x.creadaEl;
+    return out;
+}
+/** Lo que le falta a una cuenta de tercero para guardarse. Vacío = está bien. Puro. */
+export function faltasDeCuentaDeTercero(c) {
+    const n = normalizarCuentaDeTercero(c);
+    const faltan = [];
+    if (!n.nombre)
+        faltan.push("nombre o razón social");
+    if (!n.cuit)
+        faltan.push("CUIT");
+    else if (!cuitEsValido(n.cuit))
+        faltan.push("un CUIT válido");
+    if (n.bancoId === undefined)
+        faltan.push("entidad financiera");
+    if (!n.cbu && !n.aliasBancario)
+        faltan.push("CBU o alias");
+    if (n.cbu && n.cbu.length !== 22)
+        faltan.push("CBU de 22 dígitos");
+    return faltan;
+}
+/** ¿La persona tiene cargada una cuenta a su nombre? Basta con algún dato de cuenta. Puro. */
+export function tieneCuentaPropia(m) {
+    return !!(m && (txt(m.cbu) || txt(m.aliasBancario) || txt(m.nroDeCuentaBancaria) || (m.bancoId !== null && m.bancoId !== undefined && String(m.bancoId).trim() !== "")));
+}
+/** A nombre de quién se cobra; sin elegir, la propia. Puro. */
+export const cobraEnDe = (m) => (m?.cobraEn === "tercero" || m?.cobraEn === "ambas" ? m.cobraEn : "propia");
+/** Las cuentas de terceros que cuentan para cobrar: con `cobraEn` propia no cuenta ninguna. Puro. */
+export function tercerosParaCobrar(m) {
+    if (cobraEnDe(m) === "propia" || !Array.isArray(m?.cuentasDeTerceros))
+        return [];
+    return m.cuentasDeTerceros.map(normalizarCuentaDeTercero);
+}
+/** ¿Hay al menos un tercero completo (entidad + CBU o alias) para pagarle? Puro. */
+export const hayTerceroConCuenta = (m) => tercerosParaCobrar(m).some((c) => c.bancoId !== undefined && (!!c.cbu || !!c.aliasBancario));
+/** La expresión para buscar un CUIT tipeado con o sin guiones («20-12345678-9» o «20123456789»). `null` si no son dígitos suficientes. Puro. */
+export function regexCuitParcial(texto, minimo = 7) {
+    const d = dig(texto);
+    if (d.length < minimo || /[a-zA-Z]/.test(texto))
+        return null;
+    return d.split("").join("-?");
+}

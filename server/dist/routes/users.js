@@ -71,6 +71,36 @@ import { etiquetaCentroCostoDe, resolverCentroCostoDeProyectos } from "../servic
 import { constanciasPorContrato } from "../services/arca/constanciasArca.js";
 import { AnulacionInvalida } from "../services/anulacionContrato.js";
 import { ContratoAnulado } from "../models/ContratoAnulado.js";
+import { faltasDeCuentaDeTercero, normalizarCuentaDeTercero, regexCuitParcial } from "../compartido/cuentasDeTerceros.js";
+/**
+ * Las cuentas de terceros como se guardan (ver `compartido/cuentasDeTerceros.ts`): normalizadas, sin las vacías, con
+ * la fecha de alta de cada una. Si alguna está incompleta, el motivo (y no se guarda nada). Muta `metadata`.
+ */
+function prepararCuentasDeTerceros(metadata, anteriores = []) {
+    if (!metadata || metadata.cuentasDeTerceros === undefined)
+        return null;
+    if (metadata.cuentasDeTerceros === null) {
+        metadata.cuentasDeTerceros = [];
+        return null;
+    }
+    if (!Array.isArray(metadata.cuentasDeTerceros))
+        return "Las cuentas de terceros tienen que ser una lista.";
+    const cuentas = metadata.cuentasDeTerceros.map(normalizarCuentaDeTercero).filter((c) => Object.keys(c).some((k) => k !== "creadaEl" && c[k] !== "" && c[k] !== undefined));
+    for (const [i, c] of cuentas.entries()) {
+        const faltan = faltasDeCuentaDeTercero(c);
+        if (faltan.length > 0)
+            return `A la cuenta de tercero ${c.nombre ? `«${c.nombre}»` : `n.º ${i + 1}`} le falta: ${faltan.join(", ")}.`;
+        if (!c.creadaEl)
+            c.creadaEl = anteriores.find((a) => String(a?.cuit || "") === c.cuit)?.creadaEl || new Date();
+    }
+    const repetido = cuentas.find((c, i) => cuentas.findIndex((o) => o.cuit === c.cuit) !== i);
+    if (repetido)
+        return `El CUIT ${repetido.cuit} está dos veces en las cuentas de terceros.`;
+    metadata.cuentasDeTerceros = cuentas;
+    if (metadata.cobraEn !== undefined && !["propia", "tercero", "ambas", null].includes(metadata.cobraEn))
+        return "«Cobra en» tiene que ser propia, tercero o ambas.";
+    return null;
+}
 const router = Router();
 /* ------------------- Filtros del equipo de un proyecto (client-side → server) -------------------
  * Estos filtros dependen del ÚLTIMO contrato del miembro en el proyecto o de su asignación de
@@ -353,6 +383,14 @@ router.get("/", requireTenant, authenticateToken, requireAnyPermission("admin_us
                     { "metadata.fullName": searchRegex },
                     { "metadata.nombre": searchRegex },
                     { "metadata.apellido": searchRegex },
+                    /*
+                      POR CUIT, EL PROPIO O EL DE UN TERCERO (13/12/2026): el CUIT de una factura encuentra a la persona por la
+                      que se factura (ver `compartido/cuentasDeTerceros.ts`). Con o sin guiones, desde 7 dígitos.
+                    */
+                    ...(() => {
+                        const r = regexCuitParcial(String(email));
+                        return r ? [{ "metadata.cuit": { $regex: r } }, { "metadata.cuentasDeTerceros.cuit": { $regex: r.replace(/-\?/g, "") } }] : [];
+                    })(),
                     {
                         $expr: {
                             $regexMatch: {
@@ -2695,6 +2733,9 @@ router.post("/", requireTenant, authenticateToken, permisoParaCrearUsuario, asyn
     try {
         const data = createUserSchema.parse(req.body);
         normalizarRolesFrame(data.metadata);
+        const errorTerceros = prepararCuentasDeTerceros(data.metadata);
+        if (errorTerceros)
+            return res.status(400).json({ success: false, message: errorTerceros });
         /*
           UNA SOLICITUD DE CONTRATACIÓN: lo que el server valida y sella antes de guardarla vive en
           `services/solicitudes.ts`, compartido con el alta masiva de plantillas de equipo.
@@ -3451,7 +3492,8 @@ router.patch("/:id", requireTenant, authenticateToken, permisoSobreSolicitudProp
               un formulario que no los manda los borraba. `projects` además es del servidor (lo escriben el alta en
               el equipo y quitar del equipo): se conserva SIEMPRE el de la base, aunque el cliente mande otro.
             */
-            for (const campo of ["roles_frame", "rolesFrameIds"]) {
+            // Las cuentas de terceros y a nombre de quién se cobra (13/12/2026): sólo las manda la ficha del panel.
+            for (const campo of ["roles_frame", "rolesFrameIds", "cuentasDeTerceros", "cobraEn"]) {
                 const actual = currentUser.metadata[campo];
                 if (data.metadata[campo] === undefined && actual !== undefined)
                     data.metadata[campo] = actual;
@@ -3483,6 +3525,9 @@ router.patch("/:id", requireTenant, authenticateToken, permisoSobreSolicitudProp
           en `solicitudReenviada.motivoAnterior`: quien la reciba tiene que poder ver qué había objetado
           y si eso es lo que se corrigió.
         */
+        const errorTerceros = prepararCuentasDeTerceros(data.metadata, (currentUser.metadata?.cuentasDeTerceros || []));
+        if (errorTerceros)
+            return res.status(400).json({ success: false, message: errorTerceros });
         const eraRechazada = String(currentUser.metadata?.solicitudStatus || "") === "rechazada";
         const seReenvia = eraRechazada && data.metadata;
         if (seReenvia) {

@@ -15,6 +15,8 @@ import { opcionesTipoEntidad, camposDe, labelTipo, declaraSinBanco, resumenSinBa
 import { tiposEntidadAPI, TipoEntidadFinanciera } from "../../api/tiposEntidadFinanciera";
 import { afipAPI } from "../../api/afip";
 import { cuitEsValido } from "../../utils/cuit";
+import { CuentasDeTerceros, SelectorCobraEn } from "./CuentasDeTerceros";
+import { cobraEnDe, tieneCuentaPropia, type CobraEn, type CuentaDeTercero } from "@compartido/cuentasDeTerceros";
 import { generarPassword } from "../../utils/password";
 import { mensajeErrorArca } from "../../utils/errorArca";
 import { fuzzyMatch } from "../../utils/searchHelpers";
@@ -152,6 +154,9 @@ interface UserFormData {
   tipoDeCuentaBancaria?: string;
   nroDeCuentaBancaria?: string;
   aliasBancario?: string;
+  /** A nombre de quién se cobra: la propia, un tercero o ambas (ver `compartido/cuentasDeTerceros.ts`). */
+  cobraEn?: CobraEn;
+  cuentasDeTerceros?: CuentaDeTercero[];
   numeroLegajoTango?: string;
   afiliadoAlSindicato?: boolean;
   /** A qué sindicato/s. Solo con `afiliadoAlSindicato`; se vacía al apagarlo. */
@@ -437,6 +442,9 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({ isOpen, onClose, u
   const [nationalities, setNationalities] = useState<InfoItem[]>([]);
   const [educationLevels, setEducationLevels] = useState<InfoItem[]>([]);
   const [banks, setBanks] = useState<SimpleCatalogItem[]>([]);
+  // Cuentas de terceros: si hay una a medio cargar (no se guarda así) y si el alta se abre sola al elegir «Agregar un tercero».
+  const [terceroEnEdicion, setTerceroEnEdicion] = useState(false);
+  const [abrirAltaTercero, setAbrirAltaTercero] = useState(false);
   const [sindicatos, setSindicatos] = useState<SimpleCatalogItem[]>([]);
   // El catálogo de obras sociales ya no se carga acá: el campo se mudó al contrato.
   const [catalogsLoaded, setCatalogsLoaded] = useState(false);
@@ -624,6 +632,8 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({ isOpen, onClose, u
         tipoDeCuentaBancaria: user.metadata?.tipoDeCuentaBancaria || "",
         nroDeCuentaBancaria: user.metadata?.nroDeCuentaBancaria || "",
         aliasBancario: user.metadata?.aliasBancario || "",
+        cobraEn: cobraEnDe(user.metadata),
+        cuentasDeTerceros: (user.metadata?.cuentasDeTerceros || []) as CuentaDeTercero[],
         numeroLegajoTango: user.metadata?.numeroLegajoTango || "",
         afiliadoAlSindicato: user.metadata?.afiliadoAlSindicato || false,
         sindicatoIds: user.metadata?.sindicatoIds || [],
@@ -679,6 +689,8 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({ isOpen, onClose, u
         nacionalidadId: argentina ? Number(argentina.data?.id) : undefined,
       });
     }
+    setTerceroEnEdicion(false);
+    setAbrirAltaTercero(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, user, mode, catalogsLoaded]);
 
@@ -774,6 +786,17 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({ isOpen, onClose, u
       setModalActiveTab("general");
       return;
     }
+    // Cuentas de terceros (13/12/2026): no se guarda con un tercero a medio cargar, ni «de un tercero» sin ninguno.
+    if (terceroEnEdicion) {
+      sweetAlert.error("Hay un tercero sin terminar", "En Bancarios: tocá «Agregar tercero» (o «Guardar cambios») para cargarlo, o «Cancelar» para descartarlo.");
+      setModalActiveTab("bancarios");
+      return;
+    }
+    if ((formData.cobraEn === "tercero" || formData.cobraEn === "ambas") && (formData.cuentasDeTerceros || []).length === 0) {
+      sweetAlert.error("Falta el tercero", "En Bancarios se eligió que cobra un tercero: agregalo con su CUIT y su cuenta, o elegí «Su cuenta».");
+      setModalActiveTab("bancarios");
+      return;
+    }
     if (bloqueadoHastaValidar) {
       sweetAlert.error("Falta validar el CUIT", "Apretá «Validar CUIT»: nombre, apellido y documento los trae ARCA, y así el alta queda confirmada contra el organismo.");
       setModalActiveTab("general");
@@ -817,6 +840,8 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({ isOpen, onClose, u
           tipoDeCuentaBancaria: formData.tipoDeCuentaBancaria,
           nroDeCuentaBancaria: formData.nroDeCuentaBancaria,
           aliasBancario: formData.aliasBancario,
+          cobraEn: formData.cobraEn || "propia",
+          cuentasDeTerceros: formData.cuentasDeTerceros || [],
           numeroLegajoTango: formData.numeroLegajoTango,
           afiliadoAlSindicato: formData.afiliadoAlSindicato,
           // Sin el switch no hay sindicatos que guardar: mandarlos igual dejaría en la base gremios
@@ -1580,6 +1605,32 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({ isOpen, onClose, u
                   ahí la persona se autoriza a sí misma, y un administrativo no puede hacerlo por
                   otro. Ese caso se ve como aviso en la ficha, para que alguien vaya a hacer el trámite.
                 */}
+                {/*
+                  PRIMERO, A NOMBRE DE QUIÉN SE COBRA (13/12/2026): su cuenta, la de un tercero o las dos. Lo que sigue
+                  depende de eso. Ver `CuentasDeTerceros.tsx`.
+                */}
+                <SelectorCobraEn value={(formData.cobraEn || "propia")} onChange={(v) => setFormData((prev) => ({ ...prev, cobraEn: v }))} />
+
+                {/* Sin cuenta propia cargada, la salida obvia: que facture un tercero. */}
+                {(formData.cobraEn || "propia") === "propia" && !tieneCuentaPropia(formData) && !formData.tipoEntidadFinanciera && (
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-lg border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-900/20 px-4 py-3 text-[12.5px] text-amber-800 dark:text-amber-300">
+                    <span>No tiene datos bancarios propios. Cargalos abajo o, si factura otra persona o empresa, agregá un tercero con su CUIT y su cuenta.</span>
+                    <button type="button" onClick={() => { setAbrirAltaTercero(true); setFormData((prev) => ({ ...prev, cobraEn: "tercero" })); }} className="shrink-0 rounded-md bg-amber-600 hover:bg-amber-700 px-3 py-1.5 text-xs font-semibold text-white">
+                      Agregar un tercero
+                    </button>
+                  </div>
+                )}
+
+                {(formData.cobraEn || "propia") === "tercero" ? (
+                  /* Cobra un tercero: la cuenta propia no se pide. Si ya había una cargada, se conserva y se dice. */
+                  tieneCuentaPropia(formData) ? (
+                    <p className="rounded-lg border border-gray-200 dark:border-gray-700 px-4 py-3 text-[12.5px] text-gray-500 dark:text-gray-400">
+                      Tiene una cuenta propia cargada{formData.cbu ? ` (CBU ${formData.cbu})` : ""}: se conserva. Para verla o cambiarla, elegí «Su cuenta» o «Ambas».
+                    </p>
+                  ) : null
+                ) : (
+                <>
+                {(formData.cobraEn || "propia") === "ambas" && <p className="block text-xs font-bold text-gray-500 uppercase tracking-wider">Su cuenta</p>}
                 <div>
                   <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">Tipo de entidad financiera</label>
                   <select
@@ -1733,6 +1784,14 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({ isOpen, onClose, u
                 </>
                 )}
                   </>
+                )}
+                </>
+                )}
+
+                {(formData.cobraEn || "propia") !== "propia" && (
+                  <div className={(formData.cobraEn || "propia") === "ambas" ? "pt-4 border-t border-gray-200 dark:border-gray-700" : ""}>
+                    <CuentasDeTerceros cuentas={formData.cuentasDeTerceros || []} onChange={(c) => setFormData((prev) => ({ ...prev, cuentasDeTerceros: c }))} banks={banks} tiposEntidad={tiposEntidad} onEditando={setTerceroEnEdicion} abrirAlta={abrirAltaTercero} />
+                  </div>
                 )}
               </div>
             )}

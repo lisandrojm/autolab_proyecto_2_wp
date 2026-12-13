@@ -1,3 +1,4 @@
+import { cobraEnDe } from "@compartido/cuentasDeTerceros";
 import { soloSeleccionables } from "@compartido/proyectoSeleccionable";
 import React, { useState, useEffect, useRef } from 'react';
 import { diasComoAniosMesesDias } from "../utils/antiguedadTexto";
@@ -1043,7 +1044,7 @@ export const UsersPage: React.FC = () => {
             <SearchAndFilters
               searchTerm={searchTerm}
               onSearchChange={setSearchTerm}
-              searchPlaceholder="Buscar por email..."
+              searchPlaceholder="Buscar por nombre, email o CUIT (también el de un tercero que factura)..."
               dateFilter={{
                 startDate,
                 endDate,
@@ -1512,6 +1513,23 @@ export const UsersPage: React.FC = () => {
                       </div>
                     )}
                   </div>
+                  {/* A nombre de quién se cobra y los terceros que facturan por la persona (13/12/2026, ver compartido/cuentasDeTerceros.ts). */}
+                  {cobraEnDe(viewUser.metadata) !== "propia" && (
+                    <div className="space-y-2">
+                      <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest">Cobra {cobraEnDe(viewUser.metadata) === "ambas" ? "en su cuenta y por terceros" : "por un tercero"}</p>
+                      {(viewUser.metadata?.cuentasDeTerceros || []).map((c) => (
+                        <div key={c.cuit} className="rounded-lg border border-gray-200 dark:border-gray-700 px-4 py-3">
+                          <p className="text-sm font-semibold text-gray-800 dark:text-gray-100">
+                            {c.nombre} <span className="ml-1 font-mono text-[12px] font-normal text-gray-500 dark:text-gray-400">{formatCuit(c.cuit)}</span>
+                          </p>
+                          {c.vinculo && <p className="text-[12px] text-gray-500 dark:text-gray-400">{c.vinculo}</p>}
+                          <p className="mt-1 text-[12px] text-gray-600 dark:text-gray-300">
+                            {[banks.find((b) => b.data.id === c.bancoId)?.name, c.tipoDeCuentaBancaria, c.cbu && `CBU/CVU ${c.cbu}`, c.aliasBancario && `Alias ${c.aliasBancario}`, c.nroDeCuentaBancaria && `Cuenta ${c.nroDeCuentaBancaria}`].filter(Boolean).join(" · ")}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               )}
 

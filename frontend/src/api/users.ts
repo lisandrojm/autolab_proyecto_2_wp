@@ -1,3 +1,4 @@
+import type { CobraEn, CuentaDeTercero } from "@compartido/cuentasDeTerceros";
 import axios from "./axiosConfig";
 import { emitUsersChanged } from "../utils/navbarEvents";
 
@@ -476,6 +477,9 @@ export interface User {
     tipoDeCuentaBancaria?: string;
     nroDeCuentaBancaria?: string;
     aliasBancario?: string;
+    /** A nombre de quién se cobra y quiénes facturan por la persona (13/12/2026, ver `compartido/cuentasDeTerceros.ts`). */
+    cobraEn?: CobraEn | null;
+    cuentasDeTerceros?: CuentaDeTercero[] | null;
     /** Nº de legajo en Tango. Estaba en el modelo del server pero faltaba acá. */
     numeroLegajoTango?: string;
     afiliadoAlSindicato?: boolean;
