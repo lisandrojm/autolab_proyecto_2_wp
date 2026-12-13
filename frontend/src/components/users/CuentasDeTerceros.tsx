@@ -1,6 +1,11 @@
 import React, { useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faBuildingColumns, faPen, faPlus, faTrash, faUser, faUserGroup, faUsers } from "@fortawesome/free-solid-svg-icons";
+import { faBuildingColumns, faCircleCheck, faLandmark, faPen, faPlus, faSpinner, faTrash, faUser, faUserGroup, faUsers } from "@fortawesome/free-solid-svg-icons";
+import { esPersonaJuridica, nombreSinPartir } from "@compartido/nombreEntero";
+import { afipAPI } from "../../api/afip";
+import { cuitEsValido } from "../../utils/cuit";
+import { mensajeErrorArca } from "../../utils/errorArca";
+import { sweetAlert } from "../../utils/sweetAlert";
 import type { SimpleCatalogItem } from "../../api/simpleCatalog";
 import type { TipoEntidadFinanciera } from "../../api/tiposEntidadFinanciera";
 import { CuitInput, formatCuit } from "../ui/CuitInput";
@@ -150,6 +155,50 @@ export const CuentasDeTerceros: React.FC<Props> = ({ cuentas, onChange, banks, t
   const entidades = banks.filter((it) => !tipo || String((it as { tipoEntidad?: string }).tipoEntidad || "banco") === tipo);
   const set = (cambios: Partial<CuentaDeTercero>) => setBorrador((p) => ({ ...p, ...cambios }));
 
+  /*
+    VALIDAR EL CUIT DEL TERCERO CONTRA ARCA (pedido del usuario, 13/12/2026).
+
+    El mismo Padrón que el CUIT de la persona. El verificador ya se controla al guardar
+    (`faltasDeCuentaDeTercero`); esto confirma que el CUIT existe y completa el titular tal como lo
+    tiene ARCA —razón social si es una empresa, «APELLIDO NOMBRE» si es una persona—, que es como
+    figura en la factura y a nombre de quien tiene que estar la cuenta.
+
+    No se guarda un sello: el estado vale mientras no se cambie el CUIT. Y no es obligatorio, para que
+    una caída de ARCA no impida cargar la cuenta.
+  */
+  const cuitDelBorrador = String(borrador.cuit || "").replace(/\D/g, "");
+  const [consultando, setConsultando] = useState(false);
+  const [validadoCuit, setValidadoCuit] = useState<string | null>(null);
+  const [inactivo, setInactivo] = useState<string | null>(null);
+  const validado = validadoCuit !== null && validadoCuit === cuitDelBorrador;
+  const validarCuit = async () => {
+    const cuit = cuitDelBorrador;
+    if (!cuitEsValido(cuit)) return;
+    setConsultando(true);
+    try {
+      const r = await afipAPI.consultarPadron(cuit);
+      if (r.estado === "inactivo") {
+        setInactivo(cuit);
+        sweetAlert.warningAlert("El CUIT existe, pero figura INACTIVO en ARCA", "El número está bien, pero ARCA no devuelve el nombre de un CUIT dado de baja: cargalo a mano. Revisá con la persona que la cuenta siga vigente.");
+        return;
+      }
+      const titular = (esPersonaJuridica(r) ? r.denominacion : nombreSinPartir(r) || [r.apellido, r.nombre].filter(Boolean).join(" ")).trim();
+      if (!titular) {
+        sweetAlert.warningAlert("ARCA no devolvió el nombre", "El CUIT existe, pero la respuesta no trae nombre ni razón social: cargalo a mano.");
+        return;
+      }
+      setBorrador((p) => ({ ...p, nombre: titular }));
+      setValidadoCuit(cuit);
+      setInactivo(null);
+      if (r.fechaFallecimiento) sweetAlert.warningAlert("ARCA lo registra como fallecido", `El padrón devuelve fecha de fallecimiento ${r.fechaFallecimiento} para este CUIT. Revisá que sea el titular correcto.`);
+    } catch (e: any) {
+      const m = mensajeErrorArca(e?.response?.status, e?.response?.data);
+      sweetAlert.error(m.titulo, m.detalle);
+    } finally {
+      setConsultando(false);
+    }
+  };
+
   // El formulario se dibuja como un JSX y no como un componente interno, para que no se remonte en cada tecla.
   const formulario = (
     <div className="rounded-lg border border-blue-300 dark:border-blue-800 bg-blue-50/40 dark:bg-blue-900/10 p-4 space-y-4">
@@ -161,8 +210,29 @@ export const CuentasDeTerceros: React.FC<Props> = ({ cuentas, onChange, banks, t
         </div>
         <div>
           <label className={label}>CUIT / CUIL *</label>
-          <CuitInput value={borrador.cuit || ""} onChange={(v) => set({ cuit: v })} className="input-field" />
-          <p className="text-[11px] mt-1 text-gray-400">El que figura en la factura: con él se encuentra a la persona desde Usuarios.</p>
+          {/* Input y botón en la misma línea, como el CUIT de la persona: el botón es lo que hace ese campo. */}
+          <div className="flex items-start gap-2">
+            <div className="flex-1 min-w-0">
+              <CuitInput value={borrador.cuit || ""} onChange={(v) => set({ cuit: v })} className="input-field" />
+            </div>
+            <button
+              type="button"
+              onClick={validarCuit}
+              disabled={consultando || validado || !cuitEsValido(cuitDelBorrador)}
+              title={validado ? "El nombre es el que tiene ARCA para este CUIT." : "Consulta el Padrón de ARCA y completa el nombre o la razón social del titular."}
+              className={`shrink-0 inline-flex items-center gap-2 px-3 h-[42px] rounded-lg text-xs font-semibold border transition-colors disabled:cursor-not-allowed whitespace-nowrap ${validado ? "border-green-300 dark:border-green-700 text-green-700 dark:text-green-400 bg-green-50 dark:bg-green-900/20 disabled:opacity-100" : "border-blue-300 dark:border-blue-700 text-blue-700 dark:text-blue-300 hover:bg-blue-50 dark:hover:bg-blue-900/30 disabled:opacity-50"}`}
+            >
+              <FontAwesomeIcon icon={consultando ? faSpinner : validado ? faCircleCheck : faLandmark} spin={consultando} className="h-3 w-3" />
+              {consultando ? "Validando…" : validado ? "Validado" : "Validar CUIT"}
+            </button>
+          </div>
+          {cuitDelBorrador.length === 11 && !cuitEsValido(cuitDelBorrador) ? (
+            <p className="text-[11px] mt-1 text-red-600 dark:text-red-400">El CUIT no es válido: revisá los dígitos.</p>
+          ) : inactivo === cuitDelBorrador ? (
+            <p className="text-[11px] mt-1 text-amber-700 dark:text-amber-400">El CUIT existe pero figura INACTIVO en ARCA: el nombre se carga a mano.</p>
+          ) : (
+            <p className="text-[11px] mt-1 text-gray-400">El que figura en la factura: con él se encuentra a la persona desde Usuarios.</p>
+          )}
         </div>
         <div>
           <label className={label}>Vínculo</label>
