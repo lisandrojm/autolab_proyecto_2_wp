@@ -781,7 +781,7 @@ export const MobileNavbar: React.FC = () => {
     // Los sueltos de la sección. Los grupos entran aparte y ordenan por su propio rótulo.
     // Solicitudes, Contratos y Documentos ya NO están acá: se fueron adentro de «Contratación», y
     // dejarlos también sueltos los duplicaría en el menú.
-    const generalSueltos = isSuperAdminTenant ? ['/tenants'] : ['/admin/projects', '/requests', '/valoraciones'];
+    const generalSueltos = isSuperAdminTenant ? ['/tenants'] : ['/admin/projects', '/requests', '/valoraciones', '/centros-costo', '/clients'];
     // Grupo «Vacaciones»: sus secciones en el orden de la config (ver VACACIONES_GENERAL_PATHS).
     // Cada bloque con su título (Flujo / Gestión), como Contratación; un bloque vacío no deja el título solo.
     const conBloques = (bloques: { titulo: string; paths: string[] }[], clave: string) =>
@@ -797,31 +797,34 @@ export const MobileNavbar: React.FC = () => {
     const pedidosGeneralChildren = conBloques(PEDIDOS_BLOQUES, 'pedidos');
     const pedidosGeneralGroup = { path: '#pedidos-general', groupKey: 'pedidosGeneral', icon: faShoppingCart, label: 'Pedidos', scope: 'global' as const, children: pedidosGeneralChildren, accionable: true, pendientes: accionableDe('pedido') || undefined };
     /*
-      «Centros de Costos» y «Clientes» van AL FINAL, después de Vacaciones, y no en el orden alfabético
-      del resto de la sección.
-
-      Es deliberado: son dos catálogos que se mudaron desde Configuración porque se consultan a
-      diario, pero no son operación como Proyectos o Pedidos. Puestos por nombre caerían primeros y
-      encabezarían la sección con lo que menos se abre de ella.
-
-      La otra excepción al alfabético es el INTERIOR de «Contratación», por un motivo distinto: ahí
-      el orden cuenta el ciclo (ver `CONTRATACION_PATHS`).
+      ADMIN GENERAL EN DOS BLOQUES, EN ESTE ORDEN (13/12/2026, pedido del usuario), no alfabético:
+       · «Operación»: Novedades, Pedidos, Contratación, Vacaciones — lo que se trabaja todos los días.
+       · «Datos»: Clientes, Centros de Costos, Proyectos, Usuarios y Valoraciones — sobre qué y con quién se trabaja.
+      Valoraciones no estaba en la lista del usuario: va al final de «Datos» (es un catálogo de precios; decisión mía).
+      Un bloque sin nada que mostrar no deja el rótulo solo. El tenant SuperAdmin sigue con «Tenants» suelto.
     */
-    const generalAlFinal = isSuperAdminTenant ? [] : ['/centros-costo', '/clients'];
-    const generalAdminItems = [
-      ...[
-        ...adminItems.filter((item) => generalSueltos.includes(item.path)),
-        ...(contratacionChildren.length > 0 ? [contratacionGroup] : []),
-        ...(usuariosGeneralChildren.length > 0 ? [usuariosGeneralGroup] : []),
-        ...(vacacionesGeneralChildren.length > 0 ? [vacacionesGeneralGroup] : []),
-        ...(pedidosGeneralChildren.length > 0 ? [pedidosGeneralGroup] : []),
-      ].sort(byLabel),
-      ...generalAlFinal.map((ruta) => adminItems.find((item) => item.path === ruta)).filter(Boolean),
-    ] as any[];
+    const itemGeneral = (ruta: string): any => {
+      if (ruta === '#pedidos') return pedidosGeneralChildren.length > 0 ? pedidosGeneralGroup : null;
+      if (ruta === '#contratacion') return contratacionChildren.length > 0 ? contratacionGroup : null;
+      if (ruta === '#vacaciones') return vacacionesGeneralChildren.length > 0 ? vacacionesGeneralGroup : null;
+      if (ruta === '#usuarios') return usuariosGeneralChildren.length > 0 ? usuariosGeneralGroup : null;
+      return generalSueltos.includes(ruta) ? adminItems.find((item) => item.path === ruta) ?? null : null;
+    };
+    const BLOQUES_GENERAL: { titulo: string; rutas: string[] }[] = isSuperAdminTenant
+      ? [{ titulo: '', rutas: ['/tenants'] }]
+      : [
+          { titulo: 'Operación', rutas: ['/requests', '#pedidos', '#contratacion', '#vacaciones'] },
+          { titulo: 'Datos', rutas: ['/clients', '/centros-costo', '/admin/projects', '#usuarios', '/valoraciones'] },
+        ];
+    const generalAdminItems = BLOQUES_GENERAL.flatMap((bloque) => {
+      const items = bloque.rutas.map(itemGeneral).filter(Boolean);
+      if (items.length === 0) return [];
+      return bloque.titulo ? [{ path: `#general-${bloque.titulo}`, section: bloque.titulo }, ...items] : items;
+    }) as any[];
 
     // Ojo: los paths de los grupos (Plantillas, ARCA, Documentos, Usuarios) NO van acá: se sacan
     // del listado plano para meterlos adentro de su subgrupo, y dejarlos también acá los duplicaría.
-    // «/clients» y «/centros-costo» ya NO están acá: se mudaron a Admin GENERAL (ver `generalAlFinal`).
+    // «/clients» y «/centros-costo» ya NO están acá: se mudaron a Admin GENERAL (ver `BLOQUES_GENERAL`).
     const configPaths = ['/requests/config', '/order-types', '/holidays', '/formas-de-pago', '/bancos', '/sindicatos', '/calificaciones-config', '/paises-residencia', '/contratos', '/releases-tipos', '/admin/sedes'];
     // "Mi Perfil" está en los DOS lados a propósito: como atajo en la barra de arriba (junto al
     // usuario) y acá, para quien lo busca recorriendo el menú. Entra en el orden alfabético.
