@@ -1,6 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useLocation } from "react-router-dom";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { faFileContract, faRotateRight, faLandmark, faReceipt, faUsersGear, faTriangleExclamation, type IconDefinition } from "@fortawesome/free-solid-svg-icons";
 import { bandejaPorClave } from "../../config/bandejasContratacion";
 import { usePuedeAbrir } from "../../hooks/usePuedeAbrir";
@@ -9,29 +7,29 @@ import { arcaOperacionesAPI } from "../../api/arcaOperaciones";
 import { createNavbarEventListener } from "../../utils/navbarEvents";
 
 /*
-  LAS PESTAÑAS DE «CONTRATOS» (06/12/2026, pedido del usuario): Contratos | Renovaciones | Bajas | Recibos de sueldo |
-  Antigüedad | Auditoría ARCA. Antes Renovaciones, Recibos de sueldo y Bajas ARCA eran ítems sueltos del menú (Gestión) y
-  Antigüedad y Auditoría ARCA eran pestañas de Documentos, donde «quedaban muy colgadas».
+  EL SUBMENÚ DE «TODOS» (13/12/2026, pedido del usuario: «que sean submenú de Todos y no tabs»): Contratos | Renovaciones |
+  Bajas | Recibos de sueldo | Gestión colaboradores | Auditoría ARCA cuelgan de «Contratación › Todos» en el menú lateral.
 
-  Cada pestaña sigue siendo su propia página con su ruta (los links, avisos y favoritos viejos siguen andando); acá sólo
-  se dibuja la barra, en el encabezado fijo de cada una (`PageLayout` › `pestanas`). En el menú lateral, el ítem
-  «Contratos» queda marcado en todas (`RUTAS_PESTANAS_CONTRATOS`, ver Navbar). Cada pestaña se ve si su ruta se puede
-  abrir (la misma tabla que la guarda de rutas).
+  Del 06/12/2026 al 13/12/2026 eran una barra de pestañas en el encabezado de cada una de esas páginas. Antes de eso
+  Renovaciones, Recibos de sueldo y Bajas ARCA eran ítems sueltos del menú (Gestión) y Antigüedad y Auditoría ARCA eran
+  pestañas de Documentos.
 
-  Los números que estaban en el menú vinieron con ellas: Bajas (todas las relaciones vivas en ARCA, se vuelve a leer
-  cuando alguien recalcula la lista: `bajasArcaChanged`) y Auditoría ARCA (los totales que deja guardados el server).
+  Cada una sigue siendo su propia página con su ruta (los links, avisos y favoritos viejos siguen andando). Acá está la
+  definición (la lee el menú, `Navbar`) y los dos números que vinieron con ellas: Bajas (todas las relaciones vivas en
+  ARCA, se vuelve a leer cuando alguien recalcula la lista: `bajasArcaChanged`) y Auditoría ARCA (los totales que deja
+  guardados el server). Cada ítem se ve si su ruta se puede abrir (la misma tabla que la guarda de rutas).
 */
 export const RUTA_ANTIGUEDAD_ARCA = "/admin/antiguedad-arca";
 export const RUTA_AUDITORIA_ARCA = "/admin/auditoria-arca";
 
-interface Pestana {
+export interface ItemDeTodos {
   ruta: string;
   label: string;
   icono: IconDefinition;
   contador?: "bajas" | "auditoria";
 }
 
-const PESTANAS: Pestana[] = [
+export const ITEMS_DE_TODOS: ItemDeTodos[] = [
   { ruta: bandejaPorClave("contratos").ruta, label: "Contratos", icono: faFileContract },
   { ruta: "/admin/renovaciones", label: "Renovaciones", icono: faRotateRight },
   { ruta: "/admin/arca-bajas", label: "Bajas", icono: faLandmark, contador: "bajas" },
@@ -40,18 +38,21 @@ const PESTANAS: Pestana[] = [
   { ruta: RUTA_AUDITORIA_ARCA, label: "Auditoría ARCA", icono: faTriangleExclamation, contador: "auditoria" },
 ];
 
-/** Las rutas de las pestañas: con cualquiera de ellas abierta, el ítem «Contratos» del menú queda marcado. */
-export const RUTAS_PESTANAS_CONTRATOS = PESTANAS.map((p) => p.ruta);
+/** Las rutas del submenú: con cualquiera de ellas abierta, «Todos» (y «Contratación») se abren solos en el menú. */
+export const RUTAS_DE_TODOS = ITEMS_DE_TODOS.map((p) => p.ruta);
 
-// Los números se comparten entre páginas: cambiar de pestaña no los vuelve a pedir enseguida.
+export interface NumerosDeTodos {
+  bajas: { total: number; pendientes: number } | null;
+  auditoria: { total: number } | null;
+}
+
+// Los números se comparten entre montajes del menú: navegar no los vuelve a pedir enseguida.
 let bajasCache: { total: number; pendientes: number; el: number } | null = null;
 let auditoriaCache: { total: number; el: number } | null = null;
 
-export const PestanasContratos: React.FC = () => {
-  const { pathname } = useLocation();
+/** Los números de Bajas y de Auditoría ARCA, para el submenú (sólo se piden si la ruta se puede abrir). */
+export const useNumerosDeTodos = (): NumerosDeTodos => {
   const puedeAbrir = usePuedeAbrir();
-  const visibles = PESTANAS.filter((p) => puedeAbrir(p.ruta));
-
   const [bajas, setBajas] = useState(bajasCache);
   const [auditoria, setAuditoria] = useState(auditoriaCache);
   const pidiendoBajas = useRef(false);
@@ -84,32 +85,16 @@ export const PestanasContratos: React.FC = () => {
       })
       .catch(() => {});
   }, [puedeAbrir]);
-
-  if (visibles.length < 2) return null;
-  return (
-    <nav className="flex gap-1 overflow-x-auto border-b border-gray-200 dark:border-gray-700 -mb-px" aria-label="Contratos">
-      {visibles.map((p) => {
-        const activa = pathname === p.ruta;
-        const numero = p.contador === "bajas" ? bajas?.total : p.contador === "auditoria" ? auditoria?.total : undefined;
-        const titulo = p.contador === "bajas" && bajas ? `Bajas ARCA: ${bajas.total} ${bajas.total === 1 ? "relación viva" : "relaciones vivas"} en ARCA · ${bajas.pendientes} para resolver (situaciones 1 a 4)` : p.contador === "auditoria" && auditoria ? `Auditoría ARCA: ${auditoria.total} para que mire una persona` : undefined;
-        return (
-          <Link
-            key={p.ruta}
-            to={p.ruta}
-            title={titulo}
-            aria-current={activa ? "page" : undefined}
-            className={`flex items-center gap-2 whitespace-nowrap border-b-2 px-4 py-2 text-sm font-medium transition-colors ${activa ? "border-blue-600 text-blue-600 dark:border-blue-400 dark:text-blue-400" : "border-transparent text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-300"}`}
-          >
-            <FontAwesomeIcon icon={p.icono} className="text-xs" />
-            {p.label}
-            {typeof numero === "number" && (
-              <span className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${p.contador === "auditoria" && numero > 0 ? "bg-red-100 text-red-700 dark:bg-red-500/20 dark:text-red-200" : "bg-gray-100 text-gray-500 dark:bg-gray-700 dark:text-gray-300"}`}>{numero}</span>
-            )}
-          </Link>
-        );
-      })}
-    </nav>
-  );
+  return { bajas, auditoria };
 };
 
-export default PestanasContratos;
+/** El número de un ítem del submenú y su explicación (el title del ítem). */
+export const numeroDeItem = (item: ItemDeTodos, n: NumerosDeTodos): { numero?: number; titulo?: string } => {
+  if (item.contador === "bajas" && n.bajas) {
+    return { numero: n.bajas.total, titulo: `Bajas ARCA: ${n.bajas.total} ${n.bajas.total === 1 ? "relación viva" : "relaciones vivas"} en ARCA · ${n.bajas.pendientes} para resolver (situaciones 1 a 4)` };
+  }
+  if (item.contador === "auditoria" && n.auditoria) {
+    return { numero: n.auditoria.total, titulo: `Auditoría ARCA: ${n.auditoria.total} para que mire una persona` };
+  }
+  return {};
+};

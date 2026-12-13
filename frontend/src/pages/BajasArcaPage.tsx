@@ -3,7 +3,6 @@ import { Link } from "react-router-dom";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faFileExcel, faLandmark, faPen, faSpinner, faTriangleExclamation } from "@fortawesome/free-solid-svg-icons";
 import { PageLayout } from "../components/ui/PageLayout";
-import { PestanasContratos } from "../components/contratos/PestanasContratos";
 import { RUTA_AUDITORIA_ARCA } from "../components/contratos/PestanasContratos";
 import { LoadingSpinner } from "../components/ui/LoadingSpinner";
 import { TablaConEncabezadoFijo } from "../components/ui/TablaConEncabezadoFijo";
@@ -249,7 +248,6 @@ export const BajasArcaPage: React.FC = () => {
       title={tituloDeContratos("Bajas")}
       subtitle="Todas las relaciones laborales vivas en ARCA y qué hay que hacer con cada una. Es el único lugar desde donde se da de baja."
       faIcon={{ icon: faLandmark }}
-      pestanas={<PestanasContratos />}
       itemCount={lista ? filas.length : undefined}
       infoModal={{
         isOpen: ayuda,

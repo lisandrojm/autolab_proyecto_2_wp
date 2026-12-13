@@ -2,7 +2,6 @@ import { useCallback, useState } from "react";
 import { faUsersGear } from "@fortawesome/free-solid-svg-icons";
 import { PageLayout } from "../components/ui/PageLayout";
 import { AntiguedadArcaTab } from "../components/arca/AntiguedadArcaTab";
-import { PestanasContratos } from "../components/contratos/PestanasContratos";
 import { tituloDeContratos } from "../config/bandejasContratacion";
 
 /*
@@ -20,7 +19,6 @@ export function AntiguedadArcaPage() {
       subtitle="Cada persona con su antigüedad según ARCA (sincronizada todos los días), su último contrato, el próximo sugerido y si sigue o no."
       faIcon={{ icon: faUsersGear }}
       itemCount={total}
-      pestanas={<PestanasContratos />}
     >
       <AntiguedadArcaTab onCountChange={alContar} />
     </PageLayout>

@@ -3,7 +3,6 @@ import React, { useCallback, useEffect, useState } from "react";
 import { faRotateRight } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { PageLayout } from "../components/ui/PageLayout";
-import { PestanasContratos } from "../components/contratos/PestanasContratos";
 import { SearchAndFilters } from "../components/ui/SearchAndFilters";
 import { LoadingSpinner } from "../components/ui/LoadingSpinner";
 import { usersAPI, ContractOverviewRow } from "../api/users";
@@ -195,7 +194,6 @@ export const RenovacionesPage: React.FC = () => {
       title={tituloDeContratos("Renovaciones")}
       subtitle="Contratos vencidos, sin otro vigente en el proyecto: renovarlos desde acá."
       faIcon={{ icon: faRotateRight }}
-      pestanas={<PestanasContratos />}
       itemCount={total}
       infoModal={{
         isOpen: ayuda,

@@ -2,7 +2,6 @@ import { useCallback, useState } from "react";
 import { faTriangleExclamation } from "@fortawesome/free-solid-svg-icons";
 import { PageLayout } from "../components/ui/PageLayout";
 import { AuditoriaArcaTab } from "../components/arca/AuditoriaArcaTab";
-import { PestanasContratos } from "../components/contratos/PestanasContratos";
 import { tituloDeContratos } from "../config/bandejasContratacion";
 
 /*
@@ -18,7 +17,6 @@ export function AuditoriaArcaPage() {
       subtitle="Lo que no encaja entre WeProdu y ARCA: bajas que faltan en ARCA, casos para revisar, altas con fecha distinta y discrepancias con FRAME."
       faIcon={{ icon: faTriangleExclamation }}
       itemCount={total}
-      pestanas={<PestanasContratos />}
     >
       <AuditoriaArcaTab onCountChange={alContar} />
     </PageLayout>

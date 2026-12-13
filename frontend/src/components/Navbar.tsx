@@ -22,7 +22,7 @@ import { RUTAS_REGLAS_VACACIONES, SECCIONES_REGLAS_VACACIONES } from '../config/
 import { RUTAS_VACACIONES, SECCIONES_VACACIONES } from '../config/seccionesVacaciones';
 import { pasosDeFlujo, PERMISO_FLUJO, RUTA_TODAS_LAS_VACACIONES, RUTA_TODOS_LOS_PEDIDOS, TODOS_DEL_FLUJO, type EntidadFlujo } from '../config/flujoFirma';
 import { useFlujoFirmaStore } from '../stores/flujoFirmaStore';
-import { RUTAS_PESTANAS_CONTRATOS } from './contratos/PestanasContratos';
+import { ITEMS_DE_TODOS, RUTAS_DE_TODOS, numeroDeItem, useNumerosDeTodos } from './contratos/PestanasContratos';
 
 interface AdminCounts {
   clients: number;
@@ -280,7 +280,9 @@ const CONFIG_GROUPS = [
     ser solo de esa sección y pasó a ser el registro de todos los grupos plegables del menú, que es lo
     que le da a cada uno su estado abierto/cerrado y su persistencia.
   */
-  { key: 'contratacion', storageKey: 'generalContratacionOpen', paths: CONTRATACION_PATHS },
+  { key: 'contratacion', storageKey: 'generalContratacionOpen', paths: [...CONTRATACION_PATHS, ...RUTAS_DE_TODOS] },
+  // «Todos», ANIDADO dentro de «Contratación» (13/12/2026): Contratos, Renovaciones, Bajas, Recibos, Gestión colaboradores, Auditoría ARCA.
+  { key: 'contratacionTodos', storageKey: 'generalContratacionTodosOpen', paths: RUTAS_DE_TODOS },
   { key: 'usuariosGeneral', storageKey: 'generalUsuariosOpen', paths: USUARIOS_PATHS_GENERAL },
   { key: 'usuariosConfig', storageKey: 'configUsuariosOpen', paths: ROLES_PATHS },
   // «Empresas»: el ABM y la ficha de una empleadora. Ver `empresasGroup` para por qué van juntos.
@@ -668,8 +670,10 @@ export const MobileNavbar: React.FC = () => {
 
   const handleMenuClick = () => {};
 
-  // «Contratos» queda marcado también en sus pestañas (Renovaciones, Bajas, Recibos, Antigüedad, Auditoría: ver PestanasContratos).
-  const isActive = (path: string) => location.pathname === path || (path === RUTAS_PESTANAS_CONTRATOS[0] && RUTAS_PESTANAS_CONTRATOS.includes(location.pathname));
+  // Renovaciones, Bajas, Recibos, Gestión colaboradores y Auditoría ARCA tienen su propio ítem en el submenú de «Todos»
+  // (13/12/2026): ya no marcan «Contratos» como cuando eran sus pestañas.
+  const isActive = (path: string) => location.pathname === path;
+  const numerosDeTodos = useNumerosDeTodos();
 
   const RoleChips: React.FC<{ className?: string }> = ({ className = 'text-[9px]' }) =>
     userRoleNames.length ? (
@@ -742,7 +746,20 @@ export const MobileNavbar: React.FC = () => {
     const contratacionChildren = CONTRATACION_BLOQUES.flatMap((bloque) => {
       const items = contratacionItems.filter((item) => bloque.paths.includes(item.path));
       if (items.length === 0) return [];
-      return bloque.titulo ? [{ path: `#contratacion-${bloque.titulo}`, section: bloque.titulo } as any, ...items] : items;
+      /*
+        «TODOS» ES UN SUBGRUPO (13/12/2026, pedido del usuario: «que sean submenú de Todos y no tabs»). Contratos
+        (el padrón), Renovaciones, Bajas, Recibos de sueldo, Gestión colaboradores y Auditoría ARCA eran pestañas
+        arriba de cada una de esas páginas; ahora cuelgan de «Todos», cada una con su ruta (ver PestanasContratos).
+      */
+      const conTodos = items.map((item: any) => {
+        if (item.path !== RUTA_CONTRATOS_TODOS) return item;
+        const hijos = ITEMS_DE_TODOS.filter((p) => p.ruta === RUTA_CONTRATOS_TODOS || puedeAbrir(p.ruta)).map((p) => {
+          const { numero, titulo } = numeroDeItem(p, numerosDeTodos);
+          return { path: p.ruta, icon: p.icono, label: p.label, scope: 'global' as const, title: titulo || p.label, pendientes: numero, accionable: false, entero: true };
+        });
+        return { path: '#contratacion-todos', groupKey: 'contratacionTodos', icon: item.icon, label: item.label, scope: 'global' as const, children: hijos, pendientes: item.pendientes, accionable: false };
+      });
+      return bloque.titulo ? [{ path: `#contratacion-${bloque.titulo}`, section: bloque.titulo } as any, ...conTodos] : conTodos;
     });
     /*
       El número del grupo es LO ACCIONABLE de adentro: lo que espera que alguien haga algo
@@ -1086,7 +1103,7 @@ export const MobileNavbar: React.FC = () => {
               </div>
             )}
             {/* El nombre de un paso entra entero (en dos renglones si hace falta): cortado con «…» no se distinguía uno de otro. */}
-            <span className={`font-medium ${item.paso ? 'leading-tight' : 'truncate'}`}>{item.label}</span>
+            <span className={`font-medium ${item.paso || item.entero ? 'leading-tight' : 'truncate'}`}>{item.label}</span>
             {item.badge && <span className={`ml-1 px-2 py-0.5 rounded text-[8px] font-bold ${item.badgeColor || 'bg-green-500'} text-white uppercase`}>{item.badge}</span>}
             {pill}
           </div>
