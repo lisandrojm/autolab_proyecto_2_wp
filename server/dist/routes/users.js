@@ -1418,6 +1418,14 @@ router.get("/contracts-overview", requireTenant, authenticateToken, requirePermi
         const search = req.query.search ? String(req.query.search) : "";
         const fuzzySearch = search ? createFuzzySearchRegex(search) : "";
         const searchRegex = fuzzySearch ? new RegExp(fuzzySearch, "i") : null;
+        /*
+          VARIAS PERSONAS EN UN SOLO PEDIDO (13/12/2026): `busquedas=a,b,c` deja las filas cuyo nombre o email coincide con
+          CUALQUIERA. Lo usan las bandejas de firma para mostrar el contrato de la persona de un recibo de sueldo: con
+          `search` era un pedido por persona y cada uno recorre todos los contratos (medio minuto por persona con el server
+          cargado). La respuesta lo confirma con `busquedasAplicadas`: un server anterior ignora el parámetro.
+        */
+        const busquedas = req.query.busquedas ? String(req.query.busquedas).split(",").map((b) => b.trim()).filter(Boolean).slice(0, 200) : [];
+        const busquedasRegex = busquedas.map((b) => new RegExp(createFuzzySearchRegex(b), "i"));
         const metadataActivo = req.query.metadataActivo !== undefined ? req.query.metadataActivo === "true" : undefined;
         const vigencia = req.query.vigencia ? String(req.query.vigencia) : undefined;
         const tipoContrato = req.query.tipoContrato ? String(req.query.tipoContrato) : undefined;
@@ -1543,6 +1551,11 @@ router.get("/contracts-overview", requireTenant, authenticateToken, requirePermi
                     const nombreCompleto = `${user.firstName || ""} ${user.lastName || ""}`.trim();
                     const textos = [nombreCompleto, user.email, project.name, m.nombre_rol_frame, contrato.nombre_contrato];
                     if (!textos.some((c) => c && searchRegex.test(String(c))))
+                        continue;
+                }
+                if (busquedasRegex.length) {
+                    const deLaPersona = [`${user.firstName || ""} ${user.lastName || ""}`.trim(), user.email];
+                    if (!busquedasRegex.some((re) => deLaPersona.some((c) => c && re.test(String(c)))))
                         continue;
                 }
                 const clientId = project.clientId ? String(project.clientId?._id || project.clientId) : "";
@@ -1980,7 +1993,7 @@ router.get("/contracts-overview", requireTenant, authenticateToken, requirePermi
         // Deja a la vista dónde se va el tiempo (es la consulta más pesada de la app y depende del
         // ancho de banda contra Atlas, no del CPU): sin esto hay que adivinar si tarda por la fase 1 o la 2.
         console.log(`[contracts-overview] fase1 ${msFase1}ms (${memberships.length} memberships) · fase2 ${Date.now() - tFase2}ms (${pageRows.length} filas) · total ${total}`);
-        res.json({ rows: fullRows, total, page, totalPages });
+        res.json({ rows: fullRows, total, page, totalPages, ...(busquedas.length ? { busquedasAplicadas: true } : {}) });
     }
     catch (error) {
         console.error("Get contracts overview error:", error);

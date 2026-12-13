@@ -35,7 +35,8 @@ export interface ContratoDelArchivo<T> {
   contrato: T | null;
   /** Una fila de la persona (cualquiera de sus contratos), cuando no se encontró el contrato. */
   persona: T | null;
-  por: "codigo" | "nombre" | "anclas" | null;
+  /** `persona`: no es de un contrato (un recibo, una vacación): el contrato de la persona que regía en su período. */
+  por: "codigo" | "nombre" | "anclas" | "persona" | null;
 }
 
 const RE_CODIGO = /(?<![A-Za-z0-9])(ID-\d{6,})(?!\d)/i;
@@ -117,4 +118,89 @@ export function indiceDeContratos<T extends FilaBuscable>(filas: T[]): (nombreAr
     const persona = [...suyos].sort((x, y) => String(y.fecha_carga || "").localeCompare(String(x.fecha_carga || "")))[0] || null;
     return { contrato: null, persona, por: null };
   };
+}
+
+/*
+  LOS ARCHIVOS QUE NO SON DE UN CONTRATO, PERO SÍ DE UNA PERSONA CON CONTRATO (13/12/2026, pedido del usuario: «está
+  mostrando gente sin contrato que no puede ser que no lo tenga»). Un recibo de sueldo (o un documento de vacaciones)
+  no se genera para un contrato, pero la persona trabaja con uno: se muestra el contrato que regía en el período del
+  archivo. Esa persona puede tener sólo contratos importados de FRAME/WP, que no están en la lista de Todos (sólo los
+  creados en WeProdu), así que sus contratos se piden aparte, por persona y sólo para la página a la vista.
+*/
+
+/**
+ * Lo que se le pide al server para encontrar a la persona: un pedazo de su email, SÓLO letras y números. La búsqueda del
+ * server escapa los símbolos y después intercala espacios opcionales letra por letra, así que con un «@» o un «.» la
+ * expresión queda rota y no encuentra nada. El local puede venir pegado al nombre («LUCAS-GABRIEL-lucasramirez»): se
+ * toma el último tramo y, de él, el pedazo alfanumérico más largo. Lo que vuelve se confirma con `esDeLaPersona`.
+ */
+export function busquedaDePersona(nombre: string): string {
+  const m = RE_EMAIL.exec(String(nombre || ""));
+  if (!m) return "";
+  const tramos = m[1].split("-").filter(Boolean);
+  const pedazos = (tramos[tramos.length - 1] || "").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  // El más largo; a igual largo, el último (en «lucas.maeda», el apellido: «lucas» trae a medio padrón).
+  const mejor = pedazos.reduce((m, p) => (p.length >= m.length ? p : m), "");
+  return mejor.length >= 4 ? mejor : "";
+}
+
+/** Las filas de cada persona (por CUIT o, sin CUIT, por email), para buscar las de la persona de un archivo. */
+export function indiceDePersonas<T extends FilaBuscable>(filas: T[]): (nombreArchivo: string) => T[] {
+  const porCuit = new Map<string, T[]>();
+  const conEmail: Array<{ email: string; fila: T }> = [];
+  for (const f of filas) {
+    if (f.solicitudPendienteId) continue;
+    const cuit = soloDigitos(f.cuit);
+    if (cuit.length === 11) porCuit.set(cuit, [...(porCuit.get(cuit) || []), f]);
+    const email = normalizarEmail(f.userEmail);
+    if (email.length >= 6) conEmail.push({ email, fila: f });
+  }
+  return (nombreArchivo: string) => {
+    const a = anclasDelArchivo(nombreArchivo);
+    if (a.cuit && porCuit.has(a.cuit)) return porCuit.get(a.cuit)!;
+    if (!a.email) return [];
+    return conEmail.filter((x) => a.email.endsWith(x.email)).map((x) => x.fila);
+  };
+}
+
+/** ¿Esta fila es de la persona del archivo? Por CUIT si los dos lo tienen; si no, el email del nombre termina con el suyo. */
+export function esDeLaPersona(nombre: string, f: FilaBuscable): boolean {
+  const a = anclasDelArchivo(nombre);
+  const cuit = soloDigitos(f.cuit);
+  if (a.cuit && cuit.length === 11) return a.cuit === cuit;
+  const email = normalizarEmail(f.userEmail);
+  return !!a.email && email.length >= 6 && a.email.endsWith(email);
+}
+
+/** El período del archivo (YYYY-MM-DD): el mes del recibo, las fechas del nombre o, si no hay, el día en que llegó a la carpeta. */
+export function periodoDelArchivo(nombre: string, llegada?: string): { desde: string; hasta: string } | null {
+  const rec = /REC_SUELDO_(\d{4})_PERIODO_(\d{1,2})(?!\d)/i.exec(nombre);
+  if (rec) {
+    const anio = Number(rec[1]);
+    const mes = Number(rec[2]);
+    if (mes >= 1 && mes <= 12) {
+      const ultimo = new Date(Date.UTC(anio, mes, 0)).getUTCDate();
+      const mm = String(mes).padStart(2, "0");
+      return { desde: `${anio}-${mm}-01`, hasta: `${anio}-${mm}-${String(ultimo).padStart(2, "0")}` };
+    }
+  }
+  const fechas = anclasDelArchivo(nombre).fechas.filter((f) => Number(f.slice(4, 6)) >= 1 && Number(f.slice(4, 6)) <= 12);
+  const iso = (f: string) => `${f.slice(0, 4)}-${f.slice(4, 6)}-${f.slice(6, 8)}`;
+  if (fechas.length) return { desde: iso(fechas[0]), hasta: iso(fechas[fechas.length - 1]) };
+  const dia = String(llegada || "").slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(dia) ? { desde: dia, hasta: dia } : null;
+}
+
+/**
+ * El contrato de la persona que regía en el período: el que se superpone (el de alta más nueva si hay varios); si
+ * ninguno, el último que empezó antes del fin del período; si tampoco, el más nuevo.
+ */
+export function contratoDelPeriodo<T extends FilaBuscable>(filas: T[], periodo: { desde: string; hasta: string } | null): T | null {
+  const contratos = filas.filter((f) => !f.solicitudPendienteId && f.fecha_alta_contrato);
+  if (contratos.length === 0) return null;
+  const alta = (f: T) => String(f.fecha_alta_contrato || "").slice(0, 10);
+  const baja = (f: T) => String(f.fecha_baja_contrato || "").slice(0, 10);
+  const porAlta = [...contratos].sort((x, y) => alta(y).localeCompare(alta(x)));
+  if (!periodo) return porAlta[0];
+  return porAlta.find((f) => alta(f) <= periodo.hasta && (!baja(f) || baja(f) >= periodo.desde)) || porAlta.find((f) => alta(f) <= periodo.hasta) || porAlta[0];
 }

@@ -22,8 +22,10 @@ import type { InfoItem } from "../../api/info";
 import type { ContratoFrameItem } from "../../api/contratosFrame";
 import type { Release } from "../../api/release";
 import { isContractVigente } from "../team/ContractCard";
-import { CeldasDelPadron, EncabezadosDelPadron, accesoresDelPadron, traerContratosDelPadron, useDatosDelPadron, useTiposDeContrato, type FilaPadron } from "./ContractBulkTabs";
-import { indiceDeContratos, type ContratoDelArchivo } from "./contratoDelArchivo";
+import { usersAPI } from "../../api/users";
+import { CeldaColaborador, CeldasDelPadron, EncabezadosDelPadron, accesoresDelPadron, traerContratosDelPadron, useDatosDelPadron, useTiposDeContrato, type FilaPadron } from "./ContractBulkTabs";
+import { busquedaDePersona, contratoDelPeriodo, esDeLaPersona, indiceDeContratos, indiceDePersonas, periodoDelArchivo, type ContratoDelArchivo } from "./contratoDelArchivo";
+import { cachedFetch } from "../../utils/refCache";
 import { esClicDeLaFila, useEditarContratoEnModal, useVerContratoEnModal } from "./editarContratoEnModal";
 
 /*
@@ -61,6 +63,7 @@ export interface DatosDelPadronParaBandeja {
 const SIN_ESTADOS: InfoItem[] = [];
 const SIN_PLANTILLAS: ContratoFrameItem[] = [];
 const SIN_CONTRATOS: FilaPadron[] = [];
+const SIN_BUSQUEDAS: string[] = [];
 /** El orden de siempre: lo último que entró a la carpeta, arriba. */
 const ORDEN_DE_LA_CARPETA: Orden = { columna: "fecha", direccion: "desc" };
 const OPCIONES_ORDEN_CARPETA: { valor: string; texto: string; orden: Orden }[] = [
@@ -87,6 +90,37 @@ const OPCIONES_VER: { value: string; label: string }[] = [
   { value: "solicitudes", label: "De solicitudes" },
   { value: "recibos", label: "Recibos de sueldo" },
 ];
+
+/**
+ * LOS CONTRATOS DE LAS PERSONAS DE LOS ARCHIVOS QUE NO SON DE UN CONTRATO (recibos de sueldo, vacaciones). La lista de
+ * Todos tiene sólo los creados en WeProdu; la completa son casi 10.000 contratos (demasiados bytes). Así que se suman,
+ * una sola vez, los VIGENTES de todos los orígenes (unos 135: quien cobra sueldo trabaja con uno), y sólo para quien
+ * no aparece en ninguna de las dos se pide su lista por persona (ver `busquedaDePersona`): una vez por sesión, de a dos
+ * a la vez y sólo para la página a la vista, porque cada búsqueda recorre todos los contratos en el server.
+ */
+const traerVigentesDeTodosLosOrigenes = (): Promise<FilaPadron[]> =>
+  cachedFetch("contracts-overview:vigentes-todos-los-origenes", () => usersAPI.listContractsOverview({ limit: 2000, todosLosContratos: true, vigencia: "vigente" })).then((r) => r.rows as FilaPadron[]);
+const contratosPorBusqueda = new Map<string, Promise<FilaPadron[]>>();
+/**
+ * Varias personas en UN pedido (`busquedas`, server del 13/12/2026). Devuelve `null` si el server todavía no lo entiende:
+ * ahí se sigue con un pedido por persona.
+ */
+let servidorEntiendeBusquedas: boolean | null = null;
+const pedirContratosDeVariasPersonas = async (busquedas: string[]): Promise<FilaPadron[] | null> => {
+  if (servidorEntiendeBusquedas === false) return null;
+  const r = await usersAPI.listContractsOverview({ busquedas, limit: 5000, todosLosContratos: true });
+  servidorEntiendeBusquedas = !!r.busquedasAplicadas;
+  return r.busquedasAplicadas ? (r.rows as FilaPadron[]) : null;
+};
+const pedirContratosDePersona = (busqueda: string): Promise<FilaPadron[]> => {
+  let p = contratosPorBusqueda.get(busqueda);
+  if (!p) {
+    p = usersAPI.listContractsOverview({ search: busqueda, limit: 200, todosLosContratos: true }).then((r) => r.rows as FilaPadron[]);
+    p.catch(() => contratosPorBusqueda.delete(busqueda));
+    contratosPorBusqueda.set(busqueda, p);
+  }
+  return p;
+};
 
 /** La última lectura de cada carpeta: sólo archivos, sin filtrar por circuito. */
 const ultimaLectura = new Map<TipoBandejaDropbox, { carpeta: string | null; archivos: DropboxEntry[] }>();
@@ -197,11 +231,7 @@ const SinContrato: React.FC<{ persona: FilaPadron | null; buscando: boolean; arc
   return (
     <>
       <td className="sticky left-10 z-[5] w-[220px] min-w-[220px] max-w-[220px] px-4 py-3 bg-white dark:bg-gray-800 group-hover:bg-gray-50 dark:group-hover:bg-[#1c2634]">
-        {persona ? (
-          <p className="text-sm font-semibold text-gray-900 dark:text-white truncate" title={persona.userName}>
-            {persona.userName}
-          </p>
-        ) : null}
+        {persona ? <CeldaColaborador r={persona} /> : null}
         <p className="text-[11px] text-gray-400" title={buscando ? "" : "No se encontró el contrato de este archivo: ni por su código, ni por su nombre, ni por la persona y las fechas."}>
           {buscando ? "Buscando el contrato…" : "Sin contrato"}
         </p>
@@ -361,12 +391,56 @@ export const ContractDropboxTab: React.FC<{ tipo: TipoBandejaDropbox; onCount?: 
     for (const e of entries) m.set(e.path, buscar(e.name));
     return m;
   }, [conColumnas, contratos, entries]);
-  const contratoDe = useCallback((e: DropboxEntry) => delArchivo.get(e.path)?.contrato ?? null, [delArchivo]);
+  // Los archivos que no son de un contrato: el contrato de su persona que regía en el período (ver `traerVigentesDeTodosLosOrigenes`).
+  const [vigentes, setVigentes] = useState<FilaPadron[] | null>(null);
+  useEffect(() => {
+    if (!conColumnas) return;
+    let vigente = true;
+    traerVigentesDeTodosLosOrigenes()
+      .then((filas) => vigente && setVigentes(filas))
+      .catch(() => vigente && setVigentes([]));
+    return () => {
+      vigente = false;
+    };
+  }, [conColumnas]);
+  const personasDe = useMemo(() => {
+    if (!contratos || !vigentes) return null;
+    const vistos = new Set<string>();
+    const juntos: FilaPadron[] = [];
+    for (const f of [...contratos, ...vigentes]) {
+      const k = `${f._id}-${f.contractIndex}`;
+      if (!vistos.has(k)) vistos.add(k), juntos.push(f);
+    }
+    return indiceDePersonas(juntos);
+  }, [contratos, vigentes]);
+  const [dePersona, setDePersona] = useState<Map<string, FilaPadron[]>>(() => new Map());
+  /** `sinPersona`: los archivos sin contrato propio cuya persona no está en ninguna lista (path → búsqueda): hay que pedir sus contratos. */
+  const { resuelto, sinPersona } = useMemo(() => {
+    if (!personasDe) return { resuelto: delArchivo, sinPersona: new Map<string, string>() };
+    const m = new Map(delArchivo);
+    const faltan = new Map<string, string>();
+    for (const e of entries) {
+      const d = delArchivo.get(e.path);
+      if (!d || d.contrato) continue;
+      let suyos = personasDe(e.name);
+      if (suyos.length === 0) {
+        const b = busquedaDePersona(e.name);
+        if (b) {
+          faltan.set(e.path, b);
+          suyos = (dePersona.get(b) || []).filter((f) => esDeLaPersona(e.name, f));
+        }
+      }
+      const c = contratoDelPeriodo(suyos, periodoDelArchivo(e.name, e.serverModified));
+      if (c) m.set(e.path, { contrato: c, persona: null, por: "persona" });
+    }
+    return { resuelto: m, sinPersona: faltan };
+  }, [delArchivo, personasDe, dePersona, entries]);
+  const contratoDe = useCallback((e: DropboxEntry) => resuelto.get(e.path)?.contrato ?? null, [resuelto]);
   const contratosALaVista = useMemo(() => {
     const s = new Set<FilaPadron>();
-    delArchivo.forEach((d) => d.contrato && s.add(d.contrato));
+    resuelto.forEach((d) => d.contrato && s.add(d.contrato));
     return s.size ? [...s] : SIN_CONTRATOS;
-  }, [delArchivo]);
+  }, [resuelto]);
   const tiposContrato = useTiposDeContrato();
   const { situacionDe, llevaDe } = useDatosDelPadron(contratosALaVista, { allEstados: padron?.allEstados ?? SIN_ESTADOS, contratoFrames: padron?.contratoFrames ?? SIN_PLANTILLAS, releases: padron?.releases, tiposContrato });
 
@@ -377,11 +451,11 @@ export const ContractDropboxTab: React.FC<{ tipo: TipoBandejaDropbox; onCount?: 
     // Con columnas se busca también por el contrato (colaborador, CUIT, cliente, proyecto, tipo), como en Todos.
     return delTipo.filter((e) => {
       if (e.name.toLowerCase().includes(q)) return true;
-      const d = delArchivo.get(e.path);
+      const d = resuelto.get(e.path);
       const r = d?.contrato || d?.persona;
       return !!r && [r.userName, r.userEmail, r.cuit, r.clientName, r.projectName, d?.contrato ? r.nombre_contrato : ""].some((v) => String(v || "").toLowerCase().includes(q));
     });
-  }, [entries, filtro, verEfectivo, delArchivo]);
+  }, [entries, filtro, verEfectivo, resuelto]);
 
   /**
    * Peso de lo tildado, sumado a medida que se selecciona. Sobre `entries` y no sobre lo filtrado: el
@@ -396,7 +470,7 @@ export const ContractDropboxTab: React.FC<{ tipo: TipoBandejaDropbox; onCount?: 
 
   // Una copia nueva cuando llegan los estados de la firma: si se ordena por «Firma», se reordena solo.
   // (y cuando llegan los contratos: se puede estar ordenando por una columna del contrato).
-  const filasParaOrdenar = useMemo(() => filtradas.slice(), [filtradas, bot.estados, delArchivo]);
+  const filasParaOrdenar = useMemo(() => filtradas.slice(), [filtradas, bot.estados, resuelto]);
   const porContrato = useMemo(() => {
     const acc = accesoresDelPadron(situacionDe) as Record<string, (r: FilaPadron) => string | number | undefined>;
     return Object.fromEntries(Object.entries(acc).map(([k, f]) => [k, (e: DropboxEntry) => { const c = contratoDe(e); return c ? f(c) : undefined; }]));
@@ -408,6 +482,41 @@ export const ContractDropboxTab: React.FC<{ tipo: TipoBandejaDropbox; onCount?: 
   );
   // Sólo se dibuja una página; todo lo demás (contadores, selección, ZIP, Excel) sigue sobre la carpeta entera.
   const pag = usePaginado(ordenados, FILAS_POR_PAGINA_DROPBOX);
+  // Los archivos de la página cuya persona no está en ninguna lista: se piden sus contratos (de a dos a la vez).
+  const busquedasPendientes = useMemo(() => {
+    const bs = pag.visibles.map((e) => sinPersona.get(e.path) || "").filter((b) => b && !dePersona.has(b));
+    return bs.length ? [...new Set(bs)] : SIN_BUSQUEDAS;
+  }, [pag.visibles, sinPersona, dePersona]);
+  useEffect(() => {
+    if (busquedasPendientes.length === 0) return;
+    let vigente = true;
+    let i = 0;
+    const trabajar = async () => {
+      while (vigente && i < busquedasPendientes.length) {
+        const b = busquedasPendientes[i++];
+        const filas = await pedirContratosDePersona(b).catch(() => SIN_CONTRATOS);
+        if (vigente) setDePersona((prev) => new Map(prev).set(b, filas));
+      }
+    };
+    // Primero toda la página en un pedido; con un server anterior, de a una persona (dos a la vez).
+    void (async () => {
+      const juntas = await pedirContratosDeVariasPersonas(busquedasPendientes).catch(() => null);
+      if (!vigente) return;
+      if (juntas) {
+        setDePersona((prev) => {
+          const m = new Map(prev);
+          for (const b of busquedasPendientes) m.set(b, juntas);
+          return m;
+        });
+        return;
+      }
+      await Promise.all([trabajar(), trabajar()]);
+    })();
+    return () => {
+      vigente = false;
+    };
+  }, [busquedasPendientes]);
+
   // Al buscar o cambiar «Todo / De solicitudes / Recibos», lo encontrado empieza en la primera página.
   const irAPagina = pag.setPagina;
   useEffect(() => irAPagina(1), [filtro, verEfectivo, irAPagina]);
@@ -848,7 +957,7 @@ export const ContractDropboxTab: React.FC<{ tipo: TipoBandejaDropbox; onCount?: 
             </thead>
             <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
               {pag.enTabla.map((e) => {
-                const d = delArchivo.get(e.path);
+                const d = resuelto.get(e.path);
                 const r = d?.contrato || null;
                 const marcado = selected.has(e.path);
                 const alTocar = (ev: React.MouseEvent<HTMLElement>) => {
@@ -873,7 +982,7 @@ export const ContractDropboxTab: React.FC<{ tipo: TipoBandejaDropbox; onCount?: 
                     {r ? (
                       <CeldasDelPadron r={r} pendiente={false} vigente={isContractVigente(r.fecha_alta_contrato, r.fecha_baja_contrato, r.estadoContrato)} contratoFrames={padron!.contratoFrames} allEstados={padron!.allEstados} situacion={situacionDe.get(r)} lleva={llevaDe.get(r)} onCambio={recargarTodo} documentos={archivo} izquierda="left-10" />
                     ) : (
-                      <SinContrato persona={d?.persona || null} buscando={contratos === null} archivo={archivo} />
+                      <SinContrato persona={d?.persona || null} buscando={!personasDe || (sinPersona.has(e.path) && !dePersona.has(sinPersona.get(e.path)!))} archivo={archivo} />
                     )}
                     {tipo === "para_firmar" && (
                       <td className="px-4 py-3">

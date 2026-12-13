@@ -786,7 +786,7 @@ const CeldaSolicito: React.FC<{ solicitante?: { nombre: string; roles: string[] 
   </div>
 );
 
-const CeldaColaborador: React.FC<{ r: ContractOverviewRow }> = ({ r }) => (
+export const CeldaColaborador: React.FC<{ r: ContractOverviewRow }> = ({ r }) => (
   <div className="min-w-0">
     {r.esRenovacion && (
       <div className="mb-1">

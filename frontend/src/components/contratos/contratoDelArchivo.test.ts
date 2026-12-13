@@ -50,3 +50,36 @@ describe("contratoDelArchivo", () => {
     assert.deepEqual(buscar("cualquier_cosa.pdf"), { contrato: null, persona: null, por: null });
   });
 });
+
+describe("archivos de una persona (recibos de sueldo)", async () => {
+  const { busquedaDePersona, esDeLaPersona, periodoDelArchivo, contratoDelPeriodo } = await import("./contratoDelArchivo");
+  const recibo = "426_LN+_REC_SUELDO_2026_PERIODO_11_ZUCCARELLO_GERMAN-EDGARDO_german-zuccarello-ARROBA-hotmail.com_23393409479_ID-002950.pdf";
+
+  it("busca por el final del email y reconoce a la persona por CUIT o email", () => {
+    assert.equal(busquedaDePersona(recibo), "zuccarello");
+    assert.equal(busquedaDePersona("426_Contrato_RAMIREZ_LUCAS-GABRIEL-lucasgabrielramirez-ARROBA-gmail.com_D-20261206.pdf"), "lucasgabrielramirez");
+    assert.equal(busquedaDePersona("x_PALOMO_ROBERTO-HORACIO_titoow.p-ARROBA-gmail.com_20378703388.pdf"), "titoow");
+    assert.equal(busquedaDePersona("x_MAEDA_LUCAS-TAKESHI_lucas.maeda-ARROBA-gmail.com_20341200000.pdf"), "maeda");
+    assert.equal(esDeLaPersona(recibo, { userName: "x", cuit: "23-39340947-9" }), true);
+    assert.equal(esDeLaPersona(recibo, { userName: "x", cuit: "20111111111" }), false);
+    assert.equal(esDeLaPersona(recibo.replace("_23393409479", ""), { userName: "x", userEmail: "german-zuccarello@hotmail.com" }), true);
+  });
+
+  it("el período del recibo es su mes; si no, las fechas del nombre o la llegada", () => {
+    assert.deepEqual(periodoDelArchivo(recibo), { desde: "2026-11-01", hasta: "2026-11-30" });
+    assert.deepEqual(periodoDelArchivo("x_D-20261205_H-20261207.pdf"), { desde: "2026-12-05", hasta: "2026-12-07" });
+    assert.deepEqual(periodoDelArchivo("sin_fechas.pdf", "2026-12-13T07:24:00Z"), { desde: "2026-12-13", hasta: "2026-12-13" });
+  });
+
+  it("elige el contrato que regía en el período", () => {
+    const filas = [
+      { userName: "a", fecha_alta_contrato: "2023-09-01T00:00:00.000Z", fecha_baja_contrato: "" },
+      { userName: "b", fecha_alta_contrato: "2025-10-26", fecha_baja_contrato: "2025-10-26" },
+      { userName: "c", fecha_alta_contrato: "2027-01-01", fecha_baja_contrato: "" },
+    ];
+    assert.equal(contratoDelPeriodo(filas, { desde: "2026-11-01", hasta: "2026-11-30" })?.userName, "a");
+    assert.equal(contratoDelPeriodo(filas, { desde: "2025-10-26", hasta: "2025-10-26" })?.userName, "b");
+    assert.equal(contratoDelPeriodo(filas.slice(1), { desde: "2026-11-01", hasta: "2026-11-30" })?.userName, "b");
+    assert.equal(contratoDelPeriodo([], null), null);
+  });
+});
