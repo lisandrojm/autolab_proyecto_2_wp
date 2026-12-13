@@ -178,14 +178,14 @@ const USUARIOS_PATHS_GENERAL = ['/areas', '/shifts', '/roles-empresa', USUARIOS_
  */
 /*
   LOS TRES MÓDULOS IGUAL (13/12/2026, pedido del usuario: «que diga otra cosa en vez de Todos, igual para todo, prolijo
-  y sencillo»): Contratación, Vacaciones y Pedidos arrancan con el bloque «Gestión» —la lista completa, «Listado», y lo
-  que se consulta o se administra sobre lo que ya existe—, siguen con «Flujo» (los pasos numerados) y, en Contratación,
-  «Automatizaciones y archivo». Hasta hoy la lista era «Todos» / «Todas» sin rótulo y, en Contratación, un subgrupo
+  y sencillo»): Contratación, Vacaciones y Pedidos tienen el mismo bloque «Gestión» —la lista completa, «Listado», y lo
+  que se consulta o se administra sobre lo que ya existe— y el mismo «Flujo» (los pasos numerados); en Contratación
+  cierra «Automatizaciones y archivo». ORDEN (13/12/2026, pedido del usuario): primero «Flujo», después «Gestión». Hasta hoy la lista era «Todos» / «Todas» sin rótulo y, en Contratación, un subgrupo
   plegable. El nombre del ítem es exactamente lo que dice el título de la pantalla después de «Módulo |».
 */
 const CONTRATACION_BLOQUES: { titulo: string; paths: string[] }[] = [
-  { titulo: 'Gestión', paths: [RUTA_CONTRATOS_TODOS] },
   { titulo: 'Flujo', paths: BANDEJAS_DEL_FLUJO.map((b) => b.ruta) },
+  { titulo: 'Gestión', paths: [RUTA_CONTRATOS_TODOS] },
   { titulo: 'Automatizaciones y archivo', paths: ['/admin/validacion-obras-sociales', '/admin/presentaciones-arca', '/admin/descargas-arca', '/admin/bajas-automaticas-arca', '/documents', '/admin/plantillas-equipo', '/admin/contratos-sin-dias'] },
 ];
 const CONTRATACION_PATHS = CONTRATACION_BLOQUES.flatMap((b) => b.paths);
@@ -252,13 +252,13 @@ const VACACIONES_PATHS = RUTAS_REGLAS_VACACIONES;
 */
 const VACACIONES_FLUJO_PATHS = pasosDeFlujo('vacacion').map((p) => p.ruta);
 const VACACIONES_BLOQUES: { titulo: string; paths: string[] }[] = [
-  { titulo: 'Gestión', paths: [RUTA_TODAS_LAS_VACACIONES, ...RUTAS_VACACIONES.filter((r) => !VACACIONES_FLUJO_PATHS.includes(r) && r !== RUTA_TODAS_LAS_VACACIONES)] },
   { titulo: 'Flujo', paths: VACACIONES_FLUJO_PATHS },
+  { titulo: 'Gestión', paths: [RUTA_TODAS_LAS_VACACIONES, ...RUTAS_VACACIONES.filter((r) => !VACACIONES_FLUJO_PATHS.includes(r) && r !== RUTA_TODAS_LAS_VACACIONES)] },
 ];
 const VACACIONES_GENERAL_PATHS = VACACIONES_BLOQUES.flatMap((b) => b.paths);
 const PEDIDOS_BLOQUES: { titulo: string; paths: string[] }[] = [
-  { titulo: 'Gestión', paths: [RUTA_TODOS_LOS_PEDIDOS] },
   { titulo: 'Flujo', paths: pasosDeFlujo('pedido').map((p) => p.ruta) },
+  { titulo: 'Gestión', paths: [RUTA_TODOS_LOS_PEDIDOS] },
 ];
 const PEDIDOS_GENERAL_PATHS = PEDIDOS_BLOQUES.flatMap((b) => b.paths);
 
