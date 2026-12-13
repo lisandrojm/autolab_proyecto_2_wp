@@ -245,9 +245,9 @@ import { traerTodas, useTodasLasFilas } from "../components/ui/useTodasLasFilas"
 */
 const TH_NOVEDAD = "bg-gray-50 dark:bg-slate-800 shadow-[inset_0_-1px_0_0_rgb(229_231_235)] dark:shadow-[inset_0_-1px_0_0_rgb(51_65_85)] text-nowrap text-left py-3 px-4 font-semibold text-gray-700 dark:text-gray-300";
 const FIJA_PROYECTO = "sticky left-0 w-[220px] min-w-[220px] max-w-[220px]";
-const FIJA_AREA = "sticky left-[220px] border-r-2 border-gray-300 dark:border-gray-600";
-/** La sombra que marca dónde terminan las fijas (en el encabezado no: pisaría su línea de abajo). */
-const SOMBRA_FIN_DE_FIJAS = "shadow-[4px_0_6px_-4px_rgba(0,0,0,0.25)]";
+/* Sin borde ni sombra al final de las fijas: se notan por el fondo más claro, como todas (index.css, 13/12/2026). */
+const FIJA_AREA = "sticky left-[220px]";
+const SOMBRA_FIN_DE_FIJAS = "";
 /** Las celdas fijas tapan lo que pasa por debajo: fondo opaco, y el mismo del hover de la fila. */
 const FONDO_CELDA_FIJA = "bg-white dark:bg-slate-800 group-hover:bg-gray-50 dark:group-hover:bg-[#2b3442]";
 
@@ -1386,7 +1386,8 @@ export const RequestsPage: React.FC = () => {
                 </th>
                 <th className={TH_NOVEDAD}>No Registro</th>
                 <th className={TH_NOVEDAD}>F. Carga</th>
-                <th className="bg-gray-50 dark:bg-slate-800 shadow-[inset_0_-1px_0_0_rgb(229_231_235)] dark:shadow-[inset_0_-1px_0_0_rgb(51_65_85)] text-nowrap text-left py-3 px-4 font-semibold text-gray-700 dark:text-gray-300"></th>
+                {/* «Acciones» fija a la derecha, como en todas las tablas (13/12/2026, pedido del usuario). */}
+                <th className={`${TH_NOVEDAD} col-acciones`}>Acciones</th>
               </tr>
             </thead>
             <tbody>

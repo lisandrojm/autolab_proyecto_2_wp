@@ -3662,7 +3662,7 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
     // ignora los bordes de fila (ver el comentario del `<table>`).
     return (
       <tr key={user._id} onClick={() => handleOpenMemberDetail(user)} className="group [&>td]:border-b [&>td]:border-gray-100 dark:[&>td]:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800/50 transition-colors cursor-pointer">
-        <td className="sticky left-0 z-[5] px-4 py-3 bg-white dark:bg-gray-800 group-hover:bg-gray-50 dark:group-hover:bg-gray-800 border-r-2 border-gray-300 dark:border-gray-600 shadow-[4px_0_6px_-4px_rgba(0,0,0,0.25)]">
+        <td className="sticky left-0 z-[5] px-4 py-3 bg-white dark:bg-gray-800 group-hover:bg-gray-50 dark:group-hover:bg-gray-800">
           {/* Sin avatar: era el mismo ícono genérico en las 65 filas, así que no distinguía a nadie
               y solo corría el nombre —lo único que sí identifica— hacia la derecha. */}
           <div className="flex items-center gap-3">
@@ -6752,7 +6752,7 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                               fila: por una celda fija translúcida se ve pasar lo que scrollea.
                               `#18202f` es ese mismo gris ya mezclado sobre el fondo del panel.
                             */}
-                            <th className="sticky left-0 z-[15] px-4 py-3 font-semibold bg-gray-50 dark:bg-[#18202f] border-r-2 border-gray-300 dark:border-gray-600 shadow-[4px_0_6px_-4px_rgba(0,0,0,0.25)]"><BotonOrden columna="name" {...ordenEquipoProps}>Colaborador</BotonOrden></th>
+                            <th className="sticky left-0 z-[15] px-4 py-3 font-semibold bg-gray-50 dark:bg-[#18202f]"><BotonOrden columna="name" {...ordenEquipoProps}>Colaborador</BotonOrden></th>
                             {/*
                               «Último Contrato», y no «Alta / Baja».
 

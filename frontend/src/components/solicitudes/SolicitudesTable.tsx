@@ -377,7 +377,7 @@ export const SolicitudesTable: React.FC<SolicitudesTableProps> = ({ solicitudes,
           />
         </th>
       )}
-      <th className={`sticky ${conSeleccion ? "left-10" : "left-0"} z-[6] px-4 py-3 font-semibold bg-gray-50 dark:bg-[#18202f] shadow-[inset_-1px_0_0_#e5e7eb,4px_0_6px_-4px_rgba(0,0,0,0.25)] dark:shadow-[inset_-1px_0_0_#4b5563,4px_0_6px_-4px_rgba(0,0,0,0.4)]`}>Colaborador</th>
+      <th className={`sticky ${conSeleccion ? "left-10" : "left-0"} z-[6] px-4 py-3 font-semibold bg-gray-50 dark:bg-[#18202f]`}>Colaborador</th>
       {/* El orden de las columnas lo fijó el usuario el 01/11/2026: Último contrato, Solicitud, Tipo de contrato (con el tipo de
           alta arriba), Horario, Solicitó, Roles, Cliente, Proyecto (con el centro de costo en un badge al lado), Fecha de
           creación. El estado va en el tag de «Fechas Solicitud» (no hay columna «Estado»). «Obra social» salió de Solicitudes el mismo día (sigue como opción del componente). */}
@@ -436,7 +436,7 @@ export const SolicitudesTable: React.FC<SolicitudesTableProps> = ({ solicitudes,
                     <input type="checkbox" checked={!!seleccionadas?.has(s._id)} onChange={() => alternar(s._id)} aria-label={`Seleccionar a ${s.nombre}`} className="h-4 w-4 rounded cursor-pointer" />
                   </td>
                 )}
-                <td className={`sticky ${conSeleccion ? "left-10" : "left-0"} z-[5] px-4 py-3 min-w-[14rem] max-w-[20rem] shadow-[inset_-1px_0_0_#e5e7eb,4px_0_6px_-4px_rgba(0,0,0,0.25)] dark:shadow-[inset_-1px_0_0_#4b5563,4px_0_6px_-4px_rgba(0,0,0,0.4)] ${fondoFijo}`}>
+                <td className={`sticky ${conSeleccion ? "left-10" : "left-0"} z-[5] px-4 py-3 min-w-[14rem] max-w-[20rem] ${fondoFijo}`}>
                   <div className="min-w-0">
                     {/*
                       LOS BADGES VAN ARRIBA DEL NOMBRE, NO A SU DERECHA (01/11/2026): la columna es fija y

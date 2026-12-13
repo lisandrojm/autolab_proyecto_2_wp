@@ -54,7 +54,7 @@ const IZQ_ULTIMO = "left-[15rem]";
 const FIJA_ULTIMO = "w-40 min-w-[10rem] max-w-[10rem]";
 const IZQ_USUARIO = "left-[25rem]";
 /** La última fija lleva el borde y la sombra que marcan dónde empieza lo que se desplaza. */
-const FIN_FIJAS = "border-r-2 border-gray-300 dark:border-gray-600 shadow-[4px_0_6px_-4px_rgba(0,0,0,0.25)]";
+const FIN_FIJAS = ""; // 13/12/2026: las fijas se notan por el fondo más claro (index.css), ya no por un borde.
 /** Fondo opaco: por una celda fija transparente se verían pasar las de atrás. */
 const celdaFija = "px-4 py-3 z-[5] bg-white dark:bg-gray-800 group-hover:bg-gray-50 dark:group-hover:bg-[#1c2634]";
 

@@ -947,7 +947,7 @@ export const UserVacationManagementTab: React.FC = () => {
         <thead className="bg-gray-50 dark:bg-gray-800 shadow-sm">
           <tr>
             {/* USUARIO FIJO A LA IZQUIERDA (10/12/2026, pedido del usuario): angosta y con el nombre en varias líneas. */}
-            <th rowSpan={2} className="sticky left-0 z-[15] w-56 min-w-[14rem] max-w-[14rem] px-4 py-3 text-left text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider bg-gray-50 dark:bg-gray-900 border-r border-gray-200 dark:border-gray-700"><BotonOrden columna="usuario" orden={ordenAcumulado.orden} onAlternar={ordenAcumulado.alternar}>Usuario</BotonOrden></th>
+            <th rowSpan={2} className="sticky left-0 z-[15] w-56 min-w-[14rem] max-w-[14rem] px-4 py-3 text-left text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider bg-gray-50 dark:bg-gray-900"><BotonOrden columna="usuario" orden={ordenAcumulado.orden} onAlternar={ordenAcumulado.alternar}>Usuario</BotonOrden></th>
             <th rowSpan={2} className="px-6 py-3 text-left text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider bg-gray-50 dark:bg-gray-900"><BotonOrden columna="cuit" orden={ordenAcumulado.orden} onAlternar={ordenAcumulado.alternar}>CUIT</BotonOrden></th>
             <th rowSpan={2} className="px-6 py-3 text-left text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider bg-gray-50 dark:bg-gray-900"><span className="inline-flex items-center gap-2"><BotonOrden columna="ingreso" orden={ordenAcumulado.orden} onAlternar={ordenAcumulado.alternar}>Ingreso</BotonOrden><span className="text-gray-300">/</span><BotonOrden columna="antiguedad" orden={ordenAcumulado.orden} onAlternar={ordenAcumulado.alternar}>Antigüedad</BotonOrden></span></th>
             {/* Una columna por empleadora: los días que le corresponden por su antigüedad en ella. */}
@@ -990,7 +990,7 @@ export const UserVacationManagementTab: React.FC = () => {
 
               return (
                 <tr key={balance.userId} className={`group hover:bg-gray-50 dark:hover:bg-gray-800/50 ${isModified ? "bg-amber-50/10 dark:bg-amber-900/5" : ""}`}>
-                  <td className="sticky left-0 z-[5] w-56 min-w-[14rem] max-w-[14rem] px-4 py-4 bg-white dark:bg-gray-900 group-hover:bg-gray-50 dark:group-hover:bg-gray-800 border-r border-gray-200 dark:border-gray-700">
+                  <td className="sticky left-0 z-[5] w-56 min-w-[14rem] max-w-[14rem] px-4 py-4 bg-white dark:bg-gray-900 group-hover:bg-gray-50 dark:group-hover:bg-gray-800">
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                       <div className="text-sm font-medium text-gray-900 dark:text-white break-words">
                         {balance.firstName} {balance.lastName}
