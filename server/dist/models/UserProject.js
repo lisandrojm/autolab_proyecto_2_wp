@@ -161,6 +161,7 @@ const contractSchema = new Schema({
     constanciaAfipEstado: { type: String, enum: ["activo", "inactivo", "desconocido"] },
     constanciaAfipConsultadaAt: { type: Date },
     constanciaAfipRaw: { type: Schema.Types.Mixed },
+    constanciaAfipCuits: { type: [new Schema({ cuit: String, tipo: { type: String, enum: ["personal", "tercero"] }, titular: String, estado: { type: String, enum: ["activo", "inactivo", "desconocido"] }, denominacion: String, consultadaAt: Date }, { _id: false })], default: undefined },
     constanciaAfipDropboxSubidaAt: { type: Date },
     constanciaAfipDropboxPath: { type: String },
     firmaContratoUrl: { type: String },

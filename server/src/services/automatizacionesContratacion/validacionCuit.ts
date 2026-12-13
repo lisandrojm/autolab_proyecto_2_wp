@@ -23,6 +23,7 @@ import { normalizarCuit, cuitEsValido } from "../../utils/constanciaPdf.js";
 import { avanzarConstanciasArchivadas, consultarPadronDeContratos, TargetPadron } from "../afip/consultaPadronContratos.js";
 import { desdeBandeja, enVentana } from "./generacionDocumentos.js";
 import { ItemDeCorrida } from "./config.js";
+import { cobraEnDe, cuitsParaConstancia } from "../../compartido/cuentasDeTerceros.js";
 
 export interface ResumenValidacionCuit {
   fecha: Date;
@@ -70,7 +71,7 @@ export async function correrValidacionCuit(tenantObjectId: Types.ObjectId, log: 
   const nombres = crudos.map((n) => String(n ?? "")).filter((n) => n && claves.has(claveEstado(n)));
   if (nombres.length === 0) return resumen;
   const ups: any[] = await UserProject.find({ projectId: { $in: projectIds }, "contracts.nombre_estado_empleado": { $in: nombres } }).select("projectId userId contracts").lean();
-  const users: any[] = await User.find({ _id: { $in: [...new Set(ups.map((u) => u.userId))] } }).select("firstName lastName metadata.cuit metadata.sinCuit").lean();
+  const users: any[] = await User.find({ _id: { $in: [...new Set(ups.map((u) => u.userId))] } }).select("firstName lastName metadata.cuit metadata.sinCuit metadata.cobraEn metadata.cuentasDeTerceros.cuit metadata.cuentasDeTerceros.nombre").lean();
   const userDe = new Map(users.map((u) => [String(u._id), u]));
 
   const consultar: TargetPadron[] = [];
@@ -92,9 +93,14 @@ export async function correrValidacionCuit(tenantObjectId: Types.ObjectId, log: 
       // La ventana de la bandeja (ver `enVentana`): lo viejo que quedó en el trámite no se toca solo.
       if (!enVentana(c, desde)) continue;
       resumen.revisados++;
-      const cuit = normalizarCuit(user?.metadata?.cuit);
-      if (!user || noPoseeCuit(user.metadata?.cuit, user.metadata?.sinCuit) || !cuit || !cuitEsValido(cuit)) {
-        resumen.paraResolver.push({ persona, proyecto, motivo: "Sin CUIT válido cargado" });
+      /*
+        Los CUIT con los que factura (13/12/2026, `cuitsParaConstancia`): el suyo y/o los de sus terceros.
+        Si cobra sólo por un tercero, que la persona no tenga CUIT propio no frena el trámite.
+      */
+      const cuits = user ? cuitsParaConstancia(user.metadata).map((x) => normalizarCuit(x.cuit)) : [];
+      const soloTerceros = cobraEnDe(user?.metadata) === "tercero" && !cuitsParaConstancia(user?.metadata).some((x) => x.tipo === "personal");
+      if (!user || (!soloTerceros && noPoseeCuit(user.metadata?.cuit, user.metadata?.sinCuit)) || cuits.length === 0 || cuits.some((x) => !x || !cuitEsValido(x))) {
+        resumen.paraResolver.push({ persona, proyecto, motivo: soloTerceros ? "El CUIT de su tercero no es válido" : "Sin CUIT válido cargado" });
         continue;
       }
       if (!c.empresaContratoId) {

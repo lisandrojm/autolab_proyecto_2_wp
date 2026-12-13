@@ -83,6 +83,30 @@ export function cuentasParaMostrar(m) {
     }
     return salida;
 }
+/** Los CUIT a validar, en orden: el de la persona y después los terceros. Sin repetir. Puro. */
+export function cuitsParaConstancia(m) {
+    const personal = { cuit: dig(m?.cuit), tipo: "personal" };
+    const terceros = tercerosParaCobrar(m).filter((c) => c.cuit);
+    // «Cobra por un tercero» sin ningún tercero cargado no debería existir (el formulario no lo deja
+    // guardar); si pasa, se valida el de la persona antes que no validar nada.
+    const salida = cobraEnDe(m) === "tercero" && terceros.length > 0 ? [] : [personal];
+    for (const t of terceros) {
+        if (salida.some((x) => x.cuit === t.cuit))
+            continue;
+        salida.push({ cuit: t.cuit, tipo: "tercero", titular: t.nombre });
+    }
+    return salida;
+}
+/** ¿Algún CUIT a validar es de un tercero? Ahí la pantalla marca cada uno como personal o de terceros. Puro. */
+export const constanciaConTerceros = (cuits) => (cuits || []).some((c) => c.tipo === "tercero");
+/** El estado del contrato con varios CUIT: activo si TODOS lo están; inactivo si alguno lo está; si no, desconocido. Puro. */
+export function estadoCombinado(estados) {
+    if (estados.length > 0 && estados.every((e) => e === "activo"))
+        return "activo";
+    if (estados.some((e) => e === "inactivo"))
+        return "inactivo";
+    return "desconocido";
+}
 /** La expresión para buscar un CUIT tipeado con o sin guiones («20-12345678-9» o «20123456789»). `null` si no son dígitos suficientes. Puro. */
 export function regexCuitParcial(texto, minimo = 7) {
     const d = dig(texto);

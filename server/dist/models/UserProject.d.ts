@@ -436,6 +436,14 @@ interface IContract {
     constanciaAfipEstado?: "activo" | "inactivo" | "desconocido";
     constanciaAfipConsultadaAt?: Date;
     constanciaAfipRaw?: any;
+    constanciaAfipCuits?: Array<{
+        cuit: string;
+        tipo: "personal" | "tercero";
+        titular?: string;
+        estado?: "activo" | "inactivo" | "desconocido";
+        denominacion?: string;
+        consultadaAt?: Date;
+    }>;
     constanciaAfipDropboxSubidaAt?: Date;
     constanciaAfipDropboxPath?: string;
     firmaContratoUrl?: string;

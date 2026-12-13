@@ -8,6 +8,7 @@
  */
 import type { EstadoCategoriaArca } from "../catalogoArca.js";
 import type { DireccionSede, HorarioSede } from "../sedeDatos.js";
+import type { ConstanciaDeCuit, CuitParaConstancia } from "../cuentasDeTerceros.js";
 /** Un documento de respaldo del flujo "Sin CUIT" (extranjeros con el trámite de ARCA pendiente). */
 export interface SinCuitDocumento {
     tipo: "pasaporte" | "dni_precario" | "residencia_tramite" | "cuil_provisorio" | "otro";
@@ -199,6 +200,10 @@ export interface ContractOverviewRow {
     constanciaAfipConsultadaAt?: string;
     /** Recién con esto el trámite se considera terminado (ver ConstanciaBulk.tsx estadoConstancia). */
     constanciaAfipDropboxSubidaAt?: string;
+    /** Los CUIT que valida la Constancia de CUIT: el de la persona y/o los de terceros que facturan por ella (`cuitsParaConstancia`). */
+    cuitsParaConstancia?: CuitParaConstancia[];
+    /** Lo que dio el Padrón para cada uno en la última consulta. */
+    constanciaAfipCuits?: ConstanciaDeCuit[];
     /** "Firma Digital": Contrato y Release(s) se generan con botones independientes; enviados a firmar
      *  (paso 2, "Enviar a firmar") recién cuando ambos están generados. */
     firmaContratoUrl?: string;

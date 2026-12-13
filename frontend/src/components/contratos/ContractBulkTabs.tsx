@@ -47,7 +47,7 @@ import { EstadoValidacionAutomaticaOS } from './EstadoValidacionAutomaticaOS';
 import { arcaCatalogoAPI, DIAS_CATALOGO_VIEJO } from '../../api/arcaCatalogo';
 import { PantallaValidarObrasSociales, FilaConstatacion } from './PantallaValidarObrasSociales';
 import { EstadoObraSocial } from './CeldaObraSocial';
-import { ConstanciaBadge, ArcaBadge, DropboxBadge, BotonArca, BotonConsultarAfipBulk, BotonValidarCuit, constanciaPendiente, cuitEsValido, fmtCuit, cuitDisplay, noPoseeCuit } from './ConstanciaBulk';
+import { ConstanciaBadge, ArcaBadge, CuitsDeLaConstancia, DropboxBadge, BotonArca, BotonConsultarAfipBulk, BotonValidarCuit, constanciaPendiente, cuitEsValido, fmtCuit, cuitDisplay, noPoseeCuit } from './ConstanciaBulk';
 import { NombreArca, estadoNombreArca } from '../arca/NombreArca';
 import { sweetAlert } from '../../utils/sweetAlert';
 import { AutomatizacionCard } from './AutomatizacionCard';
@@ -2231,6 +2231,7 @@ export const ContractBulkAfipTab: React.FC<{
                         </button>
                       )}
                       <ConstanciaBadge row={r} />
+                      <CuitsDeLaConstancia row={r} />
                       <BotonValidarCuit row={r} onConsultado={() => void recargarDespidiendo()} compacto />
                     </>
                   )}

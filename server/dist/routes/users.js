@@ -71,7 +71,7 @@ import { etiquetaCentroCostoDe, resolverCentroCostoDeProyectos } from "../servic
 import { constanciasPorContrato } from "../services/arca/constanciasArca.js";
 import { AnulacionInvalida } from "../services/anulacionContrato.js";
 import { ContratoAnulado } from "../models/ContratoAnulado.js";
-import { faltasDeCuentaDeTercero, normalizarCuentaDeTercero, regexCuitParcial } from "../compartido/cuentasDeTerceros.js";
+import { cuitsParaConstancia, faltasDeCuentaDeTercero, normalizarCuentaDeTercero, regexCuitParcial } from "../compartido/cuentasDeTerceros.js";
 /**
  * Las cuentas de terceros como se guardan (ver `compartido/cuentasDeTerceros.ts`): normalizadas, sin las vacías, con
  * la fecha de alta de cada una. Si alguna está incompleta, el motivo (y no se guarda nada). Muta `metadata`.
@@ -1172,7 +1172,7 @@ const CAMPOS_FILA_CONTRATO = [
     "altaDocumentoUrl", "altaDocumentoNombre", "altaArcaPresentada",
     // Las operaciones sobre la relación en ARCA (Modificaciones y Bajas): la columna «ARCA» las muestra.
     "bajaArcaPresentada", "modificacionArcaPresentada", "anulacionArcaPresentada",
-    "constanciaVigenciaDesde", "constanciaVigenciaHasta", "constanciaVerificador", "constanciaAfipEstado", "constanciaAfipConsultadaAt", "constanciaAfipDropboxSubidaAt",
+    "constanciaVigenciaDesde", "constanciaVigenciaHasta", "constanciaVerificador", "constanciaAfipEstado", "constanciaAfipConsultadaAt", "constanciaAfipDropboxSubidaAt", "constanciaAfipCuits",
     "firmaContratoUrl", "firmaContratoNombre", "firmaReleases", "firmaGeneradoAt", "firmaReleasesGeneradoAt", "firmaEnviadaAt",
     "contenidoCustomContrato", "contenidoCustomReleases",
     "empresaContratoId", "empresaReleaseId", "nombre_empresa_contrato", "nombre_empresa_release", "modalidadId", "nombre_modalidad",
@@ -1475,7 +1475,7 @@ router.get("/contracts-overview", requireTenant, authenticateToken, requirePermi
                 // necesite hay que PEDIRLO acá: si no, llega `undefined` y la pantalla lo muestra como si el
                 // dato no existiera. Así estuvo `nombreValidadoArcaAt`, y el mismo nombre salía validado en
                 // Usuarios y sin validar en Contratos.
-                .select("firstName lastName email roles metadata.activo metadata.id metadata.cuit metadata.sinCuit metadata.nombreValidadoArcaAt")
+                .select("firstName lastName email roles metadata.activo metadata.id metadata.cuit metadata.sinCuit metadata.nombreValidadoArcaAt metadata.cobraEn metadata.cuentasDeTerceros.cuit metadata.cuentasDeTerceros.nombre")
                 // `permissions` además del nombre: el filtro por rol de esta pantalla pasó a ser por permiso.
                 .populate({ path: "roles", select: "name permissions", model: Role })
                 .lean(),
@@ -1658,6 +1658,8 @@ router.get("/contracts-overview", requireTenant, authenticateToken, requirePermi
                     // Declaración explícita de "no tiene CUIT/CUIL argentino" (extranjeros): la usa la
                     // pestaña "Sin CUIT" de Gestión de Contratos para separarlos de los trámites de AFIP.
                     sinCuit: user.metadata?.sinCuit === true,
+                    // Los CUIT que valida la Constancia de CUIT: el suyo y/o los de terceros que facturan por la persona.
+                    cuitsParaConstancia: cuitsParaConstancia(user.metadata),
                     // Sólo para ordenar: dos contratos de la misma persona quedan juntos y por fecha.
                     _alta: fechaISO(contrato.fecha_alta_contrato),
                     _contratoOrden: ordenColumna ? { n: contrato.nombre_contrato, e: contrato.nombre_estado_empleado, m: contrato.reemplazo, g: momentoDeCarga(contrato.fecha_carga) } : undefined,
@@ -2002,6 +2004,7 @@ router.get("/contracts-overview", requireTenant, authenticateToken, requirePermi
                 constanciaAfipConsultadaAt: c.constanciaAfipConsultadaAt || "",
                 // Recién con esto el trámite se considera terminado (ver ConstanciaBulk.tsx estadoConstancia).
                 constanciaAfipDropboxSubidaAt: c.constanciaAfipDropboxSubidaAt || "",
+                constanciaAfipCuits: c.constanciaAfipCuits || [],
                 // "Firma Digital": Contrato y Release(s) se generan con botones independientes — paso 2
                 // (Enviar a firmar) marca firmaEnviadaAt recién cuando ambos están generados.
                 firmaContratoUrl: c.firmaContratoUrl || "",

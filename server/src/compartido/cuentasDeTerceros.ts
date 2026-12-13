@@ -125,6 +125,59 @@ export function cuentasParaMostrar(m: (Parameters<typeof tercerosParaCobrar>[0] 
   return salida;
 }
 
+/*
+  LOS CUIT QUE VALIDA EL TRÁMITE IMPOSITIVO › CONSTANCIA DE CUIT (pedido del usuario, 13/12/2026).
+
+  «Se deben validar ambos CUIT. Lo mismo si factura sólo con un CUIT de terceros: se debe validar el
+  que está en la cuenta bancaria, sea de la persona o de un tercero.» O sea, los CUIT con los que se
+  factura y se cobra:
+    · cobra en su cuenta → el CUIT de la persona;
+    · cobra por un tercero → el de cada tercero (el de la persona no, porque no factura con él);
+    · ambas → el de la persona y el de cada tercero.
+  El contrato queda validado recién cuando TODOS dan activo en el Padrón (`estadoCombinado`).
+*/
+export type TipoCuitConstancia = "personal" | "tercero";
+
+export interface CuitParaConstancia {
+  /** Sólo dígitos, tal como está cargado: quien lo usa revisa que sea válido. */
+  cuit: string;
+  tipo: TipoCuitConstancia;
+  /** Del tercero: su nombre o razón social. */
+  titular?: string;
+}
+
+/** Lo que dio el Padrón para cada CUIT del contrato (`contracts[].constanciaAfipCuits`). */
+export interface ConstanciaDeCuit extends CuitParaConstancia {
+  estado?: "activo" | "inactivo" | "desconocido";
+  /** El nombre o la razón social que devolvió ARCA. */
+  denominacion?: string;
+  consultadaAt?: string | Date;
+}
+
+/** Los CUIT a validar, en orden: el de la persona y después los terceros. Sin repetir. Puro. */
+export function cuitsParaConstancia(m: (Parameters<typeof tercerosParaCobrar>[0] & { cuit?: unknown }) | null | undefined): CuitParaConstancia[] {
+  const personal: CuitParaConstancia = { cuit: dig(m?.cuit), tipo: "personal" };
+  const terceros = tercerosParaCobrar(m).filter((c) => c.cuit);
+  // «Cobra por un tercero» sin ningún tercero cargado no debería existir (el formulario no lo deja
+  // guardar); si pasa, se valida el de la persona antes que no validar nada.
+  const salida: CuitParaConstancia[] = cobraEnDe(m) === "tercero" && terceros.length > 0 ? [] : [personal];
+  for (const t of terceros) {
+    if (salida.some((x) => x.cuit === t.cuit)) continue;
+    salida.push({ cuit: t.cuit, tipo: "tercero", titular: t.nombre });
+  }
+  return salida;
+}
+
+/** ¿Algún CUIT a validar es de un tercero? Ahí la pantalla marca cada uno como personal o de terceros. Puro. */
+export const constanciaConTerceros = (cuits: CuitParaConstancia[] | null | undefined): boolean => (cuits || []).some((c) => c.tipo === "tercero");
+
+/** El estado del contrato con varios CUIT: activo si TODOS lo están; inactivo si alguno lo está; si no, desconocido. Puro. */
+export function estadoCombinado(estados: Array<string | undefined>): "activo" | "inactivo" | "desconocido" {
+  if (estados.length > 0 && estados.every((e) => e === "activo")) return "activo";
+  if (estados.some((e) => e === "inactivo")) return "inactivo";
+  return "desconocido";
+}
+
 /** La expresión para buscar un CUIT tipeado con o sin guiones («20-12345678-9» o «20123456789»). `null` si no son dígitos suficientes. Puro. */
 export function regexCuitParcial(texto: string, minimo = 7): string | null {
   const d = dig(texto);

@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { cobraEnDe, cuentasParaMostrar, faltasDeCuentaDeTercero, hayTerceroConCuenta, normalizarCuentaDeTercero, regexCuitParcial, tercerosParaCobrar, tieneCuentaPropia } from "./cuentasDeTerceros.js";
+import { cobraEnDe, constanciaConTerceros, cuentasParaMostrar, cuitsParaConstancia, estadoCombinado, faltasDeCuentaDeTercero, hayTerceroConCuenta, normalizarCuentaDeTercero, regexCuitParcial, tercerosParaCobrar, tieneCuentaPropia } from "./cuentasDeTerceros.js";
 
 const completa = { nombre: "Productora Sur SRL", cuit: "30-71706837-4", bancoId: 11, cbu: "0110599530000044626315" };
 
@@ -33,6 +33,26 @@ describe("cuentas de terceros", () => {
     assert.deepEqual(cuentasParaMostrar({ bancoId: 11 }), []);
     assert.deepEqual(cuentasParaMostrar({ ...propia, cuentasDeTerceros: [completa] }).length, 1);
     assert.equal(cuentasParaMostrar({ cobraEn: "ambas", cuentasDeTerceros: [completa] })[0].cuit, "30717068374");
+  });
+  it("constancia de CUIT: los CUIT con los que se factura", () => {
+    const persona = { cuit: "20-27602575-9" };
+    assert.deepEqual(cuitsParaConstancia({ ...persona }), [{ cuit: "20276025759", tipo: "personal" }]);
+    assert.deepEqual(cuitsParaConstancia({ ...persona, cobraEn: "ambas", cuentasDeTerceros: [completa] }).map((c) => c.tipo), ["personal", "tercero"]);
+    assert.deepEqual(cuitsParaConstancia({ ...persona, cobraEn: "tercero", cuentasDeTerceros: [completa] }), [{ cuit: "30717068374", tipo: "tercero", titular: "Productora Sur SRL" }]);
+    // Terceros cargados pero cobra en su cuenta: no cuentan.
+    assert.deepEqual(cuitsParaConstancia({ ...persona, cuentasDeTerceros: [completa] }).length, 1);
+    // «Tercero» sin terceros: la de la persona antes que nada.
+    assert.deepEqual(cuitsParaConstancia({ ...persona, cobraEn: "tercero" }).map((c) => c.tipo), ["personal"]);
+    // El tercero con el mismo CUIT que la persona no se repite.
+    assert.equal(cuitsParaConstancia({ cuit: "30717068374", cobraEn: "ambas", cuentasDeTerceros: [completa] }).length, 1);
+    assert.equal(constanciaConTerceros(cuitsParaConstancia({ ...persona, cobraEn: "ambas", cuentasDeTerceros: [completa] })), true);
+    assert.equal(constanciaConTerceros(cuitsParaConstancia(persona)), false);
+  });
+  it("estado combinado: activo sólo si todos lo están", () => {
+    assert.equal(estadoCombinado(["activo", "activo"]), "activo");
+    assert.equal(estadoCombinado(["activo", "inactivo"]), "inactivo");
+    assert.equal(estadoCombinado(["activo", "desconocido"]), "desconocido");
+    assert.equal(estadoCombinado([]), "desconocido");
   });
   it("busca un CUIT con o sin guiones", () => {
     const r = new RegExp(regexCuitParcial("30717068")!);

@@ -428,6 +428,9 @@ interface IContract {
   constanciaAfipEstado?: "activo" | "inactivo" | "desconocido";
   constanciaAfipConsultadaAt?: Date;
   constanciaAfipRaw?: any;
+  // Con cuentas de terceros (13/12/2026) se valida más de un CUIT: lo que dio cada uno, marcado como
+  // personal o de tercero. `constanciaAfipEstado` es el COMBINADO (activo sólo si todos lo están).
+  constanciaAfipCuits?: Array<{ cuit: string; tipo: "personal" | "tercero"; titular?: string; estado?: "activo" | "inactivo" | "desconocido"; denominacion?: string; consultadaAt?: Date }>;
   // Recién cuando el resultado de la consulta queda archivado en Dropbox (carpeta "Constancia de
   // cuit") se considera terminado el trámite: es lo que dispara la transición automática de estado
   // (estadoDropboxCronService.ts). constanciaAfipEstado "activo" sin esto todavía no alcanza.
@@ -687,6 +690,7 @@ const contractSchema = new Schema<IContract>(
     constanciaAfipEstado: { type: String, enum: ["activo", "inactivo", "desconocido"] },
     constanciaAfipConsultadaAt: { type: Date },
     constanciaAfipRaw: { type: Schema.Types.Mixed },
+    constanciaAfipCuits: { type: [new Schema({ cuit: String, tipo: { type: String, enum: ["personal", "tercero"] }, titular: String, estado: { type: String, enum: ["activo", "inactivo", "desconocido"] }, denominacion: String, consultadaAt: Date }, { _id: false })], default: undefined },
     constanciaAfipDropboxSubidaAt: { type: Date },
     constanciaAfipDropboxPath: { type: String },
     firmaContratoUrl: { type: String },

@@ -64,5 +64,28 @@ export declare function cuentasParaMostrar(m: (Parameters<typeof tercerosParaCob
     aliasBancario?: unknown;
     nroDeCuentaBancaria?: unknown;
 }) | null | undefined): CuentaParaMostrar[];
+export type TipoCuitConstancia = "personal" | "tercero";
+export interface CuitParaConstancia {
+    /** Sólo dígitos, tal como está cargado: quien lo usa revisa que sea válido. */
+    cuit: string;
+    tipo: TipoCuitConstancia;
+    /** Del tercero: su nombre o razón social. */
+    titular?: string;
+}
+/** Lo que dio el Padrón para cada CUIT del contrato (`contracts[].constanciaAfipCuits`). */
+export interface ConstanciaDeCuit extends CuitParaConstancia {
+    estado?: "activo" | "inactivo" | "desconocido";
+    /** El nombre o la razón social que devolvió ARCA. */
+    denominacion?: string;
+    consultadaAt?: string | Date;
+}
+/** Los CUIT a validar, en orden: el de la persona y después los terceros. Sin repetir. Puro. */
+export declare function cuitsParaConstancia(m: (Parameters<typeof tercerosParaCobrar>[0] & {
+    cuit?: unknown;
+}) | null | undefined): CuitParaConstancia[];
+/** ¿Algún CUIT a validar es de un tercero? Ahí la pantalla marca cada uno como personal o de terceros. Puro. */
+export declare const constanciaConTerceros: (cuits: CuitParaConstancia[] | null | undefined) => boolean;
+/** El estado del contrato con varios CUIT: activo si TODOS lo están; inactivo si alguno lo está; si no, desconocido. Puro. */
+export declare function estadoCombinado(estados: Array<string | undefined>): "activo" | "inactivo" | "desconocido";
 /** La expresión para buscar un CUIT tipeado con o sin guiones («20-12345678-9» o «20123456789»). `null` si no son dígitos suficientes. Puro. */
 export declare function regexCuitParcial(texto: string, minimo?: number): string | null;

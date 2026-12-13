@@ -25,6 +25,11 @@ export declare class ErrorConsultaPadron extends Error {
 }
 export interface ResultadoPorCuit {
     cuit: string;
+    /** De quién es el CUIT: la persona o un tercero que factura por ella (13/12/2026). */
+    tipo?: "personal" | "tercero";
+    titular?: string;
+    /** El estado del contrato con TODOS sus CUIT: activo sólo si todos lo están. */
+    estadoDelContrato?: "activo" | "inactivo" | "desconocido";
     estado?: string;
     encontrado?: boolean;
     denominacion?: string;

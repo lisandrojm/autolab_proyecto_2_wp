@@ -7,6 +7,7 @@ import { sigueElCircuito } from "../../utils/circuitoContrato.js";
 import { normalizarCuit, cuitEsValido } from "../../utils/constanciaPdf.js";
 import { avanzarConstanciasArchivadas, consultarPadronDeContratos } from "../afip/consultaPadronContratos.js";
 import { desdeBandeja, enVentana } from "./generacionDocumentos.js";
+import { cobraEnDe, cuitsParaConstancia } from "../../compartido/cuentasDeTerceros.js";
 const DIA_MS = 24 * 60 * 60 * 1000;
 const nombreDe = (u) => [u?.firstName, u?.lastName].filter(Boolean).join(" ").trim() || "Persona";
 /** Sin CUIT/CUIL argentino: lo declarado al dar de alta, o un placeholder (vacío, 00-00000000-0). Misma regla que la pantalla (`noPoseeCuit`). */
@@ -34,7 +35,7 @@ export async function correrValidacionCuit(tenantObjectId, log = () => { }, opci
     if (nombres.length === 0)
         return resumen;
     const ups = await UserProject.find({ projectId: { $in: projectIds }, "contracts.nombre_estado_empleado": { $in: nombres } }).select("projectId userId contracts").lean();
-    const users = await User.find({ _id: { $in: [...new Set(ups.map((u) => u.userId))] } }).select("firstName lastName metadata.cuit metadata.sinCuit").lean();
+    const users = await User.find({ _id: { $in: [...new Set(ups.map((u) => u.userId))] } }).select("firstName lastName metadata.cuit metadata.sinCuit metadata.cobraEn metadata.cuentasDeTerceros.cuit metadata.cuentasDeTerceros.nombre").lean();
     const userDe = new Map(users.map((u) => [String(u._id), u]));
     const consultar = [];
     const avanzar = [];
@@ -59,9 +60,14 @@ export async function correrValidacionCuit(tenantObjectId, log = () => { }, opci
             if (!enVentana(c, desde))
                 continue;
             resumen.revisados++;
-            const cuit = normalizarCuit(user?.metadata?.cuit);
-            if (!user || noPoseeCuit(user.metadata?.cuit, user.metadata?.sinCuit) || !cuit || !cuitEsValido(cuit)) {
-                resumen.paraResolver.push({ persona, proyecto, motivo: "Sin CUIT válido cargado" });
+            /*
+              Los CUIT con los que factura (13/12/2026, `cuitsParaConstancia`): el suyo y/o los de sus terceros.
+              Si cobra sólo por un tercero, que la persona no tenga CUIT propio no frena el trámite.
+            */
+            const cuits = user ? cuitsParaConstancia(user.metadata).map((x) => normalizarCuit(x.cuit)) : [];
+            const soloTerceros = cobraEnDe(user?.metadata) === "tercero" && !cuitsParaConstancia(user?.metadata).some((x) => x.tipo === "personal");
+            if (!user || (!soloTerceros && noPoseeCuit(user.metadata?.cuit, user.metadata?.sinCuit)) || cuits.length === 0 || cuits.some((x) => !x || !cuitEsValido(x))) {
+                resumen.paraResolver.push({ persona, proyecto, motivo: soloTerceros ? "El CUIT de su tercero no es válido" : "Sin CUIT válido cargado" });
                 continue;
             }
             if (!c.empresaContratoId) {
