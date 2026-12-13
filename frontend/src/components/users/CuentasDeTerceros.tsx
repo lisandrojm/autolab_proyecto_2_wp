@@ -11,7 +11,7 @@ import type { TipoEntidadFinanciera } from "../../api/tiposEntidadFinanciera";
 import { CuitInput, formatCuit } from "../ui/CuitInput";
 import { CBU_DIGITOS, completarCvu, contadorCbu, cbuIncompleto, soloDigitosCbu } from "../../utils/cbu";
 import { camposDe, declaraSinBanco, labelTipo, opcionesTipoEntidad } from "../../utils/bancarios";
-import { faltasDeCuentaDeTercero, normalizarCuentaDeTercero, type CobraEn, type CuentaDeTercero } from "@compartido/cuentasDeTerceros";
+import { faltasDeCuentaDeTercero, normalizarCuentaDeTercero, terceroConCuitPropio, type CobraEn, type CuentaDeTercero } from "@compartido/cuentasDeTerceros";
 
 /*
   CUENTAS DE TERCEROS EN LA FICHA (13/12/2026, ver `compartido/cuentasDeTerceros.ts`).
@@ -124,11 +124,16 @@ interface Props {
    * público no tiene sesión y pasa el suyo, que va con el token de la invitación.
    */
   consultarCuit?: (cuit: string) => Promise<{ estado?: string; nombre?: string; apellido?: string; denominacion?: string; tipoPersona?: string; fechaFallecimiento?: string }>;
+  /**
+   * El CUIT de la persona tal como está en Personales en este momento (guardado o recién tipeado y sin
+   * guardar). Ningún tercero puede tenerlo: ese CUIT es necesariamente el de su cuenta.
+   */
+  cuitPropio?: string;
 }
 
 const VACIA: Partial<CuentaDeTercero> = { nombre: "", cuit: "", vinculo: "", tipoEntidadFinanciera: "", cbu: "", aliasBancario: "", tipoDeCuentaBancaria: "", nroDeCuentaBancaria: "" };
 
-export const CuentasDeTerceros: React.FC<Props> = ({ cuentas, onChange, banks, tiposEntidad, onEditando, abrirAlta, consultarCuit }) => {
+export const CuentasDeTerceros: React.FC<Props> = ({ cuentas, onChange, banks, tiposEntidad, onEditando, abrirAlta, consultarCuit, cuitPropio }) => {
   // null = nada abierto; -1 = uno nuevo; n = editando el n.º n.
   const [abierta, setAbierta] = useState<number | null>(abrirAlta && cuentas.length === 0 ? -1 : null);
   const [borrador, setBorrador] = useState<Partial<CuentaDeTercero>>(VACIA);
@@ -149,6 +154,7 @@ export const CuentasDeTerceros: React.FC<Props> = ({ cuentas, onChange, banks, t
     const c = normalizarCuentaDeTercero(borrador);
     const f = faltasDeCuentaDeTercero(c);
     if (cuentas.some((o, i) => i !== abierta && o.cuit === c.cuit)) f.push("un CUIT que no esté ya en otra cuenta");
+    if (terceroConCuitPropio([c], cuitPropio)) f.push("un CUIT distinto del de la persona (con el suyo es «Su cuenta»)");
     if (f.length > 0) return setFaltan(f);
     onChange(abierta !== null && abierta >= 0 ? cuentas.map((o, i) => (i === abierta ? { ...c, creadaEl: o.creadaEl } : o)) : [...cuentas, c]);
     cerrar();
@@ -176,9 +182,10 @@ export const CuentasDeTerceros: React.FC<Props> = ({ cuentas, onChange, banks, t
   const [validadoCuit, setValidadoCuit] = useState<string | null>(null);
   const [inactivo, setInactivo] = useState<string | null>(null);
   const validado = validadoCuit !== null && validadoCuit === cuitDelBorrador;
+  const esElPropio = !!terceroConCuitPropio([{ cuit: cuitDelBorrador }], cuitPropio);
   const validarCuit = async () => {
     const cuit = cuitDelBorrador;
-    if (!cuitEsValido(cuit)) return;
+    if (!cuitEsValido(cuit) || esElPropio) return;
     setConsultando(true);
     try {
       const r = await (consultarCuit ? consultarCuit(cuit) : afipAPI.consultarPadron(cuit));
@@ -223,7 +230,7 @@ export const CuentasDeTerceros: React.FC<Props> = ({ cuentas, onChange, banks, t
             <button
               type="button"
               onClick={validarCuit}
-              disabled={consultando || validado || !cuitEsValido(cuitDelBorrador)}
+              disabled={consultando || validado || esElPropio || !cuitEsValido(cuitDelBorrador)}
               title={validado ? "El nombre es el que tiene ARCA para este CUIT." : "Consulta el Padrón de ARCA y completa el nombre o la razón social del titular."}
               className={`shrink-0 inline-flex items-center gap-2 px-3 h-[42px] rounded-lg text-xs font-semibold border transition-colors disabled:cursor-not-allowed whitespace-nowrap ${validado ? "border-green-300 dark:border-green-700 text-green-700 dark:text-green-400 bg-green-50 dark:bg-green-900/20 disabled:opacity-100" : "border-blue-300 dark:border-blue-700 text-blue-700 dark:text-blue-300 hover:bg-blue-50 dark:hover:bg-blue-900/30 disabled:opacity-50"}`}
             >
@@ -231,7 +238,9 @@ export const CuentasDeTerceros: React.FC<Props> = ({ cuentas, onChange, banks, t
               {consultando ? "Validando…" : validado ? "Validado" : "Validar CUIT"}
             </button>
           </div>
-          {cuitDelBorrador.length === 11 && !cuitEsValido(cuitDelBorrador) ? (
+          {esElPropio ? (
+            <p className="text-[11px] mt-1 text-red-600 dark:text-red-400">Es el CUIT de la persona: un tercero tiene que facturar con otro. Si cobra con el suyo, es «Su cuenta».</p>
+          ) : cuitDelBorrador.length === 11 && !cuitEsValido(cuitDelBorrador) ? (
             <p className="text-[11px] mt-1 text-red-600 dark:text-red-400">El CUIT no es válido: revisá los dígitos.</p>
           ) : inactivo === cuitDelBorrador ? (
             <p className="text-[11px] mt-1 text-amber-700 dark:text-amber-400">El CUIT existe pero figura INACTIVO en ARCA: el nombre se carga a mano.</p>
@@ -334,7 +343,13 @@ export const CuentasDeTerceros: React.FC<Props> = ({ cuentas, onChange, banks, t
                 {c.nombre} <span className="ml-1 font-mono text-[12px] font-normal text-gray-500 dark:text-gray-400">{formatCuit(c.cuit)}</span>
               </>
             }
-            detalle={c.vinculo}
+            detalle={
+              terceroConCuitPropio([c], cuitPropio) ? (
+                <span className="text-red-600 dark:text-red-400">Tiene el mismo CUIT que la persona: editalo o eliminalo (con el suyo es «Su cuenta»).</span>
+              ) : (
+                c.vinculo
+              )
+            }
             cuenta={lineaDeCuenta(c, banks, tiposEntidad)}
             onEditar={abierta === null ? () => abrir(i) : undefined}
             onEliminar={abierta === null ? () => onChange(cuentas.filter((_, j) => j !== i)) : undefined}

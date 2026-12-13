@@ -17,7 +17,7 @@ import { afipAPI } from "../../api/afip";
 import { cuitEsValido } from "../../utils/cuit";
 import { CuentasDeTerceros, lineaDeCuenta, PestanasCuentas, SelectorCobraEn, TarjetaCuenta, type PestanaCuentas } from "./CuentasDeTerceros";
 import { formatCuit } from "../ui/CuitInput";
-import { cobraEnDe, tieneCuentaPropia, type CobraEn, type CuentaDeTercero } from "@compartido/cuentasDeTerceros";
+import { cobraEnDe, mensajeCuitPropioEnTercero, terceroConCuitPropio, tieneCuentaPropia, type CobraEn, type CuentaDeTercero } from "@compartido/cuentasDeTerceros";
 import { generarPassword } from "../../utils/password";
 import { mensajeErrorArca } from "../../utils/errorArca";
 import { fuzzyMatch } from "../../utils/searchHelpers";
@@ -803,6 +803,13 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({ isOpen, onClose, u
     }
     if ((formData.cobraEn === "tercero" || formData.cobraEn === "ambas") && (formData.cuentasDeTerceros || []).length === 0) {
       sweetAlert.error("Falta el tercero", "En Bancarios se eligió que cobra un tercero: agregalo con su CUIT y su cuenta, o elegí «Su cuenta».");
+      setModalActiveTab("bancarios");
+      return;
+    }
+    // Ningún tercero con el CUIT de Personales, guardado o recién cargado: ese es el de su cuenta.
+    const conCuitPropio = (formData.cobraEn || "propia") !== "propia" ? terceroConCuitPropio(formData.cuentasDeTerceros, formData.cuit) : undefined;
+    if (conCuitPropio) {
+      sweetAlert.error("Un tercero tiene el CUIT de la persona", mensajeCuitPropioEnTercero(conCuitPropio));
       setModalActiveTab("bancarios");
       return;
     }
@@ -1853,7 +1860,7 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({ isOpen, onClose, u
                 {/* Los terceros quedan montados aunque se mire la otra pestaña: así no se pierde uno a medio cargar. */}
                 {(formData.cobraEn || "propia") !== "propia" && (
                   <div className={(formData.cobraEn || "propia") === "ambas" && pestanaCuentas !== "terceros" ? "hidden" : ""}>
-                    <CuentasDeTerceros cuentas={formData.cuentasDeTerceros || []} onChange={(c) => setFormData((prev) => ({ ...prev, cuentasDeTerceros: c }))} banks={banks} tiposEntidad={tiposEntidad} onEditando={setTerceroEnEdicion} abrirAlta={abrirAltaTercero} />
+                    <CuentasDeTerceros cuentas={formData.cuentasDeTerceros || []} onChange={(c) => setFormData((prev) => ({ ...prev, cuentasDeTerceros: c }))} banks={banks} tiposEntidad={tiposEntidad} onEditando={setTerceroEnEdicion} abrirAlta={abrirAltaTercero} cuitPropio={formData.cuit} />
                   </div>
                 )}
               </div>

@@ -945,7 +945,7 @@ router.post("/registro", async (req, res) => {
       cobraEn: ["propia", "tercero", "ambas"].includes(String(body.cobraEn)) ? String(body.cobraEn) : undefined,
       cuentasDeTerceros: Array.isArray(body.cuentasDeTerceros) ? body.cuentasDeTerceros.slice(0, 10) : [],
     };
-    const errorTerceros = prepararCuentasDeTerceros(terceros);
+    const errorTerceros = prepararCuentasDeTerceros(terceros, [], body.cuit);
     if (errorTerceros) {
       res.status(400).json({ error: errorTerceros });
       return;

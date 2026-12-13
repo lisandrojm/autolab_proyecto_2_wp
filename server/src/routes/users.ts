@@ -3618,7 +3618,7 @@ router.patch("/:id", requireTenant, authenticateToken, permisoSobreSolicitudProp
       en `solicitudReenviada.motivoAnterior`: quien la reciba tiene que poder ver qué había objetado
       y si eso es lo que se corrigió.
     */
-    const errorTerceros = prepararCuentasDeTerceros((data as any).metadata, ((currentUser.metadata as any)?.cuentasDeTerceros || []) as any[]);
+    const errorTerceros = prepararCuentasDeTerceros((data as any).metadata, ((currentUser.metadata as any)?.cuentasDeTerceros || []) as any[], (data as any).metadata?.cuit ?? (currentUser.metadata as any)?.cuit);
     if (errorTerceros) return res.status(400).json({ success: false, message: errorTerceros });
 
     const eraRechazada = String((currentUser.metadata as any)?.solicitudStatus || "") === "rechazada";

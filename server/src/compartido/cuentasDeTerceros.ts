@@ -178,12 +178,29 @@ export function estadoCombinado(estados: Array<string | undefined>): "activo" | 
   return "desconocido";
 }
 
+/*
+  UN TERCERO NO PUEDE TENER EL CUIT DE LA PERSONA (pedido del usuario, 13/12/2026: «que no deje poner el
+  mismo CUIT que ya tiene como personal… porque dejaría de ser de un tercero»). Si cobra con su propio
+  CUIT, es su cuenta: va en «Su cuenta».
+*/
+/** El tercero cargado con el mismo CUIT que la persona, si hay. Puro. */
+export function terceroConCuitPropio(cuentas: Array<Partial<CuentaDeTercero>> | null | undefined, cuitPropio: unknown): Partial<CuentaDeTercero> | undefined {
+  const propio = dig(cuitPropio);
+  if (!propio) return undefined;
+  return (cuentas || []).find((c) => dig(c?.cuit) === propio);
+}
+
+/** El mensaje cuando un tercero tiene el CUIT de la persona. Puro. */
+export const mensajeCuitPropioEnTercero = (t: Partial<CuentaDeTercero>): string =>
+  `El CUIT de ${t.nombre ? `«${t.nombre}»` : "un tercero"} es el mismo de la persona: un tercero tiene que facturar con otro CUIT. Si cobra con el suyo, es su cuenta: cargala en «Su cuenta».`;
+
 /**
  * Normaliza y valida `metadata.cuentasDeTerceros` y `metadata.cobraEn` antes de guardar: la ficha de
  * Usuarios (POST y PATCH) y el registro público. Deja las cuentas normalizadas en `metadata` y conserva
- * `creadaEl` de las que ya estaban. Devuelve el mensaje de error, o `null` si está bien.
+ * `creadaEl` de las que ya estaban. `cuitPropio` es el de la persona (por defecto `metadata.cuit`): ningún
+ * tercero puede tenerlo. Devuelve el mensaje de error, o `null` si está bien.
  */
-export function prepararCuentasDeTerceros(metadata: any, anteriores: any[] = []): string | null {
+export function prepararCuentasDeTerceros(metadata: any, anteriores: any[] = [], cuitPropio?: unknown): string | null {
   if (!metadata || metadata.cuentasDeTerceros === undefined) return null;
   if (metadata.cuentasDeTerceros === null) { metadata.cuentasDeTerceros = []; return null; }
   if (!Array.isArray(metadata.cuentasDeTerceros)) return "Las cuentas de terceros tienen que ser una lista.";
@@ -195,6 +212,8 @@ export function prepararCuentasDeTerceros(metadata: any, anteriores: any[] = [])
   }
   const repetido = cuentas.find((c: any, i: number) => cuentas.findIndex((o: any) => o.cuit === c.cuit) !== i);
   if (repetido) return `El CUIT ${repetido.cuit} está dos veces en las cuentas de terceros.`;
+  const conCuitPropio = terceroConCuitPropio(cuentas, cuitPropio !== undefined ? cuitPropio : metadata.cuit);
+  if (conCuitPropio) return mensajeCuitPropioEnTercero(conCuitPropio);
   metadata.cuentasDeTerceros = cuentas;
   if (metadata.cobraEn !== undefined && !["propia", "tercero", "ambas", null].includes(metadata.cobraEn)) return "«Cobra en» tiene que ser propia, tercero o ambas.";
   return null;

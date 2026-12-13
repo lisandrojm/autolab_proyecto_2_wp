@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { cobraEnDe, constanciaConTerceros, cuentasParaMostrar, cuitsParaConstancia, estadoCombinado, faltasDeCuentaDeTercero, hayTerceroConCuenta, normalizarCuentaDeTercero, regexCuitParcial, tercerosParaCobrar, tieneCuentaPropia } from "./cuentasDeTerceros.js";
+import { cobraEnDe, constanciaConTerceros, cuentasParaMostrar, cuitsParaConstancia, estadoCombinado, faltasDeCuentaDeTercero, hayTerceroConCuenta, normalizarCuentaDeTercero, prepararCuentasDeTerceros, regexCuitParcial, terceroConCuitPropio, tercerosParaCobrar, tieneCuentaPropia } from "./cuentasDeTerceros.js";
 
 const completa = { nombre: "Productora Sur SRL", cuit: "30-71706837-4", bancoId: 11, cbu: "0110599530000044626315" };
 
@@ -60,5 +60,15 @@ describe("cuentas de terceros", () => {
     assert.ok(r.test("30717068374"));
     assert.equal(regexCuitParcial("perez"), null);
     assert.equal(regexCuitParcial("123"), null);
+  });
+  it("un tercero no puede tener el CUIT de la persona", () => {
+    assert.equal(terceroConCuitPropio([completa], "30717068374")?.nombre, "Productora Sur SRL");
+    assert.equal(terceroConCuitPropio([completa], "20-22856847-4"), undefined);
+    assert.equal(terceroConCuitPropio([completa], ""), undefined);
+    const m: any = { cuit: "30-71706837-4", cobraEn: "tercero", cuentasDeTerceros: [completa] };
+    assert.match(prepararCuentasDeTerceros(m) || "", /mismo de la persona/);
+    // El CUIT propio explícito le gana al de metadata (PATCH sin cuit en el body).
+    assert.equal(prepararCuentasDeTerceros({ cobraEn: "tercero", cuentasDeTerceros: [completa] }, [], "20228568474"), null);
+    assert.match(prepararCuentasDeTerceros({ cobraEn: "tercero", cuentasDeTerceros: [completa] }, [], "30717068374") || "", /mismo de la persona/);
   });
 });

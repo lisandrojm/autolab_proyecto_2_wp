@@ -15,7 +15,7 @@ import { generarPassword } from "../utils/password";
 import { fuzzyMatch } from "../utils/searchHelpers";
 import { mensajeErrorArca } from "../utils/errorArca";
 import { CuentasDeTerceros, SelectorCobraEn } from "../components/users/CuentasDeTerceros";
-import type { CobraEn, CuentaDeTercero } from "@compartido/cuentasDeTerceros";
+import { terceroConCuitPropio, type CobraEn, type CuentaDeTercero } from "@compartido/cuentasDeTerceros";
 import type { SimpleCatalogItem } from "../api/simpleCatalog";
 import { soloCaracteresDeTelefono, motivoCelularInvalido } from "../utils/telefono";
 import { CustomDatePicker } from "../apps/mobile/src/components/CustomDatePicker";
@@ -684,7 +684,7 @@ export const RegistroPage: React.FC = () => {
   // Faltantes de datos bancarios (cascada según el tipo de entidad).
   const getMissingBancarios = (): { key: string; label: string }[] => {
     const deTerceros: { key: string; label: string }[] =
-      cobraEn === "propia" ? [] : terceroEnEdicion ? [{ key: "terceros", label: "terminar de cargar el tercero («Agregar tercero» o «Cancelar»)" }] : terceros.length === 0 ? [{ key: "terceros", label: "los datos del tercero que factura por vos" }] : [];
+      cobraEn === "propia" ? [] : terceroEnEdicion ? [{ key: "terceros", label: "terminar de cargar el tercero («Agregar tercero» o «Cancelar»)" }] : terceros.length === 0 ? [{ key: "terceros", label: "los datos del tercero que factura por vos" }] : terceroConCuitPropio(terceros, form.cuit) ? [{ key: "terceros", label: "un tercero con un CUIT distinto del tuyo (con el tuyo es «Su cuenta»)" }] : [];
     if (cobraEn === "tercero") return deTerceros;
     return [...getMissingCuentaPropia(), ...deTerceros];
   };
@@ -1579,7 +1579,7 @@ export const RegistroPage: React.FC = () => {
                   {/* El tercero que factura y cobra por la persona: nombre o razón social, CUIT y su cuenta. */}
                   {cobraEn !== "propia" && (
                     <div className={`dark rounded-lg ${fieldErrors.terceros ? "ring-2 ring-red-500/40" : ""}`}>
-                      <CuentasDeTerceros cuentas={terceros} onChange={(c) => { setTerceros(c); setFieldErrors((p) => ({ ...p, terceros: false })); }} banks={bancosComoCatalogo} tiposEntidad={tiposEntidad as never} onEditando={setTerceroEnEdicion} abrirAlta consultarCuit={consultarCuitDeTercero} />
+                      <CuentasDeTerceros cuentas={terceros} onChange={(c) => { setTerceros(c); setFieldErrors((p) => ({ ...p, terceros: false })); }} banks={bancosComoCatalogo} tiposEntidad={tiposEntidad as never} onEditando={setTerceroEnEdicion} abrirAlta consultarCuit={consultarCuitDeTercero} cuitPropio={form.cuit} />
                     </div>
                   )}
                 </div>
