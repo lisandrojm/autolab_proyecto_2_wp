@@ -23,6 +23,7 @@ import { cachedFetch } from "../utils/refCache";
 import { BotonOrden, useOrden } from "../components/ui/OrdenTabla";
 import { TablaConEncabezadoFijo } from "../components/ui/TablaConEncabezadoFijo";
 import { traerTodas, useTodasLasFilas } from "../components/ui/useTodasLasFilas";
+import { tituloDeContratos } from "../config/bandejasContratacion";
 
 /*
   RENOVACIONES: el acceso simple para renovar contratos vencidos.
@@ -191,7 +192,7 @@ export const RenovacionesPage: React.FC = () => {
   return (
     <EditarContratoEnModalContext.Provider value={editarEnModal}>
     <PageLayout
-      title="Contratos | Renovaciones"
+      title={tituloDeContratos("Renovaciones")}
       subtitle="Contratos vencidos, sin otro vigente en el proyecto: renovarlos desde acá."
       faIcon={{ icon: faRotateRight }}
       pestanas={<PestanasContratos />}

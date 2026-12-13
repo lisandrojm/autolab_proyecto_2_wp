@@ -16,11 +16,11 @@ describe("el circuito", () => {
       ["1 Solicitudes", "2 Trámite impositivo", "3 Generar documentos", "4 Para firmar", "5 Enviado a la firma", "6 Firmados"],
     );
   });
-  it("«Todos» (el padrón) no es un paso: sin número, y el título es «Contratos | Todos» (12/12/2026)", () => {
+  it("«Todos» (el padrón) no es un paso: sin número, y el título es «Contratación | Todos» (13/12/2026)", () => {
     assert.equal(BANDEJA_TODOS.clave, "contratos");
     assert.equal(BANDEJA_TODOS.label, "Todos");
     assert.equal(BANDEJAS_DEL_FLUJO.includes(BANDEJA_TODOS), false);
-    assert.equal(tituloDeContratos(BANDEJA_TODOS.label), "Contratos | Todos");
+    assert.equal(tituloDeContratos(BANDEJA_TODOS.label), "Contratación | Todos");
   });
   it("cada una tiene su URL propia y estable", () => {
     assert.deepEqual(

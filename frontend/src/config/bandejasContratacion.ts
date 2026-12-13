@@ -49,11 +49,14 @@ export interface Bandeja {
 }
 
 export const RUTA_CONTRATACION = '/admin/contratacion';
-/** «Contratos | Todos». Hasta el 12/12/2026 era la bandeja 7, «Contratos», en `/admin/contratacion/contratos` (redirige). */
+/** «Contratación | Todos». Hasta el 12/12/2026 era la bandeja 7, «Contratos», en `/admin/contratacion/contratos` (redirige). */
 export const RUTA_CONTRATOS_TODOS = `${RUTA_CONTRATACION}/todos`;
 export const RUTA_VIEJA_CONTRATOS = `${RUTA_CONTRATACION}/contratos`;
-/** La primera mitad del título de cada pantalla del módulo: «Contratos | Para firmar». */
-export const MODULO_CONTRATOS = 'Contratos';
+/**
+ * La primera mitad del título de cada pantalla del módulo: «Contratación | Para firmar». Es también el nombre del grupo
+ * del menú. El 12/12/2026 pasó a «Contratos» y el 13/12/2026 el usuario lo volvió a «Contratación» («Contratación | Todos»).
+ */
+export const MODULO_CONTRATOS = 'Contratación';
 const PERMISO_CONTRATOS = ['admin_contracts:view'];
 
 export const BANDEJAS: Bandeja[] = [

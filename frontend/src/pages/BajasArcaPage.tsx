@@ -20,6 +20,7 @@ import { TIPOS_DE_RELACION } from "@compartido/arca/modalidadArca";
 import { TEXTO_FALTA } from "@compartido/arca/motivoBaja";
 import { MotivoBajaModal } from "../components/arca/MotivoBaja";
 import { arcaOperacionesAPI, SITUACIONES_BAJA_ARCA, type ConteosBajaArca, type EnWeproduBajaArca, type FilaBajaArca, type ListaBajasArca, type MotivoBloqueoBajaArca, type ReferenciaContratoArca, type SituacionBajaArca } from "../api/arcaOperaciones";
+import { tituloDeContratos } from "../config/bandejasContratacion";
 
 /*
   BAJAS ARCA (22/11/2026, pedido del usuario): UNA sola lista, y el único lugar desde donde se da de baja una
@@ -245,7 +246,7 @@ export const BajasArcaPage: React.FC = () => {
 
   return (
     <PageLayout
-      title="Contratos | Bajas"
+      title={tituloDeContratos("Bajas")}
       subtitle="Todas las relaciones laborales vivas en ARCA y qué hay que hacer con cada una. Es el único lugar desde donde se da de baja."
       faIcon={{ icon: faLandmark }}
       pestanas={<PestanasContratos />}

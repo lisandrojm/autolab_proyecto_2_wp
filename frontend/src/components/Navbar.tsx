@@ -16,7 +16,7 @@ import { SettingsModal } from './SettingsModal';
 import { useClientContextStore } from '../stores/clientContextStore';
 import { useEmpresaContextStore } from '../stores/empresaContextStore';
 import { createNavbarEventListener } from '../utils/navbarEvents';
-import { BANDEJAS, BANDEJAS_DEL_FLUJO, RUTA_CONTRATOS_TODOS, contadorDeBandeja, sumaAccionable } from '../config/bandejasContratacion';
+import { BANDEJAS, BANDEJAS_DEL_FLUJO, MODULO_CONTRATOS, RUTA_CONTRATOS_TODOS, contadorDeBandeja, sumaAccionable } from '../config/bandejasContratacion';
 import { useContadoresContratacionStore } from '../stores/contadoresContratacionStore';
 import { RUTAS_REGLAS_VACACIONES, SECCIONES_REGLAS_VACACIONES } from '../config/seccionesReglasVacaciones';
 import { RUTAS_VACACIONES, SECCIONES_VACACIONES } from '../config/seccionesVacaciones';
@@ -753,8 +753,8 @@ export const MobileNavbar: React.FC = () => {
       path: '#contratacion',
       groupKey: 'contratacion',
       icon: faFileSignature,
-      // «Contratos» (12/12/2026): el nombre del módulo, como dicen los títulos («Contratos | Para firmar»). Antes «Contratación».
-      label: 'Contratos',
+      // El nombre del módulo, el mismo de los títulos («Contratación | Todos»): sale de MODULO_CONTRATOS (13/12/2026).
+      label: MODULO_CONTRATOS,
       scope: 'global' as const,
       children: contratacionChildren,
       accionable: true,

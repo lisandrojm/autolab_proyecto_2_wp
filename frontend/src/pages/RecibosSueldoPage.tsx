@@ -13,6 +13,7 @@ import { DetalleRecibo, fmtCuil, fechaHora, periodoTexto, importeNumero, pesos }
 import { RegistroEnviadosRecibos } from "../components/recibos/RegistroEnviadosRecibos";
 import { BadgesLote, ElegirSabana, conteoDe } from "../components/recibos/ElegirSabana";
 import { TablaConEncabezadoFijo } from "../components/ui/TablaConEncabezadoFijo";
+import { tituloDeContratos } from "../config/bandejasContratacion";
 
 /*
   RECIBOS DE SUELDO (Contratación, 20/10/2026). Se sube la sábana PDF con todos los recibos del mes (dos
@@ -352,7 +353,7 @@ export const RecibosSueldoPage: React.FC = () => {
 
   return (
     <PageLayout
-      title="Contratos | Recibos de sueldo"
+      title={tituloDeContratos("Recibos de sueldo")}
       itemCount={recibos.length}
       faIcon={{ icon: faReceipt }}
       pestanas={<PestanasContratos />}

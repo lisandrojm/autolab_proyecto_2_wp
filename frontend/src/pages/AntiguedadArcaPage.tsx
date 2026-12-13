@@ -3,6 +3,7 @@ import { faUsersGear } from "@fortawesome/free-solid-svg-icons";
 import { PageLayout } from "../components/ui/PageLayout";
 import { AntiguedadArcaTab } from "../components/arca/AntiguedadArcaTab";
 import { PestanasContratos } from "../components/contratos/PestanasContratos";
+import { tituloDeContratos } from "../config/bandejasContratacion";
 
 /*
   ANTIGÜEDAD ARCA COMO PESTAÑA DE «CONTRATOS» (06/12/2026, pedido del usuario: en Documentos «quedaba muy colgada»).
@@ -15,7 +16,7 @@ export function AntiguedadArcaPage() {
   const alContar = useCallback((n: number | undefined) => setTotal(n), []);
   return (
     <PageLayout
-      title="Contratos | Gestión colaboradores"
+      title={tituloDeContratos("Gestión colaboradores")}
       subtitle="Cada persona con su antigüedad según ARCA (sincronizada todos los días), su último contrato, el próximo sugerido y si sigue o no."
       faIcon={{ icon: faUsersGear }}
       itemCount={total}
