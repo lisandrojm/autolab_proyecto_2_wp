@@ -177,13 +177,14 @@ const USUARIOS_PATHS_GENERAL = ['/areas', '/shifts', '/roles-empresa', USUARIOS_
  *  · AUTOMATIZACIONES Y ARCHIVO: lo que corre solo, y dónde queda lo firmado.
  */
 /*
-  «TODOS» / «TODAS» PRIMERO, SIN TÍTULO DE BLOQUE (12/12/2026, pedido del usuario: unificar Contratos, Vacaciones y
-  Pedidos). La lista completa del módulo no es un paso del flujo: va arriba de «Flujo», sin número. Un bloque con
-  `titulo: ''` no dibuja el rótulo de sección. El nombre del ítem es exactamente lo que dice el título de la pantalla
-  después de «Módulo |».
+  LOS TRES MÓDULOS IGUAL (13/12/2026, pedido del usuario: «que diga otra cosa en vez de Todos, igual para todo, prolijo
+  y sencillo»): Contratación, Vacaciones y Pedidos arrancan con el bloque «Gestión» —la lista completa, «Listado», y lo
+  que se consulta o se administra sobre lo que ya existe—, siguen con «Flujo» (los pasos numerados) y, en Contratación,
+  «Automatizaciones y archivo». Hasta hoy la lista era «Todos» / «Todas» sin rótulo y, en Contratación, un subgrupo
+  plegable. El nombre del ítem es exactamente lo que dice el título de la pantalla después de «Módulo |».
 */
 const CONTRATACION_BLOQUES: { titulo: string; paths: string[] }[] = [
-  { titulo: '', paths: [RUTA_CONTRATOS_TODOS] },
+  { titulo: 'Gestión', paths: [RUTA_CONTRATOS_TODOS] },
   { titulo: 'Flujo', paths: BANDEJAS_DEL_FLUJO.map((b) => b.ruta) },
   { titulo: 'Automatizaciones y archivo', paths: ['/admin/validacion-obras-sociales', '/admin/presentaciones-arca', '/admin/descargas-arca', '/admin/bajas-automaticas-arca', '/documents', '/admin/plantillas-equipo', '/admin/contratos-sin-dias'] },
 ];
@@ -251,13 +252,12 @@ const VACACIONES_PATHS = RUTAS_REGLAS_VACACIONES;
 */
 const VACACIONES_FLUJO_PATHS = pasosDeFlujo('vacacion').map((p) => p.ruta);
 const VACACIONES_BLOQUES: { titulo: string; paths: string[] }[] = [
-  { titulo: '', paths: [RUTA_TODAS_LAS_VACACIONES] },
+  { titulo: 'Gestión', paths: [RUTA_TODAS_LAS_VACACIONES, ...RUTAS_VACACIONES.filter((r) => !VACACIONES_FLUJO_PATHS.includes(r) && r !== RUTA_TODAS_LAS_VACACIONES)] },
   { titulo: 'Flujo', paths: VACACIONES_FLUJO_PATHS },
-  { titulo: 'Gestión', paths: RUTAS_VACACIONES.filter((r) => !VACACIONES_FLUJO_PATHS.includes(r) && r !== RUTA_TODAS_LAS_VACACIONES) },
 ];
 const VACACIONES_GENERAL_PATHS = VACACIONES_BLOQUES.flatMap((b) => b.paths);
 const PEDIDOS_BLOQUES: { titulo: string; paths: string[] }[] = [
-  { titulo: '', paths: [RUTA_TODOS_LOS_PEDIDOS] },
+  { titulo: 'Gestión', paths: [RUTA_TODOS_LOS_PEDIDOS] },
   { titulo: 'Flujo', paths: pasosDeFlujo('pedido').map((p) => p.ruta) },
 ];
 const PEDIDOS_GENERAL_PATHS = PEDIDOS_BLOQUES.flatMap((b) => b.paths);
@@ -281,8 +281,6 @@ const CONFIG_GROUPS = [
     que le da a cada uno su estado abierto/cerrado y su persistencia.
   */
   { key: 'contratacion', storageKey: 'generalContratacionOpen', paths: [...CONTRATACION_PATHS, ...RUTAS_DE_TODOS] },
-  // «Todos», ANIDADO dentro de «Contratación» (13/12/2026): Contratos, Renovaciones, Bajas, Recibos, Gestión colaboradores, Auditoría ARCA.
-  { key: 'contratacionTodos', storageKey: 'generalContratacionTodosOpen', paths: RUTAS_DE_TODOS },
   { key: 'usuariosGeneral', storageKey: 'generalUsuariosOpen', paths: USUARIOS_PATHS_GENERAL },
   { key: 'usuariosConfig', storageKey: 'configUsuariosOpen', paths: ROLES_PATHS },
   // «Empresas»: el ABM y la ficha de una empleadora. Ver `empresasGroup` para por qué van juntos.
@@ -747,17 +745,16 @@ export const MobileNavbar: React.FC = () => {
       const items = contratacionItems.filter((item) => bloque.paths.includes(item.path));
       if (items.length === 0) return [];
       /*
-        «TODOS» ES UN SUBGRUPO (13/12/2026, pedido del usuario: «que sean submenú de Todos y no tabs»). Contratos
-        (el padrón), Renovaciones, Bajas, Recibos de sueldo, Gestión colaboradores y Auditoría ARCA eran pestañas
-        arriba de cada una de esas páginas; ahora cuelgan de «Todos», cada una con su ruta (ver PestanasContratos).
+        «GESTIÓN» (13/12/2026): Listado (el padrón), Renovaciones, Bajas, Recibos de sueldo, Gestión colaboradores y
+        Auditoría ARCA, sueltos bajo el rótulo como los pasos de «Flujo» (ver PestanasContratos). Listado trae su número.
       */
-      const conTodos = items.map((item: any) => {
-        if (item.path !== RUTA_CONTRATOS_TODOS) return item;
-        const hijos = ITEMS_DE_TODOS.filter((p) => p.ruta === RUTA_CONTRATOS_TODOS || puedeAbrir(p.ruta)).map((p) => {
+      const conTodos = items.flatMap((item: any) => {
+        if (item.path !== RUTA_CONTRATOS_TODOS) return [item];
+        return ITEMS_DE_TODOS.filter((p) => p.ruta === RUTA_CONTRATOS_TODOS || puedeAbrir(p.ruta)).map((p) => {
+          if (p.ruta === RUTA_CONTRATOS_TODOS) return item;
           const { numero, titulo } = numeroDeItem(p, numerosDeTodos);
           return { path: p.ruta, icon: p.icono, label: p.label, scope: 'global' as const, title: titulo || p.label, pendientes: numero, accionable: false, entero: true };
         });
-        return { path: '#contratacion-todos', groupKey: 'contratacionTodos', icon: item.icon, label: item.label, scope: 'global' as const, children: hijos, pendientes: item.pendientes, accionable: false };
       });
       return bloque.titulo ? [{ path: `#contratacion-${bloque.titulo}`, section: bloque.titulo } as any, ...conTodos] : conTodos;
     });

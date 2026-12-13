@@ -28,7 +28,7 @@ export const SECCIONES_VACACIONES: SeccionAdminVacaciones[] = [
   // Solicitudes se queda en la ruta de siempre: es adonde llevan los avisos (`/vacations?id=…`).
   { clave: "solicitudes", ruta: RUTA_VACACIONES, label: "Solicitudes", tabViejo: "solicitudes" },
   // El paso 6 del flujo (11/12/2026): todas, en cualquier estado. La misma tabla que Solicitudes, sin el filtro «Por aprobar».
-  { clave: "todas", ruta: RUTA_TODAS_LAS_VACACIONES, label: "Todas", tabViejo: "todas" },
+  { clave: "todas", ruta: RUTA_TODAS_LAS_VACACIONES, label: "Listado", tabViejo: "todas" },
   { clave: "gestion", ruta: `${RUTA_VACACIONES}/gestion-por-usuario`, label: "Gestión por usuario", tabViejo: "gestion" },
   { clave: "plan", ruta: `${RUTA_VACACIONES}/plan-por-proyecto`, label: "Plan por proyecto", tabViejo: "plan" },
   { clave: "campania", ruta: `${RUTA_VACACIONES}/campania`, label: "Campaña", tabViejo: "campania" },

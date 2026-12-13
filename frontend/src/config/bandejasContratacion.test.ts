@@ -16,11 +16,11 @@ describe("el circuito", () => {
       ["1 Solicitudes", "2 Trámite impositivo", "3 Generar documentos", "4 Para firmar", "5 Enviado a la firma", "6 Firmados"],
     );
   });
-  it("«Todos» (el padrón) no es un paso: sin número, y el título es «Contratación | Todos» (13/12/2026)", () => {
+  it("«Listado» (el padrón) no es un paso: sin número, y el título es «Contratación | Listado» (13/12/2026)", () => {
     assert.equal(BANDEJA_TODOS.clave, "contratos");
-    assert.equal(BANDEJA_TODOS.label, "Todos");
+    assert.equal(BANDEJA_TODOS.label, "Listado");
     assert.equal(BANDEJAS_DEL_FLUJO.includes(BANDEJA_TODOS), false);
-    assert.equal(tituloDeContratos(BANDEJA_TODOS.label), "Contratación | Todos");
+    assert.equal(tituloDeContratos(BANDEJA_TODOS.label), "Contratación | Listado");
   });
   it("cada una tiene su URL propia y estable", () => {
     assert.deepEqual(
@@ -29,7 +29,7 @@ describe("el circuito", () => {
     );
     assert.equal(new Set(BANDEJAS.map((b) => b.ruta)).size, BANDEJAS.length);
   });
-  it("«siguiente paso» recorre el circuito; Firmados (la última) y «Todos» no tienen", () => {
+  it("«siguiente paso» recorre el circuito; Firmados (la última) y «Listado» no tienen", () => {
     assert.equal(siguienteBandeja("solicitudes")?.clave, "tramite-impositivo");
     assert.equal(siguienteBandeja("generar-documentos")?.clave, "para-firmar");
     assert.equal(siguienteBandeja("firmados"), undefined);
@@ -68,7 +68,7 @@ describe("las URLs viejas de /admin/contracts", () => {
     assert.equal(rutaNuevaDeContratos(""), "/admin/contratacion/tramite-impositivo");
     assert.equal(rutaNuevaDeContratos("?"), "/admin/contratacion/tramite-impositivo");
   });
-  it("?tab=contracts va a Contratos | Todos", () => assert.equal(rutaNuevaDeContratos("?tab=contracts"), "/admin/contratacion/todos"));
+  it("?tab=contracts va a Contratación | Listado", () => assert.equal(rutaNuevaDeContratos("?tab=contracts"), "/admin/contratacion/todos"));
   it("?tab=management va a Trámite impositivo, con y sin proyecto", () => {
     assert.equal(rutaNuevaDeContratos("?tab=management"), "/admin/contratacion/tramite-impositivo");
     assert.equal(rutaNuevaDeContratos("?tab=management&projectId=65f0c1"), "/admin/contratacion/tramite-impositivo?projectId=65f0c1");
@@ -92,7 +92,7 @@ describe("permisos: los de la pestaña que reemplazan", () => {
     for (const b of BANDEJAS.filter((x) => x.clave !== "solicitudes")) assert.deepEqual(b.permisos, deContratos, b.clave);
     assert.deepEqual(bandejaPorClave("solicitudes").permisos, ["admin_users:view"]);
   });
-  it("sin el permiso de contratos no se abre ninguna de las bandejas 2 a 6 ni «Todos»", () => {
+  it("sin el permiso de contratos no se abre ninguna de las bandejas 2 a 6 ni «Listado»", () => {
     const soloSolicitudes = usuario(["admin_users:view"]);
     assert.equal(puedeAbrirRuta(soloSolicitudes, "/admin/solicitudes"), true);
     for (const b of BANDEJAS.filter((x) => x.clave !== "solicitudes")) assert.equal(puedeAbrirRuta(soloSolicitudes, b.ruta), false, b.clave);

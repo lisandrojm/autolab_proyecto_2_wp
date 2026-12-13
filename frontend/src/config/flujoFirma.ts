@@ -44,8 +44,9 @@ export const RUTA_TODOS_LOS_PEDIDOS = "/orders/todos";
 export const MODULO_FLUJO: Record<EntidadFlujo, string> = { vacacion: "Vacaciones", pedido: "Pedidos" };
 /** La lista completa de cada módulo: primera en el menú, arriba de «Flujo». El rótulo concuerda en género. */
 export const TODOS_DEL_FLUJO: Record<EntidadFlujo, { label: string; ruta: string; descripcion: string }> = {
-  vacacion: { label: "Todas", ruta: RUTA_TODAS_LAS_VACACIONES, descripcion: "Todas las solicitudes de vacaciones, cada una con el estado de la instancia en la que está. Las firmadas figuran como Disponible." },
-  pedido: { label: "Todos", ruta: RUTA_TODOS_LOS_PEDIDOS, descripcion: "Todos los pedidos juntos, en cualquier estado, cada uno con el paso del flujo en el que está." },
+  // «Listado» en los tres módulos (13/12/2026): ver `bandejasContratacion.ts`.
+  vacacion: { label: "Listado", ruta: RUTA_TODAS_LAS_VACACIONES, descripcion: "Todas las solicitudes de vacaciones, cada una con el estado de la instancia en la que está. Las firmadas figuran como Disponible." },
+  pedido: { label: "Listado", ruta: RUTA_TODOS_LOS_PEDIDOS, descripcion: "Todos los pedidos juntos, en cualquier estado, cada uno con el paso del flujo en el que está." },
 };
 /** «Módulo | Vista»: el título de cada pantalla de vacaciones y pedidos sale de acá, con el mismo rótulo que el menú. */
 export const tituloDelFlujo = (entidad: EntidadFlujo, vista: string): string => `${MODULO_FLUJO[entidad]} | ${vista}`;

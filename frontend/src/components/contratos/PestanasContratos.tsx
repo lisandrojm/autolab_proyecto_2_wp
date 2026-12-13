@@ -7,6 +7,10 @@ import { arcaOperacionesAPI } from "../../api/arcaOperaciones";
 import { createNavbarEventListener } from "../../utils/navbarEvents";
 
 /*
+  EL BLOQUE «GESTIÓN» DE CONTRATACIÓN (13/12/2026, pedido del usuario: «que diga otra cosa en vez de Todos, igual para
+  todo»): Listado, Renovaciones, Bajas, Recibos de sueldo, Gestión colaboradores y Auditoría ARCA son ítems sueltos bajo
+  el rótulo «Gestión», como los pasos bajo «Flujo»; lo mismo en Vacaciones y Pedidos. Lo que sigue es la historia.
+
   EL SUBMENÚ DE «TODOS» (13/12/2026, pedido del usuario: «que sean submenú de Todos y no tabs»): Contratos | Renovaciones |
   Bajas | Recibos de sueldo | Gestión colaboradores | Auditoría ARCA cuelgan de «Contratación › Todos» en el menú lateral.
 
@@ -30,7 +34,7 @@ export interface ItemDeTodos {
 }
 
 export const ITEMS_DE_TODOS: ItemDeTodos[] = [
-  { ruta: bandejaPorClave("contratos").ruta, label: "Contratos", icono: faFileContract },
+  { ruta: bandejaPorClave("contratos").ruta, label: bandejaPorClave("contratos").label, icono: faFileContract },
   { ruta: "/admin/renovaciones", label: "Renovaciones", icono: faRotateRight },
   { ruta: "/admin/arca-bajas", label: "Bajas", icono: faLandmark, contador: "bajas" },
   { ruta: "/admin/recibos-sueldo", label: "Recibos de sueldo", icono: faReceipt },

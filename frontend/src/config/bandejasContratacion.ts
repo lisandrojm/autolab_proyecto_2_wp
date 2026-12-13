@@ -137,7 +137,9 @@ export const BANDEJAS: Bandeja[] = [
   {
     clave: 'contratos',
     numero: 0,
-    label: 'Todos',
+    // «Listado» (13/12/2026, pedido del usuario: «que diga otra cosa en vez de Todos, igual para todo»): el mismo nombre
+    // en Contratación, Vacaciones y Pedidos, bajo el rótulo «Gestión» del menú.
+    label: 'Listado',
     ruta: RUTA_CONTRATOS_TODOS,
     todos: true,
     permisos: PERMISO_CONTRATOS,
