@@ -236,9 +236,12 @@ const SinContrato: React.FC<{ persona: FilaPadron | null; buscando: boolean; arc
           {buscando ? "Buscando el contrato…" : "Sin contrato"}
         </p>
       </td>
-      {/* Alta/Baja … ARCA: vacías; «Documentos» con el archivo; CUIT, Cliente, Proyecto y Fecha Solicitud, de la persona si se la conoce. */}
-      {Array.from({ length: COLUMNAS_DEL_PADRON - 6 }, (_, i) => <React.Fragment key={i}>{vacia}</React.Fragment>)}
+      {/* Alta/Baja y Contrato: vacías; «Documentos» con el archivo (detrás de Contrato, como en las filas con contrato);
+          Horario … ARCA: vacías; CUIT de la persona si se la conoce; Cliente, Proyecto y Fecha Solicitud: vacías. */}
+      {vacia}
+      {vacia}
       <td className="px-4 py-3">{archivo}</td>
+      {Array.from({ length: COLUMNAS_DEL_PADRON - 8 }, (_, i) => <React.Fragment key={i}>{vacia}</React.Fragment>)}
       <td className="px-4 py-3 text-xs text-gray-600 dark:text-gray-400 whitespace-nowrap font-mono">{persona?.cuit || "—"}</td>
       {vacia}
       {vacia}
@@ -944,7 +947,7 @@ export const ContractDropboxTab: React.FC<{ tipo: TipoBandejaDropbox; onCount?: 
                     title={`Seleccionar los ${filtradas.length} archivos (todas las páginas, no sólo la que se ve)`}
                   />
                 </th>
-                <EncabezadosDelPadron th={TH_COLUMNAS} ordenProps={{ orden, onAlternar: alternar }} izquierda="left-10" />
+                <EncabezadosDelPadron th={TH_COLUMNAS} ordenProps={{ orden, onAlternar: alternar }} izquierda="left-10" documentosAdelante />
                 {tipo === "para_firmar" && (
                   <th className={TH_COLUMNAS}>
                     <BotonOrden columna="firma" orden={orden} onAlternar={alternar} title="Ordenar por cuándo sale a la firma: lo más cercano primero">
@@ -980,7 +983,7 @@ export const ContractDropboxTab: React.FC<{ tipo: TipoBandejaDropbox; onCount?: 
                       <input type="checkbox" className="cursor-pointer accent-blue-600" checked={marcado} onChange={() => toggleSelected(e.path)} />
                     </td>
                     {r ? (
-                      <CeldasDelPadron r={r} pendiente={false} vigente={isContractVigente(r.fecha_alta_contrato, r.fecha_baja_contrato, r.estadoContrato)} contratoFrames={padron!.contratoFrames} allEstados={padron!.allEstados} situacion={situacionDe.get(r)} lleva={llevaDe.get(r)} onCambio={recargarTodo} documentos={archivo} izquierda="left-10" />
+                      <CeldasDelPadron r={r} pendiente={false} vigente={isContractVigente(r.fecha_alta_contrato, r.fecha_baja_contrato, r.estadoContrato)} contratoFrames={padron!.contratoFrames} allEstados={padron!.allEstados} situacion={situacionDe.get(r)} lleva={llevaDe.get(r)} onCambio={recargarTodo} documentos={archivo} izquierda="left-10" documentosAdelante />
                     ) : (
                       <SinContrato persona={d?.persona || null} buscando={!personasDe || (sinPersona.has(e.path) && !dePersona.has(sinPersona.get(e.path)!))} archivo={archivo} />
                     )}

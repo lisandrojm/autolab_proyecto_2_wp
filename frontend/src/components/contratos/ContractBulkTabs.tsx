@@ -4284,7 +4284,13 @@ export const accesoresDelPadron = (situacionDe: Map<FilaPadron, SituacionArca>) 
 });
 
 /** Los encabezados de las columnas del padrón, de «Colaborador» a «Fecha Solicitud» (sin Acciones). */
-export const EncabezadosDelPadron: React.FC<{ th: string; ordenProps: { orden: Orden | null; onAlternar: (columna: string) => void }; izquierda?: string }> = ({ th, ordenProps, izquierda = 'left-0' }) => (
+export const EncabezadosDelPadron: React.FC<{
+  th: string;
+  ordenProps: { orden: Orden | null; onAlternar: (columna: string) => void };
+  izquierda?: string;
+  /** «Documentos» detrás de «Contrato» (las bandejas de firma, 13/12/2026, pedido del usuario), no después de ARCA. */
+  documentosAdelante?: boolean;
+}> = ({ th, ordenProps, izquierda = 'left-0', documentosAdelante = false }) => (
   <>
       <th className={`${th} sticky ${izquierda} z-[15] ${ANCHO_COLABORADOR} ${FIRMA_FIN_DE_FIJAS}`}>
         <BotonOrden columna="usuario" {...ordenProps}>Colaborador</BotonOrden>
@@ -4296,6 +4302,7 @@ export const EncabezadosDelPadron: React.FC<{ th: string; ordenProps: { orden: O
         {/* «Contrato», como en Trámite impositivo (08/11/2026). */}
         <BotonOrden columna="tipoContrato" {...ordenProps}>Contrato</BotonOrden>
       </th>
+      {documentosAdelante && <th className={th}>Documentos</th>}
       {/* «Horario» y «Solicitó», después de «Contrato» como en Solicitudes (11/11/2026, pedido del usuario). */}
       <th className={th}>Horario</th>
       <th className={th}>Área / Turno</th>
@@ -4315,7 +4322,7 @@ export const EncabezadosDelPadron: React.FC<{ th: string; ordenProps: { orden: O
       <th className={th} title="ARCA: el alta presentada y su constancia. Servicios: el JSON del Padrón que confirma el CUIT.">
         <BotonOrden columna="arca" {...ordenProps} title="Ordenar por la situación en ARCA (primero lo que falta)">ARCA</BotonOrden>
       </th>
-      <th className={th}>Documentos</th>
+      {!documentosAdelante && <th className={th}>Documentos</th>}
       <th className={th}>
         <BotonOrden columna="cuit" {...ordenProps}>CUIT</BotonOrden>
       </th>
@@ -4347,7 +4354,11 @@ export const CeldasDelPadron: React.FC<{
   documentos?: React.ReactNode;
   /** Dónde se fija «Colaborador» al scrollear a lo ancho: más a la derecha si la tabla tiene una columna de casillas. */
   izquierda?: string;
-}> = ({ r, pendiente, vigente, contratoFrames, allEstados, situacion, lleva, onCambio, documentos, izquierda = 'left-0' }) => (
+  /** «Documentos» detrás de «Contrato» (ver `EncabezadosDelPadron`). */
+  documentosAdelante?: boolean;
+}> = ({ r, pendiente, vigente, contratoFrames, allEstados, situacion, lleva, onCambio, documentos, izquierda = 'left-0', documentosAdelante = false }) => {
+  const celdaDocumentos = <td className="px-4 py-3">{documentos ?? <CeldaDocumentosGenerados r={r} lleva={lleva} esSolicitud={pendiente} />}</td>;
+  return (
   <>
       <td className={`sticky ${izquierda} z-[5] px-4 py-3 bg-white dark:bg-gray-800 group-hover:bg-gray-50 dark:group-hover:bg-[#1c2634] ${ANCHO_COLABORADOR} ${FIRMA_FIN_DE_FIJAS}`}>
         <CeldaColaborador r={r} />
@@ -4376,6 +4387,7 @@ export const CeldasDelPadron: React.FC<{
           <span className="block max-w-full truncate" title={r.nombre_contrato || undefined}>{r.nombre_contrato || "—"}</span>
         </div>
       </td>
+      {documentosAdelante && celdaDocumentos}
       <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-400 whitespace-nowrap">{r.hora_inicio && r.hora_fin ? `${r.hora_inicio} - ${r.hora_fin}` : r.horarioSolicitud || '-'}</td>
       <td className="px-4 py-3">
         <CeldaAreaTurno filas={r.areasTurnos} />
@@ -4409,7 +4421,7 @@ export const CeldasDelPadron: React.FC<{
           />
         )}
       </td>
-      <td className="px-4 py-3">{documentos ?? <CeldaDocumentosGenerados r={r} lleva={lleva} esSolicitud={pendiente} />}</td>
+      {!documentosAdelante && celdaDocumentos}
       <td className="px-4 py-3 text-xs text-gray-600 dark:text-gray-400 whitespace-nowrap font-mono">{cuitDisplay(r.cuit, r.sinCuit)}</td>
       <td className="px-4 py-3 text-sm text-gray-700 dark:text-gray-300 whitespace-nowrap">{r.clientName || '—'}</td>
       {/* El centro de costo ADELANTE del nombre, con el badge violeta, como en Trámite impositivo (08/11/2026). */}
@@ -4423,7 +4435,8 @@ export const CeldasDelPadron: React.FC<{
         <FechaHoraCelda valor={r.fecha_carga} vacio={<span className="text-gray-300 dark:text-gray-600" title="Contrato sin fecha de carga">—</span>} />
       </td>
   </>
-);
+  );
+};
 
 /** La fila del padrón que tiene contrato atrás (no una solicitud sin aprobar). */
 export type { FilaPadron };
