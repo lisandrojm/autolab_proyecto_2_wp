@@ -980,7 +980,33 @@ export const MobileNavbar: React.FC = () => {
       return [{ path: `#config-${bloque.titulo}`, section: bloque.titulo }, ...items];
     }) as any[];
 
-    const renderMenuItem = (item: any, isChild = false) => {
+    /*
+      EL COLOR DE CADA SECCIÓN (13/12/2026, pedido del usuario: «saber dónde estoy parado», «sólo el fondo de los
+      íconos, transparente, y el hover o la selección; no los textos»): Admin GENERAL en celeste y Configuración en
+      amarillo. Se pinta la cajita del ícono (un tinte transparente), el hover de la fila y la fila elegida. Los textos
+      quedan como estaban. Sin tono (otros menús) se ve como antes.
+    */
+    const TONOS = {
+      general: {
+        caja: 'bg-sky-100 text-sky-700 dark:bg-sky-500/20 dark:text-sky-300 group-hover:bg-sky-200 dark:group-hover:bg-sky-500/30',
+        cajaActiva: 'bg-sky-600 text-white dark:bg-sky-500/50 dark:text-white',
+        hover: 'hover:bg-sky-50 dark:hover:bg-sky-500/10',
+        filaActiva: 'bg-sky-50 dark:bg-sky-500/20 border-sky-300 dark:border-sky-700',
+        hijoActivo: 'bg-sky-50 dark:bg-sky-500/10',
+        paso: 'bg-sky-600',
+      },
+      config: {
+        caja: 'bg-yellow-100 text-yellow-700 dark:bg-yellow-500/20 dark:text-yellow-300 group-hover:bg-yellow-200 dark:group-hover:bg-yellow-500/30',
+        cajaActiva: 'bg-yellow-600 text-white dark:bg-yellow-500/50 dark:text-white',
+        hover: 'hover:bg-yellow-50 dark:hover:bg-yellow-500/10',
+        filaActiva: 'bg-yellow-50 dark:bg-yellow-500/20 border-yellow-300 dark:border-yellow-700',
+        hijoActivo: 'bg-yellow-50 dark:bg-yellow-500/10',
+        paso: 'bg-yellow-600',
+      },
+    } as const;
+    const renderMenuItem = (item: any, isChild = false, tono?: keyof typeof TONOS) => {
+      const t = tono ? TONOS[tono] : null;
+      const hoverFila = t ? t.hover : 'hover:bg-gray-100 dark:hover:bg-blue-900/50';
       /*
         Hijo que NO es un link: un componente propio (hoy, el selector de ficha de empresa).
 
@@ -1033,7 +1059,7 @@ export const MobileNavbar: React.FC = () => {
             <button
               type="button"
               onClick={() => toggleGroup(item.groupKey)}
-              className="w-full group flex items-center justify-between px-2 py-2 rounded transition-all text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-blue-900/50"
+              className={`w-full group flex items-center justify-between px-2 py-2 rounded transition-all text-gray-700 dark:text-gray-300 ${hoverFila}`}
             >
               <div className="flex items-center space-x-3 lg:space-x-2 flex-1 min-w-0">
                 {/*
@@ -1049,7 +1075,7 @@ export const MobileNavbar: React.FC = () => {
                     <FontAwesomeIcon icon={item.icon} className="h-4 w-4" />
                   </span>
                 ) : (
-                  <div className="h-8 w-8 flex items-center justify-center rounded-md transition-colors bg-gray-200 text-gray-600 dark:bg-gray-700 dark:text-gray-300 group-hover:bg-gray-300 dark:group-hover:bg-blue-800">
+                  <div className={`h-8 w-8 flex items-center justify-center rounded-md transition-colors ${t ? t.caja : 'bg-gray-200 text-gray-600 dark:bg-gray-700 dark:text-gray-300 group-hover:bg-gray-300 dark:group-hover:bg-blue-800'}`}>
                     <FontAwesomeIcon icon={item.icon} className="h-4 w-4" />
                   </div>
                 )}
@@ -1060,7 +1086,7 @@ export const MobileNavbar: React.FC = () => {
               <FontAwesomeIcon icon={isOpen ? faChevronDown : faChevronRight} className="ml-2 h-3 w-3 shrink-0" />
             </button>
 
-            {isOpen && <nav className="space-y-1 mt-1 ml-5 lg:ml-4 pl-2 border-l-2 border-gray-200 dark:border-gray-700">{item.children.map((child: any) => renderMenuItem(child, true))}</nav>}
+            {isOpen && <nav className="space-y-1 mt-1 ml-5 lg:ml-4 pl-2 border-l-2 border-gray-200 dark:border-gray-700">{item.children.map((child: any) => renderMenuItem(child, true, tono))}</nav>}
           </div>
         );
       }
@@ -1129,19 +1155,19 @@ export const MobileNavbar: React.FC = () => {
         );
       }
       return (
-        <Link key={item.path} to={item.path} onClick={onItemClick} title={item.title || item.label} aria-current={isActive(item.path) ? 'page' : undefined} className={`group relative flex items-center justify-between px-2 py-2 rounded border transition-all ${isActive(item.path) ? (isChild ? 'border-transparent text-primary-700 dark:text-primary-300 font-semibold hover:bg-gray-100 dark:hover:bg-blue-900/50' : 'bg-primary-100 dark:bg-primary-900/30 text-primary-700 dark:text-primary-300 border-blue-300 dark:border-blue-800') : 'border-transparent text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-blue-900/50'}`}>
+        <Link key={item.path} to={item.path} onClick={onItemClick} title={item.title || item.label} aria-current={isActive(item.path) ? 'page' : undefined} className={`group relative flex items-center justify-between px-2 py-2 rounded border transition-all ${isActive(item.path) ? (isChild ? `border-transparent text-primary-700 dark:text-primary-300 font-semibold ${t ? t.hijoActivo : ''} ${hoverFila}` : `text-primary-700 dark:text-primary-300 ${t ? t.filaActiva : 'bg-primary-100 dark:bg-primary-900/30 border-blue-300 dark:border-blue-800'}`) : `border-transparent text-gray-700 dark:text-gray-300 ${hoverFila}`}`}>
           <div className="flex items-center space-x-3 lg:space-x-2 flex-1 min-w-0">
             {item.paso ? (
               // Paso del circuito: el número dice el orden, que es el dato.
               <span className="h-8 w-8 flex items-center justify-center shrink-0">
-                <span className={`flex items-center justify-center h-5 w-5 rounded-full text-[11px] font-bold ${isActive(item.path) ? 'bg-blue-600 text-white' : 'bg-gray-200 text-gray-500 dark:bg-gray-700 dark:text-gray-400'}`}>{item.paso}</span>
+                <span className={`flex items-center justify-center h-5 w-5 rounded-full text-[11px] font-bold ${isActive(item.path) ? `${t ? t.paso : 'bg-blue-600'} text-white` : 'bg-gray-200 text-gray-500 dark:bg-gray-700 dark:text-gray-400'}`}>{item.paso}</span>
               </span>
             ) : isChild ? (
               <span className="h-8 w-8 flex items-center justify-center shrink-0 text-gray-500 dark:text-gray-400">
                 <FontAwesomeIcon icon={item.icon} className="h-4 w-4" />
               </span>
             ) : (
-              <div className={`h-8 w-8 flex items-center justify-center rounded-md transition-colors ${isActive(item.path) ? 'bg-primary-600 text-white dark:bg-primary-700/30' : 'bg-gray-200 text-gray-600 dark:bg-gray-700 dark:text-gray-300 group-hover:bg-gray-300 dark:group-hover:bg-blue-800'}`}>
+              <div className={`h-8 w-8 flex items-center justify-center rounded-md transition-colors ${isActive(item.path) ? (t ? t.cajaActiva : 'bg-primary-600 text-white dark:bg-primary-700/30') : (t ? t.caja : 'bg-gray-200 text-gray-600 dark:bg-gray-700 dark:text-gray-300 group-hover:bg-gray-300 dark:group-hover:bg-blue-800')}`}>
                 <FontAwesomeIcon icon={item.icon} className="h-4 w-4" />
               </div>
             )}
@@ -1158,8 +1184,7 @@ export const MobileNavbar: React.FC = () => {
 
     /*
       CADA SECCIÓN CON SU COLOR (13/12/2026, pedido del usuario: «saber dónde estoy parado»): el ícono de Admin GENERAL
-      va en celeste y el de Configuración en ámbar, siempre; y el rótulo de la sección donde está la pantalla abierta
-      toma ese mismo color.
+      va en celeste y el de Configuración en amarillo, siempre (el texto del rótulo, no: ver TONOS).
     */
     const contieneLaRuta = (items: any[]): boolean => items.some((item) => item.path === location.pathname || (Array.isArray(item.children) && contieneLaRuta(item.children)));
     const enGeneral = contieneLaRuta(generalAdminItems);
@@ -1172,14 +1197,14 @@ export const MobileNavbar: React.FC = () => {
         {generalAdminItems.length > 0 && (
           <div className="px-2 mb-2">
             <button onClick={() => toggleAdminSection('general')} className="w-full flex items-center justify-between text-sm lg:text-xs font-medium text-gray-500 dark:text-gray-400 tracking-wider hover:text-gray-700 dark:hover:text-gray-300 transition-colors pb-2 pt-2">
-              <span className={enGeneral ? 'text-sky-600 dark:text-sky-400 font-semibold' : undefined}>
+              <span>
                 <FontAwesomeIcon icon={faUsersGear} className="mr-2 h-4 w-4 text-sky-600 dark:text-sky-400" />
                 Admin <span className="uppercase">General</span>
               </span>
               <FontAwesomeIcon icon={openAdminSection === 'general' ? faChevronDown : faChevronRight} className="h-3 w-3" />
             </button>
 
-            {openAdminSection === 'general' && <nav className="space-y-1 pb-2">{generalAdminItems.map((item) => renderMenuItem(item))}</nav>}
+            {openAdminSection === 'general' && <nav className="space-y-1 pb-2">{generalAdminItems.map((item) => renderMenuItem(item, false, 'general'))}</nav>}
           </div>
         )}
 
@@ -1190,14 +1215,14 @@ export const MobileNavbar: React.FC = () => {
         {configItems.length > 0 && (
           <div className="px-2 mb-2">
             <button onClick={() => toggleAdminSection('config')} className="w-full flex items-center justify-between text-sm lg:text-xs font-medium text-gray-500 dark:text-gray-400 tracking-wider hover:text-gray-700 dark:hover:text-gray-300 transition-colors pb-2 pt-2">
-              <span className={enConfig ? 'text-amber-600 dark:text-amber-400 font-semibold' : undefined}>
-                <FontAwesomeIcon icon={faCog} className="mr-2 h-4 w-4 text-amber-600 dark:text-amber-400" />
+              <span>
+                <FontAwesomeIcon icon={faCog} className="mr-2 h-4 w-4 text-yellow-600 dark:text-yellow-400" />
                 Configuración
               </span>
               <FontAwesomeIcon icon={openAdminSection === 'config' ? faChevronDown : faChevronRight} className="h-3 w-3" />
             </button>
 
-            {openAdminSection === 'config' && <nav className="space-y-1 pb-2">{configItems.map((item) => renderMenuItem(item))}</nav>}
+            {openAdminSection === 'config' && <nav className="space-y-1 pb-2">{configItems.map((item) => renderMenuItem(item, false, 'config'))}</nav>}
           </div>
         )}
       </div>
