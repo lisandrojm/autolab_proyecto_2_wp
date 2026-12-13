@@ -61,7 +61,7 @@ export function armarPlanilla(mes, solicitudes, gruposDelConvenio = new Map()) {
     for (const s of solicitudes) {
         const clave = `${s.apellido} ${s.nombre}`.trim();
         if (!s.legajo)
-            advertencias.push(`${clave}: no tiene legajo de Tango.`);
+            advertencias.push(`${clave}: no tiene legajo de Memo.`);
         if (!s.dailyRate)
             advertencias.push(`${clave}: solicitud con importe por jornada en $0.`);
         if (RATES_DE_PRUEBA.includes(round2(s.dailyRate)))

@@ -126,7 +126,7 @@ export function armarPlanilla(mes: string, solicitudes: SolicitudJornada[], grup
 
   for (const s of solicitudes) {
     const clave = `${s.apellido} ${s.nombre}`.trim();
-    if (!s.legajo) advertencias.push(`${clave}: no tiene legajo de Tango.`);
+    if (!s.legajo) advertencias.push(`${clave}: no tiene legajo de Memo.`);
     if (!s.dailyRate) advertencias.push(`${clave}: solicitud con importe por jornada en $0.`);
     if (RATES_DE_PRUEBA.includes(round2(s.dailyRate))) advertencias.push(`${clave}: importe por jornada de prueba (${s.dailyRate}). Corregirlo en la app.`);
     if (s.categoriaNumero == null) advertencias.push(`${clave}: la solicitud no tiene categoría.`);

@@ -1524,7 +1524,7 @@ export const UsersPage: React.FC = () => {
                       <div className="space-y-1">
                         <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest flex items-center gap-2">
                           <FontAwesomeIcon icon={faIdCard} className="text-gray-300" />
-                          Legajo Tango
+                          Legajo Memo
                         </label>
                         <p className="text-sm font-semibold text-gray-700 dark:text-gray-200">{viewUser.metadata.numeroLegajoTango}</p>
                       </div>

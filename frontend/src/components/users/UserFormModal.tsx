@@ -1764,7 +1764,7 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({ isOpen, onClose, u
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">Legajo Tango</label>
+                    <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">Legajo Memo</label>
                     <input type="text" value={formData.numeroLegajoTango || ""} onChange={(e) => setFormData((prev) => ({ ...prev, numeroLegajoTango: e.target.value }))} className="input-field" placeholder="Ej: 01505" />
                   </div>
                 </div>
@@ -1772,7 +1772,7 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({ isOpen, onClose, u
                 {/*
                   AFILIACIÓN SINDICAL — bloque propio, con el mismo marco que "Roles de Sistema".
 
-                  Antes era un checkbox suelto al lado de Legajo Tango, y ahí no se entendía: la
+                  Antes era un checkbox suelto al lado del legajo, y ahí no se entendía: la
                   afiliación es un dato con su propia pregunta de seguimiento (a QUÉ gremio), y un
                   tilde perdido en la fila de otro campo no deja lugar para hacerla.
                 */}

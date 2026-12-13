@@ -399,7 +399,7 @@ export function hojasDelConsolidado(c: ConsolidadoNovedades, g: OvertimeSettings
       [],
       ["HOJAS POR EMPRESA: QUÉ SE LLENA Y DE DÓNDE SALE"],
       ["Mes · CC · Descripción", "Mes de liquidación (ver arriba) y centro de costo del proyecto (catálogo Tango)."],
-      ["Leg · Apellido · Nombre · Cuil", "La ficha de la persona (legajo Tango, apellido y nombre separados, CUIL)."],
+      ["Leg · Apellido · Nombre · Cuil", "La ficha de la persona (legajo Memo, apellido y nombre separados, CUIL)."],
       ["ALTA · BAJA", "Del contrato mensualizado que rige al cierre del período en esa empresa. Una persona con contratos mensuales en dos empresas aparece en las dos hojas."],
       ["Código", "RNOS de la obra social: la fijada en el contrato, o la del convenio de la categoría, o la de la empleadora si la categoría está excluida de convenio (la cascada del alta de ARCA)."],
       ["Grupo · Tarea", "Grupo = número de la categoría en el catálogo; Tarea = categoría / N* grupo."],
