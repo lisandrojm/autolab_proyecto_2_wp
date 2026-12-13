@@ -4211,6 +4211,228 @@ const AccionesSolicitudPendiente: React.FC<{ r: FilaPadron; onCambio: () => void
   );
 };
 
+/*
+  LAS COLUMNAS DEL PADRÓN, PARA COMPARTIR (13/12/2026): Contratación | Todos y las bandejas de las carpetas de firma
+  (Para firmar, Enviado a la firma, Firmados) muestran las mismas columnas de cada contrato —pedido del usuario: «que
+  todo tenga la misma UX/UI»—. Viven acá una sola vez para que las dos tablas no se separen con el tiempo.
+*/
+export interface DatosParaElPadron {
+  allEstados: InfoItem[];
+  contratoFrames: ContratoFrameItem[];
+  releases?: Release[];
+  tiposContrato: ContratoItem[];
+}
+
+/** Lo que cada fila necesita calculado: el estado impositivo, la situación ante ARCA y qué documentos lleva. */
+export function useDatosDelPadron(rows: FilaPadron[], { allEstados, contratoFrames, releases = [], tiposContrato }: DatosParaElPadron) {
+  // La situación ante ARCA de cada fila (columna, filtro y orden «ARCA»), calculada una vez.
+  // El estado impositivo del tipo de cada fila (AFIP / Servicios): filtro «Estado impositivo» y columna «ARCA».
+  const impositivoDe = useMemo(() => {
+    const m = new Map<FilaPadron, InfoItem | null>();
+    for (const r of rows) m.set(r, estadoImpositivoDelContrato(r as unknown as Contract, contratoFrames, allEstados) || null);
+    return m;
+  }, [rows, contratoFrames, allEstados]);
+  const situacionDe = useMemo(() => {
+    const m = new Map<FilaPadron, SituacionArca>();
+    // Los tipos de contrato con «Valida el CUIT» apagado (09/12/2026): esas filas no dicen «CUIT sin validar».
+    const noValidan = new Set(tiposContrato.filter((t) => t.data?.validaCuit === false).map((t) => String(t._id)));
+    for (const r of rows) {
+      const tipo = noValidan.size ? tipoDeLaFila(r, findTemplate(r as unknown as Contract, contratoFrames)) : null;
+      m.set(r, situacionArca(r, impositivoDe.get(r)?.data?.tipoImpositivo, { pendiente: !!r.solicitudPendienteId, noValidaCuit: !!tipo?._id && noValidan.has(String(tipo._id)) }));
+    }
+    return m;
+  }, [rows, impositivoDe, tiposContrato, contratoFrames]);
+
+  // Qué lleva cada contrato según su tipo, con el criterio de Generar Documentos: «No lleva» no es «Sin generar».
+  const activeReleases = useMemo(() => releases.filter((r) => r.isActive), [releases]);
+  const llevaDe = useMemo(() => {
+    const releasesQueFirman = activeReleases.filter(releaseRequiereFirma);
+    const m = new Map<FilaPadron, DocumentosQueLleva>();
+    for (const r of rows) {
+      const template = findTemplate(r as unknown as Contract, contratoFrames);
+      m.set(r, { contrato: contratoRequiereFirma(template), release: releasesDeLaFila(template, releasesQueFirman, r, tiposContrato, activeReleases).length > 0, firmaAlta: contratoRequiereFirmaAlta(template) });
+    }
+    return m;
+  }, [rows, contratoFrames, activeReleases, tiposContrato]);
+  return { impositivoDe, situacionDe, llevaDe };
+}
+
+/** Los tipos de contrato del catálogo (para «Valida el CUIT» y los releases de cada tipo). */
+export function useTiposDeContrato(): ContratoItem[] {
+  const [tiposContrato, setTiposContrato] = useState<ContratoItem[]>([]);
+  useEffect(() => {
+    cachedFetch(CLAVE_CACHE_TIPOS_CONTRATO, () => contratosAPI.list())
+      .then(setTiposContrato)
+      .catch(() => setTiposContrato([]));
+  }, []);
+  return tiposContrato;
+}
+
+/** Cómo se ordena por cada encabezado del padrón (las claves de `BotonOrden` en `EncabezadosDelPadron`). */
+export const accesoresDelPadron = (situacionDe: Map<FilaPadron, SituacionArca>) => ({
+  fechaCarga: (r: FilaPadron) => r.fecha_carga || '',
+  altaBaja: (r: FilaPadron) => fechaISO(r.fecha_alta_contrato),
+  usuario: (r: FilaPadron) => r.userName,
+  cuit: (r: FilaPadron) => r.cuit,
+  cliente: (r: FilaPadron) => r.clientName,
+  proyecto: (r: FilaPadron) => r.projectName,
+  tipoContrato: (r: FilaPadron) => r.nombre_contrato,
+  arca: (r: FilaPadron) => ORDEN_GRUPO_ARCA[situacionDe.get(r)?.grupo || 'no_corresponde'],
+  reemplazo: (r: FilaPadron) => (r.reemplazo ? 0 : 1),
+  reemplazaA: (r: FilaPadron) => reemplazaA(r),
+  motivoReemplazo: (r: FilaPadron) => (r.reemplazo && r.motivo_reemplazo) || '',
+});
+
+/** Los encabezados de las columnas del padrón, de «Colaborador» a «Fecha Solicitud» (sin Acciones). */
+export const EncabezadosDelPadron: React.FC<{ th: string; ordenProps: { orden: Orden | null; onAlternar: (columna: string) => void }; izquierda?: string }> = ({ th, ordenProps, izquierda = 'left-0' }) => (
+  <>
+      <th className={`${th} sticky ${izquierda} z-[15] ${ANCHO_COLABORADOR} ${FIRMA_FIN_DE_FIJAS}`}>
+        <BotonOrden columna="usuario" {...ordenProps}>Colaborador</BotonOrden>
+      </th>
+      <th className={th}>
+        <BotonOrden columna="altaBaja" {...ordenProps}>Alta / Baja</BotonOrden>
+      </th>
+      <th className={`${th} ${ANCHO_TIPO_CONTRATO}`}>
+        {/* «Contrato», como en Trámite impositivo (08/11/2026). */}
+        <BotonOrden columna="tipoContrato" {...ordenProps}>Contrato</BotonOrden>
+      </th>
+      {/* «Horario» y «Solicitó», después de «Contrato» como en Solicitudes (11/11/2026, pedido del usuario). */}
+      <th className={th}>Horario</th>
+      <th className={th}>Área / Turno</th>
+      {/* TRES COLUMNAS (11/12/2026, pedido del usuario): en las otras bandejas es una sola, «Reemplazo». */}
+      <th className={th} title="Si la persona entra en reemplazo de otra">
+        <BotonOrden columna="reemplazo" {...ordenProps} title="Ordenar por reemplazo">Reemplazo</BotonOrden>
+      </th>
+      <th className={th} title="La persona a la que reemplaza">
+        <BotonOrden columna="reemplazaA" {...ordenProps}>Reemplaza a</BotonOrden>
+      </th>
+      <th className={th} title="El motivo del reemplazo">
+        <BotonOrden columna="motivoReemplazo" {...ordenProps}>Motivo</BotonOrden>
+      </th>
+      <th className={th} title="Quién cargó la solicitud que originó el contrato">Solicitó</th>
+      {/* Sin columna «Estado» (08/11/2026): el estado del contrato va arriba de Alta / Baja. El trámite (ARCA / Servicios), arriba del tipo. */}
+      {/* «ARCA» y «Documentos» (09/11/2026): qué está dado de alta y con qué se prueba; el contrato y el release generados. */}
+      <th className={th} title="ARCA: el alta presentada y su constancia. Servicios: el JSON del Padrón que confirma el CUIT.">
+        <BotonOrden columna="arca" {...ordenProps} title="Ordenar por la situación en ARCA (primero lo que falta)">ARCA</BotonOrden>
+      </th>
+      <th className={th}>Documentos</th>
+      <th className={th}>
+        <BotonOrden columna="cuit" {...ordenProps}>CUIT</BotonOrden>
+      </th>
+      <th className={th}>
+        <BotonOrden columna="cliente" {...ordenProps}>Cliente</BotonOrden>
+      </th>
+      <th className={th}>
+        <BotonOrden columna="proyecto" {...ordenProps}>Proyecto</BotonOrden>
+      </th>
+      <th className={th}>
+        <BotonOrden columna="fechaCarga" {...ordenProps}>Fecha Solicitud</BotonOrden>
+      </th>
+  </>
+);
+
+/**
+ * Las celdas de una fila del padrón, de «Colaborador» a «Fecha Solicitud» (sin Acciones). `documentos` reemplaza
+ * el contenido de la columna «Documentos» (las bandejas de firma muestran ahí el archivo de la carpeta).
+ */
+export const CeldasDelPadron: React.FC<{
+  r: FilaPadron;
+  pendiente: boolean;
+  vigente: boolean;
+  contratoFrames: ContratoFrameItem[];
+  allEstados: InfoItem[];
+  situacion?: SituacionArca;
+  lleva?: DocumentosQueLleva;
+  onCambio: () => void;
+  documentos?: React.ReactNode;
+  /** Dónde se fija «Colaborador» al scrollear a lo ancho: más a la derecha si la tabla tiene una columna de casillas. */
+  izquierda?: string;
+}> = ({ r, pendiente, vigente, contratoFrames, allEstados, situacion, lleva, onCambio, documentos, izquierda = 'left-0' }) => (
+  <>
+      <td className={`sticky ${izquierda} z-[5] px-4 py-3 bg-white dark:bg-gray-800 group-hover:bg-gray-50 dark:group-hover:bg-[#1c2634] ${ANCHO_COLABORADOR} ${FIRMA_FIN_DE_FIJAS}`}>
+        <CeldaColaborador r={r} />
+      </td>
+      <td className="px-4 py-3 text-sm text-gray-500 whitespace-nowrap">
+        <div className="flex flex-col gap-1">
+          {/* EL ESTADO ARRIBA DE LAS FECHAS, como la solicitud en Trámite impositivo (08/11/2026, pedido del
+              usuario): era una columna aparte. La vigencia, a su lado. */}
+          <div className="flex items-center gap-1.5">
+            {r.nombre_estado_empleado && <EstadoBadge name={r.nombre_estado_empleado} className="text-[10px] whitespace-nowrap" />}
+            {!pendiente && <span className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] uppercase font-bold w-fit ${vigente ? 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400' : 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400'}`}>{vigente ? 'VIGENTE' : 'NO VIGENTE'}</span>}
+          </div>
+          <div className="flex flex-col gap-0.5 text-xs">
+            <span>
+              <span className="text-gray-400">Alta:</span> {formatDate(r.fecha_alta_contrato)}
+            </span>
+            <span>
+              <span className="text-gray-400">Baja:</span> {r.fecha_baja_contrato ? formatDate(r.fecha_baja_contrato) : '—'}
+            </span>
+          </div>
+        </div>
+      </td>
+      <td className={`px-4 py-3 text-sm text-gray-700 dark:text-gray-300 whitespace-nowrap ${ANCHO_TIPO_CONTRATO}`}>
+        <div className="flex flex-col items-start gap-1 min-w-0">
+          <BadgeTramiteDelTipo record={r} contratoFrames={contratoFrames} allEstados={allEstados} />
+          <span className="block max-w-full truncate" title={r.nombre_contrato || undefined}>{r.nombre_contrato || "—"}</span>
+        </div>
+      </td>
+      <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-400 whitespace-nowrap">{r.hora_inicio && r.hora_fin ? `${r.hora_inicio} - ${r.hora_fin}` : r.horarioSolicitud || '-'}</td>
+      <td className="px-4 py-3">
+        <CeldaAreaTurno filas={r.areasTurnos} />
+      </td>
+      <td className="px-4 py-3 text-sm">
+        {r.reemplazo ? <span className="inline-block px-2 py-0.5 rounded text-[11px] font-semibold bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300">Sí</span> : <span className="text-gray-400 dark:text-gray-500">No</span>}
+      </td>
+      <td className="px-4 py-3 text-sm text-gray-700 dark:text-gray-300 whitespace-nowrap">{reemplazaA(r) || <span className="text-gray-400">{r.reemplazo ? 'Sin dato' : '—'}</span>}</td>
+      <td className="px-4 py-3 text-sm text-gray-700 dark:text-gray-300 whitespace-nowrap">{(r.reemplazo && r.motivo_reemplazo) || <span className="text-gray-400">{r.reemplazo ? 'Sin motivo' : '—'}</span>}</td>
+      <td className="px-4 py-3">
+        <CeldaSolicito solicitante={r.solicitante} />
+      </td>
+      <td className="px-4 py-3">
+        {situacion && (
+          <CeldaArca
+            r={r}
+            s={situacion}
+            lleva={lleva}
+            /*
+              UN SERVICIOS SIN EL CUIT VALIDADO SE VALIDA DESDE ACÁ (14/11/2026, pedido del usuario). Desde hoy
+              los contratos nuevos no llegan a Contratos sin validar, pero los que ya llegaron (nacían
+              contratados) no tienen otra pantalla donde hacerlo. Es el mismo botón de Constancia de CUIT.
+            */
+            accion={
+              !pendiente && situacion.grupo === 'servicios_sin_validar' ? (
+                <span className="inline-flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+                  <BotonValidarCuit row={r} onConsultado={() => onCambio()} compacto />
+                </span>
+              ) : undefined
+            }
+          />
+        )}
+      </td>
+      <td className="px-4 py-3">{documentos ?? <CeldaDocumentosGenerados r={r} lleva={lleva} esSolicitud={pendiente} />}</td>
+      <td className="px-4 py-3 text-xs text-gray-600 dark:text-gray-400 whitespace-nowrap font-mono">{cuitDisplay(r.cuit, r.sinCuit)}</td>
+      <td className="px-4 py-3 text-sm text-gray-700 dark:text-gray-300 whitespace-nowrap">{r.clientName || '—'}</td>
+      {/* El centro de costo ADELANTE del nombre, con el badge violeta, como en Trámite impositivo (08/11/2026). */}
+      <td className="px-4 py-3 text-sm text-gray-700 dark:text-gray-300 whitespace-nowrap">
+        <span className="inline-flex items-center gap-1.5">
+          <BadgeCentroCosto codigo={r.centroCosto} />
+          {r.projectName || '—'}
+        </span>
+      </td>
+      <td className="px-4 py-3 text-sm text-gray-500 dark:text-gray-400 whitespace-nowrap">
+        <FechaHoraCelda valor={r.fecha_carga} vacio={<span className="text-gray-300 dark:text-gray-600" title="Contrato sin fecha de carga">—</span>} />
+      </td>
+  </>
+);
+
+/** La fila del padrón que tiene contrato atrás (no una solicitud sin aprobar). */
+export type { FilaPadron };
+
+/** Los contratos del padrón, del mismo caché que Contratación | Todos (sin las solicitudes pendientes). */
+export const traerContratosDelPadron = (): Promise<FilaPadron[]> =>
+  cachedFetch(claveCacheContratados(), () => usersAPI.listContractsOverview({ limit: 10000, origen: 'sistema', todosLosContratos: true })).then((res) => res.rows as FilaPadron[]);
+export const invalidarContratosDelPadron = () => invalidateRefCache(CONTRACTS_OVERVIEW_CACHE);
+
 /**
  * La bandeja «Contratos» (antes el paso «Contratados»): EL PADRÓN. Desde el 11/11/2026 reemplaza también al
  * viejo listado «Contratos», que mostraba estos mismos contratos (sólo el que rige de cada persona): por eso
@@ -4329,37 +4551,9 @@ export const ContractBulkContratadosTab: React.FC<{
     load();
   }, [load]);
 
-  // La situación ante ARCA de cada fila (columna, filtro y orden «ARCA»), calculada una vez.
-  // El estado impositivo del tipo de cada fila (AFIP / Servicios): filtro «Estado impositivo» y columna «ARCA».
-  const impositivoDe = useMemo(() => {
-    const m = new Map<FilaPadron, InfoItem | null>();
-    for (const r of rows) m.set(r, estadoImpositivoDelContrato(r as unknown as Contract, contratoFrames, allEstados) || null);
-    return m;
-  }, [rows, contratoFrames, allEstados]);
-  const situacionDe = useMemo(() => {
-    const m = new Map<FilaPadron, SituacionArca>();
-    // Los tipos de contrato con «Valida el CUIT» apagado (09/12/2026): esas filas no dicen «CUIT sin validar».
-    const noValidan = new Set(tiposContrato.filter((t) => t.data?.validaCuit === false).map((t) => String(t._id)));
-    for (const r of rows) {
-      const tipo = noValidan.size ? tipoDeLaFila(r, findTemplate(r as unknown as Contract, contratoFrames)) : null;
-      m.set(r, situacionArca(r, impositivoDe.get(r)?.data?.tipoImpositivo, { pendiente: !!r.solicitudPendienteId, noValidaCuit: !!tipo?._id && noValidan.has(String(tipo._id)) }));
-    }
-    return m;
-  }, [rows, impositivoDe, tiposContrato, contratoFrames]);
+  const { impositivoDe, situacionDe, llevaDe } = useDatosDelPadron(rows, { allEstados, contratoFrames, releases, tiposContrato });
   // Los estados impositivos del ABM, en su orden (09/11/2026, pedido del usuario: filtrar por AFIP o Servicios).
   const impositivoOptions = useMemo(() => allEstados.filter((e) => e.data?.esImpositivo).map((e) => ({ value: e.name, label: e.name, nombre: e.name })), [allEstados]);
-
-  // Qué lleva cada contrato según su tipo, con el criterio de Generar Documentos: «No lleva» no es «Sin generar».
-  const activeReleases = useMemo(() => releases.filter((r) => r.isActive), [releases]);
-  const llevaDe = useMemo(() => {
-    const releasesQueFirman = activeReleases.filter(releaseRequiereFirma);
-    const m = new Map<FilaPadron, DocumentosQueLleva>();
-    for (const r of rows) {
-      const template = findTemplate(r as unknown as Contract, contratoFrames);
-      m.set(r, { contrato: contratoRequiereFirma(template), release: releasesDeLaFila(template, releasesQueFirman, r, tiposContrato, activeReleases).length > 0, firmaAlta: contratoRequiereFirmaAlta(template) });
-    }
-    return m;
-  }, [rows, contratoFrames, activeReleases, tiposContrato]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -4398,19 +4592,7 @@ export const ContractBulkContratadosTab: React.FC<{
 
   const { ordenados, orden, setOrden, alternar } = useOrdenTabla(
     filtered,
-    {
-      fechaCarga: (r) => r.fecha_carga || '',
-      altaBaja: (r) => fechaISO(r.fecha_alta_contrato),
-      usuario: (r) => r.userName,
-      cuit: (r) => r.cuit,
-      cliente: (r) => r.clientName,
-      proyecto: (r) => r.projectName,
-      tipoContrato: (r) => r.nombre_contrato,
-      arca: (r) => ORDEN_GRUPO_ARCA[situacionDe.get(r)?.grupo || 'no_corresponde'],
-      reemplazo: (r) => (r.reemplazo ? 0 : 1),
-      reemplazaA: (r) => reemplazaA(r),
-      motivoReemplazo: (r) => (r.reemplazo && r.motivo_reemplazo) || '',
-    },
+    accesoresDelPadron(situacionDe),
     // Lo último creado arriba (pedido del 28/10/2026).
     { columna: 'fechaCarga', direccion: 'desc' },
   );
@@ -4500,48 +4682,7 @@ export const ContractBulkContratadosTab: React.FC<{
                   la izquierda al scrollear a lo ancho; «Fecha Solicitud», la última antes de las acciones.
                   Colaborador y Tipo de Contrato con ANCHO FIJO y texto cortado con «…» (07/11/2026).
                 */}
-                <th className={`${th} sticky left-0 z-[15] ${ANCHO_COLABORADOR} ${FIRMA_FIN_DE_FIJAS}`}>
-                  <BotonOrden columna="usuario" {...ordenProps}>Colaborador</BotonOrden>
-                </th>
-                <th className={th}>
-                  <BotonOrden columna="altaBaja" {...ordenProps}>Alta / Baja</BotonOrden>
-                </th>
-                <th className={`${th} ${ANCHO_TIPO_CONTRATO}`}>
-                  {/* «Contrato», como en Trámite impositivo (08/11/2026). */}
-                  <BotonOrden columna="tipoContrato" {...ordenProps}>Contrato</BotonOrden>
-                </th>
-                {/* «Horario» y «Solicitó», después de «Contrato» como en Solicitudes (11/11/2026, pedido del usuario). */}
-                <th className={th}>Horario</th>
-                <th className={th}>Área / Turno</th>
-                {/* TRES COLUMNAS (11/12/2026, pedido del usuario): en las otras bandejas es una sola, «Reemplazo». */}
-                <th className={th} title="Si la persona entra en reemplazo de otra">
-                  <BotonOrden columna="reemplazo" {...ordenProps} title="Ordenar por reemplazo">Reemplazo</BotonOrden>
-                </th>
-                <th className={th} title="La persona a la que reemplaza">
-                  <BotonOrden columna="reemplazaA" {...ordenProps}>Reemplaza a</BotonOrden>
-                </th>
-                <th className={th} title="El motivo del reemplazo">
-                  <BotonOrden columna="motivoReemplazo" {...ordenProps}>Motivo</BotonOrden>
-                </th>
-                <th className={th} title="Quién cargó la solicitud que originó el contrato">Solicitó</th>
-                {/* Sin columna «Estado» (08/11/2026): el estado del contrato va arriba de Alta / Baja. El trámite (ARCA / Servicios), arriba del tipo. */}
-                {/* «ARCA» y «Documentos» (09/11/2026): qué está dado de alta y con qué se prueba; el contrato y el release generados. */}
-                <th className={th} title="ARCA: el alta presentada y su constancia. Servicios: el JSON del Padrón que confirma el CUIT.">
-                  <BotonOrden columna="arca" {...ordenProps} title="Ordenar por la situación en ARCA (primero lo que falta)">ARCA</BotonOrden>
-                </th>
-                <th className={th}>Documentos</th>
-                <th className={th}>
-                  <BotonOrden columna="cuit" {...ordenProps}>CUIT</BotonOrden>
-                </th>
-                <th className={th}>
-                  <BotonOrden columna="cliente" {...ordenProps}>Cliente</BotonOrden>
-                </th>
-                <th className={th}>
-                  <BotonOrden columna="proyecto" {...ordenProps}>Proyecto</BotonOrden>
-                </th>
-                <th className={th}>
-                  <BotonOrden columna="fechaCarga" {...ordenProps}>Fecha Solicitud</BotonOrden>
-                </th>
+                <EncabezadosDelPadron th={th} ordenProps={ordenProps} />
                 <ContractActionsHeader />
               </tr>
             </thead>
@@ -4557,79 +4698,7 @@ export const ContractBulkContratadosTab: React.FC<{
                 };
                 return (
                   <tr key={rowKey(r)} onClick={alTocar} title={pendiente ? 'Solicitud sin aprobar: todavía no tiene contrato. Tocá para abrirla en Solicitudes.' : undefined} className={`group hover:bg-gray-50 dark:hover:bg-gray-900/20 ${verContrato || pendiente ? 'cursor-pointer' : ''}`}>
-                    <td className={`sticky left-0 z-[5] px-4 py-3 bg-white dark:bg-gray-800 group-hover:bg-gray-50 dark:group-hover:bg-[#1c2634] ${ANCHO_COLABORADOR} ${FIRMA_FIN_DE_FIJAS}`}>
-                      <CeldaColaborador r={r} />
-                    </td>
-                    <td className="px-4 py-3 text-sm text-gray-500 whitespace-nowrap">
-                      <div className="flex flex-col gap-1">
-                        {/* EL ESTADO ARRIBA DE LAS FECHAS, como la solicitud en Trámite impositivo (08/11/2026, pedido del
-                            usuario): era una columna aparte. La vigencia, a su lado. */}
-                        <div className="flex items-center gap-1.5">
-                          {r.nombre_estado_empleado && <EstadoBadge name={r.nombre_estado_empleado} className="text-[10px] whitespace-nowrap" />}
-                          {!pendiente && <span className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] uppercase font-bold w-fit ${vigente ? 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400' : 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400'}`}>{vigente ? 'VIGENTE' : 'NO VIGENTE'}</span>}
-                        </div>
-                        <div className="flex flex-col gap-0.5 text-xs">
-                          <span>
-                            <span className="text-gray-400">Alta:</span> {formatDate(r.fecha_alta_contrato)}
-                          </span>
-                          <span>
-                            <span className="text-gray-400">Baja:</span> {r.fecha_baja_contrato ? formatDate(r.fecha_baja_contrato) : '—'}
-                          </span>
-                        </div>
-                      </div>
-                    </td>
-                    <td className={`px-4 py-3 text-sm text-gray-700 dark:text-gray-300 whitespace-nowrap ${ANCHO_TIPO_CONTRATO}`}>
-                      <div className="flex flex-col items-start gap-1 min-w-0">
-                        <BadgeTramiteDelTipo record={r} contratoFrames={contratoFrames} allEstados={allEstados} />
-                        <span className="block max-w-full truncate" title={r.nombre_contrato || undefined}>{r.nombre_contrato || "—"}</span>
-                      </div>
-                    </td>
-                    <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-400 whitespace-nowrap">{r.hora_inicio && r.hora_fin ? `${r.hora_inicio} - ${r.hora_fin}` : r.horarioSolicitud || '-'}</td>
-                    <td className="px-4 py-3">
-                      <CeldaAreaTurno filas={r.areasTurnos} />
-                    </td>
-                    <td className="px-4 py-3 text-sm">
-                      {r.reemplazo ? <span className="inline-block px-2 py-0.5 rounded text-[11px] font-semibold bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300">Sí</span> : <span className="text-gray-400 dark:text-gray-500">No</span>}
-                    </td>
-                    <td className="px-4 py-3 text-sm text-gray-700 dark:text-gray-300 whitespace-nowrap">{reemplazaA(r) || <span className="text-gray-400">{r.reemplazo ? 'Sin dato' : '—'}</span>}</td>
-                    <td className="px-4 py-3 text-sm text-gray-700 dark:text-gray-300 whitespace-nowrap">{(r.reemplazo && r.motivo_reemplazo) || <span className="text-gray-400">{r.reemplazo ? 'Sin motivo' : '—'}</span>}</td>
-                    <td className="px-4 py-3">
-                      <CeldaSolicito solicitante={r.solicitante} />
-                    </td>
-                    <td className="px-4 py-3">
-                      {situacionDe.get(r) && (
-                        <CeldaArca
-                          r={r}
-                          s={situacionDe.get(r)!}
-                          lleva={llevaDe.get(r)}
-                          /*
-                            UN SERVICIOS SIN EL CUIT VALIDADO SE VALIDA DESDE ACÁ (14/11/2026, pedido del usuario). Desde hoy
-                            los contratos nuevos no llegan a Contratos sin validar, pero los que ya llegaron (nacían
-                            contratados) no tienen otra pantalla donde hacerlo. Es el mismo botón de Constancia de CUIT.
-                          */
-                          accion={
-                            !pendiente && situacionDe.get(r)!.grupo === 'servicios_sin_validar' ? (
-                              <span className="inline-flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
-                                <BotonValidarCuit row={r} onConsultado={() => load(true)} compacto />
-                              </span>
-                            ) : undefined
-                          }
-                        />
-                      )}
-                    </td>
-                    <td className="px-4 py-3"><CeldaDocumentosGenerados r={r} lleva={llevaDe.get(r)} esSolicitud={pendiente} /></td>
-                    <td className="px-4 py-3 text-xs text-gray-600 dark:text-gray-400 whitespace-nowrap font-mono">{cuitDisplay(r.cuit, r.sinCuit)}</td>
-                    <td className="px-4 py-3 text-sm text-gray-700 dark:text-gray-300 whitespace-nowrap">{r.clientName || '—'}</td>
-                    {/* El centro de costo ADELANTE del nombre, con el badge violeta, como en Trámite impositivo (08/11/2026). */}
-                    <td className="px-4 py-3 text-sm text-gray-700 dark:text-gray-300 whitespace-nowrap">
-                      <span className="inline-flex items-center gap-1.5">
-                        <BadgeCentroCosto codigo={r.centroCosto} />
-                        {r.projectName || '—'}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 text-sm text-gray-500 dark:text-gray-400 whitespace-nowrap">
-                      <FechaHoraCelda valor={r.fecha_carga} vacio={<span className="text-gray-300 dark:text-gray-600" title="Contrato sin fecha de carga">—</span>} />
-                    </td>
+                    <CeldasDelPadron r={r} pendiente={pendiente} vigente={vigente} contratoFrames={contratoFrames} allEstados={allEstados} situacion={situacionDe.get(r)} lleva={llevaDe.get(r)} onCambio={() => load(true)} />
                     {pendiente ? <AccionesSolicitudPendiente r={r} onCambio={() => load(true)} /> : <ContractActionsCell record={r} onDeleted={() => load(true)} />}
                   </tr>
                 );

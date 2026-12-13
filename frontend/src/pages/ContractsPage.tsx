@@ -76,6 +76,8 @@ export const ContractsPage: React.FC<{ bandeja: Exclude<ClaveBandeja, 'solicitud
   const [contratoFrames, setContratoFrames] = useState<ContratoFrameItem[]>([]);
   const [allEstados, setAllEstados] = useState<InfoItem[]>([]);
   const [releases, setReleases] = useState<Release[]>([]);
+  // Para firmar, Enviado a la firma y Firmados se dibujan con las columnas de Todos (13/12/2026): necesitan lo mismo que el padrón.
+  const padronParaBandejas = useMemo(() => ({ allEstados, contratoFrames, releases }), [allEstados, contratoFrames, releases]);
   /** Carpetas reales de Dropbox Sign (Outbox/Pendbox/Requested signatures) según la configuración. */
   const [firmaCfg, setFirmaCfg] = useState<FirmaDigitalConfig | null>(null);
   useEffect(() => {
@@ -304,7 +306,7 @@ export const ContractsPage: React.FC<{ bandeja: Exclude<ClaveBandeja, 'solicitud
           searchAndFilters={filaVariantes || undefined}
         >
           {contenido.tipo === 'dropbox' ? (
-            <ContractDropboxTab key={contenido.carpeta} tipo={contenido.carpeta} onCount={contarEnCarpeta[contenido.carpeta]} />
+            <ContractDropboxTab key={contenido.carpeta} tipo={contenido.carpeta} onCount={contarEnCarpeta[contenido.carpeta]} padron={padronParaBandejas} />
           ) : contenido.tipo === 'padron' ? (
             <ContractBulkContratadosTab allEstados={allEstados} contratoFrames={contratoFrames} releases={releases} onCount={alContarPadron} initialProjectId={initialProjectId} />
           ) : contenido.tipo === 'generar' ? (

@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faArrowUpRightFromSquare, faCircleInfo, faDownload, faFilePdf, faFileZipper, faFolderOpen, faPen, faRotateRight, faSpinner, faTrash, faTriangleExclamation, faPaperPlane, faListCheck } from "@fortawesome/free-solid-svg-icons";
+import { faArrowUpRightFromSquare, faCircleInfo, faDownload, faFilePdf, faFileZipper, faFolderOpen, faPen, faRotateRight, faSpinner, faTrash, faTriangleExclamation, faPaperPlane, faListCheck, faEdit } from "@fortawesome/free-solid-svg-icons";
 import { dropboxAPI, DropboxEntry } from "../../api/dropbox";
 import { dropboxSignBotAPI } from "../../api/dropboxSign";
 import { firmaDigitalAPI } from "../../api/firmaDigital";
@@ -16,6 +16,15 @@ import { BotonOrden, useOrdenTabla } from "../ui/OrdenTabla";
 import { TablaConEncabezadoFijo } from "../ui/TablaConEncabezadoFijo";
 import { CLASE_BARRA_FIJA, ENCIMA_DE_LA_BARRA, useBarraFija } from "../ui/BarraFija";
 import { Paginador, usePaginado } from "../ui/PaginadoDeTabla";
+import { SearchAndFilters, type RadioFilter } from "../ui/SearchAndFilters";
+import type { Orden } from "../ui/OrdenTabla";
+import type { InfoItem } from "../../api/info";
+import type { ContratoFrameItem } from "../../api/contratosFrame";
+import type { Release } from "../../api/release";
+import { isContractVigente } from "../team/ContractCard";
+import { CeldasDelPadron, EncabezadosDelPadron, accesoresDelPadron, traerContratosDelPadron, useDatosDelPadron, useTiposDeContrato, type FilaPadron } from "./ContractBulkTabs";
+import { indiceDeContratos, type ContratoDelArchivo } from "./contratoDelArchivo";
+import { esClicDeLaFila, useEditarContratoEnModal, useVerContratoEnModal } from "./editarContratoEnModal";
 
 /*
   ENVIADO A LA FIRMA Y FIRMADOS NO TARDAN EN APARECER (13/12/2026, pedido del usuario: «paginar firmados y enviado a la
@@ -30,6 +39,55 @@ import { Paginador, usePaginado } from "../ui/PaginadoDeTabla";
      Excel siguen trabajando sobre la carpeta entera, no sobre la página.
 */
 const FILAS_POR_PAGINA_DROPBOX = 50;
+/*
+  LAS COLUMNAS DE CONTRATOS EN LAS BANDEJAS DE FIRMA (13/12/2026, pedido del usuario: «que Para firmar, Enviado a la firma
+  y Firmados tengan las mismas columnas que Contratos, pero que las acciones sean Editar, Descargar, Eliminar. Para que
+  todo tenga la misma UX/UI»). Cada fila sigue siendo un archivo de la carpeta, pero se dibuja con las columnas de
+  Contratación | Todos (`CeldasDelPadron`) del contrato al que pertenece (`contratoDelArchivo`); en «Documentos» va el
+  archivo mismo, con su fecha en la carpeta y su peso. El buscador y el orden van como en Todos, con el orden adentro
+  de «Filtros». Tocar la fila abre el resumen del contrato.
+
+  Acciones: «Editar» es el lápiz de Todos (edita el contrato); en un archivo sin contrato (recibos de sueldo, documentos
+  que no se pudieron relacionar) renombra el archivo. «Descargar» y «Eliminar», sobre el archivo, como antes.
+
+  Sólo en Contratación (`padron`): Vacaciones y Pedidos usan esta misma bandeja con sus archivos, que no tienen contrato,
+  y siguen con la tabla de archivos.
+*/
+export interface DatosDelPadronParaBandeja {
+  allEstados: InfoItem[];
+  contratoFrames: ContratoFrameItem[];
+  releases?: Release[];
+}
+const SIN_ESTADOS: InfoItem[] = [];
+const SIN_PLANTILLAS: ContratoFrameItem[] = [];
+const SIN_CONTRATOS: FilaPadron[] = [];
+/** El orden de siempre: lo último que entró a la carpeta, arriba. */
+const ORDEN_DE_LA_CARPETA: Orden = { columna: "fecha", direccion: "desc" };
+const OPCIONES_ORDEN_CARPETA: { valor: string; texto: string; orden: Orden }[] = [
+  { valor: "", texto: "Llegada a la carpeta, lo último primero", orden: ORDEN_DE_LA_CARPETA },
+  { valor: "fecha_asc", texto: "Llegada a la carpeta, lo primero primero", orden: { columna: "fecha", direccion: "asc" } },
+  { valor: "solicitud_desc", texto: "Fecha Solicitud de mayor a menor", orden: { columna: "fechaCarga", direccion: "desc" } },
+  { valor: "alta_desc", texto: "Fecha Alta de mayor a menor", orden: { columna: "altaBaja", direccion: "desc" } },
+];
+function filtroOrdenCarpeta(orden: Orden | null, setOrden: (o: Orden) => void): RadioFilter {
+  const elegida = OPCIONES_ORDEN_CARPETA.find((o) => orden && o.orden.columna === orden.columna && o.orden.direccion === orden.direccion)?.valor;
+  const value = elegida ?? "columna";
+  return {
+    label: "Ordenar",
+    value,
+    onChange: (v) => {
+      if (v === "") setOrden({ ...ORDEN_DE_LA_CARPETA, porDefecto: true });
+      else if (v !== "columna") setOrden(OPCIONES_ORDEN_CARPETA.find((o) => o.valor === v)!.orden);
+    },
+    options: [...OPCIONES_ORDEN_CARPETA.map((o) => ({ value: o.valor, label: o.texto })), ...(value === "columna" ? [{ value: "columna", label: "Ordenado desde la tabla" }] : [])],
+  };
+}
+const OPCIONES_VER: { value: string; label: string }[] = [
+  { value: "", label: "Todo" },
+  { value: "solicitudes", label: "De solicitudes" },
+  { value: "recibos", label: "Recibos de sueldo" },
+];
+
 /** La última lectura de cada carpeta: sólo archivos, sin filtrar por circuito. */
 const ultimaLectura = new Map<TipoBandejaDropbox, { carpeta: string | null; archivos: DropboxEntry[] }>();
 const soloArchivos = (entries: DropboxEntry[] | undefined) => (entries || []).filter((e) => e.tag === "file");
@@ -126,6 +184,39 @@ export const contarCarpetasDropbox = async (alContar: (tipo: TipoBandejaDropbox,
   );
 };
 
+const TH_COLUMNAS = "px-4 py-3 text-xs font-bold text-gray-500 uppercase tracking-wider whitespace-nowrap bg-gray-50 dark:bg-gray-900";
+/** Cuántas columnas del padrón hay entre «Colaborador» y «Fecha Solicitud» (ver `EncabezadosDelPadron`). */
+const COLUMNAS_DEL_PADRON = 15;
+
+/**
+ * La fila de un archivo sin contrato (un recibo de sueldo, un documento viejo que no se pudo relacionar): la persona,
+ * si se la reconoce por el CUIT o el email del nombre, y el archivo en «Documentos», con el resto vacío.
+ */
+const SinContrato: React.FC<{ persona: FilaPadron | null; buscando: boolean; archivo: React.ReactNode }> = ({ persona, buscando, archivo }) => {
+  const vacia = <td className="px-4 py-3 text-sm text-gray-300 dark:text-gray-600">—</td>;
+  return (
+    <>
+      <td className="sticky left-10 z-[5] w-[220px] min-w-[220px] max-w-[220px] px-4 py-3 bg-white dark:bg-gray-800 group-hover:bg-gray-50 dark:group-hover:bg-[#1c2634]">
+        {persona ? (
+          <p className="text-sm font-semibold text-gray-900 dark:text-white truncate" title={persona.userName}>
+            {persona.userName}
+          </p>
+        ) : null}
+        <p className="text-[11px] text-gray-400" title={buscando ? "" : "No se encontró el contrato de este archivo: ni por su código, ni por su nombre, ni por la persona y las fechas."}>
+          {buscando ? "Buscando el contrato…" : "Sin contrato"}
+        </p>
+      </td>
+      {/* Alta/Baja … ARCA: vacías; «Documentos» con el archivo; CUIT, Cliente, Proyecto y Fecha Solicitud, de la persona si se la conoce. */}
+      {Array.from({ length: COLUMNAS_DEL_PADRON - 6 }, (_, i) => <React.Fragment key={i}>{vacia}</React.Fragment>)}
+      <td className="px-4 py-3">{archivo}</td>
+      <td className="px-4 py-3 text-xs text-gray-600 dark:text-gray-400 whitespace-nowrap font-mono">{persona?.cuit || "—"}</td>
+      {vacia}
+      {vacia}
+      {vacia}
+    </>
+  );
+};
+
 /**
  * Instructivo de cómo enviar a firmar en Dropbox Sign. Se muestra en dos lugares (el ⓘ del paso
  * "Para firmar" del stepper y el ⓘ de la propia pestaña), así que vive acá para no duplicarlo.
@@ -156,7 +247,9 @@ export { InstructivoParaFirmar } from "./FirmaBotParaFirmar";
  * `circuito` (08/12/2026, flujos de Vacaciones y Pedidos): la misma bandeja, pero sólo con los archivos de ese circuito
  * (-VAC- / -ORD-). Sin él, la de Contratación de siempre (todo, con los recibos y lo de vacaciones/pedidos marcados).
  */
-export const ContractDropboxTab: React.FC<{ tipo: TipoBandejaDropbox; onCount?: (n: number) => void; circuito?: "vacacion" | "pedido" }> = ({ tipo, onCount, circuito }) => {
+export const ContractDropboxTab: React.FC<{ tipo: TipoBandejaDropbox; onCount?: (n: number) => void; circuito?: "vacacion" | "pedido"; padron?: DatosDelPadronParaBandeja }> = ({ tipo, onCount, circuito, padron }) => {
+  /** Con las columnas de Contratación | Todos (ver arriba). */
+  const conColumnas = !!padron && !circuito;
   const delCircuito = useCallback((archivos: DropboxEntry[]) => (circuito === "vacacion" ? archivos.filter((e) => esVacacionDelCircuito(e.name)) : circuito === "pedido" ? archivos.filter((e) => esPedidoDelCircuito(e.name)) : archivos), [circuito]);
   const guardada = ultimaLectura.get(tipo);
   const [entries, setEntries] = useState<DropboxEntry[]>(() => (guardada ? delCircuito(guardada.archivos) : []));
@@ -249,11 +342,46 @@ export const ContractDropboxTab: React.FC<{ tipo: TipoBandejaDropbox; onCount?: 
   // Sin recibos en la carpeta no hay nada que elegir: se ve todo.
   const verEfectivo: VerEnBandeja = cantidadDeRecibos > 0 && !circuito ? ver : "todo";
 
+  // El contrato de cada archivo, con la lista del padrón (el mismo caché que Contratación | Todos).
+  const [contratos, setContratos] = useState<FilaPadron[] | null>(null);
+  useEffect(() => {
+    if (!conColumnas) return;
+    let vigente = true;
+    traerContratosDelPadron()
+      .then((filas) => vigente && setContratos(filas))
+      .catch(() => vigente && setContratos([]));
+    return () => {
+      vigente = false;
+    };
+  }, [conColumnas]);
+  const delArchivo = useMemo(() => {
+    const m = new Map<string, ContratoDelArchivo<FilaPadron>>();
+    if (!conColumnas || !contratos) return m;
+    const buscar = indiceDeContratos(contratos);
+    for (const e of entries) m.set(e.path, buscar(e.name));
+    return m;
+  }, [conColumnas, contratos, entries]);
+  const contratoDe = useCallback((e: DropboxEntry) => delArchivo.get(e.path)?.contrato ?? null, [delArchivo]);
+  const contratosALaVista = useMemo(() => {
+    const s = new Set<FilaPadron>();
+    delArchivo.forEach((d) => d.contrato && s.add(d.contrato));
+    return s.size ? [...s] : SIN_CONTRATOS;
+  }, [delArchivo]);
+  const tiposContrato = useTiposDeContrato();
+  const { situacionDe, llevaDe } = useDatosDelPadron(contratosALaVista, { allEstados: padron?.allEstados ?? SIN_ESTADOS, contratoFrames: padron?.contratoFrames ?? SIN_PLANTILLAS, releases: padron?.releases, tiposContrato });
+
   const filtradas = useMemo(() => {
     const q = filtro.trim().toLowerCase();
     const delTipo = verEfectivo === "todo" ? entries : verEfectivo === "recibos" ? entries.filter((e) => esReciboDeSueldo(e.name)) : entries.filter(esDeContratos);
-    return q ? delTipo.filter((e) => e.name.toLowerCase().includes(q)) : delTipo;
-  }, [entries, filtro, verEfectivo]);
+    if (!q) return delTipo;
+    // Con columnas se busca también por el contrato (colaborador, CUIT, cliente, proyecto, tipo), como en Todos.
+    return delTipo.filter((e) => {
+      if (e.name.toLowerCase().includes(q)) return true;
+      const d = delArchivo.get(e.path);
+      const r = d?.contrato || d?.persona;
+      return !!r && [r.userName, r.userEmail, r.cuit, r.clientName, r.projectName, d?.contrato ? r.nombre_contrato : ""].some((v) => String(v || "").toLowerCase().includes(q));
+    });
+  }, [entries, filtro, verEfectivo, delArchivo]);
 
   /**
    * Peso de lo tildado, sumado a medida que se selecciona. Sobre `entries` y no sobre lo filtrado: el
@@ -267,11 +395,16 @@ export const ContractDropboxTab: React.FC<{ tipo: TipoBandejaDropbox; onCount?: 
   const [zipTotal, setZipTotal] = useState<number | undefined>(undefined);
 
   // Una copia nueva cuando llegan los estados de la firma: si se ordena por «Firma», se reordena solo.
-  const filasParaOrdenar = useMemo(() => filtradas.slice(), [filtradas, bot.estados]);
-  const { ordenados, orden, alternar } = useOrdenTabla(
+  // (y cuando llegan los contratos: se puede estar ordenando por una columna del contrato).
+  const filasParaOrdenar = useMemo(() => filtradas.slice(), [filtradas, bot.estados, delArchivo]);
+  const porContrato = useMemo(() => {
+    const acc = accesoresDelPadron(situacionDe) as Record<string, (r: FilaPadron) => string | number | undefined>;
+    return Object.fromEntries(Object.entries(acc).map(([k, f]) => [k, (e: DropboxEntry) => { const c = contratoDe(e); return c ? f(c) : undefined; }]));
+  }, [situacionDe, contratoDe]);
+  const { ordenados, orden, setOrden, alternar } = useOrdenTabla(
     filasParaOrdenar,
-    { fecha: (e) => e.serverModified || "", contrato: (e) => e.name, tamanio: (e) => e.size || 0, firma: (e) => ordenDeFirma(bot.estados.get(e.name)) },
-    { columna: "fecha", direccion: "desc" },
+    { ...porContrato, fecha: (e) => e.serverModified || "", contrato: (e) => e.name, tamanio: (e) => e.size || 0, firma: (e) => ordenDeFirma(bot.estados.get(e.name)) },
+    ORDEN_DE_LA_CARPETA,
   );
   // Sólo se dibuja una página; todo lo demás (contadores, selección, ZIP, Excel) sigue sobre la carpeta entera.
   const pag = usePaginado(ordenados, FILAS_POR_PAGINA_DROPBOX);
@@ -311,6 +444,12 @@ export const ContractDropboxTab: React.FC<{ tipo: TipoBandejaDropbox; onCount?: 
   useEffect(() => {
     onCount?.(circuito ? entries.length : cantidadDeSolicitudes);
   }, [cantidadDeSolicitudes, onCount, circuito, entries.length]);
+
+  const verContrato = useVerContratoEnModal();
+  const editarContrato = useEditarContratoEnModal();
+  const recargarTodo = () => {
+    void load();
+  };
 
   const descargar = async (entry: DropboxEntry) => {
     setDescargando(entry.path);
@@ -521,6 +660,25 @@ export const ContractDropboxTab: React.FC<{ tipo: TipoBandejaDropbox; onCount?: 
         </Modal>
       )}
 
+      {conColumnas ? (
+        <div ref={barra.ref} className={`flex flex-col lg:flex-row gap-3 lg:items-start justify-between ${CLASE_BARRA_FIJA}`}>
+          <div className="flex-1 w-full">
+            <SearchAndFilters
+              searchTerm={filtro}
+              onSearchChange={setFiltro}
+              searchPlaceholder="Buscar por colaborador, CUIT, proyecto, contrato o archivo..."
+              radioFilters={[
+                filtroOrdenCarpeta(orden, setOrden),
+                // Qué se ve: lo que sale de una Solicitud, los recibos de sueldo o todo (sólo si hay recibos en la carpeta).
+                ...(cantidadDeRecibos > 0 ? [{ label: "Mostrar", value: verEfectivo === "todo" ? "" : verEfectivo, onChange: (v: string) => setVer((v || "todo") as VerEnBandeja), options: OPCIONES_VER.map((o) => ({ ...o, label: `${o.label} (${o.value === "" ? entries.length : o.value === "recibos" ? cantidadDeRecibos : cantidadDeSolicitudes})` })) }] : []),
+              ]}
+            />
+          </div>
+          <button type="button" onClick={() => load()} disabled={loading || refrescando} title={refrescando ? "Leyendo la carpeta de Dropbox… (se ve la última lectura)" : "Volver a leer la carpeta"} className="inline-flex items-center justify-center h-10 w-10 rounded-lg border border-gray-200 dark:border-gray-700 text-gray-500 hover:bg-gray-50 dark:hover:bg-gray-800 shrink-0 disabled:opacity-60">
+            <FontAwesomeIcon icon={faRotateRight} className={`h-4 w-4 ${loading || refrescando ? "animate-spin" : ""}`} />
+          </button>
+        </div>
+      ) : (
       <div ref={barra.ref} className={`flex items-center gap-3 ${CLASE_BARRA_FIJA}`}>
         <input
           type="text"
@@ -533,6 +691,7 @@ export const ContractDropboxTab: React.FC<{ tipo: TipoBandejaDropbox; onCount?: 
           <FontAwesomeIcon icon={loading || refrescando ? faSpinner : faRotateRight} spin={loading || refrescando} className="h-4 w-4" />
         </button>
       </div>
+      )}
 
       {/* Barra de selección masiva — igual que en "Dropbox | Documentos" */}
       {selected.size > 0 && (
@@ -598,7 +757,7 @@ export const ContractDropboxTab: React.FC<{ tipo: TipoBandejaDropbox; onCount?: 
         </div>
       )}
 
-      {!loading && cantidadDeRecibos > 0 && !circuito && (
+      {!loading && cantidadDeRecibos > 0 && !circuito && !conColumnas && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-gray-500 dark:text-gray-400">
           <div className="inline-flex rounded-lg border border-gray-300 dark:border-gray-600 overflow-hidden" role="group" aria-label="Qué mostrar">
             {(
@@ -653,6 +812,107 @@ export const ContractDropboxTab: React.FC<{ tipo: TipoBandejaDropbox; onCount?: 
         />
       ) : filtradas.length === 0 ? (
         <EmptyState icon={faFilePdf} title={entries.length === 0 ? "No hay contratos en esta carpeta" : "Sin resultados"} description={entries.length === 0 ? carpeta : "Probá con otro texto en el filtro."} />
+      ) : conColumnas ? (
+        <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-100 dark:border-gray-700 shadow-sm overflow-clip">
+          {contratos === null && (
+            <p className="flex items-center gap-2 px-4 pt-3 text-xs text-blue-700 dark:text-blue-300">
+              <FontAwesomeIcon icon={faSpinner} spin className="h-3.5 w-3.5" />
+              Buscando el contrato de cada archivo…
+            </p>
+          )}
+          <TablaConEncabezadoFijo todasLasFilas={pag.todas} tabla="w-full text-left border-separate border-spacing-0 min-w-[2500px]">
+            <thead className="bg-gray-50 dark:bg-gray-900 shadow-sm">
+              <tr>
+                <th className={`${TH_COLUMNAS} sticky left-0 z-[15] w-10 min-w-10 max-w-10`}>
+                  <input
+                    type="checkbox"
+                    className="cursor-pointer accent-blue-600"
+                    checked={allSelected}
+                    ref={(el) => {
+                      if (el) el.indeterminate = !allSelected && filtradas.some((e) => selected.has(e.path));
+                    }}
+                    onChange={toggleSelectAll}
+                    title={`Seleccionar los ${filtradas.length} archivos (todas las páginas, no sólo la que se ve)`}
+                  />
+                </th>
+                <EncabezadosDelPadron th={TH_COLUMNAS} ordenProps={{ orden, onAlternar: alternar }} izquierda="left-10" />
+                {tipo === "para_firmar" && (
+                  <th className={TH_COLUMNAS}>
+                    <BotonOrden columna="firma" orden={orden} onAlternar={alternar} title="Ordenar por cuándo sale a la firma: lo más cercano primero">
+                      Firma
+                    </BotonOrden>
+                  </th>
+                )}
+                <th className={`${TH_COLUMNAS} col-acciones`}>Acciones</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
+              {pag.enTabla.map((e) => {
+                const d = delArchivo.get(e.path);
+                const r = d?.contrato || null;
+                const marcado = selected.has(e.path);
+                const alTocar = (ev: React.MouseEvent<HTMLElement>) => {
+                  if (r && esClicDeLaFila(ev)) verContrato?.(r, recargarTodo);
+                };
+                const archivo = (
+                  <div className="flex flex-col items-start gap-1 min-w-0">
+                    <button type="button" onClick={() => descargar(e)} title={`Descargar ${e.name}`} className="inline-flex items-center gap-1.5 text-[11px] text-gray-700 dark:text-gray-200 hover:underline max-w-[360px]">
+                      <FontAwesomeIcon icon={faFilePdf} className={`h-3.5 w-3.5 shrink-0 ${esReciboDeSueldo(e.name) ? "text-amber-500" : "text-violet-600"}`} />
+                      <span className="truncate">{e.name}</span>
+                    </button>
+                    {esReciboDeSueldo(e.name) && <span title="Es un recibo de sueldo: no sale de una Solicitud de contratación ni cuenta en el número de la bandeja. Se gestiona en Contratación › Recibos de sueldo." className="inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-tight whitespace-nowrap border bg-amber-100 text-amber-800 border-amber-200 dark:bg-amber-900/30 dark:text-amber-300 dark:border-amber-800">Recibo de sueldo</span>}
+                    {(esVacacionDelCircuito(e.name) || esPedidoDelCircuito(e.name)) && <span className="inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-tight whitespace-nowrap border bg-sky-100 text-sky-800 border-sky-200 dark:bg-sky-900/30 dark:text-sky-300 dark:border-sky-800">{esVacacionDelCircuito(e.name) ? "Vacaciones" : "Pedido"}</span>}
+                    <span className="text-[11px] text-gray-400 whitespace-nowrap" title="Cuándo entró a la carpeta y cuánto pesa">{fmtFecha(e.serverModified)} · {fmtTamanio(e.size)}</span>
+                  </div>
+                );
+                return (
+                  <tr key={e.path} onClick={alTocar} style={estiloDeSalida(salida.saliendo.has(e.path))} className={`group ${salida.saliendo.has(e.path) ? CLASE_SALIENDO : ""} hover:bg-gray-50 dark:hover:bg-gray-900/20 ${r && verContrato ? "cursor-pointer" : ""} ${marcado ? "bg-blue-50/60 dark:bg-blue-900/10" : ""}`}>
+                    <td className="sticky left-0 z-[5] w-10 min-w-10 max-w-10 px-4 py-3 bg-white dark:bg-gray-800 group-hover:bg-gray-50 dark:group-hover:bg-[#1c2634]">
+                      <input type="checkbox" className="cursor-pointer accent-blue-600" checked={marcado} onChange={() => toggleSelected(e.path)} />
+                    </td>
+                    {r ? (
+                      <CeldasDelPadron r={r} pendiente={false} vigente={isContractVigente(r.fecha_alta_contrato, r.fecha_baja_contrato, r.estadoContrato)} contratoFrames={padron!.contratoFrames} allEstados={padron!.allEstados} situacion={situacionDe.get(r)} lleva={llevaDe.get(r)} onCambio={recargarTodo} documentos={archivo} izquierda="left-10" />
+                    ) : (
+                      <SinContrato persona={d?.persona || null} buscando={contratos === null} archivo={archivo} />
+                    )}
+                    {tipo === "para_firmar" && (
+                      <td className="px-4 py-3">
+                        <BadgeFirma e={bot.estados.get(e.name)} ahora={bot.ahora} />
+                      </td>
+                    )}
+                    <td className="px-4 py-3" onClick={(ev) => ev.stopPropagation()}>
+                      <div className="flex items-center justify-end gap-1">
+                        {tipo === "para_firmar" && ["error", "requiere_revision"].includes(bot.estados.get(e.name)?.estado || "") && (
+                          <button type="button" onClick={() => void reencolar(e.name)} disabled={reencolando === e.name} title="Volver a encolar (lo valida otra vez: tipo, firmante, que siga en Outbox)" className="p-1.5 rounded text-gray-600 dark:text-gray-300 hover:bg-green-100 dark:hover:bg-green-900/40 hover:text-green-700 dark:hover:text-green-400 transition-colors disabled:opacity-50">
+                            <FontAwesomeIcon icon={reencolando === e.name ? faSpinner : faRotateRight} spin={reencolando === e.name} className="h-4 w-4" />
+                          </button>
+                        )}
+                        {r ? (
+                          <button type="button" onClick={() => editarContrato?.({ projectId: r.projectId, userId: r.userId, contractIndex: r.contractIndex }, recargarTodo)} disabled={!editarContrato} title="Editar este contrato" className="p-1.5 rounded text-gray-600 dark:text-gray-300 hover:bg-blue-100 dark:hover:bg-blue-900/40 transition-colors disabled:opacity-50">
+                            <FontAwesomeIcon icon={faEdit} className="h-4 w-4" />
+                          </button>
+                        ) : (
+                          <button type="button" onClick={() => handleRename(e)} title="Este archivo no tiene contrato: renombrar el archivo" className="p-1.5 rounded text-gray-600 dark:text-gray-300 hover:bg-amber-100 dark:hover:bg-amber-900/40 transition-colors">
+                            <FontAwesomeIcon icon={faPen} className="h-4 w-4" />
+                          </button>
+                        )}
+                        <button type="button" onClick={() => descargar(e)} disabled={descargando === e.path} title="Descargar el archivo" className="p-1.5 rounded text-gray-600 dark:text-gray-300 hover:bg-blue-100 dark:hover:bg-blue-900/40 transition-colors disabled:opacity-50">
+                          <FontAwesomeIcon icon={descargando === e.path ? faSpinner : faDownload} spin={descargando === e.path} className="h-4 w-4" />
+                        </button>
+                        <button type="button" onClick={() => handleDelete(e)} disabled={eliminando === e.path} title="Eliminar el archivo de Dropbox" className="p-1.5 rounded text-gray-600 dark:text-gray-300 hover:bg-red-100 dark:hover:bg-red-900/40 hover:text-red-600 dark:hover:text-red-400 transition-colors disabled:opacity-50">
+                          <FontAwesomeIcon icon={eliminando === e.path ? faSpinner : faTrash} spin={eliminando === e.path} className="h-4 w-4" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </TablaConEncabezadoFijo>
+          <div className="px-3 pb-3">
+            <Paginador pagina={pag.pagina} totalPaginas={pag.totalPaginas} total={pag.total} desde={pag.desde} mostrados={pag.visibles.length} onPagina={pag.setPagina} />
+          </div>
+        </div>
       ) : (
         <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-100 dark:border-gray-700 shadow-sm overflow-clip">
           <TablaConEncabezadoFijo todasLasFilas={pag.todas} tabla="w-full text-left border-collapse">
