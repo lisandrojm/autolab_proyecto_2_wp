@@ -1635,16 +1635,6 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({ isOpen, onClose, u
                 */}
                 {(formData.cobraEn || "propia") === "ambas" && <PestanasCuentas value={pestanaCuentas} onChange={setPestanaCuentas} cantidadTerceros={(formData.cuentasDeTerceros || []).length} />}
 
-                {/* Sin cuenta propia cargada, la salida obvia: que facture un tercero. */}
-                {(formData.cobraEn || "propia") === "propia" && !tieneCuentaPropia(formData) && !formData.tipoEntidadFinanciera && (
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-lg border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-900/20 px-4 py-3 text-[12.5px] text-amber-800 dark:text-amber-300">
-                    <span>No tiene datos bancarios propios. Cargalos abajo o, si factura otra persona o empresa, agregá un tercero con su CUIT y su cuenta.</span>
-                    <button type="button" onClick={() => { setAbrirAltaTercero(true); setFormData((prev) => ({ ...prev, cobraEn: "tercero" })); }} className="shrink-0 rounded-md bg-amber-600 hover:bg-amber-700 px-3 py-1.5 text-xs font-semibold text-white">
-                      Agregar un tercero
-                    </button>
-                  </div>
-                )}
-
                 {(formData.cobraEn || "propia") === "tercero" && tieneCuentaPropia(formData) && (
                   /* Cobra un tercero: la cuenta propia no se pide. Si ya había una cargada, se conserva y se dice. */
                   <p className="rounded-lg border border-gray-200 dark:border-gray-700 px-4 py-3 text-[12.5px] text-gray-500 dark:text-gray-400">
@@ -1831,6 +1821,33 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({ isOpen, onClose, u
                   </div>
                 )}
                 </div>
+                )}
+
+                {/*
+                  «AGREGAR UN TERCERO» AL FINAL DE LOS DATOS PROPIOS (13/12/2026, pedido del usuario).
+
+                  Antes era un cartel ámbar ARRIBA de la cuenta propia, y se leía como un error antes de
+                  empezar a cargar. Ahora es el paso que sigue, cuando la persona cobra en su cuenta: si
+                  ya tiene la suya pasa a «Ambas» y abre la pestaña Terceros; si no, «De un tercero».
+                  Lo mismo se logra eligiendo esas opciones arriba.
+                */}
+                {(formData.cobraEn || "propia") === "propia" && (
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-t border-gray-200 dark:border-gray-700 pt-4">
+                    <p className="text-[12.5px] text-gray-500 dark:text-gray-400">¿Factura y cobra otra persona o empresa por ella? Agregala con su CUIT y su cuenta.</p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const conPropia = tieneCuentaPropia(formData);
+                        setAbrirAltaTercero(true);
+                        if (conPropia) setPestanaCuentas("terceros");
+                        setFormData((prev) => ({ ...prev, cobraEn: conPropia ? "ambas" : "tercero" }));
+                      }}
+                      className="shrink-0 inline-flex items-center gap-2 rounded-lg border border-blue-300 dark:border-blue-700 px-3 py-2 text-sm font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-50 dark:hover:bg-blue-900/30"
+                    >
+                      <FontAwesomeIcon icon={faPlus} className="h-3 w-3" />
+                      Agregar un tercero
+                    </button>
+                  </div>
                 )}
 
                 {/* Los terceros quedan montados aunque se mire la otra pestaña: así no se pierde uno a medio cargar. */}

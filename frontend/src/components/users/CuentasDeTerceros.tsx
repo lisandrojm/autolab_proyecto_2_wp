@@ -318,9 +318,6 @@ export const CuentasDeTerceros: React.FC<Props> = ({ cuentas, onChange, banks, t
   return (
     <div className="space-y-3">
       <p className={label}>Terceros que facturan y cobran por la persona</p>
-      {cuentas.length === 0 && abierta === null && (
-        <p className="rounded-lg border border-dashed border-gray-300 dark:border-gray-600 px-4 py-3 text-[12.5px] text-gray-500 dark:text-gray-400">Todavía no hay ningún tercero cargado. Agregá quien factura por la persona: su CUIT y su cuenta.</p>
-      )}
       {cuentas.map((c, i) =>
         abierta === i ? (
           <React.Fragment key={c.cuit || i}>{formulario}</React.Fragment>
