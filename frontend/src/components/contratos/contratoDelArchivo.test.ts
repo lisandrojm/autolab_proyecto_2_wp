@@ -52,7 +52,7 @@ describe("contratoDelArchivo", () => {
 });
 
 describe("archivos de una persona (recibos de sueldo)", async () => {
-  const { busquedaDePersona, esDeLaPersona, periodoDelArchivo, contratoDelPeriodo } = await import("./contratoDelArchivo");
+  const { busquedaDePersona, busquedasDelArchivo, esDeLaPersona, periodoDelArchivo, contratoDelPeriodo } = await import("./contratoDelArchivo");
   const recibo = "426_LN+_REC_SUELDO_2026_PERIODO_11_ZUCCARELLO_GERMAN-EDGARDO_german-zuccarello-ARROBA-hotmail.com_23393409479_ID-002950.pdf";
 
   it("busca por el final del email y reconoce a la persona por CUIT o email", () => {
@@ -96,5 +96,12 @@ describe("archivos de una persona (recibos de sueldo)", async () => {
     assert.equal(contratoDelPeriodo(filas, { desde: "2025-10-26", hasta: "2025-10-26" })?.userName, "b");
     assert.equal(contratoDelPeriodo(filas.slice(1), { desde: "2026-11-01", hasta: "2026-11-30" })?.userName, "b");
     assert.equal(contratoDelPeriodo([], null), null);
+  });
+
+  it("pide al server sólo lo de cada archivo: CUIT, el pedazo del email o las palabras del nombre", () => {
+    assert.deepEqual(busquedasDelArchivo("99_PRODUCTORA_REC_SUELDO_2026_PERIODO_11_CUIL-20111111111_PEREZ_JUAN.pdf"), ["20111111111"]);
+    assert.deepEqual(busquedasDelArchivo(recibo), ["23393409479", "zuccarello"]);
+    assert.deepEqual(busquedasDelArchivo("Contrato_LUCAS-GABRIEL-lucas.maeda-ARROBA-gmail.com.pdf"), ["maeda"]);
+    assert.deepEqual(busquedasDelArchivo("719_REELSHORT_REC_SUELDO_2026_PERIODO_07_DI_PIERRO_Maria_Micaela.pdf"), ["micaela", "pierro"]);
   });
 });

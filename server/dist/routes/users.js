@@ -1366,10 +1366,43 @@ router.get("/contracts-overview", requireTenant, authenticateToken, requirePermi
             const nombres = await UserProject.distinct("contracts.nombre_estado_empleado", { projectId: { $in: projectIds } });
             nombresCrudosBandeja = nombres.map((n) => String(n ?? "")).filter((n) => estadosPedidos.includes(estadoCanonico(n)));
         }
+        /*
+          VARIAS PERSONAS EN UN SOLO PEDIDO (13/12/2026): `busquedas=a,b,c` deja las filas cuyo nombre o email coincide con
+          CUALQUIERA. Lo usan las bandejas de firma para mostrar el contrato de la persona de un recibo de sueldo: con
+          `search` era un pedido por persona y cada uno recorre todos los contratos (medio minuto por persona con el server
+          cargado). La respuesta lo confirma con `busquedasAplicadas`: un server anterior ignora el parámetro.
+        */
+        const busquedas = req.query.busquedas ? String(req.query.busquedas).split(",").map((b) => b.trim()).filter(Boolean).slice(0, 200) : [];
+        /*
+          Un CUIT (11 dígitos) se compara con el de la persona por dígitos (13/12/2026: las bandejas de firma piden los
+          contratos de cada página por el CUIT del nombre del archivo); lo demás, contra el nombre o el email. Las personas
+          que coinciden se calculan UNA vez, y las demás se descartan al principio de la vuelta, sin armar sus contratos.
+        */
+        const busquedasCuit = new Set(busquedas.filter((b) => /^\d{11}$/.test(b)));
+        const busquedasRegex = busquedas.filter((b) => !busquedasCuit.has(b)).map((b) => new RegExp(createFuzzySearchRegex(b), "i"));
+        /*
+          LAS PERSONAS BUSCADAS SE FILTRAN ANTES DE LEER SUS CONTRATOS (13/12/2026): el peso de este pedido es lo que viaja desde
+          Atlas (los contratos de todos los vínculos). Con `busquedas` se buscan primero las personas (una consulta liviana a
+          users, sólo el _id) y se leen únicamente sus vínculos: una página de las bandejas de firma pasa de recorrer todo a
+          unas decenas de personas. Lo de abajo (`usuariosBuscados`) confirma con el nombre completo.
+        */
+        let idsBuscados = null;
+        if (busquedas.length) {
+            const cuitsConGuiones = [...busquedasCuit].flatMap((d) => [d, `${d.slice(0, 2)}-${d.slice(2, 10)}-${d.slice(10)}`]);
+            const porTexto = busquedas
+                .filter((b) => !busquedasCuit.has(b))
+                .map((b) => ({ $regex: createFuzzySearchRegex(b), $options: "i" }))
+                .flatMap((re) => [{ firstName: re }, { lastName: re }, { email: re }, { "metadata.fullName": re }]);
+            const encontrados = await User.find({ $or: [...porTexto, ...(cuitsConGuiones.length ? [{ "metadata.cuit": { $in: cuitsConGuiones } }] : [])] })
+                .select("_id")
+                .lean();
+            idsBuscados = encontrados.map((u) => u._id);
+        }
         const membershipsRaw = await UserProject.aggregate([
             {
                 $match: {
                     projectId: { $in: projectIds },
+                    ...(idsBuscados ? { userId: { $in: idsBuscados } } : {}),
                     ...(nombresCrudosBandeja ? { "contracts.nombre_estado_empleado": { $in: nombresCrudosBandeja } } : {}),
                     // El padrón sin estados barrería todos los vínculos: los que sólo tienen contratos importados no viajan.
                     // Con $elemMatch: sobre un array, «solicitudId: {$ne: null}» exigiría que NINGÚN contrato sea nulo.
@@ -1418,14 +1451,17 @@ router.get("/contracts-overview", requireTenant, authenticateToken, requirePermi
         const search = req.query.search ? String(req.query.search) : "";
         const fuzzySearch = search ? createFuzzySearchRegex(search) : "";
         const searchRegex = fuzzySearch ? new RegExp(fuzzySearch, "i") : null;
-        /*
-          VARIAS PERSONAS EN UN SOLO PEDIDO (13/12/2026): `busquedas=a,b,c` deja las filas cuyo nombre o email coincide con
-          CUALQUIERA. Lo usan las bandejas de firma para mostrar el contrato de la persona de un recibo de sueldo: con
-          `search` era un pedido por persona y cada uno recorre todos los contratos (medio minuto por persona con el server
-          cargado). La respuesta lo confirma con `busquedasAplicadas`: un server anterior ignora el parámetro.
-        */
-        const busquedas = req.query.busquedas ? String(req.query.busquedas).split(",").map((b) => b.trim()).filter(Boolean).slice(0, 200) : [];
-        const busquedasRegex = busquedas.map((b) => new RegExp(createFuzzySearchRegex(b), "i"));
+        const usuariosBuscados = busquedas.length
+            ? new Set(usersList
+                .filter((u) => {
+                const cuit = String(u.metadata?.cuit || "").replace(/\D/g, "");
+                if (cuit && busquedasCuit.has(cuit))
+                    return true;
+                const deLaPersona = [`${u.firstName || ""} ${u.lastName || ""}`.trim(), u.email];
+                return busquedasRegex.some((re) => deLaPersona.some((c) => c && re.test(String(c))));
+            })
+                .map((u) => String(u._id)))
+            : null;
         const metadataActivo = req.query.metadataActivo !== undefined ? req.query.metadataActivo === "true" : undefined;
         const vigencia = req.query.vigencia ? String(req.query.vigencia) : undefined;
         const tipoContrato = req.query.tipoContrato ? String(req.query.tipoContrato) : undefined;
@@ -1499,6 +1535,8 @@ router.get("/contracts-overview", requireTenant, authenticateToken, requirePermi
             const project = projectMap.get(String(m.projectId));
             if (!user || !project)
                 continue;
+            if (usuariosBuscados && !usuariosBuscados.has(String(m.userId)))
+                continue;
             const contratos = m.contracts || [];
             const contratoActivo = getContratoActivo(contratos);
             if (!contratoActivo)
@@ -1551,11 +1589,6 @@ router.get("/contracts-overview", requireTenant, authenticateToken, requirePermi
                     const nombreCompleto = `${user.firstName || ""} ${user.lastName || ""}`.trim();
                     const textos = [nombreCompleto, user.email, project.name, m.nombre_rol_frame, contrato.nombre_contrato];
                     if (!textos.some((c) => c && searchRegex.test(String(c))))
-                        continue;
-                }
-                if (busquedasRegex.length) {
-                    const deLaPersona = [`${user.firstName || ""} ${user.lastName || ""}`.trim(), user.email];
-                    if (!busquedasRegex.some((re) => deLaPersona.some((c) => c && re.test(String(c)))))
                         continue;
                 }
                 const clientId = project.clientId ? String(project.clientId?._id || project.clientId) : "";

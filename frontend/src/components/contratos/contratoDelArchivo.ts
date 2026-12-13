@@ -202,6 +202,28 @@ export function indiceDePersonas<T extends FilaBuscable>(filas: T[]): (nombreArc
   };
 }
 
+/**
+ * LO QUE SE LE PIDE AL SERVER PARA LOS CONTRATOS DE UN ARCHIVO, PÁGINA POR PÁGINA (13/12/2026, pedido del usuario: «que en
+ * los paginados cargue por página, no todo junto»). Con el CUIT del nombre alcanza (el server lo compara por dígitos); si
+ * no, el pedazo del email (`busquedaDePersona`); si tampoco, las dos palabras más largas del nombre (archivos viejos): lo
+ * que vuelve se confirma después con los índices (`indiceDeContratos`, `indiceDePersonas`). Sólo letras y números.
+ */
+export function busquedasDelArchivo(nombre: string): string[] {
+  const a = anclasDelArchivo(nombre);
+  const b = busquedaDePersona(nombre);
+  // Con el CUIT va también el email: un server que entiende `busquedas` pero todavía no compara CUIT la encuentra igual.
+  if (a.cuit) return b ? [a.cuit, b] : [a.cuit];
+  if (b) return [b];
+  // En un recibo («99_PRODUCTORA_REC_SUELDO_2026_PERIODO_11_PELLEGRINI_…») el nombre de la persona va después del período.
+  const n = String(nombre || "").replace(/\.pdf$/i, "");
+  const sinPrefijo = /PERIODO_\d{1,2}_(.+)$/i.exec(n)?.[1] || n;
+  return [...new Set(palabras(sinPrefijo))]
+    .filter((p) => p.length >= 4)
+    .sort((x, y) => y.length - x.length)
+    .slice(0, 2)
+    .map((p) => p.toLowerCase());
+}
+
 /** ¿Esta fila es de la persona del archivo? Por CUIT si los dos lo tienen; si no, el email del nombre termina con el suyo. */
 export function esDeLaPersona(nombre: string, f: FilaBuscable): boolean {
   const a = anclasDelArchivo(nombre);

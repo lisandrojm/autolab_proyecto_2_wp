@@ -24,7 +24,7 @@ import type { Release } from "../../api/release";
 import { isContractVigente } from "../team/ContractCard";
 import { usersAPI } from "../../api/users";
 import { CeldaColaborador, CeldasDelPadron, EncabezadosDelPadron, accesoresDelPadron, traerContratosDelPadron, useDatosDelPadron, useTiposDeContrato, type FilaPadron } from "./ContractBulkTabs";
-import { busquedaDePersona, contratoDelPeriodo, esDeLaPersona, indiceDeContratos, indiceDePersonas, periodoDelArchivo, type ContratoDelArchivo } from "./contratoDelArchivo";
+import { busquedaDePersona, busquedasDelArchivo, contratoDelPeriodo, esDeLaPersona, indiceDeContratos, indiceDePersonas, periodoDelArchivo, type ContratoDelArchivo } from "./contratoDelArchivo";
 import { cachedFetch } from "../../utils/refCache";
 import { esClicDeLaFila, useEditarContratoEnModal, useVerContratoEnModal } from "./editarContratoEnModal";
 
@@ -108,7 +108,7 @@ const contratosPorBusqueda = new Map<string, Promise<FilaPadron[]>>();
 let servidorEntiendeBusquedas: boolean | null = null;
 const pedirContratosDeVariasPersonas = async (busquedas: string[]): Promise<FilaPadron[] | null> => {
   if (servidorEntiendeBusquedas === false) return null;
-  const r = await usersAPI.listContractsOverview({ busquedas, limit: 5000, todosLosContratos: true });
+  const r = await usersAPI.listContractsOverview({ busquedas, limit: 1500, todosLosContratos: true });
   servidorEntiendeBusquedas = !!r.busquedasAplicadas;
   return r.busquedasAplicadas ? (r.rows as FilaPadron[]) : null;
 };
@@ -120,6 +120,24 @@ const pedirContratosDePersona = (busqueda: string): Promise<FilaPadron[]> => {
     contratosPorBusqueda.set(busqueda, p);
   }
   return p;
+};
+
+/**
+ * Lo pedido página por página (ver `modo` en el componente): las búsquedas ya pedidas (y las que están en camino) y las
+ * filas que volvieron. Se comparten entre las tres bandejas y entre visitas: volver a una página no vuelve a pedirla.
+ */
+const busquedasPedidas = new Set<string>();
+const busquedasEnCamino = new Set<string>();
+let filasDeLasPaginas: FilaPadron[] = [];
+const agregarFilasDeLasPaginas = (filas: FilaPadron[]) => {
+  const vistos = new Set(filasDeLasPaginas.map((f) => `${f._id}-${f.contractIndex}`));
+  const nuevas = filas.filter((f) => !vistos.has(`${f._id}-${f.contractIndex}`));
+  if (nuevas.length) filasDeLasPaginas = [...filasDeLasPaginas, ...nuevas];
+};
+/** Para «↻»: lo pedido se vuelve a pedir (puede haber cambiado un contrato). */
+const olvidarLoPedido = () => {
+  busquedasPedidas.clear();
+  filasDeLasPaginas = [];
 };
 
 /** La última lectura de cada carpeta: sólo archivos, sin filtrar por circuito. */
@@ -375,29 +393,24 @@ export const ContractDropboxTab: React.FC<{ tipo: TipoBandejaDropbox; onCount?: 
   // Sin recibos en la carpeta no hay nada que elegir: se ve todo.
   const verEfectivo: VerEnBandeja = cantidadDeRecibos > 0 && !circuito ? ver : "todo";
 
-  // El contrato de cada archivo, con la lista del padrón (el mismo caché que Contratación | Todos).
+  /*
+    EL CONTRATO DE CADA ARCHIVO SE PIDE PÁGINA POR PÁGINA (13/12/2026, pedido del usuario: «que en los paginados cargue
+    por página, no todo junto»). Antes había que bajar los 2302 contratos de Todos (unos 2 MB) y los vigentes de todos
+    los orígenes antes de mostrar nada. Ahora cada página pide, en UN pedido, los contratos de las personas de sus 50
+    archivos (`busquedasDelArchivo`: CUIT, email o nombre; server del 13/12/2026).
+
+    `modo`: «pagina» cuando el server entiende `busquedas`; «todo» con un server anterior (se vuelve a lo de antes: el
+    padrón, los vigentes y un pedido por persona); `null` mientras no se sabe (la primera página lo averigua). El padrón
+    entero se baja igual si se ordena por una columna del contrato: sin él, el orden miraría sólo las páginas ya vistas.
+  */
+  const [modo, setModo] = useState<"pagina" | "todo" | null>(() => (servidorEntiendeBusquedas === true ? "pagina" : servidorEntiendeBusquedas === false ? "todo" : null));
+  const [conocidas, setConocidas] = useState<FilaPadron[]>(() => filasDeLasPaginas);
+  const [versionPedidas, setVersionPedidas] = useState(0);
   const [contratos, setContratos] = useState<FilaPadron[] | null>(null);
-  useEffect(() => {
-    if (!conColumnas) return;
-    let vigente = true;
-    traerContratosDelPadron()
-      .then((filas) => vigente && setContratos(filas))
-      .catch(() => vigente && setContratos([]));
-    return () => {
-      vigente = false;
-    };
-  }, [conColumnas]);
-  const delArchivo = useMemo(() => {
-    const m = new Map<string, ContratoDelArchivo<FilaPadron>>();
-    if (!conColumnas || !contratos) return m;
-    const buscar = indiceDeContratos(contratos);
-    for (const e of entries) m.set(e.path, buscar(e.name));
-    return m;
-  }, [conColumnas, contratos, entries]);
   // Los archivos que no son de un contrato: el contrato de su persona que regía en el período (ver `traerVigentesDeTodosLosOrigenes`).
   const [vigentes, setVigentes] = useState<FilaPadron[] | null>(null);
   useEffect(() => {
-    if (!conColumnas) return;
+    if (!conColumnas || modo !== "todo") return;
     let vigente = true;
     traerVigentesDeTodosLosOrigenes()
       .then((filas) => vigente && setVigentes(filas))
@@ -405,17 +418,27 @@ export const ContractDropboxTab: React.FC<{ tipo: TipoBandejaDropbox; onCount?: 
     return () => {
       vigente = false;
     };
-  }, [conColumnas]);
-  const personasDe = useMemo(() => {
-    if (!contratos || !vigentes) return null;
+  }, [conColumnas, modo]);
+  const filasConocidas = useMemo(() => {
     const vistos = new Set<string>();
-    const juntos: FilaPadron[] = [];
-    for (const f of [...contratos, ...vigentes]) {
+    const juntas: FilaPadron[] = [];
+    for (const f of [...(contratos || []), ...(modo === "todo" ? vigentes || [] : []), ...conocidas]) {
       const k = `${f._id}-${f.contractIndex}`;
-      if (!vistos.has(k)) vistos.add(k), juntos.push(f);
+      if (!vistos.has(k)) vistos.add(k), juntas.push(f);
     }
-    return indiceDePersonas(juntos);
-  }, [contratos, vigentes]);
+    return juntas;
+  }, [contratos, vigentes, conocidas, modo]);
+  const delArchivo = useMemo(() => {
+    const m = new Map<string, ContratoDelArchivo<FilaPadron>>();
+    if (!conColumnas) return m;
+    const buscar = indiceDeContratos(filasConocidas);
+    for (const e of entries) m.set(e.path, buscar(e.name));
+    return m;
+  }, [conColumnas, filasConocidas, entries]);
+  const personasDe = useMemo(() => {
+    if (modo === "todo" && (!contratos || !vigentes)) return null;
+    return indiceDePersonas(filasConocidas);
+  }, [filasConocidas, modo, contratos, vigentes]);
   const [dePersona, setDePersona] = useState<Map<string, FilaPadron[]>>(() => new Map());
   /** `sinPersona`: los archivos sin contrato propio cuya persona no está en ninguna lista (path → búsqueda): hay que pedir sus contratos. */
   const { resuelto, sinPersona } = useMemo(() => {
@@ -426,7 +449,8 @@ export const ContractDropboxTab: React.FC<{ tipo: TipoBandejaDropbox; onCount?: 
       const d = delArchivo.get(e.path);
       if (!d || d.contrato) continue;
       let suyos = personasDe(e.name);
-      if (suyos.length === 0) {
+      // Con un server anterior (modo «todo»), la persona que no está en ninguna lista se pide aparte, de a una.
+      if (suyos.length === 0 && modo === "todo") {
         const b = busquedaDePersona(e.name);
         if (b) {
           faltan.set(e.path, b);
@@ -437,7 +461,7 @@ export const ContractDropboxTab: React.FC<{ tipo: TipoBandejaDropbox; onCount?: 
       if (c) m.set(e.path, { contrato: c, persona: null, por: "persona" });
     }
     return { resuelto: m, sinPersona: faltan };
-  }, [delArchivo, personasDe, dePersona, entries]);
+  }, [delArchivo, personasDe, dePersona, entries, modo]);
   const contratoDe = useCallback((e: DropboxEntry) => resuelto.get(e.path)?.contrato ?? null, [resuelto]);
   const contratosALaVista = useMemo(() => {
     const s = new Set<FilaPadron>();
@@ -485,11 +509,74 @@ export const ContractDropboxTab: React.FC<{ tipo: TipoBandejaDropbox; onCount?: 
   );
   // Sólo se dibuja una página; todo lo demás (contadores, selección, ZIP, Excel) sigue sobre la carpeta entera.
   const pag = usePaginado(ordenados, FILAS_POR_PAGINA_DROPBOX);
-  // Los archivos de la página cuya persona no está en ninguna lista: se piden sus contratos (de a dos a la vez).
+
+  // El padrón entero, sólo con un server anterior o si se ordena por una columna del contrato (ver `modo`).
+  const ordenaPorContrato = !!orden && !orden.porDefecto && orden.columna in porContrato;
+  const cargarPadron = conColumnas && (modo === "todo" || ordenaPorContrato);
+  useEffect(() => {
+    if (!cargarPadron || contratos) return;
+    let vigente = true;
+    traerContratosDelPadron()
+      .then((filas) => vigente && setContratos(filas))
+      .catch(() => vigente && setContratos([]));
+    return () => {
+      vigente = false;
+    };
+  }, [cargarPadron, contratos]);
+
+  // Lo que falta pedir para los archivos de ESTA página que todavía no tienen contrato.
+  const busquedasDeLaPagina = useMemo(() => {
+    if (!conColumnas || modo === "todo") return SIN_BUSQUEDAS;
+    const bs = new Set<string>();
+    for (const e of pag.visibles) {
+      if (resuelto.get(e.path)?.contrato) continue;
+      for (const b of busquedasDelArchivo(e.name)) if (!busquedasPedidas.has(b)) bs.add(b);
+    }
+    return bs.size ? [...bs] : SIN_BUSQUEDAS;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [conColumnas, modo, pag.visibles, resuelto, versionPedidas]);
+  useEffect(() => {
+    if (busquedasDeLaPagina.length === 0) return;
+    // Se marcan antes de pedir: al cambiar de página no se vuelven a pedir las que están en camino.
+    busquedasDeLaPagina.forEach((b) => (busquedasPedidas.add(b), busquedasEnCamino.add(b)));
+    pedirContratosDeVariasPersonas(busquedasDeLaPagina)
+      .then((filas) => {
+        if (filas === null) {
+          busquedasDeLaPagina.forEach((b) => busquedasPedidas.delete(b));
+          setModo("todo");
+          return;
+        }
+        agregarFilasDeLasPaginas(filas);
+        setModo("pagina");
+        setConocidas(filasDeLasPaginas);
+      })
+      .catch(() => {
+        // Si nunca respondió bien (un server anterior que tarda hasta cortarse), se vuelve a lo de antes: el padrón.
+        // Si ya andaba, esos archivos quedan «Sin contrato» hasta recargar (↻): no se reintenta solo, en vuelta.
+        if (servidorEntiendeBusquedas !== true) {
+          busquedasDeLaPagina.forEach((b) => busquedasPedidas.delete(b));
+          servidorEntiendeBusquedas = false;
+          setModo("todo");
+        }
+      })
+      .finally(() => {
+        busquedasDeLaPagina.forEach((b) => busquedasEnCamino.delete(b));
+        setVersionPedidas((v) => v + 1);
+      });
+  }, [busquedasDeLaPagina]);
+  /** ¿Todavía se está pidiendo el contrato de este archivo? */
+  const buscandoElContrato = (e: DropboxEntry) => {
+    if (resuelto.get(e.path)?.contrato) return false;
+    if (modo === "todo") return !personasDe || (sinPersona.has(e.path) && !dePersona.has(sinPersona.get(e.path)!));
+    return busquedasDelArchivo(e.name).some((b) => !busquedasPedidas.has(b) || busquedasEnCamino.has(b));
+  };
+
+  // Con un server anterior: los archivos de la página cuya persona no está en ninguna lista, de a una persona (dos a la vez).
   const busquedasPendientes = useMemo(() => {
+    if (modo !== "todo") return SIN_BUSQUEDAS;
     const bs = pag.visibles.map((e) => sinPersona.get(e.path) || "").filter((b) => b && !dePersona.has(b));
     return bs.length ? [...new Set(bs)] : SIN_BUSQUEDAS;
-  }, [pag.visibles, sinPersona, dePersona]);
+  }, [pag.visibles, sinPersona, dePersona, modo]);
   useEffect(() => {
     if (busquedasPendientes.length === 0) return;
     let vigente = true;
@@ -560,6 +647,10 @@ export const ContractDropboxTab: React.FC<{ tipo: TipoBandejaDropbox; onCount?: 
   const verContrato = useVerContratoEnModal();
   const editarContrato = useEditarContratoEnModal();
   const recargarTodo = () => {
+    // Los contratos de las páginas se vuelven a pedir: el que se acaba de editar pudo cambiar.
+    olvidarLoPedido();
+    setConocidas(filasDeLasPaginas);
+    setVersionPedidas((v) => v + 1);
     void load();
   };
 
@@ -926,10 +1017,10 @@ export const ContractDropboxTab: React.FC<{ tipo: TipoBandejaDropbox; onCount?: 
         <EmptyState icon={faFilePdf} title={entries.length === 0 ? "No hay contratos en esta carpeta" : "Sin resultados"} description={entries.length === 0 ? carpeta : "Probá con otro texto en el filtro."} />
       ) : conColumnas ? (
         <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-100 dark:border-gray-700 shadow-sm overflow-clip">
-          {contratos === null && (
+          {pag.visibles.some(buscandoElContrato) && (
             <p className="flex items-center gap-2 px-4 pt-3 text-xs text-blue-700 dark:text-blue-300">
               <FontAwesomeIcon icon={faSpinner} spin className="h-3.5 w-3.5" />
-              Buscando el contrato de cada archivo…
+              Buscando el contrato de los archivos de esta página…
             </p>
           )}
           <TablaConEncabezadoFijo todasLasFilas={pag.todas} tabla="w-full text-left border-separate border-spacing-0 min-w-[2500px]">
@@ -985,7 +1076,7 @@ export const ContractDropboxTab: React.FC<{ tipo: TipoBandejaDropbox; onCount?: 
                     {r ? (
                       <CeldasDelPadron r={r} pendiente={false} vigente={isContractVigente(r.fecha_alta_contrato, r.fecha_baja_contrato, r.estadoContrato)} contratoFrames={padron!.contratoFrames} allEstados={padron!.allEstados} situacion={situacionDe.get(r)} lleva={llevaDe.get(r)} onCambio={recargarTodo} documentos={archivo} izquierda="left-10" documentosAdelante />
                     ) : (
-                      <SinContrato persona={d?.persona || null} buscando={!personasDe || (sinPersona.has(e.path) && !dePersona.has(sinPersona.get(e.path)!))} archivo={archivo} />
+                      <SinContrato persona={d?.persona || null} buscando={buscandoElContrato(e)} archivo={archivo} />
                     )}
                     {tipo === "para_firmar" && (
                       <td className="px-4 py-3">
