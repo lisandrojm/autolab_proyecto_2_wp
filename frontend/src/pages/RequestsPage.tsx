@@ -236,6 +236,21 @@ import { etiquetaCentroCosto, CLASE_BADGE_CENTRO_COSTO } from "../utils/centroCo
 import { TablaConEncabezadoFijo } from "../components/ui/TablaConEncabezadoFijo";
 import { traerTodas, useTodasLasFilas } from "../components/ui/useTodasLasFilas";
 
+/*
+  EL ORDEN DE LA TABLA DE NOVEDADES (13/12/2026, pedido del usuario): Proyecto (con su centro de costo al lado, ya
+  no en columna propia) | Área / Turno | F. Novedad | Enviado Por | Registros | Ausentes | Reemplazos | Otros
+  Presentes | Compensatorios | Horas Extras | Comentarios | No Registro | F. Carga. Proyecto y Área / Turno quedan
+  FIJAS A LA IZQUIERDA al scrollear a lo ancho, como Colaborador en Contratación: Proyecto con ancho fijo (lo que
+  no entra se corta con «…» y el título lo muestra entero) para que Área / Turno sepa dónde pegarse.
+*/
+const TH_NOVEDAD = "bg-gray-50 dark:bg-slate-800 shadow-[inset_0_-1px_0_0_rgb(229_231_235)] dark:shadow-[inset_0_-1px_0_0_rgb(51_65_85)] text-nowrap text-left py-3 px-4 font-semibold text-gray-700 dark:text-gray-300";
+const FIJA_PROYECTO = "sticky left-0 w-[220px] min-w-[220px] max-w-[220px]";
+const FIJA_AREA = "sticky left-[220px] border-r-2 border-gray-300 dark:border-gray-600";
+/** La sombra que marca dónde terminan las fijas (en el encabezado no: pisaría su línea de abajo). */
+const SOMBRA_FIN_DE_FIJAS = "shadow-[4px_0_6px_-4px_rgba(0,0,0,0.25)]";
+/** Las celdas fijas tapan lo que pasa por debajo: fondo opaco, y el mismo del hover de la fila. */
+const FONDO_CELDA_FIJA = "bg-white dark:bg-slate-800 group-hover:bg-gray-50 dark:group-hover:bg-[#2b3442]";
+
 /** «426 LN+»: el código del centro de costo delante del nombre del proyecto (si el nombre no lo trae ya). */
 const conCodigoDeCentro = (p: any): string => {
   const codigo = etiquetaCentroCosto(p?.metadataResolutions?.centroCosto);
@@ -1348,12 +1363,10 @@ export const RequestsPage: React.FC = () => {
           <TablaConEncabezadoFijo todasLasFilas={todosLosPartes} className="rounded border dark:border-slate-800" tabla="w-full dark:bg-slate-800/80 table-auto">
             <thead>
               <tr>
-                <th className="bg-gray-50 dark:bg-slate-800 shadow-[inset_0_-1px_0_0_rgb(229_231_235)] dark:shadow-[inset_0_-1px_0_0_rgb(51_65_85)] text-left text-nowrap py-3 px-4 font-semibold text-gray-700 dark:text-gray-300">No Registro</th>
-                <th className="bg-gray-50 dark:bg-slate-800 shadow-[inset_0_-1px_0_0_rgb(229_231_235)] dark:shadow-[inset_0_-1px_0_0_rgb(51_65_85)] text-nowrap text-left py-3 px-4 font-semibold text-gray-700 dark:text-gray-300">F. Carga</th>
-                <th className="bg-gray-50 dark:bg-slate-800 shadow-[inset_0_-1px_0_0_rgb(229_231_235)] dark:shadow-[inset_0_-1px_0_0_rgb(51_65_85)] text-nowrap text-left py-3 px-4 font-semibold text-gray-700 dark:text-gray-300">F. Novedad</th>
-                <th className="bg-gray-50 dark:bg-slate-800 shadow-[inset_0_-1px_0_0_rgb(229_231_235)] dark:shadow-[inset_0_-1px_0_0_rgb(51_65_85)] text-nowrap text-left py-3 px-4 font-semibold text-gray-700 dark:text-gray-300">Centro de costo</th>
-                <th className="bg-gray-50 dark:bg-slate-800 shadow-[inset_0_-1px_0_0_rgb(229_231_235)] dark:shadow-[inset_0_-1px_0_0_rgb(51_65_85)] text-nowrap text-left py-3 px-4 font-semibold text-gray-700 dark:text-gray-300">Proyecto</th>
-                <th className="bg-gray-50 dark:bg-slate-800 shadow-[inset_0_-1px_0_0_rgb(229_231_235)] dark:shadow-[inset_0_-1px_0_0_rgb(51_65_85)] text-nowrap text-left py-3 px-4 font-semibold text-gray-700 dark:text-gray-300">Área | Turno</th>
+                <th className={`${TH_NOVEDAD} ${FIJA_PROYECTO} z-[15]`}>Proyecto</th>
+                <th className={`${TH_NOVEDAD} ${FIJA_AREA} z-[15]`}>Área | Turno</th>
+                <th className={TH_NOVEDAD}>F. Novedad</th>
+                <th className={TH_NOVEDAD}>Enviado Por</th>
                 <th className="bg-gray-50 dark:bg-slate-800 shadow-[inset_0_-1px_0_0_rgb(229_231_235)] dark:shadow-[inset_0_-1px_0_0_rgb(51_65_85)] text-nowrap text-left py-3 px-4 font-semibold text-gray-700 dark:text-gray-300" title="Total Registros de Asistencia">
                   Registros
                 </th>
@@ -1371,46 +1384,28 @@ export const RequestsPage: React.FC = () => {
                 <th className="bg-gray-50 dark:bg-slate-800 shadow-[inset_0_-1px_0_0_rgb(229_231_235)] dark:shadow-[inset_0_-1px_0_0_rgb(51_65_85)] text-nowrap text-left py-3 px-4 font-semibold text-gray-700 dark:text-gray-300" title="Comentarios del supervisor">
                   Comentarios
                 </th>
-                <th className="bg-gray-50 dark:bg-slate-800 shadow-[inset_0_-1px_0_0_rgb(229_231_235)] dark:shadow-[inset_0_-1px_0_0_rgb(51_65_85)] text-nowrap text-left py-3 px-4 font-semibold text-gray-700 dark:text-gray-300">Enviado Por</th>
+                <th className={TH_NOVEDAD}>No Registro</th>
+                <th className={TH_NOVEDAD}>F. Carga</th>
                 <th className="bg-gray-50 dark:bg-slate-800 shadow-[inset_0_-1px_0_0_rgb(229_231_235)] dark:shadow-[inset_0_-1px_0_0_rgb(51_65_85)] text-nowrap text-left py-3 px-4 font-semibold text-gray-700 dark:text-gray-300"></th>
               </tr>
             </thead>
             <tbody>
               {partesEnTabla.map((report) => (
-                <tr key={report.id} className="border-b border-gray-100 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700/50 cursor-pointer" onClick={() => handleViewDetail(report)}>
-                  <td className="py-3 px-4">
-                    <div className="flex flex-col gap-1 items-start">
-                      <span className="bg-gray-50 dark:bg-gray-600/20 text-xs text-nowrap text-gray-600 dark:text-gray-400 px-2 rounded">{report.reportNumber || "Pendiente"}</span>
-                      {(() => {
-                        const isEdited = report.createdAt && report.updatedAt && (new Date(report.updatedAt).getTime() - new Date(report.createdAt).getTime() > 1000);
-                        if (!isEdited) return null;
-                        return (
-                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[9px] font-bold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20 rounded shadow-sm whitespace-nowrap">
-                            <FontAwesomeIcon icon={faPen} className="text-[8px]" />
-                            EDITADO ({(() => {
-                              try {
-                                const d = new Date(report.updatedAt!);
-                                const day = String(d.getDate()).padStart(2, "0");
-                                const month = String(d.getMonth() + 1).padStart(2, "0");
-                                const year = d.getFullYear();
-                                return `${day}/${month}/${year}`;
-                              } catch {
-                                return "";
-                              }
-                            })()})
-                          </span>
-                        );
-                      })()}
+                <tr key={report.id} className="group border-b border-gray-100 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700/50 cursor-pointer" onClick={() => handleViewDetail(report)}>
+                  {/* Fija a la izquierda, con el código del centro de costo («705») al lado del nombre (13/12/2026). */}
+                  <td className={`py-3 px-4 z-[5] ${FIJA_PROYECTO} ${FONDO_CELDA_FIJA}`}>
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span title={report.projectName} className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-xs bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 border border-blue-100 dark:border-blue-800 min-w-0">
+                        <FontAwesomeIcon icon={faBriefcase} className="text-blue-400 text-[10px] shrink-0" />
+                        <span className="truncate">{report.projectName}</span>
+                      </span>
+                      {centroPorProyecto.get(String(report.projectIdRaw || "")) && <span className={`${CLASE_BADGE_CENTRO_COSTO} px-2 py-0.5 text-xs shrink-0`}>{centroPorProyecto.get(String(report.projectIdRaw || ""))}</span>}
                     </div>
                   </td>
-                  <td className="py-3 px-4 text-sm text-gray-500 dark:text-gray-400">
-                    {(() => {
-                      try {
-                        return report.submittedAt ? format(new Date(report.submittedAt), "dd MMM yyyy", { locale: es }) : "-";
-                      } catch {
-                        return "-";
-                      }
-                    })()}
+                  {/* `whitespace-nowrap` en la celda: sin esto la columna se sigue encogiendo hasta
+                      el ancho del texto más corto y los badges, que ya no se parten, se desbordan. */}
+                  <td className={`py-3 px-4 whitespace-nowrap z-[5] ${FIJA_AREA} ${SOMBRA_FIN_DE_FIJAS} ${FONDO_CELDA_FIJA}`}>
+                    <div className="flex flex-wrap gap-1">{renderAreaShiftBadges(report, false)}</div>
                   </td>
                   <td className="py-3 px-4 text-sm text-gray-500 dark:text-gray-400 font-medium">
                     {(() => {
@@ -1421,25 +1416,7 @@ export const RequestsPage: React.FC = () => {
                       }
                     })()}
                   </td>
-                  {/* El código del centro de costo del proyecto («705»): el nombre ya no lo trae adelante. */}
-                  <td className="py-3 px-4">
-                    {centroPorProyecto.get(String(report.projectIdRaw || "")) ? (
-                      <span className={`${CLASE_BADGE_CENTRO_COSTO} px-2 py-0.5 text-xs`}>{centroPorProyecto.get(String(report.projectIdRaw || ""))}</span>
-                    ) : (
-                      <span className="text-gray-300 dark:text-gray-600">-</span>
-                    )}
-                  </td>
-                  <td className="py-3 px-4">
-                    <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-xs bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 border border-blue-100 dark:border-blue-800 w-fit">
-                      <FontAwesomeIcon icon={faBriefcase} className="text-blue-400 text-[10px]" />
-                      {report.projectName}
-                    </span>
-                  </td>
-                  {/* `whitespace-nowrap` en la celda: sin esto la columna se sigue encogiendo hasta
-                      el ancho del texto más corto y los badges, que ya no se parten, se desbordan. */}
-                  <td className="py-3 px-4 whitespace-nowrap">
-                    <div className="flex flex-wrap gap-1">{renderAreaShiftBadges(report, false)}</div>
-                  </td>
+                  <td className="py-3 px-4 text-sm text-gray-600 dark:text-gray-400">{report.submittedBy}</td>
                   <td className="py-3 px-4 text-sm text-gray-600 dark:text-gray-400 font-medium">{report.registros ?? report.attendance.length}</td>
                   {(() => {
                     // Dos columnas, dos números: cuántos faltaron y a cuántos los cubrió alguien.
@@ -1488,7 +1465,40 @@ export const RequestsPage: React.FC = () => {
                       return tieneComentario ? <span className="text-yellow-600 dark:text-yellow-400 font-medium">1</span> : "0";
                     })()}
                   </td>
-                  <td className="py-3 px-4 text-sm text-gray-600 dark:text-gray-400">{report.submittedBy}</td>
+                  <td className="py-3 px-4">
+                    <div className="flex flex-col gap-1 items-start">
+                      <span className="bg-gray-50 dark:bg-gray-600/20 text-xs text-nowrap text-gray-600 dark:text-gray-400 px-2 rounded">{report.reportNumber || "Pendiente"}</span>
+                      {(() => {
+                        const isEdited = report.createdAt && report.updatedAt && (new Date(report.updatedAt).getTime() - new Date(report.createdAt).getTime() > 1000);
+                        if (!isEdited) return null;
+                        return (
+                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[9px] font-bold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20 rounded shadow-sm whitespace-nowrap">
+                            <FontAwesomeIcon icon={faPen} className="text-[8px]" />
+                            EDITADO ({(() => {
+                              try {
+                                const d = new Date(report.updatedAt!);
+                                const day = String(d.getDate()).padStart(2, "0");
+                                const month = String(d.getMonth() + 1).padStart(2, "0");
+                                const year = d.getFullYear();
+                                return `${day}/${month}/${year}`;
+                              } catch {
+                                return "";
+                              }
+                            })()})
+                          </span>
+                        );
+                      })()}
+                    </div>
+                  </td>
+                  <td className="py-3 px-4 text-sm text-gray-500 dark:text-gray-400">
+                    {(() => {
+                      try {
+                        return report.submittedAt ? format(new Date(report.submittedAt), "dd MMM yyyy", { locale: es }) : "-";
+                      } catch {
+                        return "-";
+                      }
+                    })()}
+                  </td>
                   <td className="py-3 px-4 text-right">
                     <div className="flex items-center justify-end gap-1">
                       {/* El click en toda la fila sigue abriendo el detalle: esto es el gesto explícito
