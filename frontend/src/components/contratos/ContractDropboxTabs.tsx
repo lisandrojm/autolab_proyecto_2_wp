@@ -15,6 +15,24 @@ import { CLASE_SALIENDO, estiloDeSalida, useSalidaDeFilas } from "../ui/salidaDe
 import { BotonOrden, useOrdenTabla } from "../ui/OrdenTabla";
 import { TablaConEncabezadoFijo } from "../ui/TablaConEncabezadoFijo";
 import { CLASE_BARRA_FIJA, ENCIMA_DE_LA_BARRA, useBarraFija } from "../ui/BarraFija";
+import { Paginador, usePaginado } from "../ui/PaginadoDeTabla";
+
+/*
+  ENVIADO A LA FIRMA Y FIRMADOS NO TARDAN EN APARECER (13/12/2026, pedido del usuario: «paginar firmados y enviado a la
+  firma para que no tarde tanto en la carga»). Eran dos esperas:
+
+  1. La de Dropbox: la carpeta se lee entera cada vez que se abre la bandeja (Requested signatures pasa los 2000
+     archivos). Pero el menú ya la lee para poner los números (`contarCarpetasDropbox`), así que esa lectura se guarda
+     acá y la bandeja la muestra al instante mientras vuelve a leer Dropbox por detrás (el botón de recargar gira).
+     Lo guardado vive mientras la pestaña del navegador esté abierta; al recargar la página se lee de nuevo.
+  2. La del navegador: se dibujaban todas las filas juntas. Ahora van de a `FILAS_POR_PAGINA_DROPBOX`, con el mismo
+     paginado que Contratación | Todos. El buscador, el orden, «seleccionar todos», el ZIP, el borrado masivo y el
+     Excel siguen trabajando sobre la carpeta entera, no sobre la página.
+*/
+const FILAS_POR_PAGINA_DROPBOX = 50;
+/** La última lectura de cada carpeta: sólo archivos, sin filtrar por circuito. */
+const ultimaLectura = new Map<TipoBandejaDropbox, { carpeta: string | null; archivos: DropboxEntry[] }>();
+const soloArchivos = (entries: DropboxEntry[] | undefined) => (entries || []).filter((e) => e.tag === "file");
 
 /** Dropbox Sign (ex HelloSign): donde se firman los contratos que se mandan desde acá. */
 const DROPBOX_SIGN_URL = "https://www.dropbox.com/sign";
@@ -98,7 +116,9 @@ export const contarCarpetasDropbox = async (alContar: (tipo: TipoBandejaDropbox,
       if (!path) return;
       try {
         const res = await dropboxAPI.list(path, true);
-        alContar(tipo, (res.entries || []).filter(esDeContratos).length);
+        const archivos = soloArchivos(res.entries);
+        ultimaLectura.set(tipo, { carpeta: path, archivos });
+        alContar(tipo, archivos.filter(esDeContratos).length);
       } catch {
         /* sin número */
       }
@@ -137,11 +157,15 @@ export { InstructivoParaFirmar } from "./FirmaBotParaFirmar";
  * (-VAC- / -ORD-). Sin él, la de Contratación de siempre (todo, con los recibos y lo de vacaciones/pedidos marcados).
  */
 export const ContractDropboxTab: React.FC<{ tipo: TipoBandejaDropbox; onCount?: (n: number) => void; circuito?: "vacacion" | "pedido" }> = ({ tipo, onCount, circuito }) => {
-  const [entries, setEntries] = useState<DropboxEntry[]>([]);
+  const delCircuito = useCallback((archivos: DropboxEntry[]) => (circuito === "vacacion" ? archivos.filter((e) => esVacacionDelCircuito(e.name)) : circuito === "pedido" ? archivos.filter((e) => esPedidoDelCircuito(e.name)) : archivos), [circuito]);
+  const guardada = ultimaLectura.get(tipo);
+  const [entries, setEntries] = useState<DropboxEntry[]>(() => (guardada ? delCircuito(guardada.archivos) : []));
   /** Qué se muestra: todo (por defecto), sólo lo de solicitudes o sólo los recibos de sueldo (ver `esReciboDeSueldo`). */
   const [ver, setVer] = useState<VerEnBandeja>("todo");
-  const [carpeta, setCarpeta] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [carpeta, setCarpeta] = useState<string | null>(() => guardada?.carpeta ?? null);
+  /** `loading`: no hay nada para mostrar todavía. `refrescando`: se ve lo guardado y se vuelve a leer Dropbox por detrás. */
+  const [loading, setLoading] = useState(!guardada);
+  const [refrescando, setRefrescando] = useState(false);
   const [error, setError] = useState("");
   const [descargando, setDescargando] = useState<string | null>(null);
   const [eliminando, setEliminando] = useState<string | null>(null);
@@ -175,29 +199,45 @@ export const ContractDropboxTab: React.FC<{ tipo: TipoBandejaDropbox; onCount?: 
   const enColaTotal = useMemo(() => [...bot.estados.values()].filter((e) => e.estado === "en_cola" || e.estado === "seco" || e.estado === "limite").length, [bot.estados]);
   const seleccionadosNombres = useMemo(() => entries.filter((e) => selected.has(e.path)).map((e) => e.name), [entries, selected]);
 
+  /**
+   * Lee la carpeta. Si ya hay algo en pantalla (lo guardado o la lectura anterior) no se tapa con el spinner: se
+   * reemplaza al llegar, y la selección se queda con lo tildado que sigue en la carpeta.
+   */
   const load = useCallback(async () => {
-    setLoading(true);
+    const hayAlgo = ultimaLectura.has(tipo);
+    if (hayAlgo) setRefrescando(true);
+    else setLoading(true);
     setError("");
-    setSelected(new Set()); // la selección es por carpeta; al recargar se limpia
     try {
       const cfg = await firmaDigitalAPI.config();
       const path = tipo === "para_firmar" ? cfg?.outboxCarpeta : tipo === "enviado_firma" ? cfg?.pendienteFirmaCarpeta : cfg?.firmadosCarpeta;
       setCarpeta(path || null);
       if (!path) {
+        ultimaLectura.delete(tipo);
         setEntries([]);
+        setSelected(new Set());
         return;
       }
       const res = await dropboxAPI.list(path, true);
       // Solo archivos: las subcarpetas que arma Dropbox Sign no son contratos. Los recibos de sueldo entran, marcados.
-      const archivos = (res.entries || []).filter((e) => e.tag === "file");
-      setEntries(circuito === "vacacion" ? archivos.filter((e) => esVacacionDelCircuito(e.name)) : circuito === "pedido" ? archivos.filter((e) => esPedidoDelCircuito(e.name)) : archivos);
+      const archivos = soloArchivos(res.entries);
+      ultimaLectura.set(tipo, { carpeta: path, archivos });
+      const nuevas = delCircuito(archivos);
+      const siguen = new Set(nuevas.map((e) => e.path));
+      setEntries(nuevas);
+      setSelected((prev) => (prev.size === 0 ? prev : new Set([...prev].filter((p) => siguen.has(p)))));
     } catch (e: any) {
-      setEntries([]);
-      setError(e?.response?.data?.error || e?.message || "No se pudo leer la carpeta de Dropbox.");
+      // Con lo guardado a la vista, un error al refrescar no borra la lista: se avisa y se sigue viendo lo último leído.
+      if (hayAlgo) sweetAlert.error("No se pudo volver a leer la carpeta", e?.response?.data?.error || e?.message || "");
+      else {
+        setEntries([]);
+        setError(e?.response?.data?.error || e?.message || "No se pudo leer la carpeta de Dropbox.");
+      }
     } finally {
       setLoading(false);
+      setRefrescando(false);
     }
-  }, [tipo, circuito]);
+  }, [tipo, delCircuito]);
 
   useEffect(() => {
     load();
@@ -233,6 +273,11 @@ export const ContractDropboxTab: React.FC<{ tipo: TipoBandejaDropbox; onCount?: 
     { fecha: (e) => e.serverModified || "", contrato: (e) => e.name, tamanio: (e) => e.size || 0, firma: (e) => ordenDeFirma(bot.estados.get(e.name)) },
     { columna: "fecha", direccion: "desc" },
   );
+  // Sólo se dibuja una página; todo lo demás (contadores, selección, ZIP, Excel) sigue sobre la carpeta entera.
+  const pag = usePaginado(ordenados, FILAS_POR_PAGINA_DROPBOX);
+  // Al buscar o cambiar «Todo / De solicitudes / Recibos», lo encontrado empieza en la primera página.
+  const irAPagina = pag.setPagina;
+  useEffect(() => irAPagina(1), [filtro, verEfectivo, irAPagina]);
 
   const bytesSeleccionados = useMemo(() => entries.reduce((acc, e) => (selected.has(e.path) ? acc + (e.size || 0) : acc), 0), [entries, selected]);
   const excedePeso = bytesSeleccionados > ZIP_MAX_BYTES;
@@ -484,8 +529,8 @@ export const ContractDropboxTab: React.FC<{ tipo: TipoBandejaDropbox; onCount?: 
           placeholder="Filtrar por nombre de archivo..."
           className="flex-1 px-4 py-2.5 rounded-lg text-sm bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 outline-none focus:ring-2 focus:ring-blue-500/30"
         />
-        <button type="button" onClick={() => load()} disabled={loading} title="Volver a leer la carpeta" className="px-3 py-2.5 rounded-lg border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors disabled:opacity-50">
-          <FontAwesomeIcon icon={loading ? faSpinner : faRotateRight} spin={loading} className="h-4 w-4" />
+        <button type="button" onClick={() => load()} disabled={loading || refrescando} title={refrescando ? "Leyendo la carpeta de Dropbox… (se ve la última lectura)" : "Volver a leer la carpeta"} className="px-3 py-2.5 rounded-lg border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors disabled:opacity-50">
+          <FontAwesomeIcon icon={loading || refrescando ? faSpinner : faRotateRight} spin={loading || refrescando} className="h-4 w-4" />
         </button>
       </div>
 
@@ -610,7 +655,7 @@ export const ContractDropboxTab: React.FC<{ tipo: TipoBandejaDropbox; onCount?: 
         <EmptyState icon={faFilePdf} title={entries.length === 0 ? "No hay contratos en esta carpeta" : "Sin resultados"} description={entries.length === 0 ? carpeta : "Probá con otro texto en el filtro."} />
       ) : (
         <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-100 dark:border-gray-700 shadow-sm overflow-clip">
-          <TablaConEncabezadoFijo tabla="w-full text-left border-collapse">
+          <TablaConEncabezadoFijo todasLasFilas={pag.todas} tabla="w-full text-left border-collapse">
             <thead className="bg-gray-50 dark:bg-gray-900 shadow-sm">
               <tr className="border-b border-gray-100 dark:border-gray-800">
                 <th className="px-4 py-3 w-10 bg-gray-50 dark:bg-gray-900">
@@ -622,7 +667,7 @@ export const ContractDropboxTab: React.FC<{ tipo: TipoBandejaDropbox; onCount?: 
                       if (el) el.indeterminate = !allSelected && filtradas.some((e) => selected.has(e.path));
                     }}
                     onChange={toggleSelectAll}
-                    title="Seleccionar todos los archivos"
+                    title={`Seleccionar los ${filtradas.length} archivos (todas las páginas, no sólo la que se ve)`}
                   />
                 </th>
                 {/* La fecha primero: es por lo que se ordena y lo primero que se mira. */}
@@ -652,7 +697,7 @@ export const ContractDropboxTab: React.FC<{ tipo: TipoBandejaDropbox; onCount?: 
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
-              {ordenados.map((e) => (
+              {pag.enTabla.map((e) => (
                 <tr key={e.path} style={estiloDeSalida(salida.saliendo.has(e.path))} className={`${salida.saliendo.has(e.path) ? CLASE_SALIENDO : ""} hover:bg-gray-50 dark:hover:bg-gray-900/20 ${selected.has(e.path) ? "bg-blue-50/60 dark:bg-blue-900/10" : ""}`}>
                   <td className="px-4 py-3">
                     <input type="checkbox" className="cursor-pointer accent-blue-600" checked={selected.has(e.path)} onChange={() => toggleSelected(e.path)} />
@@ -719,6 +764,9 @@ export const ContractDropboxTab: React.FC<{ tipo: TipoBandejaDropbox; onCount?: 
               ))}
             </tbody>
           </TablaConEncabezadoFijo>
+          <div className="px-3 pb-3">
+            <Paginador pagina={pag.pagina} totalPaginas={pag.totalPaginas} total={pag.total} desde={pag.desde} mostrados={pag.visibles.length} onPagina={pag.setPagina} />
+          </div>
         </div>
       )}
     </div>
