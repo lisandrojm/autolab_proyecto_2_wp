@@ -9,7 +9,8 @@ import { sweetAlert } from "../../utils/sweetAlert";
 import type { SimpleCatalogItem } from "../../api/simpleCatalog";
 import type { TipoEntidadFinanciera } from "../../api/tiposEntidadFinanciera";
 import { CuitInput, formatCuit } from "../ui/CuitInput";
-import { CBU_DIGITOS, completarCvu, contadorCbu, cbuIncompleto, soloDigitosCbu } from "../../utils/cbu";
+import { CBU_DIGITOS, cambiosPorCbu, completarCvu, soloDigitosCbu } from "../../utils/cbu";
+import { EstadoCbu } from "./EstadoCbu";
 import { camposDe, declaraSinBanco, labelTipo, opcionesTipoEntidad } from "../../utils/bancarios";
 import { faltasDeCuentaDeTercero, normalizarCuentaDeTercero, terceroConCuitPropio, type CobraEn, type CuentaDeTercero } from "@compartido/cuentasDeTerceros";
 
@@ -170,6 +171,12 @@ export const CuentasDeTerceros: React.FC<Props> = ({ cuentas, onChange, banks, t
   const campos = camposDe(tipo, tiposEntidad);
   const entidades = banks.filter((it) => !tipo || String((it as { tipoEntidad?: string }).tipoEntidad || "banco") === tipo);
   const set = (cambios: Partial<CuentaDeTercero>) => setBorrador((p) => ({ ...p, ...cambios }));
+  // El CBU completo y válido elige tipo y entidad (`compartido/cbu.ts`), como en la cuenta propia.
+  const aplicarCbu = (c: { tipoEntidadFinanciera?: string; bancoId?: number | null }): Partial<CuentaDeTercero> => ({
+    ...(c.tipoEntidadFinanciera ? { tipoEntidadFinanciera: c.tipoEntidadFinanciera } : {}),
+    ...("bancoId" in c ? { bancoId: c.bancoId ?? undefined } : {}),
+  });
+  const setCbu = (cbu: string) => setBorrador((p) => ({ ...p, cbu, ...aplicarCbu(cambiosPorCbu(cbu, p, banks as never)) }));
 
   /*
     VALIDAR EL CUIT DEL TERCERO CONTRA ARCA (pedido del usuario, 13/12/2026).
@@ -326,8 +333,8 @@ export const CuentasDeTerceros: React.FC<Props> = ({ cuentas, onChange, banks, t
           <label className={label}>
             {campos.cbuLabel} <span className="normal-case tracking-normal font-medium text-gray-400">(sin guiones)</span>
           </label>
-          <input type="text" inputMode="numeric" value={borrador.cbu || ""} onChange={(e) => set({ cbu: soloDigitosCbu(e.target.value) })} onBlur={() => campos.cbuLabel === "CVU" && set({ cbu: completarCvu(borrador.cbu || "") })} className="input-field" placeholder={`${CBU_DIGITOS} dígitos, sin guiones`} />
-          <p className={`text-[11px] mt-1 ${cbuIncompleto(borrador.cbu || "") ? "text-amber-700 dark:text-amber-400" : "text-gray-400"}`}>{contadorCbu(borrador.cbu || "")}</p>
+          <input type="text" inputMode="numeric" value={borrador.cbu || ""} onChange={(e) => setCbu(soloDigitosCbu(e.target.value))} onBlur={() => campos.cbuLabel === "CVU" && setCbu(completarCvu(borrador.cbu || ""))} className="input-field" placeholder={`${CBU_DIGITOS} dígitos, sin guiones`} />
+          <EstadoCbu cbu={borrador.cbu || ""} tipoEntidadFinanciera={tipo} bancoId={borrador.bancoId} entidades={banks as never} rotulo={campos.cbuLabel} onUsar={(c) => set(aplicarCbu(c))} />
         </div>
         <div>
           <label className={label}>Alias</label>

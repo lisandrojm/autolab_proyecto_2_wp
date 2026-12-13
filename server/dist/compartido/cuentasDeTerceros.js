@@ -1,4 +1,5 @@
 import { cuitEsValido } from "./cuit.js";
+import { errorDeCbu } from "./cbu.js";
 const dig = (v) => String(v ?? "").replace(/\D/g, "");
 const txt = (v) => String(v ?? "").trim();
 /** La cuenta como se guarda: CUIT y CBU sólo dígitos, textos sin espacios de más, sin campos vacíos. Puro. */
@@ -42,6 +43,8 @@ export function faltasDeCuentaDeTercero(c) {
         faltan.push("CBU o alias");
     if (n.cbu && n.cbu.length !== 22)
         faltan.push("CBU de 22 dígitos");
+    else if (n.cbu && errorDeCbu(n.cbu))
+        faltan.push("un CBU válido (el dígito verificador no cierra)");
     return faltan;
 }
 /** ¿La persona tiene cargada una cuenta a su nombre? Basta con algún dato de cuenta. Puro. */

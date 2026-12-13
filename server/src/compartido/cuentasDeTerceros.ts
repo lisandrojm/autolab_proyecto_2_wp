@@ -1,4 +1,5 @@
 import { cuitEsValido } from "./cuit.js";
+import { errorDeCbu } from "./cbu.js";
 
 /*
   CUENTAS DE TERCEROS (13/12/2026, pedido del usuario: «que se pueda agregar una persona para facturarle; puede ser un
@@ -64,6 +65,7 @@ export function faltasDeCuentaDeTercero(c: Partial<CuentaDeTercero>): string[] {
   if (n.bancoId === undefined) faltan.push("entidad financiera");
   if (!n.cbu && !n.aliasBancario) faltan.push("CBU o alias");
   if (n.cbu && n.cbu.length !== 22) faltan.push("CBU de 22 dígitos");
+  else if (n.cbu && errorDeCbu(n.cbu)) faltan.push("un CBU válido (el dígito verificador no cierra)");
   return faltan;
 }
 

@@ -56,18 +56,11 @@ export const contadorCbu = (valor: string): string => {
 };
 
 /**
- * ¿Los dos dígitos verificadores cierran? (algoritmo del BCRA: bloque de 8 con pesos 7-1-3-9 y
- * bloque de 14 con pesos 3-9-7-1). Sólo con los 22 dígitos.
+ * ¿Los dos dígitos verificadores cierran? La regla (y lo que se saca del número: la entidad) vive en
+ * `compartido/cbu.ts`, que también usa el server para rechazar un CBU mal copiado.
  */
-export const cbuValido = (valor: string): boolean => {
-  const d = soloDigitosCbu(valor);
-  if (d.length !== CBU_DIGITOS) return false;
-  const verifica = (bloque: string, pesos: number[]) => {
-    const suma = pesos.reduce((t, p, i) => t + Number(bloque[i]) * p, 0);
-    return (10 - (suma % 10)) % 10 === Number(bloque[pesos.length]);
-  };
-  return verifica(d.slice(0, 8), [7, 1, 3, 9, 7, 1, 3]) && verifica(d.slice(8), [3, 9, 7, 1, 3, 9, 7, 1, 3, 9, 7, 1, 3]);
-};
+export { cbuValido, errorDeCbu, entidadDelCbu, cambiosPorCbu } from "@compartido/cbu";
+import { cbuValido } from "@compartido/cbu";
 
 /**
  * EL CVU DE UNA BILLETERA, CON LOS CEROS DEL PRINCIPIO.

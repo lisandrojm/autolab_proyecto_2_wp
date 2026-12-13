@@ -76,6 +76,7 @@ import { constanciasPorContrato } from "../services/arca/constanciasArca.js";
 import { AnulacionInvalida } from "../services/anulacionContrato.js";
 import { ContratoAnulado } from "../models/ContratoAnulado.js";
 import { cuitsParaConstancia, prepararCuentasDeTerceros, regexCuitParcial } from "../compartido/cuentasDeTerceros.js";
+import { errorDeCbu } from "../compartido/cbu.js";
 
 const router = Router();
 
@@ -2777,6 +2778,9 @@ router.post("/", requireTenant, authenticateToken, permisoParaCrearUsuario, asyn
     normalizarRolesFrame((data as any).metadata);
     const errorTerceros = prepararCuentasDeTerceros((data as any).metadata);
     if (errorTerceros) return res.status(400).json({ success: false, message: errorTerceros });
+    // El CBU con los dígitos verificadores del BCRA (13/12/2026, `compartido/cbu.ts`).
+    const errorCbu = errorDeCbu((data as any).metadata?.cbu);
+    if (errorCbu) return res.status(400).json({ success: false, message: errorCbu });
 
     /*
       UNA SOLICITUD DE CONTRATACIÓN: lo que el server valida y sella antes de guardarla vive en
@@ -3620,6 +3624,13 @@ router.patch("/:id", requireTenant, authenticateToken, permisoSobreSolicitudProp
     */
     const errorTerceros = prepararCuentasDeTerceros((data as any).metadata, ((currentUser.metadata as any)?.cuentasDeTerceros || []) as any[], (data as any).metadata?.cuit ?? (currentUser.metadata as any)?.cuit);
     if (errorTerceros) return res.status(400).json({ success: false, message: errorTerceros });
+    // El CBU se valida sólo si cambió: uno viejo mal cargado no frena que se edite otra cosa de la ficha.
+    const cbuNuevo = (data as any).metadata?.cbu;
+    const cbuDigitos = (v: unknown) => String(v ?? "").replace(/\D/g, "");
+    if (cbuNuevo !== undefined && cbuDigitos(cbuNuevo) !== cbuDigitos((currentUser.metadata as any)?.cbu)) {
+      const errorCbu = errorDeCbu(cbuNuevo);
+      if (errorCbu) return res.status(400).json({ success: false, message: errorCbu });
+    }
 
     const eraRechazada = String((currentUser.metadata as any)?.solicitudStatus || "") === "rechazada";
     const seReenvia = eraRechazada && (data as any).metadata;

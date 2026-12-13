@@ -1,5 +1,6 @@
 import { esPersonaJuridica, mismasPalabras, nombreSinPartir, sugerirParticion } from "@compartido/nombreEntero";
-import { CBU_DIGITOS, soloDigitosCbu, contadorCbu, cbuIncompleto, faltanDigitosCbu, completarCvu } from "../utils/cbu";
+import { CBU_DIGITOS, soloDigitosCbu, cbuIncompleto, faltanDigitosCbu, completarCvu, cambiosPorCbu, errorDeCbu } from "../utils/cbu";
+import { EstadoCbu } from "../components/users/EstadoCbu";
 import { SIN_BANCO, opcionesTipoEntidad, camposDe, labelTipo, MOTIVOS_SIN_BANCO, MotivoSinBanco, TipoEntidadConfig } from "../utils/bancarios";
 import React, { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
@@ -710,6 +711,7 @@ export const RegistroPage: React.FC = () => {
     */
     if (!form.cbu.trim()) miss.push({ key: "cbu", label: c.cbuLabel });
     else if (cbuIncompleto(form.cbu)) miss.push({ key: "cbu", label: `${c.cbuLabel} (faltan ${faltanDigitosCbu(form.cbu)} de ${CBU_DIGITOS} dígitos)` });
+    else if (errorDeCbu(form.cbu)) miss.push({ key: "cbu", label: `un ${c.cbuLabel} válido (el dígito verificador no cierra: revisá que esté bien copiado)` });
     if (!form.aliasBancario.trim()) miss.push({ key: "aliasBancario", label: "Alias" });
     if (c.nroCuenta && !form.nroDeCuentaBancaria.trim()) miss.push({ key: "nroDeCuentaBancaria", label: "Número de cuenta" });
     return miss;
@@ -1512,8 +1514,9 @@ export const RegistroPage: React.FC = () => {
                     </div>
                   )}
 
-                  {/* Paso 3: datos de la cuenta (aparece al elegir la entidad; los campos dependen del tipo) */}
-                  {form.tipoEntidadFinanciera !== SIN_BANCO && form.tipoEntidadFinanciera && form.bancoId && (
+                  {/* Paso 3: datos de la cuenta. Aparecen con el tipo elegido, sin esperar la entidad: el CBU la elige
+                      solo (13/12/2026). Los campos dependen del tipo. */}
+                  {form.tipoEntidadFinanciera !== SIN_BANCO && form.tipoEntidadFinanciera && (
                     <>
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                         {camposDe(form.tipoEntidadFinanciera, tiposEntidad).tipoCuenta && (
@@ -1544,16 +1547,30 @@ export const RegistroPage: React.FC = () => {
                             inputMode="numeric"
                             placeholder={`${CBU_DIGITOS} dígitos, sin guiones`}
                             value={form.cbu}
-                            onChange={(e) => set("cbu", soloDigitosCbu(e.target.value))}
+                            onChange={(e) => {
+                              // Con el CBU completo y válido, tipo y entidad se eligen solos (`cambiosPorCbu`).
+                              const cbu = soloDigitosCbu(e.target.value);
+                              const c = cambiosPorCbu(cbu, form, bancosComoCatalogo as never);
+                              setForm((prev) => ({ ...prev, cbu, ...(c.tipoEntidadFinanciera ? { tipoEntidadFinanciera: c.tipoEntidadFinanciera } : {}), ...("bancoId" in c ? { bancoId: c.bancoId ? String(c.bancoId) : "" } : {}) }));
+                              setFieldErrors((prev) => ({ ...prev, cbu: false, ...("bancoId" in c ? { bancoId: false } : {}), ...(c.tipoEntidadFinanciera ? { tipoEntidadFinanciera: false } : {}) }));
+                              setError(null);
+                            }}
                             // CVU de billetera copiado sin los ceros del principio: se completa (ver `completarCvu`).
                             onBlur={() => camposDe(form.tipoEntidadFinanciera, tiposEntidad).cbuLabel === "CVU" && set("cbu", completarCvu(form.cbu))}
                           />
                           {/* El contador va siempre: es la única regla que hay que cumplir y contar 22
                               dígitos a ojo es lo que nadie hace. */}
-                          <p className={`text-[11px] mt-1 ${cbuIncompleto(form.cbu) ? "text-amber-400" : "text-gray-400"}`}>
-                            {contadorCbu(form.cbu)}
-                            {cbuIncompleto(form.cbu) && camposDe(form.tipoEntidadFinanciera, tiposEntidad).cbuLabel === "CVU" && " El CVU de una billetera empieza con ceros (Mercado Pago: 000000…): si lo copiaste sin ellos, se completa solo al salir del campo."}
-                          </p>
+                          {/* Contador, verificador y de qué entidad es (`EstadoCbu`, el mismo de Usuarios). */}
+                          <div className="dark">
+                            <EstadoCbu
+                              cbu={form.cbu}
+                              tipoEntidadFinanciera={form.tipoEntidadFinanciera}
+                              bancoId={form.bancoId}
+                              entidades={bancosComoCatalogo as never}
+                              rotulo={camposDe(form.tipoEntidadFinanciera, tiposEntidad).cbuLabel}
+                              onUsar={(c) => setForm((prev) => ({ ...prev, ...(c.tipoEntidadFinanciera ? { tipoEntidadFinanciera: c.tipoEntidadFinanciera } : {}), ...("bancoId" in c ? { bancoId: c.bancoId ? String(c.bancoId) : "" } : {}) }))}
+                            />
+                          </div>
                         </div>
                       </div>
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

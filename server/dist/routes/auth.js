@@ -31,6 +31,7 @@ import { NOVEDAD_REGISTRO, nombreDePersona, notificar, responsablesDeQuienSuperv
 import { nombreParaSellar } from "../services/arca/nombreArca.js";
 import { guardarRespuestaDeRegistro } from "../services/espejoDropboxRegistros.js";
 import { prepararCuentasDeTerceros } from "../compartido/cuentasDeTerceros.js";
+import { errorDeCbu } from "../compartido/cbu.js";
 const registerClientSchema = z.object({
     name: z.string().min(1, "Name is required"),
     email: z.string().email("Invalid email format"),
@@ -846,6 +847,11 @@ router.post("/registro", async (req, res) => {
             cobraEn: ["propia", "tercero", "ambas"].includes(String(body.cobraEn)) ? String(body.cobraEn) : undefined,
             cuentasDeTerceros: Array.isArray(body.cuentasDeTerceros) ? body.cuentasDeTerceros.slice(0, 10) : [],
         };
+        const errorCbu = errorDeCbu(body.cbu);
+        if (errorCbu) {
+            res.status(400).json({ error: errorCbu });
+            return;
+        }
         const errorTerceros = prepararCuentasDeTerceros(terceros, [], body.cuit);
         if (errorTerceros) {
             res.status(400).json({ error: errorTerceros });

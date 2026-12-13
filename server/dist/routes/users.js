@@ -72,6 +72,7 @@ import { constanciasPorContrato } from "../services/arca/constanciasArca.js";
 import { AnulacionInvalida } from "../services/anulacionContrato.js";
 import { ContratoAnulado } from "../models/ContratoAnulado.js";
 import { cuitsParaConstancia, prepararCuentasDeTerceros, regexCuitParcial } from "../compartido/cuentasDeTerceros.js";
+import { errorDeCbu } from "../compartido/cbu.js";
 const router = Router();
 /* ------------------- Filtros del equipo de un proyecto (client-side → server) -------------------
  * Estos filtros dependen del ÚLTIMO contrato del miembro en el proyecto o de su asignación de
@@ -2710,6 +2711,10 @@ router.post("/", requireTenant, authenticateToken, permisoParaCrearUsuario, asyn
         const errorTerceros = prepararCuentasDeTerceros(data.metadata);
         if (errorTerceros)
             return res.status(400).json({ success: false, message: errorTerceros });
+        // El CBU con los dígitos verificadores del BCRA (13/12/2026, `compartido/cbu.ts`).
+        const errorCbu = errorDeCbu(data.metadata?.cbu);
+        if (errorCbu)
+            return res.status(400).json({ success: false, message: errorCbu });
         /*
           UNA SOLICITUD DE CONTRATACIÓN: lo que el server valida y sella antes de guardarla vive en
           `services/solicitudes.ts`, compartido con el alta masiva de plantillas de equipo.
@@ -3502,6 +3507,14 @@ router.patch("/:id", requireTenant, authenticateToken, permisoSobreSolicitudProp
         const errorTerceros = prepararCuentasDeTerceros(data.metadata, (currentUser.metadata?.cuentasDeTerceros || []), data.metadata?.cuit ?? currentUser.metadata?.cuit);
         if (errorTerceros)
             return res.status(400).json({ success: false, message: errorTerceros });
+        // El CBU se valida sólo si cambió: uno viejo mal cargado no frena que se edite otra cosa de la ficha.
+        const cbuNuevo = data.metadata?.cbu;
+        const cbuDigitos = (v) => String(v ?? "").replace(/\D/g, "");
+        if (cbuNuevo !== undefined && cbuDigitos(cbuNuevo) !== cbuDigitos(currentUser.metadata?.cbu)) {
+            const errorCbu = errorDeCbu(cbuNuevo);
+            if (errorCbu)
+                return res.status(400).json({ success: false, message: errorCbu });
+        }
         const eraRechazada = String(currentUser.metadata?.solicitudStatus || "") === "rechazada";
         const seReenvia = eraRechazada && data.metadata;
         if (seReenvia) {

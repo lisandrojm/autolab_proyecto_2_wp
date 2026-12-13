@@ -10,7 +10,8 @@ import { CuitInput, isValidCuit } from "../ui/CuitInput";
 import { Modal } from "../ui/Modal";
 import { BloqueEstado } from "../ui/BloqueEstado";
 import { sweetAlert } from "../../utils/sweetAlert";
-import { CBU_DIGITOS, soloDigitosCbu, contadorCbu, cbuIncompleto as esCbuIncompleto, completarCvu } from "../../utils/cbu";
+import { CBU_DIGITOS, soloDigitosCbu, cbuIncompleto as esCbuIncompleto, completarCvu, cambiosPorCbu, errorDeCbu } from "../../utils/cbu";
+import { EstadoCbu } from "./EstadoCbu";
 import { opcionesTipoEntidad, camposDe, labelTipo, declaraSinBanco, resumenSinBanco } from "../../utils/bancarios";
 import { tiposEntidadAPI, TipoEntidadFinanciera } from "../../api/tiposEntidadFinanciera";
 import { afipAPI } from "../../api/afip";
@@ -708,6 +709,18 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({ isOpen, onClose, u
    * «CBU / CVU» daba a entender que acepta dos cosas distintas cuando el formato es uno solo.
    */
   const cbuIncompleto = esCbuIncompleto(formData.cbu || "");
+  /*
+    EL CBU ELIGE TIPO Y ENTIDAD (13/12/2026): completo y válido, los 3 primeros dígitos son el código
+    BCRA del banco —que es el `data.id` del ABM— y un CVU es de una billetera (ver `compartido/cbu.ts`).
+  */
+  const aplicarCambiosDeCbu = (prev: typeof formData, c: { tipoEntidadFinanciera?: string; bancoId?: number | null }): typeof formData => ({
+    ...prev,
+    ...(c.tipoEntidadFinanciera ? { tipoEntidadFinanciera: c.tipoEntidadFinanciera } : {}),
+    ...("bancoId" in c ? { bancoId: c.bancoId ?? undefined } : {}),
+  });
+  const conCbu = (prev: typeof formData, cbu: string): typeof formData => aplicarCambiosDeCbu({ ...prev, cbu }, cambiosPorCbu(cbu, prev, banks as never));
+  // Un CBU mal copiado no se guarda; uno viejo que ya estaba así se marca en rojo pero no frena el resto de la ficha.
+  const errorCbuNuevo = soloDigitosCbu(formData.cbu || "") !== soloDigitosCbu(String(user?.metadata?.cbu || "")) ? errorDeCbu(formData.cbu || "") : null;
 
   /**
    * DATOS BANCARIOS: LA CASCADA MUESTRA, PERO NUNCA ESCONDE LO QUE YA ESTÁ CARGADO.
@@ -743,6 +756,11 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({ isOpen, onClose, u
     */
     if (cbuIncompleto) {
       sweetAlert.error("CBU incompleto", `Un CBU tiene ${CBU_DIGITOS} dígitos y cargaste ${(formData.cbu || "").length}. Completalo o dejalo vacío.`);
+      setModalActiveTab("bancarios");
+      return;
+    }
+    if (errorCbuNuevo) {
+      sweetAlert.error("CBU no válido", errorCbuNuevo);
       setModalActiveTab("bancarios");
       return;
     }
@@ -1748,7 +1766,8 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({ isOpen, onClose, u
                   El orden también es el del registro: Tipo de cuenta / CBU arriba, Alias / Nro. de
                   cuenta abajo.
                 */}
-                {(formData.bancoId || hayDatosDeCuenta) && (
+                {/* Desde el 13/12/2026 aparece con el tipo elegido, sin esperar la entidad: el CBU la elige solo. */}
+                {(formData.tipoEntidadFinanciera || formData.bancoId || hayDatosDeCuenta) && (
                 <>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   {(camposDe(formData.tipoEntidadFinanciera || "", tiposEntidad).tipoCuenta || !!formData.tipoDeCuentaBancaria) && (
@@ -1781,13 +1800,17 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({ isOpen, onClose, u
                       real. Y el «(sin guiones)» del rótulo explica por qué desaparecen al pegarlos.
                     */}
                     {/* CVU de billetera: si lo copiaron sin los ceros del principio, se completa al salir (ver `completarCvu`). */}
-                    <input type="text" inputMode="numeric" value={formData.cbu || ""} onChange={(e) => setFormData((prev) => ({ ...prev, cbu: soloDigitosCbu(e.target.value) }))} onBlur={() => camposDe(formData.tipoEntidadFinanciera || "", tiposEntidad).cbuLabel === "CVU" && setFormData((prev) => ({ ...prev, cbu: completarCvu(prev.cbu || "") }))} className="input-field" placeholder={`${CBU_DIGITOS} dígitos, sin guiones`} />
+                    <input type="text" inputMode="numeric" value={formData.cbu || ""} onChange={(e) => setFormData((prev) => conCbu(prev, soloDigitosCbu(e.target.value)))} onBlur={() => camposDe(formData.tipoEntidadFinanciera || "", tiposEntidad).cbuLabel === "CVU" && setFormData((prev) => conCbu(prev, completarCvu(prev.cbu || "")))} className="input-field" placeholder={`${CBU_DIGITOS} dígitos, sin guiones`} />
                     {/* El contador va SIEMPRE, no solo cuando falta: contar 22 dígitos a ojo es lo que
                         nadie hace, y es cuando se cuela uno de 21. */}
-                    <p className={`text-[11px] mt-1 ${cbuIncompleto ? "text-amber-700 dark:text-amber-400" : "text-gray-400"}`}>
-                      {contadorCbu(formData.cbu || "")}
-                      {cbuIncompleto && camposDe(formData.tipoEntidadFinanciera || "", tiposEntidad).cbuLabel === "CVU" && " El CVU de una billetera empieza con ceros (Mercado Pago: 000000…): si lo copiaste sin ellos, se completa solo al salir del campo."}
-                    </p>
+                    <EstadoCbu
+                      cbu={formData.cbu || ""}
+                      tipoEntidadFinanciera={formData.tipoEntidadFinanciera}
+                      bancoId={formData.bancoId}
+                      entidades={banks as never}
+                      rotulo={camposDe(formData.tipoEntidadFinanciera || "", tiposEntidad).cbuLabel}
+                      onUsar={(c) => setFormData((prev) => aplicarCambiosDeCbu(prev, c))}
+                    />
                   </div>
                 </div>
 
