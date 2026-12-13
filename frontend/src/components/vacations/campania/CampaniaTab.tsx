@@ -61,8 +61,9 @@ const thFija = th.replace("px-4", "px-3");
 */
 const COL_COLABORADOR = "w-[12rem] min-w-[12rem] max-w-[12rem]";
 const COL_DIAS = "left-[calc(12rem-1px)] w-[8.5rem] min-w-[8.5rem] max-w-[8.5rem]";
-// «Días» con borde a los dos lados (29/11/2026, pedido del usuario): el de Colaborador y el de fin de lo fijo.
-const BORDES_DIAS = "shadow-[inset_2px_0_0_0_#d1d5db,inset_-2px_0_0_0_#d1d5db,4px_0_6px_-4px_rgba(0,0,0,0.25)] dark:shadow-[inset_2px_0_0_0_#4b5563,inset_-2px_0_0_0_#4b5563,4px_0_6px_-4px_rgba(0,0,0,0.5)]";
+// «Días» SIN bordes (13/12/2026, pedido del usuario: «el cambio de color ya hace lo suyo»; antes, 29/11, llevaba una raya
+// a cada lado). Queda sólo la sombra suave que marca dónde termina lo fijo.
+const BORDES_DIAS = "shadow-[4px_0_6px_-4px_rgba(0,0,0,0.25)] dark:shadow-[4px_0_6px_-4px_rgba(0,0,0,0.5)]";
 
 const Alertas: React.FC<{ alertas: Alerta[] }> = ({ alertas }) =>
   alertas.length === 0 ? null : (
