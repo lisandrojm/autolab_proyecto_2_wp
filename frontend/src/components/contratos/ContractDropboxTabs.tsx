@@ -436,7 +436,8 @@ export const ContractDropboxTab: React.FC<{ tipo: TipoBandejaDropbox; onCount?: 
     return m;
   }, [conColumnas, filasConocidas, entries]);
   const personasDe = useMemo(() => {
-    if (modo === "todo" && (!contratos || !vigentes)) return null;
+    // Con la lista de Todos ya alcanza para resolver a quien está ahí: no se espera a los vigentes (el pedido más lento).
+    if (modo === "todo" && !contratos) return null;
     return indiceDePersonas(filasConocidas);
   }, [filasConocidas, modo, contratos, vigentes]);
   const [dePersona, setDePersona] = useState<Map<string, FilaPadron[]>>(() => new Map());
@@ -450,7 +451,8 @@ export const ContractDropboxTab: React.FC<{ tipo: TipoBandejaDropbox; onCount?: 
       if (!d || d.contrato) continue;
       let suyos = personasDe(e.name);
       // Con un server anterior (modo «todo»), la persona que no está en ninguna lista se pide aparte, de a una.
-      if (suyos.length === 0 && modo === "todo") {
+      // Sólo cuando ya llegaron los vigentes: si no, se pediría de a una a gente que viene en esa lista.
+      if (suyos.length === 0 && modo === "todo" && vigentes) {
         const b = busquedaDePersona(e.name);
         if (b) {
           faltan.set(e.path, b);
@@ -461,7 +463,7 @@ export const ContractDropboxTab: React.FC<{ tipo: TipoBandejaDropbox; onCount?: 
       if (c) m.set(e.path, { contrato: c, persona: null, por: "persona" });
     }
     return { resuelto: m, sinPersona: faltan };
-  }, [delArchivo, personasDe, dePersona, entries, modo]);
+  }, [delArchivo, personasDe, dePersona, entries, modo, vigentes]);
   const contratoDe = useCallback((e: DropboxEntry) => resuelto.get(e.path)?.contrato ?? null, [resuelto]);
   const contratosALaVista = useMemo(() => {
     const s = new Set<FilaPadron>();
@@ -567,7 +569,7 @@ export const ContractDropboxTab: React.FC<{ tipo: TipoBandejaDropbox; onCount?: 
   /** ¿Todavía se está pidiendo el contrato de este archivo? */
   const buscandoElContrato = (e: DropboxEntry) => {
     if (resuelto.get(e.path)?.contrato) return false;
-    if (modo === "todo") return !personasDe || (sinPersona.has(e.path) && !dePersona.has(sinPersona.get(e.path)!));
+    if (modo === "todo") return !personasDe || !vigentes || (sinPersona.has(e.path) && !dePersona.has(sinPersona.get(e.path)!));
     return busquedasDelArchivo(e.name).some((b) => !busquedasPedidas.has(b) || busquedasEnCamino.has(b));
   };
 
