@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faBuildingColumns, faCircleCheck, faLandmark, faPen, faPlus, faSpinner, faTrash, faUser, faUserGroup, faUsers } from "@fortawesome/free-solid-svg-icons";
 import { esPersonaJuridica, nombreSinPartir } from "@compartido/nombreEntero";
@@ -154,8 +154,13 @@ export const CuentasDeTerceros: React.FC<Props> = ({ cuentas, onChange, banks, t
     const c = normalizarCuentaDeTercero(borrador);
     const f = faltasDeCuentaDeTercero(c);
     if (cuentas.some((o, i) => i !== abierta && o.cuit === c.cuit)) f.push("un CUIT que no esté ya en otra cuenta");
-    if (terceroConCuitPropio([c], cuitPropio)) f.push("un CUIT distinto del de la persona (con el suyo es «Su cuenta»)");
-    if (f.length > 0) return setFaltan(f);
+    if (terceroConCuitPropio([c], cuitPropio)) f.push(MARCA_PROPIO);
+    if (f.length > 0) {
+      setFaltan(f);
+      // El aviso va arriba del formulario: se lo trae a la vista, que el botón queda abajo de todo.
+      requestAnimationFrame(() => avisoRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" }));
+      return;
+    }
     onChange(abierta !== null && abierta >= 0 ? cuentas.map((o, i) => (i === abierta ? { ...c, creadaEl: o.creadaEl } : o)) : [...cuentas, c]);
     cerrar();
   };
@@ -183,6 +188,13 @@ export const CuentasDeTerceros: React.FC<Props> = ({ cuentas, onChange, banks, t
   const [inactivo, setInactivo] = useState<string | null>(null);
   const validado = validadoCuit !== null && validadoCuit === cuitDelBorrador;
   const esElPropio = !!terceroConCuitPropio([{ cuit: cuitDelBorrador }], cuitPropio);
+  // Los avisos van ARRIBA de «Nuevo tercero» (pedido del usuario, 13/12/2026): abajo, junto al botón, no se veían.
+  const avisoRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (esElPropio) avisoRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [esElPropio]);
+  const MARCA_PROPIO = "un CUIT distinto del de la persona";
+  const otrasFaltas = faltan.filter((f) => !f.startsWith(MARCA_PROPIO));
   const validarCuit = async () => {
     const cuit = cuitDelBorrador;
     if (!cuitEsValido(cuit) || esElPropio) return;
@@ -214,6 +226,20 @@ export const CuentasDeTerceros: React.FC<Props> = ({ cuentas, onChange, banks, t
   // El formulario se dibuja como un JSX y no como un componente interno, para que no se remonte en cada tecla.
   const formulario = (
     <div className="rounded-lg border border-blue-300 dark:border-blue-800 bg-blue-50/40 dark:bg-blue-900/10 p-4 space-y-4">
+      {(esElPropio || otrasFaltas.length > 0) && (
+        <div ref={avisoRef} role="alert" className="scroll-mt-4 rounded-lg border border-red-200 dark:border-red-500/30 bg-red-50 dark:bg-red-500/10 px-4 py-3 space-y-1 text-sm text-red-800 dark:text-red-300">
+          {esElPropio && (
+            <p>
+              <span className="font-semibold">ATENCIÓN:</span> ese es el CUIT de la persona. Un tercero tiene que facturar con otro CUIT; si cobra con el suyo, es «Su cuenta».
+            </p>
+          )}
+          {otrasFaltas.length > 0 && (
+            <p>
+              <span className="font-semibold">FALTA:</span> {otrasFaltas.join(", ")}.
+            </p>
+          )}
+        </div>
+      )}
       <p className="text-sm font-semibold text-gray-800 dark:text-gray-100">{abierta === -1 ? "Nuevo tercero" : "Editar tercero"}</p>
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div>
@@ -238,9 +264,7 @@ export const CuentasDeTerceros: React.FC<Props> = ({ cuentas, onChange, banks, t
               {consultando ? "Validando…" : validado ? "Validado" : "Validar CUIT"}
             </button>
           </div>
-          {esElPropio ? (
-            <p className="text-[11px] mt-1 text-red-600 dark:text-red-400">Es el CUIT de la persona: un tercero tiene que facturar con otro. Si cobra con el suyo, es «Su cuenta».</p>
-          ) : cuitDelBorrador.length === 11 && !cuitEsValido(cuitDelBorrador) ? (
+          {esElPropio ? null : cuitDelBorrador.length === 11 && !cuitEsValido(cuitDelBorrador) ? (
             <p className="text-[11px] mt-1 text-red-600 dark:text-red-400">El CUIT no es válido: revisá los dígitos.</p>
           ) : inactivo === cuitDelBorrador ? (
             <p className="text-[11px] mt-1 text-amber-700 dark:text-amber-400">El CUIT existe pero figura INACTIVO en ARCA: el nombre se carga a mano.</p>
@@ -317,7 +341,6 @@ export const CuentasDeTerceros: React.FC<Props> = ({ cuentas, onChange, banks, t
         )}
       </div>
 
-      {faltan.length > 0 && <p className="text-[12.5px] text-red-600 dark:text-red-400">Falta: {faltan.join(", ")}.</p>}
       <div className="flex justify-end gap-2">
         <button type="button" onClick={cerrar} className="px-4 py-2 rounded-md border border-gray-300 dark:border-gray-600 text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-800">
           Cancelar
