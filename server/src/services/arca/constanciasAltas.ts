@@ -11,6 +11,7 @@ import { soltarCandado, tomarCandado } from "./candadoArca.js";
 import { guardarPdfDeAlta, registrarAltaDeContrato } from "../altaTempranaService.js";
 import { anotarDescarga, anotarFallo, colaDeDescarga } from "./constanciasArca.js";
 import type { Fallo, FueraDeLaCorrida, OrigenDescarga } from "./cicloConstancia.js";
+import { esDelPaseHistorico } from "./cicloConstancia.js";
 import { ArcaDescargaLog } from "../../models/ArcaDescargaLog.js";
 
 /**
@@ -103,7 +104,7 @@ export async function pendientesDeConstancia(tenantObjectId: any, empresaId: str
       },
     },
   })
-    .select("userId contracts.empresaContratoId contracts.altaArcaPresentada contracts.altaConstancia contracts.fecha_alta_contrato contracts.fecha_baja_contrato contracts.estadoContrato")
+    .select("userId contracts.empresaContratoId contracts.altaArcaPresentada contracts.altaConstancia contracts.fecha_alta_contrato contracts.fecha_baja_contrato contracts.estadoContrato contracts.creadoDesdeArca")
     .lean();
   const usuarios: any[] = await User.find({
     _id: { $in: ups.map((u) => u.userId) },
@@ -115,7 +116,7 @@ export async function pendientesDeConstancia(tenantObjectId: any, empresaId: str
   const out: Pendiente[] = [];
   for (const up of ups) {
     (up.contracts || []).forEach((c: any, i: number) => {
-      if (String(c.empresaContratoId || "") !== empresaId || c.altaArcaPresentada?.resultado !== "presentada" || c.altaConstancia?.validadaEl) return;
+      if (String(c.empresaContratoId || "") !== empresaId || c.altaArcaPresentada?.resultado !== "presentada" || c.altaConstancia?.validadaEl || esDelPaseHistorico(c)) return;
       const u = porId.get(String(up.userId));
       const cuil = digitos(u?.metadata?.cuit);
       const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(c.fecha_alta_contrato || ""));
@@ -146,7 +147,7 @@ export async function pendientesDeConstanciaTodas(tenantObjectId: any): Promise<
     projectId: { $in: proyectos.map((p: any) => p._id) },
     contracts: { $elemMatch: { "altaArcaPresentada.resultado": "presentada" } },
   })
-    .select("userId contracts.empresaContratoId contracts.altaArcaPresentada contracts.altaConstancia contracts.fecha_alta_contrato contracts.fecha_baja_contrato contracts.estadoContrato")
+    .select("userId contracts.empresaContratoId contracts.altaArcaPresentada contracts.altaConstancia contracts.fecha_alta_contrato contracts.fecha_baja_contrato contracts.estadoContrato contracts.creadoDesdeArca")
     .lean();
   const usuarios: any[] = await User.find({ _id: { $in: ups.map((u) => u.userId) }, tenantId: tenantObjectId }).select("firstName lastName metadata.cuit").lean();
   const porId = new Map(usuarios.map((u) => [String(u._id), u]));
@@ -154,7 +155,7 @@ export async function pendientesDeConstanciaTodas(tenantObjectId: any): Promise<
   for (const up of ups) {
     (up.contracts || []).forEach((c: any, i: number) => {
       const empresaId = String(c.empresaContratoId || "");
-      if (!empresaPorId.has(empresaId) || c.altaArcaPresentada?.resultado !== "presentada" || c.altaConstancia?.validadaEl) return;
+      if (!empresaPorId.has(empresaId) || c.altaArcaPresentada?.resultado !== "presentada" || c.altaConstancia?.validadaEl || esDelPaseHistorico(c)) return;
       const u = porId.get(String(up.userId));
       const cuil = digitos(u?.metadata?.cuit);
       // Hasta el 07/11/2026 decía `(d{4})` sin la barra (se perdió en un heredoc): no matcheaba nunca y la pantalla de Descargas salía vacía.

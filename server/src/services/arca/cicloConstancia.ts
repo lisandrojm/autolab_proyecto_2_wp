@@ -58,6 +58,16 @@ export const claveConstancia = (o: { cuil: unknown; empresaCuit: unknown; fechaA
 /** Ya tiene su constancia: no se vuelve a pedir a ARCA ni cuenta contra el tope, nunca. */
 export const yaTieneConstancia = (estado: EstadoConstancia): boolean => PASO[estado] >= PASO.constancia_descargada;
 
+/**
+ * LOS CONTRATOS DEL PASE HISTÓRICO DE ARCA NO LLEVAN CONSTANCIA (13/12/2026). El pase del 06/12/2026
+ * (`scripts/contratosHistoricosDesdeArca.ts`, 1423 contratos) los dejó con el alta «presentada» para que nadie la
+ * vuelva a presentar, y desde el 09/12 el barrido diario les bajaba la constancia —altas de 2017 en adelante— y la
+ * mandaba al Outbox, unas 80 por día. Son relaciones que existen o existieron: no se firman ni se archivan. Los marca
+ * `creadoDesdeArca.historico` (true o false: sólo ese script lo escribe; los de `contratosDesdeArca.ts`, que sí
+ * pasan por el circuito, no lo tienen). Puro.
+ */
+export const esDelPaseHistorico = (contrato: any): boolean => typeof contrato?.creadoDesdeArca?.historico === "boolean";
+
 /** Se puede pedir en una corrida AUTOMÁTICA: nueva, o un reintento cuya espera ya pasó. */
 export function sePuedePedir(item: { estado: EstadoConstancia; proximoIntentoEl?: Date | string | null }, ahora: Date): boolean {
   if (item.estado === "presentada") return true;

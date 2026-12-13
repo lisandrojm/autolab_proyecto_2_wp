@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { MAX_INTENTOS, carpetaMasAvanzada, categoriaDe, claveConstancia, elegirParaCorrida, estadoPorCarpeta, sePuedePedir, siguienteEstado, puedeVolverABajarse, trasUnFallo, vuelveAlTramite, yaTieneConstancia, } from "./cicloConstancia.js";
+import { esDelPaseHistorico, MAX_INTENTOS, carpetaMasAvanzada, categoriaDe, claveConstancia, elegirParaCorrida, estadoPorCarpeta, sePuedePedir, siguienteEstado, puedeVolverABajarse, trasUnFallo, vuelveAlTramite, yaTieneConstancia, } from "./cicloConstancia.js";
 const AHORA = new Date("2026-11-07T18:00:00.000Z");
 const dias = (n) => new Date(AHORA.getTime() + n * 86_400_000);
 const item = (estado, fechaAlta, proximoIntentoEl = null) => ({ estado, fechaAlta, proximoIntentoEl, id: `${estado}:${fechaAlta}` });
@@ -151,5 +151,16 @@ describe("el alta que ARCA no muestra vuelve al trámite (09/12/2026)", () => {
             assert.equal(vuelveAlTramite({ resultado }, "requiere_revision"), false, resultado);
         }
         assert.equal(vuelveAlTramite({ resultado: "ambigua", sinArreglo: true }, trasUnFallo([], { resultado: "ambigua", sinArreglo: true }, AHORA).estado), false);
+    });
+});
+describe("el pase histórico de ARCA no lleva constancia (13/12/2026)", () => {
+    it("lo marca `creadoDesdeArca.historico`, sea true o false", () => {
+        assert.equal(esDelPaseHistorico({ creadoDesdeArca: { historico: true } }), true);
+        assert.equal(esDelPaseHistorico({ creadoDesdeArca: { historico: false } }), true);
+    });
+    it("los creados por `contratosDesdeArca` (sin `historico`) y los normales sí siguen el circuito", () => {
+        assert.equal(esDelPaseHistorico({ creadoDesdeArca: { inicio: "2026-11-01", fin: null } }), false);
+        assert.equal(esDelPaseHistorico({}), false);
+        assert.equal(esDelPaseHistorico(undefined), false);
     });
 });

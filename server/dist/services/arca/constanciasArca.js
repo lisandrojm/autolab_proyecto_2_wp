@@ -4,7 +4,7 @@ import { Project } from "../../models/Project.js";
 import { User } from "../../models/User.js";
 import { Company } from "../../models/Company.js";
 import { ConstanciaArca } from "../../models/ConstanciaArca.js";
-import { carpetaMasAvanzada, categoriaDe, claveConstancia, elegirEncadenadas, elegirParaCorrida, estadoPorCarpeta, puedeRetomarCircuito, puedeVolverABajarse, siguienteEstado, trasUnFallo, yaTieneConstancia, vuelveAlTramite, } from "./cicloConstancia.js";
+import { carpetaMasAvanzada, categoriaDe, claveConstancia, elegirEncadenadas, elegirParaCorrida, esDelPaseHistorico, estadoPorCarpeta, puedeRetomarCircuito, puedeVolverABajarse, siguienteEstado, trasUnFallo, yaTieneConstancia, vuelveAlTramite, } from "./cicloConstancia.js";
 import { borradoEl, copyEntry, downloadFileContent, listFolder, ubicarArchivo } from "../dropboxService.js";
 import { evaluarConstancia, leerConstanciaTrabajador, leerConstanciaTrabajadorPdf } from "../../utils/constanciaTrabajadorPdf.js";
 import { resolverCarpetaPorProposito } from "../../utils/estadoCarpetas.js";
@@ -91,7 +91,7 @@ export async function filasPresentadas(tenantObjectId, o = {}) {
     if (o.empresaId && Types.ObjectId.isValid(o.empresaId))
         match.empresaContratoId = { $in: [new Types.ObjectId(o.empresaId), o.empresaId] };
     const ups = await UserProject.find({ projectId: { $in: proyectos.map((p) => p._id) }, contracts: { $elemMatch: match } })
-        .select("userId contracts.empresaContratoId contracts.altaArcaPresentada contracts.altaConstancia contracts.fecha_alta_contrato contracts.fecha_baja_contrato contracts.estadoContrato contracts.contratoKey")
+        .select("userId contracts.empresaContratoId contracts.altaArcaPresentada contracts.altaConstancia contracts.fecha_alta_contrato contracts.fecha_baja_contrato contracts.estadoContrato contracts.contratoKey contracts.creadoDesdeArca")
         .lean();
     const usuarios = await User.find({ _id: { $in: ups.map((u) => u.userId) }, tenantId: tenantObjectId }).select("firstName lastName metadata.cuit").lean();
     const porId = new Map(usuarios.map((u) => [String(u._id), u]));
@@ -102,6 +102,9 @@ export async function filasPresentadas(tenantObjectId, o = {}) {
             if (!empresa || c.altaArcaPresentada?.resultado !== "presentada")
                 return;
             if (o.empresaId && String(empresa._id) !== o.empresaId)
+                return;
+            // El pase histórico de ARCA no lleva constancia (ver `esDelPaseHistorico`).
+            if (esDelPaseHistorico(c))
                 return;
             const f = filaDesdeContrato({ up, idx, c, user: porId.get(String(up.userId)), empresa });
             if (f)
@@ -174,7 +177,20 @@ export async function sincronizarConstancias(tenantObjectId, o = {}) {
 export async function colaDeDescarga(tenantObjectId, empresaId, o) {
     await sincronizarConstancias(tenantObjectId, { empresaId });
     const docs = await ConstanciaArca.find({ tenantId: tenantObjectId, empresaId: new Types.ObjectId(empresaId) }).select("clave estado proximoIntentoEl fechaAlta userProjectId contractIndex").lean();
-    const sinConstancia = docs.filter((d) => !yaTieneConstancia(d.estado));
+    /*
+      Las filas que ya existían de contratos del pase histórico (ver `esDelPaseHistorico`) no se piden aunque sigan en la
+      colección: `sincronizarConstancias` ya no las crea, pero las de antes del 13/12/2026 quedan hasta que se corra
+      `constancias:sacar-pase-historico`.
+    */
+    const idsUp = [...new Set(docs.map((d) => String(d.userProjectId)))].filter((i) => Types.ObjectId.isValid(i)).map((i) => new Types.ObjectId(i));
+    const delPase = new Set();
+    if (idsUp.length > 0) {
+        const ups = await UserProject.find({ _id: { $in: idsUp }, "contracts.creadoDesdeArca.historico": { $exists: true } }).select("contracts.creadoDesdeArca").lean();
+        for (const up of ups)
+            (up.contracts || []).forEach((c, i) => { if (esDelPaseHistorico(c))
+                delPase.add(`${up._id}#${i}`); });
+    }
+    const sinConstancia = docs.filter((d) => !yaTieneConstancia(d.estado) && !delPase.has(`${d.userProjectId}#${d.contractIndex}`));
     if (o.soloItems && o.encadenada) {
         // Un fallo acá cuenta como intento automático y sigue el ciclo normal (reintento → barrido), no va derecho a revisión.
         const pedidas = elegirEncadenadas(sinConstancia, o.soloItems, o.ahora);

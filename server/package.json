@@ -133,6 +133,7 @@
     "pendbox:limpiar": "dotenv -e .env.production -- tsx src/scripts/limpiarPendbox.ts",
     "altas:deshacer-outbox:dry": "dotenv -e .env.production -v DRY_RUN=true -- tsx src/scripts/deshacerAltasOutbox.ts",
     "altas:deshacer-outbox": "dotenv -e .env.production -- tsx src/scripts/deshacerAltasOutbox.ts",
+    "constancias:sacar-pase-historico": "dotenv -e .env.production -- tsx src/scripts/sacarPaseHistoricoDeConstancias.ts",
     "tipos-servicio:grupo": "dotenv -e .env.production -- tsx src/scripts/backfillGrupoTipoServicio.ts",
     "test:additive": "tsx --test src/utils/additiveSync.test.ts",
     "test:texto-custom": "tsx --test src/compartido/textoCustom.test.ts",
