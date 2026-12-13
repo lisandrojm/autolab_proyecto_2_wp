@@ -107,6 +107,36 @@ export function estadoCombinado(estados) {
         return "inactivo";
     return "desconocido";
 }
+/**
+ * Normaliza y valida `metadata.cuentasDeTerceros` y `metadata.cobraEn` antes de guardar: la ficha de
+ * Usuarios (POST y PATCH) y el registro público. Deja las cuentas normalizadas en `metadata` y conserva
+ * `creadaEl` de las que ya estaban. Devuelve el mensaje de error, o `null` si está bien.
+ */
+export function prepararCuentasDeTerceros(metadata, anteriores = []) {
+    if (!metadata || metadata.cuentasDeTerceros === undefined)
+        return null;
+    if (metadata.cuentasDeTerceros === null) {
+        metadata.cuentasDeTerceros = [];
+        return null;
+    }
+    if (!Array.isArray(metadata.cuentasDeTerceros))
+        return "Las cuentas de terceros tienen que ser una lista.";
+    const cuentas = metadata.cuentasDeTerceros.map(normalizarCuentaDeTercero).filter((c) => Object.keys(c).some((k) => k !== "creadaEl" && c[k] !== "" && c[k] !== undefined));
+    for (const [i, c] of cuentas.entries()) {
+        const faltan = faltasDeCuentaDeTercero(c);
+        if (faltan.length > 0)
+            return `A la cuenta de tercero ${c.nombre ? `«${c.nombre}»` : `n.º ${i + 1}`} le falta: ${faltan.join(", ")}.`;
+        if (!c.creadaEl)
+            c.creadaEl = anteriores.find((a) => String(a?.cuit || "") === c.cuit)?.creadaEl || new Date();
+    }
+    const repetido = cuentas.find((c, i) => cuentas.findIndex((o) => o.cuit === c.cuit) !== i);
+    if (repetido)
+        return `El CUIT ${repetido.cuit} está dos veces en las cuentas de terceros.`;
+    metadata.cuentasDeTerceros = cuentas;
+    if (metadata.cobraEn !== undefined && !["propia", "tercero", "ambas", null].includes(metadata.cobraEn))
+        return "«Cobra en» tiene que ser propia, tercero o ambas.";
+    return null;
+}
 /** La expresión para buscar un CUIT tipeado con o sin guiones («20-12345678-9» o «20123456789»). `null` si no son dígitos suficientes. Puro. */
 export function regexCuitParcial(texto, minimo = 7) {
     const d = dig(texto);

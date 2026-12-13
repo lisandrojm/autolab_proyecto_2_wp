@@ -87,5 +87,11 @@ export declare function cuitsParaConstancia(m: (Parameters<typeof tercerosParaCo
 export declare const constanciaConTerceros: (cuits: CuitParaConstancia[] | null | undefined) => boolean;
 /** El estado del contrato con varios CUIT: activo si TODOS lo están; inactivo si alguno lo está; si no, desconocido. Puro. */
 export declare function estadoCombinado(estados: Array<string | undefined>): "activo" | "inactivo" | "desconocido";
+/**
+ * Normaliza y valida `metadata.cuentasDeTerceros` y `metadata.cobraEn` antes de guardar: la ficha de
+ * Usuarios (POST y PATCH) y el registro público. Deja las cuentas normalizadas en `metadata` y conserva
+ * `creadaEl` de las que ya estaban. Devuelve el mensaje de error, o `null` si está bien.
+ */
+export declare function prepararCuentasDeTerceros(metadata: any, anteriores?: any[]): string | null;
 /** La expresión para buscar un CUIT tipeado con o sin guiones («20-12345678-9» o «20123456789»). `null` si no son dígitos suficientes. Puro. */
 export declare function regexCuitParcial(texto: string, minimo?: number): string | null;

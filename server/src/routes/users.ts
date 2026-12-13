@@ -75,28 +75,8 @@ import { constanciasPorContrato } from "../services/arca/constanciasArca.js";
 
 import { AnulacionInvalida } from "../services/anulacionContrato.js";
 import { ContratoAnulado } from "../models/ContratoAnulado.js";
-import { cuitsParaConstancia, faltasDeCuentaDeTercero, normalizarCuentaDeTercero, regexCuitParcial } from "../compartido/cuentasDeTerceros.js";
+import { cuitsParaConstancia, prepararCuentasDeTerceros, regexCuitParcial } from "../compartido/cuentasDeTerceros.js";
 
-/**
- * Las cuentas de terceros como se guardan (ver `compartido/cuentasDeTerceros.ts`): normalizadas, sin las vacías, con
- * la fecha de alta de cada una. Si alguna está incompleta, el motivo (y no se guarda nada). Muta `metadata`.
- */
-function prepararCuentasDeTerceros(metadata: any, anteriores: any[] = []): string | null {
-  if (!metadata || metadata.cuentasDeTerceros === undefined) return null;
-  if (metadata.cuentasDeTerceros === null) { metadata.cuentasDeTerceros = []; return null; }
-  if (!Array.isArray(metadata.cuentasDeTerceros)) return "Las cuentas de terceros tienen que ser una lista.";
-  const cuentas = metadata.cuentasDeTerceros.map(normalizarCuentaDeTercero).filter((c: any) => Object.keys(c).some((k) => k !== "creadaEl" && c[k] !== "" && c[k] !== undefined));
-  for (const [i, c] of cuentas.entries()) {
-    const faltan = faltasDeCuentaDeTercero(c);
-    if (faltan.length > 0) return `A la cuenta de tercero ${c.nombre ? `«${c.nombre}»` : `n.º ${i + 1}`} le falta: ${faltan.join(", ")}.`;
-    if (!c.creadaEl) c.creadaEl = anteriores.find((a) => String(a?.cuit || "") === c.cuit)?.creadaEl || new Date();
-  }
-  const repetido = cuentas.find((c: any, i: number) => cuentas.findIndex((o: any) => o.cuit === c.cuit) !== i);
-  if (repetido) return `El CUIT ${repetido.cuit} está dos veces en las cuentas de terceros.`;
-  metadata.cuentasDeTerceros = cuentas;
-  if (metadata.cobraEn !== undefined && !["propia", "tercero", "ambas", null].includes(metadata.cobraEn)) return "«Cobra en» tiene que ser propia, tercero o ambas.";
-  return null;
-}
 const router = Router();
 
 /* ------------------- Filtros del equipo de un proyecto (client-side → server) -------------------

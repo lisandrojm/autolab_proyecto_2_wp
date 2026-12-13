@@ -119,11 +119,16 @@ interface Props {
   onEditando?: (editando: boolean) => void;
   /** Abrir el formulario de alta apenas se muestra (cuando se llega desde «Agregar un tercero»). */
   abrirAlta?: boolean;
+  /**
+   * Cómo se consulta el Padrón para «Validar CUIT». Por defecto, el de la sesión (`afipAPI`); el registro
+   * público no tiene sesión y pasa el suyo, que va con el token de la invitación.
+   */
+  consultarCuit?: (cuit: string) => Promise<{ estado?: string; nombre?: string; apellido?: string; denominacion?: string; tipoPersona?: string; fechaFallecimiento?: string }>;
 }
 
 const VACIA: Partial<CuentaDeTercero> = { nombre: "", cuit: "", vinculo: "", tipoEntidadFinanciera: "", cbu: "", aliasBancario: "", tipoDeCuentaBancaria: "", nroDeCuentaBancaria: "" };
 
-export const CuentasDeTerceros: React.FC<Props> = ({ cuentas, onChange, banks, tiposEntidad, onEditando, abrirAlta }) => {
+export const CuentasDeTerceros: React.FC<Props> = ({ cuentas, onChange, banks, tiposEntidad, onEditando, abrirAlta, consultarCuit }) => {
   // null = nada abierto; -1 = uno nuevo; n = editando el n.º n.
   const [abierta, setAbierta] = useState<number | null>(abrirAlta && cuentas.length === 0 ? -1 : null);
   const [borrador, setBorrador] = useState<Partial<CuentaDeTercero>>(VACIA);
@@ -176,13 +181,13 @@ export const CuentasDeTerceros: React.FC<Props> = ({ cuentas, onChange, banks, t
     if (!cuitEsValido(cuit)) return;
     setConsultando(true);
     try {
-      const r = await afipAPI.consultarPadron(cuit);
+      const r = await (consultarCuit ? consultarCuit(cuit) : afipAPI.consultarPadron(cuit));
       if (r.estado === "inactivo") {
         setInactivo(cuit);
         sweetAlert.warningAlert("El CUIT existe, pero figura INACTIVO en ARCA", "El número está bien, pero ARCA no devuelve el nombre de un CUIT dado de baja: cargalo a mano. Revisá con la persona que la cuenta siga vigente.");
         return;
       }
-      const titular = (esPersonaJuridica(r) ? r.denominacion : nombreSinPartir(r) || [r.apellido, r.nombre].filter(Boolean).join(" ")).trim();
+      const titular = String((esPersonaJuridica(r) ? r.denominacion : nombreSinPartir(r) || [r.apellido, r.nombre].filter(Boolean).join(" ")) || "").trim();
       if (!titular) {
         sweetAlert.warningAlert("ARCA no devolvió el nombre", "El CUIT existe, pero la respuesta no trae nombre ni razón social: cargalo a mano.");
         return;
