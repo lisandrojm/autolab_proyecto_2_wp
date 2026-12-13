@@ -15,7 +15,8 @@ import { opcionesTipoEntidad, camposDe, labelTipo, declaraSinBanco, resumenSinBa
 import { tiposEntidadAPI, TipoEntidadFinanciera } from "../../api/tiposEntidadFinanciera";
 import { afipAPI } from "../../api/afip";
 import { cuitEsValido } from "../../utils/cuit";
-import { CuentasDeTerceros, SelectorCobraEn } from "./CuentasDeTerceros";
+import { CuentasDeTerceros, lineaDeCuenta, PestanasCuentas, SelectorCobraEn, TarjetaCuenta, type PestanaCuentas } from "./CuentasDeTerceros";
+import { formatCuit } from "../ui/CuitInput";
 import { cobraEnDe, tieneCuentaPropia, type CobraEn, type CuentaDeTercero } from "@compartido/cuentasDeTerceros";
 import { generarPassword } from "../../utils/password";
 import { mensajeErrorArca } from "../../utils/errorArca";
@@ -444,7 +445,12 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({ isOpen, onClose, u
   const [banks, setBanks] = useState<SimpleCatalogItem[]>([]);
   // Cuentas de terceros: si hay una a medio cargar (no se guarda así) y si el alta se abre sola al elegir «Agregar un tercero».
   const [terceroEnEdicion, setTerceroEnEdicion] = useState(false);
+  // Mientras viaja el guardado: el botón muestra el spinner y no se puede volver a apretar.
+  const [guardando, setGuardando] = useState(false);
   const [abrirAltaTercero, setAbrirAltaTercero] = useState(false);
+  // Con «Ambas»: qué pestaña se mira. Y si la cuenta propia se está editando (si no, se ve como tarjeta).
+  const [pestanaCuentas, setPestanaCuentas] = useState<PestanaCuentas>("propia");
+  const [editandoPropia, setEditandoPropia] = useState(false);
   const [sindicatos, setSindicatos] = useState<SimpleCatalogItem[]>([]);
   // El catálogo de obras sociales ya no se carga acá: el campo se mudó al contrato.
   const [catalogsLoaded, setCatalogsLoaded] = useState(false);
@@ -691,6 +697,8 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({ isOpen, onClose, u
     }
     setTerceroEnEdicion(false);
     setAbrirAltaTercero(false);
+    setPestanaCuentas(cobraEnDe(user?.metadata) === "tercero" ? "terceros" : "propia");
+    setEditandoPropia(!tieneCuentaPropia(user?.metadata));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, user, mode, catalogsLoaded]);
 
@@ -718,6 +726,7 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({ isOpen, onClose, u
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (guardando) return;
     if (validadoEnArca && nombreAPartir && !mismasPalabras(nombreAPartir, `${formData.lastName} ${formData.firstName}`)) {
       sweetAlert.error("Nombre y apellido no coinciden con ARCA", `Tienen que tener las mismas palabras que «${nombreAPartir}». Solo se puede cambiar dónde se separan.`);
       setModalActiveTab("general");
@@ -802,6 +811,7 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({ isOpen, onClose, u
       setModalActiveTab("general");
       return;
     }
+    setGuardando(true);
     try {
       const submitData: any = {
         email: formData.email,
@@ -877,6 +887,8 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({ isOpen, onClose, u
     } catch (error: any) {
       const message = error.response?.data?.error || "Error al guardar el usuario";
       sweetAlert.error("Error", message);
+    } finally {
+      setGuardando(false);
     }
   };
 
@@ -1036,7 +1048,7 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({ isOpen, onClose, u
             lado. Editando no hace falta, porque ahí no hay recorrido.
           */
           ...(!user && ORDEN_TABS.indexOf(modalActiveTab) > 0 ? [{ label: "Anterior", onClick: () => setModalActiveTab(ORDEN_TABS[ORDEN_TABS.indexOf(modalActiveTab) - 1]), variant: "secondary" as const }] : []),
-          ...(user ? [{ label: formData.isSolicitud ? "Aprobar y Crear" : "Actualizar", onClick: () => document.querySelector<HTMLFormElement>("#user-form")?.requestSubmit(), variant: "primary" as const }] : modalActiveTab !== ORDEN_TABS[ORDEN_TABS.length - 1] ? [{ label: "Siguiente", onClick: () => setModalActiveTab(ORDEN_TABS[ORDEN_TABS.indexOf(modalActiveTab) + 1]), variant: "primary" as const, disabled: bloqueadoHastaValidar }] : [{ label: "Crear", onClick: () => document.querySelector<HTMLFormElement>("#user-form")?.requestSubmit(), variant: "primary" as const }]),
+          ...(user ? [{ label: guardando ? "Guardando…" : formData.isSolicitud ? "Aprobar y Crear" : "Actualizar", onClick: () => document.querySelector<HTMLFormElement>("#user-form")?.requestSubmit(), variant: "primary" as const, loading: guardando }] : modalActiveTab !== ORDEN_TABS[ORDEN_TABS.length - 1] ? [{ label: "Siguiente", onClick: () => setModalActiveTab(ORDEN_TABS[ORDEN_TABS.indexOf(modalActiveTab) + 1]), variant: "primary" as const, disabled: bloqueadoHastaValidar }] : [{ label: guardando ? "Creando…" : "Crear", onClick: () => document.querySelector<HTMLFormElement>("#user-form")?.requestSubmit(), variant: "primary" as const, loading: guardando }]),
           { label: "Cancelar", onClick: onClose, variant: "ghost" as const },
         ];
 
@@ -1609,7 +1621,19 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({ isOpen, onClose, u
                   PRIMERO, A NOMBRE DE QUIÉN SE COBRA (13/12/2026): su cuenta, la de un tercero o las dos. Lo que sigue
                   depende de eso. Ver `CuentasDeTerceros.tsx`.
                 */}
-                <SelectorCobraEn value={(formData.cobraEn || "propia")} onChange={(v) => setFormData((prev) => ({ ...prev, cobraEn: v }))} />
+                <SelectorCobraEn
+                  value={(formData.cobraEn || "propia")}
+                  onChange={(v) => {
+                    setFormData((prev) => ({ ...prev, cobraEn: v }));
+                    setPestanaCuentas(v === "tercero" ? "terceros" : "propia");
+                  }}
+                />
+
+                {/*
+                  CON «AMBAS», PESTAÑAS (13/12/2026, pedido del usuario): Su cuenta | Terceros. Con una sola opción no
+                  hace falta elegir pestaña: se ve la que corresponde.
+                */}
+                {(formData.cobraEn || "propia") === "ambas" && <PestanasCuentas value={pestanaCuentas} onChange={setPestanaCuentas} cantidadTerceros={(formData.cuentasDeTerceros || []).length} />}
 
                 {/* Sin cuenta propia cargada, la salida obvia: que facture un tercero. */}
                 {(formData.cobraEn || "propia") === "propia" && !tieneCuentaPropia(formData) && !formData.tipoEntidadFinanciera && (
@@ -1621,16 +1645,29 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({ isOpen, onClose, u
                   </div>
                 )}
 
-                {(formData.cobraEn || "propia") === "tercero" ? (
+                {(formData.cobraEn || "propia") === "tercero" && tieneCuentaPropia(formData) && (
                   /* Cobra un tercero: la cuenta propia no se pide. Si ya había una cargada, se conserva y se dice. */
-                  tieneCuentaPropia(formData) ? (
-                    <p className="rounded-lg border border-gray-200 dark:border-gray-700 px-4 py-3 text-[12.5px] text-gray-500 dark:text-gray-400">
-                      Tiene una cuenta propia cargada{formData.cbu ? ` (CBU ${formData.cbu})` : ""}: se conserva. Para verla o cambiarla, elegí «Su cuenta» o «Ambas».
-                    </p>
-                  ) : null
-                ) : (
-                <>
-                {(formData.cobraEn || "propia") === "ambas" && <p className="block text-xs font-bold text-gray-500 uppercase tracking-wider">Su cuenta</p>}
+                  <p className="rounded-lg border border-gray-200 dark:border-gray-700 px-4 py-3 text-[12.5px] text-gray-500 dark:text-gray-400">
+                    Tiene una cuenta propia cargada{formData.cbu ? ` (CBU ${formData.cbu})` : ""}: se conserva. Para verla o cambiarla, elegí «Su cuenta» o «Ambas».
+                  </p>
+                )}
+
+                {/* SU CUENTA COMO TARJETA (13/12/2026): con datos, se ve resumida con Editar y Eliminar, como los terceros. */}
+                {(formData.cobraEn || "propia") !== "tercero" && ((formData.cobraEn || "propia") === "propia" || pestanaCuentas === "propia") && !editandoPropia && (
+                  <TarjetaCuenta
+                    titulo={<>{`${formData.firstName || ""} ${formData.lastName || ""}`.trim() || "Su cuenta"} {formData.cuit && <span className="ml-1 font-mono text-[12px] font-normal text-gray-500 dark:text-gray-400">{formatCuit(formData.cuit)}</span>}</>}
+                    detalle="Cuenta a nombre de la persona"
+                    cuenta={lineaDeCuenta(formData, banks, tiposEntidad)}
+                    onEditar={() => setEditandoPropia(true)}
+                    onEliminar={() => {
+                      setFormData((prev) => ({ ...prev, tipoEntidadFinanciera: "", bancoId: undefined, cbu: "", tipoDeCuentaBancaria: "", nroDeCuentaBancaria: "", aliasBancario: "" }));
+                      setEditandoPropia(true);
+                    }}
+                  />
+                )}
+
+                {(formData.cobraEn || "propia") !== "tercero" && ((formData.cobraEn || "propia") === "propia" || pestanaCuentas === "propia") && editandoPropia && (
+                <div className="rounded-lg border border-blue-300 dark:border-blue-800 bg-blue-50/40 dark:bg-blue-900/10 p-4 space-y-4">
                 <div>
                   <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">Tipo de entidad financiera</label>
                   <select
@@ -1785,11 +1822,20 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({ isOpen, onClose, u
                 )}
                   </>
                 )}
-                </>
+                {/* «Listo» guarda en la ficha (se manda con Actualizar) y la vuelve tarjeta. Sin datos no hay tarjeta que mostrar. */}
+                {tieneCuentaPropia(formData) && (
+                  <div className="flex justify-end">
+                    <button type="button" onClick={() => setEditandoPropia(false)} className="px-4 py-2 rounded-md bg-blue-600 hover:bg-blue-700 text-sm font-semibold text-white">
+                      Listo
+                    </button>
+                  </div>
+                )}
+                </div>
                 )}
 
+                {/* Los terceros quedan montados aunque se mire la otra pestaña: así no se pierde uno a medio cargar. */}
                 {(formData.cobraEn || "propia") !== "propia" && (
-                  <div className={(formData.cobraEn || "propia") === "ambas" ? "pt-4 border-t border-gray-200 dark:border-gray-700" : ""}>
+                  <div className={(formData.cobraEn || "propia") === "ambas" && pestanaCuentas !== "terceros" ? "hidden" : ""}>
                     <CuentasDeTerceros cuentas={formData.cuentasDeTerceros || []} onChange={(c) => setFormData((prev) => ({ ...prev, cuentasDeTerceros: c }))} banks={banks} tiposEntidad={tiposEntidad} onEditando={setTerceroEnEdicion} abrirAlta={abrirAltaTercero} />
                   </div>
                 )}

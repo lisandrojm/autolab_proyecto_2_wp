@@ -52,6 +52,59 @@ export const SelectorCobraEn: React.FC<{ value: CobraEn; onChange: (v: CobraEn) 
   </div>
 );
 
+/**
+ * UNA CUENTA COMO TARJETA (13/12/2026, pedido del usuario: «ambos con este formato, con el eliminar y editar, tipo
+ * card»): la cuenta propia y cada tercero se ven igual —quién, qué cuenta— con Editar y Eliminar a la derecha.
+ */
+export const TarjetaCuenta: React.FC<{ titulo: React.ReactNode; detalle?: React.ReactNode; cuenta: string; onEditar?: () => void; onEliminar?: () => void }> = ({ titulo, detalle, cuenta, onEditar, onEliminar }) => (
+  <div className="flex items-start justify-between gap-3 rounded-lg border border-gray-200 dark:border-gray-700 px-4 py-3">
+    <div className="min-w-0">
+      <p className="font-semibold text-gray-800 dark:text-gray-100">{titulo}</p>
+      {detalle && <p className="text-[12px] text-gray-500 dark:text-gray-400">{detalle}</p>}
+      <p className="mt-1 text-[12px] text-gray-600 dark:text-gray-300">
+        <FontAwesomeIcon icon={faBuildingColumns} className="mr-1.5 text-gray-400" />
+        {cuenta || "Sin datos de cuenta"}
+      </p>
+    </div>
+    {(onEditar || onEliminar) && (
+      <div className="flex shrink-0 gap-1">
+        {onEditar && (
+          <button type="button" onClick={onEditar} title="Editar" className="p-2 rounded text-gray-500 hover:text-blue-600 hover:bg-gray-100 dark:hover:bg-gray-800">
+            <FontAwesomeIcon icon={faPen} />
+          </button>
+        )}
+        {onEliminar && (
+          <button type="button" onClick={onEliminar} title="Eliminar" className="p-2 rounded text-gray-500 hover:text-red-600 hover:bg-gray-100 dark:hover:bg-gray-800">
+            <FontAwesomeIcon icon={faTrash} />
+          </button>
+        )}
+      </div>
+    )}
+  </div>
+);
+
+/** Lo que dice la tarjeta de una cuenta: entidad · tipo · CBU/CVU · alias · número. Puro. */
+export function lineaDeCuenta(c: { tipoEntidadFinanciera?: string; bancoId?: number | null; tipoDeCuentaBancaria?: string; cbu?: string; aliasBancario?: string; nroDeCuentaBancaria?: string }, banks: SimpleCatalogItem[], tiposEntidad: TipoEntidadFinanciera[] | null): string {
+  const entidad = banks.find((b) => Number(b.data?.id) === Number(c.bancoId))?.name || "";
+  return [entidad, c.tipoDeCuentaBancaria, c.cbu && `${camposDe(c.tipoEntidadFinanciera || "", tiposEntidad).cbuLabel} ${c.cbu}`, c.aliasBancario && `Alias ${c.aliasBancario}`, c.nroDeCuentaBancaria && `Cuenta ${c.nroDeCuentaBancaria}`].filter(Boolean).join(" · ");
+}
+
+export type PestanaCuentas = "propia" | "terceros";
+
+/** Con «Ambas», las dos cuentas van en pestañas: Su cuenta | Terceros (n). */
+export const PestanasCuentas: React.FC<{ value: PestanaCuentas; onChange: (v: PestanaCuentas) => void; cantidadTerceros: number }> = ({ value, onChange, cantidadTerceros }) => (
+  <div className="flex border-b border-gray-200 dark:border-gray-700" role="tablist">
+    {([
+      ["propia", "Su cuenta"],
+      ["terceros", `Terceros${cantidadTerceros ? ` (${cantidadTerceros})` : ""}`],
+    ] as const).map(([v, texto]) => (
+      <button key={v} type="button" role="tab" aria-selected={value === v} onClick={() => onChange(v)} className={`px-4 py-2 -mb-px text-sm font-semibold border-b-2 transition-colors ${value === v ? "border-blue-500 text-blue-600 dark:text-blue-400" : "border-transparent text-gray-500 hover:text-gray-700 dark:hover:text-gray-300"}`}>
+        {texto}
+      </button>
+    ))}
+  </div>
+);
+
 interface Props {
   cuentas: CuentaDeTercero[];
   onChange: (cuentas: CuentaDeTercero[]) => void;
@@ -95,7 +148,6 @@ export const CuentasDeTerceros: React.FC<Props> = ({ cuentas, onChange, banks, t
   const tipo = borrador.tipoEntidadFinanciera || "";
   const campos = camposDe(tipo, tiposEntidad);
   const entidades = banks.filter((it) => !tipo || String((it as { tipoEntidad?: string }).tipoEntidad || "banco") === tipo);
-  const nombreEntidad = (id?: number | null) => banks.find((b) => Number(b.data?.id) === Number(id))?.name || "";
   const set = (cambios: Partial<CuentaDeTercero>) => setBorrador((p) => ({ ...p, ...cambios }));
 
   // El formulario se dibuja como un JSX y no como un componente interno, para que no se remonte en cada tecla.
@@ -203,28 +255,18 @@ export const CuentasDeTerceros: React.FC<Props> = ({ cuentas, onChange, banks, t
         abierta === i ? (
           <React.Fragment key={c.cuit || i}>{formulario}</React.Fragment>
         ) : (
-          <div key={c.cuit || i} className="flex items-start justify-between gap-3 rounded-lg border border-gray-200 dark:border-gray-700 px-4 py-3">
-            <div className="min-w-0">
-              <p className="font-semibold text-gray-800 dark:text-gray-100">
+          <TarjetaCuenta
+            key={c.cuit || i}
+            titulo={
+              <>
                 {c.nombre} <span className="ml-1 font-mono text-[12px] font-normal text-gray-500 dark:text-gray-400">{formatCuit(c.cuit)}</span>
-              </p>
-              {c.vinculo && <p className="text-[12px] text-gray-500 dark:text-gray-400">{c.vinculo}</p>}
-              <p className="mt-1 text-[12px] text-gray-600 dark:text-gray-300">
-                <FontAwesomeIcon icon={faBuildingColumns} className="mr-1.5 text-gray-400" />
-                {[nombreEntidad(c.bancoId), c.tipoDeCuentaBancaria, c.cbu && `${camposDe(c.tipoEntidadFinanciera || "", tiposEntidad).cbuLabel} ${c.cbu}`, c.aliasBancario && `Alias ${c.aliasBancario}`].filter(Boolean).join(" · ")}
-              </p>
-            </div>
-            {abierta === null && (
-              <div className="flex shrink-0 gap-1">
-                <button type="button" onClick={() => abrir(i)} title="Editar" className="p-2 rounded text-gray-500 hover:text-blue-600 hover:bg-gray-100 dark:hover:bg-gray-800">
-                  <FontAwesomeIcon icon={faPen} />
-                </button>
-                <button type="button" onClick={() => onChange(cuentas.filter((_, j) => j !== i))} title="Quitar" className="p-2 rounded text-gray-500 hover:text-red-600 hover:bg-gray-100 dark:hover:bg-gray-800">
-                  <FontAwesomeIcon icon={faTrash} />
-                </button>
-              </div>
-            )}
-          </div>
+              </>
+            }
+            detalle={c.vinculo}
+            cuenta={lineaDeCuenta(c, banks, tiposEntidad)}
+            onEditar={abierta === null ? () => abrir(i) : undefined}
+            onEliminar={abierta === null ? () => onChange(cuentas.filter((_, j) => j !== i)) : undefined}
+          />
         ),
       )}
       {abierta === -1 && formulario}
