@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { borrarCacheDuradero } from "../utils/cacheDuradero";
 
 interface User {
   id: string;
@@ -202,6 +203,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   logout() {
+    // Lo último visto de las bandejas (carpetas y contratos) queda en el navegador: se borra con la sesión.
+    void borrarCacheDuradero();
     localStorage.removeItem("token");
     localStorage.removeItem("tenantId");
     localStorage.removeItem("user");
