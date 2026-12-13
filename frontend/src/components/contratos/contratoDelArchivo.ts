@@ -18,6 +18,7 @@
 
 export interface FilaBuscable {
   userName: string;
+  userId?: string;
   userEmail?: string;
   cuit?: string;
   fecha_alta_contrato?: string;
@@ -144,22 +145,60 @@ export function busquedaDePersona(nombre: string): string {
   return mejor.length >= 4 ? mejor : "";
 }
 
-/** Las filas de cada persona (por CUIT o, sin CUIT, por email), para buscar las de la persona de un archivo. */
+/** Las palabras de un nombre, sin acentos y en mayúsculas (de 3 letras o más; «DI», «DE» no distinguen a nadie). */
+const PALABRAS_DEL_NOMBRE_DE_ARCHIVO = new Set(["REC", "SUELDO", "PERIODO", "CONTRATO", "RELEASE", "ALTA", "ARCA", "ALTAARCA", "BAJA", "SERVICIOS", "FIRMA", "SOLICITADA", "POR", "PDF", "EMPRESA", "VACACION", "PEDIDO", "STMP", "JORNADA", "MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"]);
+const palabras = (s: unknown): string[] =>
+  String(s ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toUpperCase()
+    .split(/[^A-Z]+/)
+    .filter((p) => p.length >= 3 && !PALABRAS_DEL_NOMBRE_DE_ARCHIVO.has(p));
+
+/**
+ * Las filas de cada persona, para buscar las de la persona de un archivo: por CUIT; si el nombre no lo trae, por email;
+ * y si tampoco (archivos viejos, «…_REC_SUELDO_2026_PERIODO_08_STOLTZING_Micaela_Sol …»), por las palabras de su nombre:
+ * al menos dos y dos tercios de las del nombre de la persona, y una sola persona con la mayor coincidencia (si empatan
+ * dos personas distintas, no se elige ninguna).
+ */
 export function indiceDePersonas<T extends FilaBuscable>(filas: T[]): (nombreArchivo: string) => T[] {
   const porCuit = new Map<string, T[]>();
   const conEmail: Array<{ email: string; fila: T }> = [];
+  const porPersona = new Map<string, { palabras: string[]; filas: T[] }>();
+  const personasPorPalabra = new Map<string, Set<string>>();
   for (const f of filas) {
     if (f.solicitudPendienteId) continue;
     const cuit = soloDigitos(f.cuit);
     if (cuit.length === 11) porCuit.set(cuit, [...(porCuit.get(cuit) || []), f]);
     const email = normalizarEmail(f.userEmail);
     if (email.length >= 6) conEmail.push({ email, fila: f });
+    const clave = f.userId || f.userEmail || f.userName;
+    const p = porPersona.get(clave);
+    if (p) p.filas.push(f);
+    else {
+      const pal = [...new Set(palabras(f.userName))];
+      porPersona.set(clave, { palabras: pal, filas: [f] });
+      for (const w of pal) personasPorPalabra.set(w, (personasPorPalabra.get(w) || new Set()).add(clave));
+    }
   }
   return (nombreArchivo: string) => {
     const a = anclasDelArchivo(nombreArchivo);
     if (a.cuit && porCuit.has(a.cuit)) return porCuit.get(a.cuit)!;
-    if (!a.email) return [];
-    return conEmail.filter((x) => a.email.endsWith(x.email)).map((x) => x.fila);
+    if (a.email) return conEmail.filter((x) => a.email.endsWith(x.email)).map((x) => x.fila);
+    if (a.cuit || a.codigo) return [];
+    const delArchivo = new Set(palabras(nombreArchivo));
+    const coincidencias = new Map<string, number>();
+    for (const w of delArchivo) for (const clave of personasPorPalabra.get(w) || []) coincidencias.set(clave, (coincidencias.get(clave) || 0) + 1);
+    let mejor = "";
+    let mejorN = 0;
+    let empate = false;
+    for (const [clave, n] of coincidencias) {
+      const total = porPersona.get(clave)!.palabras.length;
+      if (n < 2 || n * 3 < total * 2) continue;
+      if (n > mejorN) (mejor = clave), (mejorN = n), (empate = false);
+      else if (n === mejorN) empate = true;
+    }
+    return mejor && !empate ? porPersona.get(mejor)!.filas : [];
   };
 }
 

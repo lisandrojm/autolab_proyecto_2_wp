@@ -65,6 +65,21 @@ describe("archivos de una persona (recibos de sueldo)", async () => {
     assert.equal(esDeLaPersona(recibo.replace("_23393409479", ""), { userName: "x", userEmail: "german-zuccarello@hotmail.com" }), true);
   });
 
+  it("sin CUIT ni email, por las palabras del nombre (y sin elegir si hay empate)", async () => {
+    const { indiceDePersonas } = await import("./contratoDelArchivo");
+    const personas = indiceDePersonas([
+      { userName: "MICAELA SOL STOLTZING", userId: "m", fecha_alta_contrato: "2021-11-01" },
+      { userName: "MARIA MICAELA DI PIERRO", userId: "d", fecha_alta_contrato: "2025-01-01" },
+      { userName: "JUAN PEREZ", userId: "j1" },
+      { userName: "JUAN PEREZ", userId: "j2" },
+    ]);
+    assert.equal(personas("99_PRODUCTORA_REC_SUELDO_2026_PERIODO_08_STOLTZING_Micaela_Sol Mon, 07 Sep 2026 20h51m52s.pdf")[0]?.userId, "m");
+    assert.equal(personas("719_H1_REELSHORT_RELEASE_STMP_STOLTZING-MICAELA Thu, 23 Jul 2026.pdf")[0]?.userId, "m");
+    assert.equal(personas("719_REELSHORT_REC_SUELDO_2026_PERIODO_07_DI_PIERRO_Maria_Micaela Thu, 13 Aug 2026.pdf")[0]?.userId, "d");
+    assert.deepEqual(personas("x_REC_SUELDO_2026_PERIODO_07_PEREZ_Juan.pdf"), []);
+    assert.deepEqual(personas("x_REC_SUELDO_2026_PERIODO_07_MICAELA.pdf"), []);
+  });
+
   it("el período del recibo es su mes; si no, las fechas del nombre o la llegada", () => {
     assert.deepEqual(periodoDelArchivo(recibo), { desde: "2026-11-01", hasta: "2026-11-30" });
     assert.deepEqual(periodoDelArchivo("x_D-20261205_H-20261207.pdf"), { desde: "2026-12-05", hasta: "2026-12-07" });
