@@ -286,23 +286,41 @@ router.post("/flujo/resetear-por-archivo", async (req, res) => {
         const tid = tenantDe(req);
         const archivos = Array.isArray(req.body?.archivos) ? req.body.archivos.map(String) : [];
         const codigos = [...new Set(archivos.map((a) => leerAnclas(a).codigo).filter(Boolean))];
-        if (!codigos.length)
+        // El número de la solicitud en el nombre (…-VAC-000123): de respaldo, si el archivo no trae el código del documento.
+        const numerosVac = [...new Set(archivos.map((a) => (/([A-Z0-9]+-VAC-\d{6})/i.exec(a)?.[1] || "").toUpperCase()).filter(Boolean))];
+        if (!codigos.length && !numerosVac.length)
             return res.json({ reseteadas: 0, liberados: 0 });
-        const docs = await DocumentoGenerado.find({ tenantId: tid, codigo: { $in: codigos }, clase: { $in: ["vacacion", "pedido"] } }).select("codigo clase refId").lean();
+        const docs = codigos.length ? await DocumentoGenerado.find({ tenantId: tid, codigo: { $in: codigos }, clase: { $in: ["vacacion", "pedido"] } }).select("codigo clase refId").lean() : [];
         let reseteadas = 0;
         let liberados = 0;
+        /*
+          LA FIRMADA TAMBIÉN (14/12/2026, pedido del usuario): borrar el documento desde «Firmados» no eliminaba una vacación
+          ya firmada y la persona quedaba trabada (el reseteo de la campaña la veía otorgada). Ahora se resetea igual que
+          las demás: se borra y sus días vuelven al saldo. La confirmación de la bandeja ya lo avisa.
+        */
+        const vacacionIds = new Set();
+        if (await tienePermiso(req, PERMISO_ADMIN.vacacion)) {
+            for (const d of docs)
+                if (d.clase === "vacacion" && d.refId)
+                    vacacionIds.add(String(d.refId));
+            if (numerosVac.length)
+                for (const v of (await Vacation.find({ tenantId: tid, vacationNumber: { $in: numerosVac } }).select("_id").lean()))
+                    vacacionIds.add(String(v._id));
+        }
+        for (const id of vacacionIds) {
+            const v = await Vacation.findOne({ _id: id, tenantId: tid });
+            if (v) {
+                await resetearVacacion(v, { actorId: req.user?.userId || null, porAdmin: true });
+                reseteadas++;
+            }
+        }
         for (const d of docs) {
             const entidad = d.clase;
+            if (entidad === "vacacion")
+                continue;
             if (!(await tienePermiso(req, PERMISO_ADMIN[entidad])))
                 continue;
-            if (entidad === "vacacion") {
-                const v = await Vacation.findOne({ _id: d.refId, tenantId: tid });
-                if (v && v.signatureStatus !== "signed") {
-                    await resetearVacacion(v, { actorId: req.user?.userId || null, porAdmin: true });
-                    reseteadas++;
-                }
-            }
-            else {
+            {
                 await DropboxSignEnvio.deleteMany({ tenantId: tid, codigo: d.codigo, estado: "en_cola" });
                 await DocumentoGenerado.updateOne({ _id: d._id }, { $unset: { clase: "", refId: "" } });
                 await Order.updateOne({ _id: d.refId, tenantId: tid, signatureStatus: { $ne: "signed" } }, { $set: { firmaEnCircuito: false, estadoFirmaId: null } });
