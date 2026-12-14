@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faArrowLeft, faArrowRight, faCheck, faSpinner, faXmark } from "@fortawesome/free-solid-svg-icons";
+import { faArrowLeft, faArrowRight, faCheck, faChevronDown, faChevronRight, faSpinner, faXmark } from "@fortawesome/free-solid-svg-icons";
 import type { Invitacion } from "../../../api/campaniasVacaciones";
 import { vacationsAPI } from "../../../api/vacations";
 import { fechaCorta, mesDe, mesesDeVentana, rangoDelMes, sumarDias, diasDelMes } from "@compartido/planVacaciones/fechas";
@@ -122,6 +122,15 @@ export const CalendarioCampania: React.FC<{
 }> = ({ invitaciones, ventanaDesde, ventanaHasta, onCambio }) => {
   const [filtroAT, setFiltroAT] = useState<string>("");
   const [aprobando, setAprobando] = useState<string | null>(null);
+  /** Los proyectos plegados (14/12/2026, pedido del usuario): se ve sólo su título, con cuántos son. */
+  const [plegados, setPlegados] = useState<Set<string>>(new Set());
+  const alternarProyecto = (proyecto: string) =>
+    setPlegados((s) => {
+      const n = new Set(s);
+      if (n.has(proyecto)) n.delete(proyecto);
+      else n.add(proyecto);
+      return n;
+    });
   const meses = useMemo(() => mesesDeVentana(ventanaDesde.slice(0, 10), ventanaHasta.slice(0, 10)), [ventanaDesde, ventanaHasta]);
   const equipoCargado = invitaciones.every((i) => i.equipo !== undefined);
 
@@ -147,6 +156,16 @@ export const CalendarioCampania: React.FC<{
       .sort((a, b) => orden(a.at.proyecto, SIN_PROYECTO).localeCompare(orden(b.at.proyecto, SIN_PROYECTO), "es") || orden(a.at.area, SIN).localeCompare(orden(b.at.area, SIN), "es") || a.at.turno.localeCompare(b.at.turno, "es") || orden(a.rol, SIN_ROL).localeCompare(orden(b.rol, SIN_ROL), "es"))
       .map((f) => ({ ...f, personas: [...f.personas].sort((a, b) => a.nombre.localeCompare(b.nombre, "es")) }));
   }, [invitaciones, filtroAT]);
+
+  const proyectos = useMemo(() => {
+    const m = new Map<string, Set<string>>();
+    for (const f of filas) {
+      if (!m.has(f.at.proyecto)) m.set(f.at.proyecto, new Set());
+      f.personas.forEach((p) => m.get(f.at.proyecto)!.add(String(p.userId)));
+    }
+    return m;
+  }, [filas]);
+  const todosPlegados = proyectos.size > 0 && [...proyectos.keys()].every((p) => plegados.has(p));
 
   const aprobar = async (b: Bloque) => {
     if (!b.vacationId) return;
@@ -178,6 +197,12 @@ export const CalendarioCampania: React.FC<{
         {filtroAT && (
           <button type="button" onClick={() => setFiltroAT("")} className="inline-flex items-center gap-1.5 rounded border border-blue-300 dark:border-blue-700 bg-blue-50 dark:bg-blue-900/30 px-2 py-1 font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-100" title="Ver todas las áreas">
             Sólo {filtroActivo} <FontAwesomeIcon icon={faXmark} />
+          </button>
+        )}
+        {proyectos.size > 1 && (
+          <button type="button" onClick={() => setPlegados(todosPlegados ? new Set() : new Set(proyectos.keys()))} className="inline-flex items-center gap-1.5 rounded border border-gray-300 dark:border-gray-600 px-2 py-1 font-semibold text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800">
+            <FontAwesomeIcon icon={todosPlegados ? faChevronRight : faChevronDown} className="h-3 w-3" />
+            {todosPlegados ? "Desplegar todos los proyectos" : "Plegar todos los proyectos"}
           </button>
         )}
         {!equipoCargado && (
@@ -216,6 +241,7 @@ export const CalendarioCampania: React.FC<{
             {filas.map((f, k) => {
               const anterior = filas[k - 1];
               const mostrarProyecto = !anterior || anterior.at.proyecto !== f.at.proyecto;
+              const plegado = plegados.has(f.at.proyecto);
               const mostrarArea = mostrarProyecto || anterior.at.area !== f.at.area;
               const mostrarTurno = mostrarArea || anterior.at.turno !== f.at.turno;
               const bloquesFila = f.personas.flatMap((p) => bloquesPorPersona.get(String(p.userId)) || []);
@@ -223,12 +249,19 @@ export const CalendarioCampania: React.FC<{
                 <React.Fragment key={f.clave}>
                 {/* El proyecto, como un título que cruza toda la fila: separa un proyecto del siguiente. */}
                 {mostrarProyecto && (
-                  <tr className="border-t-2 border-gray-300 dark:border-slate-600 bg-gray-100 dark:bg-slate-900">
-                    <td colSpan={meses.length + 1} className="px-4 py-2">
-                      <span className="sticky left-4 text-sm font-bold uppercase tracking-wider text-gray-900 dark:text-white">{f.at.proyecto}</span>
+                  <tr className="border-t-2 border-indigo-400 dark:border-indigo-500 bg-indigo-600 dark:bg-indigo-700 hover:bg-indigo-700 dark:hover:bg-indigo-600 cursor-pointer" onClick={() => alternarProyecto(f.at.proyecto)} title={plegado ? "Desplegar el proyecto" : "Plegar el proyecto"}>
+                    <td colSpan={meses.length + 1} className="px-4 py-2.5">
+                      <span className="sticky left-4 inline-flex items-center gap-2.5 text-sm font-bold uppercase tracking-wider text-white">
+                        <FontAwesomeIcon icon={plegado ? faChevronRight : faChevronDown} className="h-3.5 w-3.5" />
+                        {f.at.proyecto}
+                        <span className="rounded-full bg-white/20 px-2 py-0.5 text-[11px] font-semibold normal-case tracking-normal">
+                          {proyectos.get(f.at.proyecto)?.size || 0} {proyectos.get(f.at.proyecto)?.size === 1 ? "persona" : "personas"}
+                        </span>
+                      </span>
                     </td>
                   </tr>
                 )}
+                {!plegado && (
                 <tr className="align-top border-t border-gray-100 dark:border-gray-700">
                   <td className="sticky left-0 z-[5] bg-white dark:bg-[#1b2637] px-4 py-2 min-w-[22rem] w-[22rem]">
                     {mostrarArea && <p className="pl-1 text-xs font-bold uppercase tracking-wider text-blue-700 dark:text-blue-300">{f.at.area}</p>}
@@ -264,6 +297,7 @@ export const CalendarioCampania: React.FC<{
                     <CeldaMes key={m} mes={m} bloques={bloquesFila} personas={f.personas} cantidad={f.personas.length} aprobando={aprobando} onAprobar={aprobar} onFiltrar={setFiltroAT} filtroAT={filtroAT} />
                   ))}
                 </tr>
+                )}
                 </React.Fragment>
               );
             })}
