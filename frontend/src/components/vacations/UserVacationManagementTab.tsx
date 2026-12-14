@@ -1,6 +1,7 @@
 import { soloSeleccionables } from "@compartido/proyectoSeleccionable";
 import React, { useState, useEffect, useMemo } from "react";
 import { flushSync } from "react-dom";
+import { useNavigate } from "react-router-dom";
 import { rolDelMiembroHoy } from '@compartido/configDelEquipo';
 import { LoadingSpinner } from "../ui/LoadingSpinner";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
@@ -383,13 +384,16 @@ export const UserVacationManagementTab: React.FC = () => {
   */
   const [campanias, setCampanias] = useState<{ _id: string; nombre: string; anio: number; estado: string; createdAt: string }[] | null>(null);
   const [campaniaElegidaId, setCampaniaElegidaId] = useState<string>("");
+  const navigate = useNavigate();
   useEffect(() => {
     campaniasVacacionesAPI
       .listar()
       .then((cs) => {
         setCampanias(cs);
         const activas = cs.filter((c) => c.estado === "lanzada").map((c) => c.anio);
-        const anio = activas.length && !activas.includes(currentYear) ? Math.max(...activas) : currentYear;
+        // La lanzada; si no hay, la del año; si tampoco, la más reciente. Sin campañas, el año de hoy.
+        const masReciente = [...cs].sort((x, y) => y.anio - x.anio || String(y.createdAt).localeCompare(String(x.createdAt)))[0];
+        const anio = activas.length ? (activas.includes(currentYear) ? currentYear : Math.max(...activas)) : cs.some((c) => c.anio === currentYear) ? currentYear : masReciente?.anio ?? currentYear;
         if (anio !== currentYear) setSelectedYear(anio);
         const delAnio = cs.filter((c) => c.anio === anio).sort((a, b) => Number(b.estado === "lanzada") - Number(a.estado === "lanzada") || String(b.createdAt).localeCompare(String(a.createdAt)));
         if (delAnio[0]) setCampaniaElegidaId(delAnio[0]._id);
@@ -833,15 +837,18 @@ export const UserVacationManagementTab: React.FC = () => {
     cambiar de año había que volver al principio de la lista.
   */
   const ordenCampanias = [...(campanias || [])].sort((a, b) => b.anio - a.anio || String(b.createdAt).localeCompare(String(a.createdAt)));
-  const aniosConCampania = new Set(ordenCampanias.map((c) => c.anio));
   const campaniaElegida = ordenCampanias.find((c) => c._id === campaniaElegidaId && c.anio === selectedYear) || ordenCampanias.find((c) => c.anio === selectedYear) || null;
   const selectorDePeriodo = campanias && campanias.length ? (
     <label className="inline-flex items-center gap-2 px-3 py-1 rounded text-sm font-medium border bg-gray-50 dark:bg-gray-800 border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300">
       <FontAwesomeIcon icon={faCalendarAlt} className="text-blue-500 dark:text-blue-400" />
       Campaña:
       <select
-        value={campaniaElegida ? `c:${campaniaElegida._id}` : `y:${selectedYear}`}
+        value={campaniaElegida ? `c:${campaniaElegida._id}` : ""}
         onChange={(e) => {
+          if (e.target.value === "crear") {
+            navigate("/vacations/campania");
+            return;
+          }
           const [tipo, valor] = [e.target.value.slice(0, 1), e.target.value.slice(2)];
           if (tipo === "c") {
             const c = ordenCampanias.find((x) => x._id === valor);
@@ -862,17 +869,16 @@ export const UserVacationManagementTab: React.FC = () => {
             {c.estado === "lanzada" ? " · lanzada" : c.estado === "cerrada" ? " · cerrada" : " · borrador"}
           </option>
         ))}
-        <optgroup label="Años sin campaña" className="bg-white dark:bg-gray-800 text-gray-500">
-          {yearsOptions
-            .filter((y) => !aniosConCampania.has(y))
-            .map((y) => (
-              <option key={y} value={`y:${y}`} className="bg-white dark:bg-gray-800 text-gray-900 dark:text-white">
-                {y} · sin campaña
-              </option>
-            ))}
-        </optgroup>
+        {/* Sin la campaña que hace falta, se crea (13/12/2026, pedido del usuario): lleva a Vacaciones › Campaña. */}
+        <option value="crear" className="bg-white dark:bg-gray-800 text-blue-600 dark:text-blue-400">＋ Crear campaña</option>
       </select>
     </label>
+  ) : campanias ? (
+    // No hay ninguna campaña: en vez de elegir un año, crearla (13/12/2026, pedido del usuario).
+    <button type="button" onClick={() => navigate("/vacations/campania")} title="Los Días Extra y Días Empresa son de una campaña: creala en Vacaciones › Campaña" className="inline-flex items-center gap-2 px-3 py-1 rounded text-sm font-semibold border bg-amber-50 dark:bg-amber-900/20 border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/40">
+      <FontAwesomeIcon icon={faCalendarAlt} />
+      Sin campaña · Crear campaña
+    </button>
   ) : (
     <label className="inline-flex items-center gap-2 px-3 py-1 rounded text-sm font-medium border bg-gray-50 dark:bg-gray-800 border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300">
       <FontAwesomeIcon icon={faCalendarAlt} className="text-blue-500 dark:text-blue-400" />
