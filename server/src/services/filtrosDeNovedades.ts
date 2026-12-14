@@ -5,6 +5,7 @@ import { Role } from "../models/Role.js";
 import { Area } from "../models/Area.js";
 import { Shift } from "../models/Shift.js";
 import UserProject from "../models/UserProject.js";
+import { contratosComoArray } from "./contratosDeVinculos.js";
 import { condicionVigenteExpr, fechaISOExpr } from "../utils/contratosQueRigen.js";
 import { claveEstado } from "../utils/estadoClave.js";
 import { esContratoVigente, hoyArgentina } from "../utils/contratoVigencia.js";
@@ -156,8 +157,13 @@ async function filasConSuContrato(desde: string, hasta: string, soloDelPeriodo: 
   const hoy = hoyArgentina();
 
   const filas = await UserProject.aggregate([
-    { $match: { contracts: { $exists: true, $ne: [] } } },
-    { $project: { userId: 1, projectId: 1, proyecto: normalizarProyectoExpr, contracts: 1 } },
+    { $project: { userId: 1, projectId: 1, proyecto: normalizarProyectoExpr } },
+    /*
+      Los contratos salen de la colección `contratos` (D3), en el orden del array y sólo con lo que se
+      mira. Un anulado llega como lápida, sin fecha de alta, y por eso no es fila (como en el array).
+    */
+    ...contratosComoArray(["estadoContrato", "fecha_alta_contrato", "fecha_baja_contrato", "fecha_carga", "nombre_contrato", "tipo_contrato_id", "nombre_estado_empleado", "reemplazo", "sueldo_jornada", "sueldo_mano"]),
+    { $match: { contracts: { $ne: [] } } },
     { $unwind: "$contracts" },
     { $project: { userId: 1, projectId: 1, proyecto: 1, c: claveDelContrato, estado: { $toLower: { $ifNull: ["$contracts.nombre_estado_empleado", ""] } } } },
     /*

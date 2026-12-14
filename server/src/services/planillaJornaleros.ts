@@ -7,7 +7,7 @@ import { fichasDePersonas } from "./personas.js";
 import { RoleFrame } from "../models/RoleFrame.js";
 import { Categoria } from "../models/Categoria.js";
 import { ConvenioGrupo } from "../models/ConvenioGrupo.js";
-import UserProject from "../models/UserProject.js";
+import { Contrato } from "../models/Contrato.js";
 import { TipoContrato } from "../models/TipoContrato.js";
 import { armarPlanilla, PlanillaJornaleros, rangoDelMes, SolicitudJornada } from "../utils/planillaJornaleros.js";
 import { generarXlsxJornaleros } from "./planillaJornalerosXlsx.js";
@@ -67,21 +67,18 @@ export async function datosPlanillaJornaleros(tenantId: Types.ObjectId, mes: str
   */
   const idsSolicitudes = solicitudesTodas.map((s) => s._id);
   const contratoPorSolicitud = new Map<string, any>();
-  const contratos: any[] = await UserProject.aggregate([
-    { $match: { "contracts.solicitudId": { $in: idsSolicitudes } } },
-    { $unwind: "$contracts" },
-    { $match: { "contracts.solicitudId": { $in: idsSolicitudes } } },
-    {
-      $project: {
-        _id: 0,
-        solicitudId: "$contracts.solicitudId",
-        contrato_id: "$contracts.contrato_id",
-        nombre_contrato: "$contracts.nombre_contrato",
-        sueldo_jornada: "$contracts.sueldo_jornada",
-        fechas_trabajadas: "$contracts.fechas_trabajadas",
-      },
-    },
-  ]);
+  /*
+    De la colección `contratos` (D3), por el índice de `solicitudId`. Los anulados no cuentan: en el array
+    eran lápidas sin solicitud. Por vínculo y en el orden del array: si una solicitud tiene dos contratos
+    en el mismo vínculo, queda el mismo que antes (el último).
+  */
+  const contratos: any[] = await Contrato.find(
+    // `$type` deja usar el índice parcial de `solicitudId`; los IDs que se buscan ya son ObjectId.
+    { solicitudId: { $in: idsSolicitudes, $type: "objectId" }, estadoContrato: { $ne: "ANULADO" } },
+    { _id: 0, solicitudId: 1, contrato_id: 1, nombre_contrato: 1, sueldo_jornada: 1, fechas_trabajadas: 1 },
+  )
+    .sort({ userProjectId: 1, posicion: 1 })
+    .lean();
   for (const c of contratos) contratoPorSolicitud.set(String(c.solicitudId), c);
   const idsTipos = [...new Set([...contratoPorSolicitud.values()].map((c) => c.contrato_id).filter(Boolean).map(String))];
   const nombreDeTipo = new Map((await TipoContrato.find({ _id: { $in: idsTipos } }, { name: 1 }).lean()).map((t: any) => [String(t._id), t.name]));

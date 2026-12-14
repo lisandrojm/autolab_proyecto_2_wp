@@ -842,7 +842,7 @@ Si la copia histórica ya está restaurada, usarla y registrar qué datos e índ
   - **Cómo se usa.** Mientras la app siga leyendo el array, el array es la fuente. El migrador se puede volver a correr y sincroniza: agrega lo nuevo, reemplaza lo que cambió y saca lo que ya no está. Crea índices por vínculo y posición, por tipo, por fecha de baja y por solicitud. Está aplicado en `weprodu_propuesta_20261210`.
   - **Qué sigue.** Pasar el código del array a la colección. Hoy leen o escriben el array 146 archivos del servidor (501 líneas, 22 escrituras directas) y 20 del frontend, que reciben los contratos en las respuestas. El orden es el de D1 y D8:
     1. `contratos` al día mientras la app escribe el array (hecho, ver abajo);
-    2. los lectores, de a grupos, comparando contra el código anterior (hechas «el contrato que rige» y vacaciones; ver abajo);
+    2. los lectores, de a grupos, comparando contra el código anterior (hechas «el contrato que rige», vacaciones, y novedades y pedidos; ver abajo);
     3. los escritores, con un servicio único de escritura (D4);
     4. la recuperación de los vínculos borrados como vínculos inactivos;
     5. dejar de escribir el array.
@@ -899,6 +899,23 @@ Si la copia histórica ya está restaurada, usarla y registrar qué datos e índ
   - **Tiempo.** Los saldos de todo el tenant tardan 773 ms en lugar de 642, y los de una persona lo mismo que antes (unos 55 ms). Los tipos para vacaciones tardan 42 ms en lugar de 49. El perfil de solapamiento de una persona con 9 vínculos, 8 ms en lugar de 12. Los tipos disponibles, 91 ms en lugar de 38. Son medianas en la réplica local.
   - **Pruebas existentes.** Pasan 190 de 191 (vacaciones, plan de vacaciones, auditoría de ARCA y las de la tanda anterior). Falla la misma prueba de anulación.
   - **Cómo se compara.** Los scripts de comparación y la copia del código anterior, con sus imports pasados a rutas absolutas, quedan en `privado/comparaciones/`, fuera de Git.
+- **Lectores de novedades y pedidos en `contratos` (14/12/2026, D3).**
+  - **Qué pasó.**
+    - Los filtros del reporte de novedades ([`filtrosDeNovedades.ts`](../server/src/services/filtrosDeNovedades.ts)), con el lector común. Un anulado llega sin fecha de alta y no es fila, como la lápida.
+    - El consolidado de novedades ([`consolidadoNovedades.ts`](../server/src/services/consolidadoNovedades.ts)), con los campos que usa de cada contrato.
+    - La planilla de jornaleros ([`planillaJornaleros.ts`](../server/src/services/planillaJornaleros.ts)), que busca los contratos de cada solicitud por el índice de `solicitudId`, sin los anulados.
+    - En pedidos ([`routes/orders.ts`](../server/src/routes/orders.ts)): los saldos de `GET /orders/users-balance`, los días pedidos según el tipo de contrato y el tope por porcentaje del sueldo. Los saldos mandan ahora sólo los campos que usa la pestaña de saldos: estado, fechas, sueldo, nombre y tipo del contrato, y rol. Antes mandaban los contratos enteros.
+    - `vinculosDePersonas` acepta `contratos` también con `conEsquema`: el esquema se aplica al vínculo y los contratos llegan como están en la colección.
+  - **Qué no pasó todavía.** Las respuestas de pedidos que llevan la persona con sus vínculos (`conVinculosDeLaPersona`) mandan los contratos enteros, y el frontend los lee en varios lugares; por ejemplo, el rol de FRAME de un pedido. Van en una tanda propia, junto con el perfil y las demás respuestas que mandan contratos al frontend.
+  - **Comparación con el código anterior.** Sobre `weprodu_propuesta_20261210` coincidieron:
+    - los filtros de novedades de los dos tenants, en cuatro meses y con seis combinaciones de filtros, más cinco tipos y cinco estados de contrato (58 casos);
+    - el consolidado de cada proyecto y de todos juntos, en los mismos cuatro meses (220 casos; 38.828 contratos en los consolidados de todos los proyectos);
+    - la planilla de jornaleros de cada mes de 2025 y 2026 (48 planillas, 633 contratos de solicitudes);
+    - lo que leen los saldos, los días y el tope de pedidos para las 1.773 personas con vínculos, reducido a los campos que usan.
+
+    El código anterior de los filtros devuelve las claves en un orden que cambia entre una corrida y otra (sale de un `$group`), así que se compararon ordenadas.
+  - **Tiempo.** Los vínculos de los saldos de pedidos del tenant (2.883 personas) tardan 254 ms en lugar de 1.809 y pesan 2,5 MB en lugar de 17,9. El consolidado de los 53 proyectos tarda 273 ms en lugar de 462. La planilla de jornaleros tarda 39 ms en lugar de 80. Los filtros de novedades, 282 ms en lugar de 157: cruzan todos los vínculos con sus contratos. Son medianas en la réplica local.
+  - **Pruebas existentes.** Pasan 232 de 234 (las de la tanda anterior más consolidado, planilla, configuración del equipo y contadores de contratación). Además de la de anulación, falla «el rol de hoy: el del EQUIPO del proyecto donde rige el contrato…» de `configDelEquipo.test.ts`, que espera «Peinador» y recibe «Asistente». Falla igual con el código anterior.
 - **Entorno del ensayo.** Durante las pruebas, Mongo se detuvo por superar el límite de 1.024 archivos abiertos del contenedor. Se recuperó desde su último punto de control y las colecciones de la etapa validaron sin errores. El contenedor `weprodu-propuesta-mongo` se recreó con los mismos volúmenes y un límite de 65.536 archivos. El anterior quedó detenido como `weprodu-propuesta-mongo-anterior`.
 - **Seguridad en paralelo.** Gestionar con quien administra Atlas la rotación de la credencial versionada (S1), verificar qué conexiones la usan y pasar los scripts a configuración externa.
 - **Cierre de cada etapa.** Registrar tiempo, conteos por tenant y excepciones. Verificar que las referencias conservadas resuelvan al mismo tenant o queden en un listado de excepciones históricas revisadas, y que la etapa no genere huérfanos nuevos. Repetir sobre la misma copia para verificar la idempotencia y desde el respaldo inicial para verificar la reproducibilidad y la reversión.

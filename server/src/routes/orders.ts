@@ -189,7 +189,16 @@ router.get("/users-balance", async (req: any, res) => {
     const users = await User.find({ tenantId, isSystem: { $ne: true } })
       .select("firstName lastName email hireDate extraVacationDays carryOverVacationDays metadata");
     // Los vínculos de cada persona, de `users_&_projects` (D1), con el nombre del proyecto.
-    const vinculosDe = await vinculosDePersonas(users.map((u: any) => u._id), { populate: { path: "projectId", select: "name" }, conEsquema: "toJSON" });
+    /*
+      Los contratos, de la colección `contratos` (D3) y sólo con lo que se usa: las fechas y el sueldo de
+      acá abajo, y lo que la pestaña de saldos mira para el tipo de contrato y el rol (estado, fechas,
+      nombre y tipo del contrato, rol). Antes viajaban los contratos enteros, con el HTML de los personalizados.
+    */
+    const vinculosDe = await vinculosDePersonas(users.map((u: any) => u._id), {
+      populate: { path: "projectId", select: "name" },
+      conEsquema: "toJSON",
+      contratos: ["estadoContrato", "fecha_alta_contrato", "fecha_baja_contrato", "sueldo_mano", "nombre_contrato", "tipo_contrato", "nombre_rol_frame"],
+    });
     // Los proyectos de cada persona, por sus vínculos (D1): son los filtros por proyecto de la pantalla.
     const proyectosDe = await proyectosDePersonas(users.map((u: any) => u._id));
 
@@ -663,8 +672,8 @@ async function calculateDaysRequestedBackend(
   }
 
   // 1. Fetch user to find active contract
-  // Los vínculos de la persona, de `users_&_projects` (D1).
-  const vinculosPropios = (await vinculosDePersonas([userId])).get(String(userId)) ?? [];
+  // Los vínculos de la persona, de `users_&_projects` (D1), con la baja y el tipo de sus contratos (D3).
+  const vinculosPropios = (await vinculosDePersonas([userId], { contratos: ["fecha_baja_contrato", "tipo_contrato_id"] })).get(String(userId)) ?? [];
   let userContractTypeId: number | null = null;
   if (vinculosPropios.length) {
     for (const up of vinculosPropios as any[]) {
@@ -1006,7 +1015,8 @@ router.post("/", uploadOrderImage, async (req: AuthenticatedRequest & TenantRequ
             limit = category.montoMaximo || 0;
           } else if (effectiveLimitType === "porcentaje") {
             let sueldoMano = 0;
-            const vinculosPropios = (await vinculosDePersonas([userId])).get(String(userId)) ?? [];
+            // La baja y el sueldo de sus contratos, de la colección `contratos` (D3).
+            const vinculosPropios = (await vinculosDePersonas([userId], { contratos: ["fecha_baja_contrato", "sueldo_mano"] })).get(String(userId)) ?? [];
             if (vinculosPropios.length) {
               for (const up of vinculosPropios) {
                 const typedUp = up as any;

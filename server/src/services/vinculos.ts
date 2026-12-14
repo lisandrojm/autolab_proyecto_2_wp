@@ -90,8 +90,9 @@ export async function tieneVinculo(tenantId: unknown, personaId: unknown, projec
  * `UserProject`. Reemplaza a poblar `metadata.projects`, la copia de la relación que guardaba la ficha.
  *
  * `contratos` (D3): los campos de cada contrato que hacen falta, leídos de la colección `contratos` y no
- * del array (ver `contratosDeVinculos.ts`). Sin `select`, el vínculo viene entero salvo el array. No se
- * combina con `conEsquema` ni con un `select` que nombre `contracts`.
+ * del array (ver `contratosDeVinculos.ts`). Sin `select`, el vínculo viene entero salvo el array. Con
+ * `conEsquema`, el esquema se aplica al vínculo y los contratos llegan como están en la colección. No se
+ * combina con un `select` que nombre `contracts`.
  */
 export async function vinculosDePersonas(personaIds: unknown[], opciones: { select?: string; populate?: any; conEsquema?: boolean | "toJSON"; projectId?: unknown; contratos?: string[] } = {}): Promise<Map<string, any[]>> {
   const ids = [...new Set(personaIds.map(String))].filter((id) => Types.ObjectId.isValid(id)).map(aObjectId);
@@ -99,7 +100,7 @@ export async function vinculosDePersonas(personaIds: unknown[], opciones: { sele
   if (!ids.length) return resultado;
   // `projectId`: sólo el vínculo con ese proyecto.
   let consulta: any = UserProject.find({ userId: { $in: ids }, ...(opciones.projectId ? { projectId: aObjectId(opciones.projectId) } : {}) });
-  if (opciones.contratos && (opciones.conEsquema || /(^|\s)-?contracts(\.|\s|$)/.test(opciones.select ?? ""))) throw new Error("vinculosDePersonas: `contratos` no se combina con `conEsquema` ni con `contracts` en el select");
+  if (opciones.contratos && /(^|\s)-?contracts(\.|\s|$)/.test(opciones.select ?? "")) throw new Error("vinculosDePersonas: `contratos` no se combina con `contracts` en el select");
   if (opciones.select) consulta = consulta.select(`userId ${opciones.select}`);
   else if (opciones.contratos) consulta = consulta.select("-contracts");
   if (opciones.populate) consulta = consulta.populate(opciones.populate);

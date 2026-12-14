@@ -12,6 +12,7 @@
 import { Types } from "mongoose";
 import { ParteNovedades } from "../models/ParteNovedades.js";
 import UserProject from "../models/UserProject.js";
+import { conContratos } from "./contratosDeVinculos.js";
 import { User } from "../models/User.js";
 import { Project } from "../models/Project.js";
 import { Client } from "../models/Client.js";
@@ -54,6 +55,18 @@ const str = (v: unknown) => (v === null || v === undefined ? "" : String(v)).tri
 const num = (v: unknown): number | null => { const n = Number(v); return v === null || v === undefined || v === "" || !Number.isFinite(n) ? null : n; };
 const etiquetaTurno = (t: any) => (t ? `${t.name}${t.startTime && t.endTime ? ` (${t.startTime} - ${t.endTime})` : ""}` : "");
 
+/**
+ * Lo que el consolidado lee de cada contrato. Sale de la colección `contratos` (D3), en el orden del array
+ * y con los anulados como lápidas, que se saltean igual que antes.
+ */
+const CAMPOS_DEL_CONSOLIDADO = [
+  "contratoKey", "estadoContrato", "fecha_alta_contrato", "fecha_baja_contrato",
+  "areaShiftAssignments", "areaId", "shiftId", "nombre_area", "nombre_turno",
+  "nombre_contrato", "tipo_contrato_id", "nombre_empresa_contrato", "empresaContratoId",
+  "categoria_sat_id", "nombre_categoria_sat", "obraSocialId", "obraSocialSegunLiquidaciones",
+  "hora_inicio", "hora_fin", "sueldo_jornada", "sueldo_mano", "fechas_trabajadas", "dias_semana", "dias_rotativos",
+];
+
 /** La entrada de la regla pura (personas, contratos, partes, feriados, motivos), ya con nombres resueltos. Sirve sola para medir (scripts). */
 export async function entradaDelConsolidado(tenantId: Types.ObjectId, o: { desde: string; hasta: string; proyectoIds: string[] }): Promise<{ proyectos: ProyectoDelConsolidado[]; entrada: EntradaConsolidado }> {
   const proyectoOids = o.proyectoIds.map(oid).filter(Boolean) as Types.ObjectId[];
@@ -76,7 +89,10 @@ export async function entradaDelConsolidado(tenantId: Types.ObjectId, o: { desde
 
   const [partesRaw, ups, areas, turnos, empresas, categorias, tipos, motivosRaw, feriadosRaw, convenios, obrasSociales] = await Promise.all([
     ParteNovedades.find({ tenantId, projectId: { $in: idsProyecto }, date: { $gte: o.desde, $lte: o.hasta } }).select("reportNumber date projectId areaId shiftId userId comments attendance").lean() as Promise<any[]>,
-    UserProject.find({ projectId: { $in: idsProyecto } }).select("userId projectId contracts").lean() as Promise<any[]>,
+    UserProject.find({ projectId: { $in: idsProyecto } })
+      .select("userId projectId")
+      .lean()
+      .then((vinculos: any[]) => conContratos(vinculos, CAMPOS_DEL_CONSOLIDADO)) as Promise<any[]>,
     Area.find({ tenantId }).select("name").lean() as Promise<any[]>,
     Shift.find({ tenantId }).select("name startTime endTime").lean() as Promise<any[]>,
     Company.find({}).select("razonSocial obraSocialDefaultId obraSocialId").lean() as Promise<any[]>,
