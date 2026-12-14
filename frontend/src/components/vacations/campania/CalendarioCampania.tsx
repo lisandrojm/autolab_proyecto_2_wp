@@ -249,12 +249,12 @@ export const CalendarioCampania: React.FC<{
                 <React.Fragment key={f.clave}>
                 {/* El proyecto, como un título que cruza toda la fila: separa un proyecto del siguiente. */}
                 {mostrarProyecto && (
-                  <tr className="border-t-2 border-indigo-400 dark:border-indigo-500 bg-indigo-600 dark:bg-indigo-700 hover:bg-indigo-700 dark:hover:bg-indigo-600 cursor-pointer" onClick={() => alternarProyecto(f.at.proyecto)} title={plegado ? "Desplegar el proyecto" : "Plegar el proyecto"}>
+                  <tr className="border-y border-blue-300 dark:border-blue-700 bg-blue-100 dark:bg-blue-900/30 hover:bg-blue-200/70 dark:hover:bg-blue-900/50 cursor-pointer" onClick={() => alternarProyecto(f.at.proyecto)} title={plegado ? "Desplegar el proyecto" : "Plegar el proyecto"}>
                     <td colSpan={meses.length + 1} className="px-4 py-2.5">
-                      <span className="sticky left-4 inline-flex items-center gap-2.5 text-sm font-bold uppercase tracking-wider text-white">
+                      <span className="sticky left-4 inline-flex items-center gap-2.5 text-sm font-bold uppercase tracking-wider text-blue-800 dark:text-blue-200">
                         <FontAwesomeIcon icon={plegado ? faChevronRight : faChevronDown} className="h-3.5 w-3.5" />
                         {f.at.proyecto}
-                        <span className="rounded-full bg-white/20 px-2 py-0.5 text-[11px] font-semibold normal-case tracking-normal">
+                        <span className="rounded-full border border-blue-300 dark:border-blue-700 bg-white/60 dark:bg-blue-900/40 px-2 py-0.5 text-[11px] font-semibold normal-case tracking-normal">
                           {proyectos.get(f.at.proyecto)?.size || 0} {proyectos.get(f.at.proyecto)?.size === 1 ? "persona" : "personas"}
                         </span>
                       </span>
