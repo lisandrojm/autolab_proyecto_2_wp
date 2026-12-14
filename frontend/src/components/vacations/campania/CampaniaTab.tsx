@@ -19,6 +19,7 @@ import { Paginador, POR_PAGINA } from "../../ui/Paginador";
 import { BadgeCentroCosto } from "../../ui/BadgeCentroCosto";
 import { getImageUrl } from "../../../utils/imageHelpers";
 import { formatCuit } from "../../../utils/cuit";
+import { BotonOrden, useOrdenTabla, type ValorOrden } from "../../ui/OrdenTabla";
 import { vacationsAPI } from "../../../api/vacations";
 
 /**
@@ -56,6 +57,8 @@ const fechaHora = (d?: string | null) => (d ? new Date(d).toLocaleString("es-AR"
 const th = "text-left py-3 px-4 font-semibold text-gray-700 dark:text-gray-300 whitespace-nowrap";
 // Las dos columnas fijas, más angostas (29/11/2026): menos aire a los costados.
 const thFija = th.replace("px-4", "px-3");
+/** El botón de ordenar con la tipografía de estos encabezados (sin mayúsculas). */
+const CLASE_ORDEN = "normal-case !tracking-normal !font-semibold";
 /*
   LAS DOS COLUMNAS FIJAS (29/11/2026): Colaborador y Días. Para que «Días» quede pegada a la derecha de Colaborador,
   Colaborador lleva un ancho fijo (el nombre largo pasa a dos renglones) y «Días» arranca justo ahí.
@@ -982,6 +985,34 @@ const TableroCampania: React.FC<{ id: string; onVolver: () => void; onCantidad?:
     [datos, participacion, estados, tiposFiltro, vigencia, empresasFiltro, proyectosFiltro, clientesFiltro, rolesFiltro, areasFiltro, turnosFiltro, supervisoresFiltro, coordinadoresFiltro, acuse, cuenta, conAlertas, conDiasExtra, eligeLibre, busqueda],
   );
   /*
+    ORDENAR DESDE LAS COLUMNAS (13/12/2026, pedido del usuario), como en Gestión por usuario: asc → desc → sin orden.
+    Se ordena el resultado de los filtros entero y recién después se pagina.
+  */
+  const unir = (xs?: string[]) => (xs && xs.length ? xs.join(", ") : null);
+  const valoresDeOrden: Record<string, (i: Invitacion) => ValorOrden> = {
+    colaborador: (i) => i.nombre,
+    dias: (i) => i.asignacion?.dias || i.diasDisponibles,
+    tomados: (i) => i.dias?.tomados,
+    pendientes: (i) => i.dias?.pendientes,
+    disponibles: (i) => i.dias?.disponibles,
+    cuit: (i) => i.cuit || null,
+    clientes: (i) => unir(i.clientes),
+    proyectos: (i) => unir(proyectosDeLaFila(i).map((p) => p.nombre)),
+    area: (i) => unir(delEquipo(i, AREA)),
+    supervisor: (i) => unir(delEquipo(i, SUPERVISOR)),
+    coordinador: (i) => unir(delEquipo(i, COORDINADOR)),
+    roles: (i) => unir(i.roles),
+    tipo: (i) => i.contrato?.nombre || null,
+    estado: (i) => i.etiquetaEstado,
+    recibo: (i) => !!i.acuseInvitacionAt,
+    acuse: (i) => i.acuseInvitacionAt || null,
+    fechas: (i) => i.tramos[0]?.desde || i.asignacion?.desde || null,
+    aviso: (i) => i.notificacion?.enviadaAt || null,
+    acuseAviso: (i) => i.acuseOtorgamientoAt || null,
+  };
+  const { ordenados: filasOrdenadas, orden, alternar } = useOrdenTabla(filas, valoresDeOrden);
+
+  /*
     PAGINADO (28/11/2026, pedido del usuario): de a 50 filas. Los filtros y el buscador miran SIEMPRE el total y el
     resultado se vuelve a paginar; cambiar un filtro vuelve a la página 1, recargar después de una acción no.
   */
@@ -991,7 +1022,7 @@ const TableroCampania: React.FC<{ id: string; onVolver: () => void; onCantidad?:
   }, [participacion, estados, tiposFiltro, vigencia, empresasFiltro, proyectosFiltro, clientesFiltro, rolesFiltro, areasFiltro, turnosFiltro, supervisoresFiltro, coordinadoresFiltro, acuse, cuenta, conAlertas, conDiasExtra, eligeLibre, busqueda]);
   const paginas = Math.max(1, Math.ceil(filas.length / POR_PAGINA));
   const paginaActual = Math.min(pagina, paginas);
-  const visibles = filas.slice((paginaActual - 1) * POR_PAGINA, paginaActual * POR_PAGINA);
+  const visibles = filasOrdenadas.slice((paginaActual - 1) * POR_PAGINA, paginaActual * POR_PAGINA);
   // El número del título: las que se ven con los filtros aplicados.
   useEffect(() => {
     onCantidad?.(datos ? filas.length : undefined);
@@ -1212,28 +1243,28 @@ const TableroCampania: React.FC<{ id: string; onVolver: () => void; onCantidad?:
         <TablaConEncabezadoFijo sinExportar className="rounded border dark:border-slate-800" tabla="w-full dark:bg-slate-800/80 table-auto">
           <thead>
             <tr>
-              <th className={`${thFija} sticky -left-px z-[15] bg-white dark:bg-gray-800 ${COL_COLABORADOR}`}>Colaborador</th>
+              <th className={`${thFija} sticky -left-px z-[15] bg-white dark:bg-gray-800 ${COL_COLABORADOR}`}><BotonOrden columna="colaborador" orden={orden} onAlternar={alternar} className={CLASE_ORDEN}>Colaborador</BotonOrden></th>
               {/* «Días» después de Colaborador y FIJA con él (29/11/2026, pedido del usuario): la sombra de fin de lo fijo pasa a ella. */}
-              <th className={`${thFija} sticky z-[15] bg-white dark:bg-gray-800 ${COL_DIAS} ${BORDES_DIAS}`}>Días</th>
+              <th className={`${thFija} sticky z-[15] bg-white dark:bg-gray-800 ${COL_DIAS} ${BORDES_DIAS}`}><BotonOrden columna="dias" orden={orden} onAlternar={alternar} className={CLASE_ORDEN}>Días</BotonOrden></th>
               {/* El saldo de hoy en columnas, no dentro de Días (13/12/2026, pedido del usuario). */}
-              <th className={th}>Tomados</th>
-              <th className={th}>Pendientes</th>
-              <th className={th}>Disponibles</th>
+              <th className={th}><BotonOrden columna="tomados" orden={orden} onAlternar={alternar} className={CLASE_ORDEN}>Tomados</BotonOrden></th>
+              <th className={th}><BotonOrden columna="pendientes" orden={orden} onAlternar={alternar} className={CLASE_ORDEN}>Pendientes</BotonOrden></th>
+              <th className={th}><BotonOrden columna="disponibles" orden={orden} onAlternar={alternar} className={CLASE_ORDEN}>Disponibles</BotonOrden></th>
               {/* CUIT entre Días y Cliente/s (07/12/2026, pedido del usuario). */}
-              <th className={th}>CUIT</th>
-              <th className={th}>Cliente/s</th>
-              <th className={th}>Proyecto/s</th>
-              <th className={th}>Área / Turno</th>
-              <th className={th}>Supervisor</th>
-              <th className={th}>Coordinador</th>
-              <th className={th}>Rol/es empresa</th>
-              <th className={th}>Tipo de contrato</th>
-              <th className={th}>Estado</th>
-              <th className={th}>Recibo</th>
-              <th className={th}>Acuse invitación</th>
-              <th className={th}>Fechas</th>
-              <th className={th}>Aviso escrito</th>
-              <th className={th}>Acuse aviso</th>
+              <th className={th}><BotonOrden columna="cuit" orden={orden} onAlternar={alternar} className={CLASE_ORDEN}>CUIT</BotonOrden></th>
+              <th className={th}><BotonOrden columna="clientes" orden={orden} onAlternar={alternar} className={CLASE_ORDEN}>Cliente/s</BotonOrden></th>
+              <th className={th}><BotonOrden columna="proyectos" orden={orden} onAlternar={alternar} className={CLASE_ORDEN}>Proyecto/s</BotonOrden></th>
+              <th className={th}><BotonOrden columna="area" orden={orden} onAlternar={alternar} className={CLASE_ORDEN}>Área / Turno</BotonOrden></th>
+              <th className={th}><BotonOrden columna="supervisor" orden={orden} onAlternar={alternar} className={CLASE_ORDEN}>Supervisor</BotonOrden></th>
+              <th className={th}><BotonOrden columna="coordinador" orden={orden} onAlternar={alternar} className={CLASE_ORDEN}>Coordinador</BotonOrden></th>
+              <th className={th}><BotonOrden columna="roles" orden={orden} onAlternar={alternar} className={CLASE_ORDEN}>Rol/es empresa</BotonOrden></th>
+              <th className={th}><BotonOrden columna="tipo" orden={orden} onAlternar={alternar} className={CLASE_ORDEN}>Tipo de contrato</BotonOrden></th>
+              <th className={th}><BotonOrden columna="estado" orden={orden} onAlternar={alternar} className={CLASE_ORDEN}>Estado</BotonOrden></th>
+              <th className={th}><BotonOrden columna="recibo" orden={orden} onAlternar={alternar} className={CLASE_ORDEN}>Recibo</BotonOrden></th>
+              <th className={th}><BotonOrden columna="acuse" orden={orden} onAlternar={alternar} className={CLASE_ORDEN}>Acuse invitación</BotonOrden></th>
+              <th className={th}><BotonOrden columna="fechas" orden={orden} onAlternar={alternar} className={CLASE_ORDEN}>Fechas</BotonOrden></th>
+              <th className={th}><BotonOrden columna="aviso" orden={orden} onAlternar={alternar} className={CLASE_ORDEN}>Aviso escrito</BotonOrden></th>
+              <th className={th}><BotonOrden columna="acuseAviso" orden={orden} onAlternar={alternar} className={CLASE_ORDEN}>Acuse aviso</BotonOrden></th>
               <th className={`col-acciones ${th}`}>Acciones</th>
             </tr>
           </thead>
