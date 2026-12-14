@@ -72,7 +72,7 @@ campaniasVacacionesRoutes.post("/:id/turnos", soloAdmin, manejar(async (req) => 
 // Borrar el registro entero de una persona en la campaña (invitación, acuse, historial). Sólo sin solicitudes vivas.
 campaniasVacacionesRoutes.delete("/:id/invitaciones/:invId", soloAdmin, manejar(async (req) => eliminarInvitacion(tid(req), String(req.params.id), String(req.params.invId), yo(req))));
 // Resetear a una persona en la campaña (14/12/2026): vuelve a «Invitado» desde cero. ?enSeco=true: sólo la cuenta.
-campaniasVacacionesRoutes.post("/:id/invitaciones/:invId/resetear", soloAdmin, manejar(async (req) => resetearInvitacion(tid(req), String(req.params.id), String(req.params.invId), yo(req), { enSeco: req.query.enSeco === "true" })));
+campaniasVacacionesRoutes.post("/:id/invitaciones/:invId/resetear", soloAdmin, manejar(async (req) => resetearInvitacion(tid(req), String(req.params.id), String(req.params.invId), yo(req), { enSeco: req.query.enSeco === "true", incluirOtorgadas: req.body?.incluirOtorgadas === true })));
 // Resetear el recibo de la invitación (vuelve a «No» y se le reenvía el aviso). Sólo mientras todavía puede elegir.
 campaniasVacacionesRoutes.post("/:id/invitaciones/:invId/resetear-acuse", soloAdmin, manejar(async (req) => resetearAcuse(tid(req), String(req.params.id), String(req.params.invId), yo(req))));
 // «Elige libre» de una persona (10/12/2026): cualquier día de inicio, con los módulos de la campaña.

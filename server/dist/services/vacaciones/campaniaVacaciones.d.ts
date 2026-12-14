@@ -785,9 +785,11 @@ export declare function eliminarCampania(tid: Types.ObjectId, id: string, actorI
  */
 export declare function resetearInvitacion(tid: Types.ObjectId, campaniaId: string, invId: string, actorId: string | null, opciones?: {
     enSeco?: boolean;
+    incluirOtorgadas?: boolean;
 }): Promise<{
     nombre: string;
     solicitudesQueSeBorran: number;
+    otorgadas: string[];
     reseteada: boolean;
 }>;
 /**
