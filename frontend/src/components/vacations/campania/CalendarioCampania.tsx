@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { TablaConEncabezadoFijo } from "../../ui/TablaConEncabezadoFijo";
 import { Link } from "react-router-dom";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faArrowLeft, faArrowRight, faCheck, faChevronDown, faChevronRight, faSpinner, faXmark } from "@fortawesome/free-solid-svg-icons";
@@ -165,6 +166,68 @@ export const CalendarioCampania: React.FC<{
     }
     return m;
   }, [filas]);
+  /*
+    EL PROYECTO Y LOS MESES QUEDAN FIJOS AL SCROLLEAR (14/12/2026, pedido del usuario). Los meses son el encabezado
+    de `TablaConEncabezadoFijo`; el proyecto, una segunda fila de ese encabezado que dice el proyecto que se está
+    mirando: el último cuya franja ya pasó por debajo del encabezado (al principio, el primero). Por eso el primer
+    proyecto no lleva franja propia en el cuerpo: es la del encabezado.
+  */
+  const cajaRef = useRef<HTMLDivElement>(null);
+  const primerProyecto = filas[0]?.at.proyecto ?? "";
+  const [proyectoActual, setProyectoActual] = useState("");
+  useEffect(() => {
+    const caja = cajaRef.current;
+    if (!caja) return;
+    let cuadro = 0;
+    const calcular = () => {
+      cuadro = 0;
+      // El encabezado está dos veces (el invisible de la tabla y la copia fija): manda el que está más abajo.
+      const limite = Math.max(...Array.from(caja.querySelectorAll("[data-proyecto-actual]")).map((el) => el.getBoundingClientRect().bottom), -Infinity);
+      let actual = "";
+      for (const tr of Array.from(caja.querySelectorAll<HTMLElement>("tbody tr[data-proyecto]"))) {
+        if (tr.getBoundingClientRect().top < limite - 1) actual = tr.dataset.proyecto || "";
+        else break;
+      }
+      setProyectoActual(actual);
+    };
+    const pedir = () => {
+      if (!cuadro) cuadro = requestAnimationFrame(calcular);
+    };
+    calcular();
+    window.addEventListener("scroll", pedir, true);
+    window.addEventListener("resize", pedir);
+    return () => {
+      window.removeEventListener("scroll", pedir, true);
+      window.removeEventListener("resize", pedir);
+      if (cuadro) cancelAnimationFrame(cuadro);
+    };
+  }, [filas, plegados]);
+  const proyectoArriba = proyectoActual && proyectos.has(proyectoActual) ? proyectoActual : primerProyecto;
+
+  /** La franja de un proyecto: se toca para plegarlo o desplegarlo. */
+  const franjaDe = (proyecto: string, enCuerpo: boolean) => {
+    const plegado = plegados.has(proyecto);
+    const n = proyectos.get(proyecto)?.size || 0;
+    return (
+      <tr
+        {...(enCuerpo ? { "data-proyecto": proyecto } : { "data-proyecto-actual": "" })}
+        className="border-y border-blue-300 dark:border-blue-700 bg-blue-100 dark:bg-[#1c2c4d] hover:bg-blue-200 dark:hover:bg-[#223563] cursor-pointer"
+        onClick={() => alternarProyecto(proyecto)}
+        title={plegado ? "Desplegar el proyecto" : "Plegar el proyecto"}
+      >
+        <td colSpan={meses.length + 1} className="px-4 py-2.5 text-left">
+          <span className="sticky left-4 inline-flex items-center gap-2.5 text-sm font-bold uppercase tracking-wider text-blue-800 dark:text-blue-200">
+            <FontAwesomeIcon icon={plegado ? faChevronRight : faChevronDown} className="h-3.5 w-3.5" />
+            {proyecto}
+            <span className="rounded-full border border-blue-300 dark:border-blue-700 bg-white/60 dark:bg-blue-900/40 px-2 py-0.5 text-[11px] font-semibold normal-case tracking-normal">
+              {n} {n === 1 ? "persona" : "personas"}
+            </span>
+          </span>
+        </td>
+      </tr>
+    );
+  };
+
   const todosPlegados = proyectos.size > 0 && [...proyectos.keys()].every((p) => plegados.has(p));
 
   const aprobar = async (b: Bloque) => {
@@ -218,8 +281,8 @@ export const CalendarioCampania: React.FC<{
           ))}
         </span>
       </div>
-      <div className="overflow-x-auto rounded border border-gray-200 dark:border-slate-800">
-        <table className="w-full border-collapse text-left">
+      <div ref={cajaRef}>
+      <TablaConEncabezadoFijo sinExportar className="rounded border border-gray-200 dark:border-slate-800" tabla="w-full border-collapse text-left">
           <thead>
             <tr className="bg-gray-50 dark:bg-gray-900">
               <th className="sticky left-0 z-[6] bg-gray-50 dark:bg-gray-900 px-4 py-3 text-xs font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300 min-w-[22rem] w-[22rem]">Proyecto › Área › Turno › Rol</th>
@@ -229,6 +292,7 @@ export const CalendarioCampania: React.FC<{
                 </th>
               ))}
             </tr>
+            {primerProyecto && franjaDe(proyectoArriba, false)}
           </thead>
           <tbody>
             {filas.length === 0 && (
@@ -248,19 +312,7 @@ export const CalendarioCampania: React.FC<{
               return (
                 <React.Fragment key={f.clave}>
                 {/* El proyecto, como un título que cruza toda la fila: separa un proyecto del siguiente. */}
-                {mostrarProyecto && (
-                  <tr className="border-y border-blue-300 dark:border-blue-700 bg-blue-100 dark:bg-blue-900/30 hover:bg-blue-200/70 dark:hover:bg-blue-900/50 cursor-pointer" onClick={() => alternarProyecto(f.at.proyecto)} title={plegado ? "Desplegar el proyecto" : "Plegar el proyecto"}>
-                    <td colSpan={meses.length + 1} className="px-4 py-2.5">
-                      <span className="sticky left-4 inline-flex items-center gap-2.5 text-sm font-bold uppercase tracking-wider text-blue-800 dark:text-blue-200">
-                        <FontAwesomeIcon icon={plegado ? faChevronRight : faChevronDown} className="h-3.5 w-3.5" />
-                        {f.at.proyecto}
-                        <span className="rounded-full border border-blue-300 dark:border-blue-700 bg-white/60 dark:bg-blue-900/40 px-2 py-0.5 text-[11px] font-semibold normal-case tracking-normal">
-                          {proyectos.get(f.at.proyecto)?.size || 0} {proyectos.get(f.at.proyecto)?.size === 1 ? "persona" : "personas"}
-                        </span>
-                      </span>
-                    </td>
-                  </tr>
-                )}
+                {mostrarProyecto && f.at.proyecto !== primerProyecto && franjaDe(f.at.proyecto, true)}
                 {!plegado && (
                 <tr className="align-top border-t border-gray-100 dark:border-gray-700">
                   <td className="sticky left-0 z-[5] bg-white dark:bg-[#1b2637] px-4 py-2 min-w-[22rem] w-[22rem]">
@@ -302,7 +354,7 @@ export const CalendarioCampania: React.FC<{
               );
             })}
           </tbody>
-        </table>
+      </TablaConEncabezadoFijo>
       </div>
     </div>
   );
