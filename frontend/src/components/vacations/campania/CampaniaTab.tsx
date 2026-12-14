@@ -639,7 +639,7 @@ const CeldaAreaTurno: React.FC<{ i: Invitacion }> = ({ i }) => {
 /*
   DE QUÉ SE COMPONEN LOS DÍAS (29/11/2026, pedido del usuario: «ver cómo se componen esos días, a qué empresa
   pertenecen y si la persona tiene días a nivel usuario»): debajo del badge, un renglón por parte —los de ley con el
-  nombre de la empresa de cómputo, y al final los Días Extra de la persona—; lo tomado y lo pendiente restan. Es el
+  nombre de la empresa de cómputo, y al final los Días Extra de la persona— y el total. Lo tomado, lo pendiente y lo disponible van en sus columnas (13/12/2026). Es el
   saldo de HOY (el mismo de Gestión por usuario); el badge es lo que quedó en la invitación.
 */
 const ComposicionDeLosDias: React.FC<{ i: Invitacion }> = ({ i }) => {
@@ -650,9 +650,8 @@ const ComposicionDeLosDias: React.FC<{ i: Invitacion }> = ({ i }) => {
     ...(d.beneficio ? [["Beneficio", `+${d.beneficio}`, "text-gray-700 dark:text-gray-300"] as [string, string, string]] : []),
     ...(d.arrastre ? [["Arrastre", `+${d.arrastre}`, "text-gray-700 dark:text-gray-300"] as [string, string, string]] : []),
     ...(d.extra ? [["Días Extra", `+${d.extra}`, "text-blue-600 dark:text-blue-400"] as [string, string, string]] : []),
-    ...(d.tomados ? [["Tomados", `−${d.tomados}`, "text-red-600 dark:text-red-400"] as [string, string, string]] : []),
-    ...(d.pendientes ? [["Pendientes", `−${d.pendientes}`, "text-amber-600 dark:text-amber-400"] as [string, string, string]] : []),
   ];
+  // Tomados, Pendientes y Disponibles van en sus columnas (13/12/2026, pedido del usuario: «marea que se agreguen en Días»).
   return (
     <div className="mt-1.5 space-y-0.5 text-[11px]">
       {renglones.map(([etiqueta, valor, clase]) => (
@@ -664,8 +663,8 @@ const ComposicionDeLosDias: React.FC<{ i: Invitacion }> = ({ i }) => {
         </div>
       ))}
       <div className="flex items-baseline justify-between gap-2 border-t border-gray-200 dark:border-gray-700 pt-0.5 font-bold text-gray-900 dark:text-white">
-        <span>Disponibles</span>
-        <span className="tabular-nums">{d.disponibles}</span>
+        <span>Total</span>
+        <span className="tabular-nums">{d.total}</span>
       </div>
       {d.ajusteManual && <p className="text-[10px] text-amber-600 dark:text-amber-400">Con ajuste manual en Gestión por usuario</p>}
     </div>
@@ -748,6 +747,15 @@ const DiasExtraDeLaFila: React.FC<{ i: Invitacion; anio: number; editable: boole
   );
 };
 
+/** Una de las columnas Tomados / Pendientes / Disponibles: el número del saldo de hoy (los días llegan aparte). */
+const CeldaDeSaldo: React.FC<{ i: Invitacion; campo: "tomados" | "pendientes" | "disponibles" }> = ({ i, campo }) => {
+  if (!i.dias) return <FontAwesomeIcon icon={faSpinner} spin className="h-3 w-3 text-gray-400" />;
+  const n = i.dias[campo];
+  if (campo === "disponibles") return <span className="text-sm font-bold tabular-nums text-gray-900 dark:text-white">{n}</span>;
+  if (!n) return <span className="text-sm tabular-nums text-gray-400">0</span>;
+  return <span className={`text-sm font-semibold tabular-nums ${campo === "tomados" ? "text-red-600 dark:text-red-400" : "text-amber-600 dark:text-amber-400"}`}>{n}</span>;
+};
+
 type ProyectoDeLaFila = { nombre: string; centroCosto: string; cliente: string };
 /** Los proyectos de la persona: los que manda el server (con el centro de costo) o, si no los manda, el del contrato. */
 const proyectosDeLaFila = (i: Invitacion): ProyectoDeLaFila[] =>
@@ -797,6 +805,9 @@ const TableroCampania: React.FC<{ id: string; onVolver: () => void; onCantidad?:
   const [supervisoresFiltro, setSupervisoresFiltro] = useState<string[]>([]);
   const [coordinadoresFiltro, setCoordinadoresFiltro] = useState<string[]>([]);
   const [acuse, setAcuse] = useState("");
+  // Filtros de las excepciones de la persona (13/12/2026, pedido del usuario): con Días Extra y con «Elige libre».
+  const [conDiasExtra, setConDiasExtra] = useState("");
+  const [eligeLibre, setEligeLibre] = useState("");
   const [cuenta, setCuenta] = useState("");
   const [conAlertas, setConAlertas] = useState(false);
   const [editando, setEditando] = useState<Invitacion | null>(null);
@@ -959,13 +970,16 @@ const TableroCampania: React.FC<{ id: string; onVolver: () => void; onCantidad?:
         if (acuse && (acuse === "si") !== !!i.acuseInvitacionAt) return false;
         if (cuenta && i.tipoContrato !== undefined && (cuenta === "si") !== !!i.tipoContrato) return false;
         if (conAlertas && i.alertas.length === 0) return false;
+        // Los días llegan aparte: mientras no llegaron, el filtro de Días Extra no saca a nadie (como «Cuenta para la campaña»).
+        if (conDiasExtra && i.dias && (conDiasExtra === "si") !== i.dias.extra > 0) return false;
+        if (eligeLibre && (eligeLibre === "si") !== !!i.eleccionLibre) return false;
         // El buscador también encuentra por CUIT (07/12/2026), con o sin guiones.
         const q = busqueda.trim();
         const qDigitos = q.replace(/\D/g, "");
         if (qDigitos.length >= 3 && qDigitos.length === q.replace(/[\s-]/g, "").length && (i.cuit || "").replace(/\D/g, "").includes(qDigitos)) return true;
         return fuzzyMatch(i.nombre, q);
       }),
-    [datos, participacion, estados, tiposFiltro, vigencia, empresasFiltro, proyectosFiltro, clientesFiltro, rolesFiltro, areasFiltro, turnosFiltro, supervisoresFiltro, coordinadoresFiltro, acuse, cuenta, conAlertas, busqueda],
+    [datos, participacion, estados, tiposFiltro, vigencia, empresasFiltro, proyectosFiltro, clientesFiltro, rolesFiltro, areasFiltro, turnosFiltro, supervisoresFiltro, coordinadoresFiltro, acuse, cuenta, conAlertas, conDiasExtra, eligeLibre, busqueda],
   );
   /*
     PAGINADO (28/11/2026, pedido del usuario): de a 50 filas. Los filtros y el buscador miran SIEMPRE el total y el
@@ -974,7 +988,7 @@ const TableroCampania: React.FC<{ id: string; onVolver: () => void; onCantidad?:
   const [pagina, setPagina] = useState(1);
   useEffect(() => {
     setPagina(1);
-  }, [participacion, estados, tiposFiltro, vigencia, empresasFiltro, proyectosFiltro, clientesFiltro, rolesFiltro, areasFiltro, turnosFiltro, supervisoresFiltro, coordinadoresFiltro, acuse, cuenta, conAlertas, busqueda]);
+  }, [participacion, estados, tiposFiltro, vigencia, empresasFiltro, proyectosFiltro, clientesFiltro, rolesFiltro, areasFiltro, turnosFiltro, supervisoresFiltro, coordinadoresFiltro, acuse, cuenta, conAlertas, conDiasExtra, eligeLibre, busqueda]);
   const paginas = Math.max(1, Math.ceil(filas.length / POR_PAGINA));
   const paginaActual = Math.min(pagina, paginas);
   const visibles = filas.slice((paginaActual - 1) * POR_PAGINA, paginaActual * POR_PAGINA);
@@ -1143,6 +1157,8 @@ const TableroCampania: React.FC<{ id: string; onVolver: () => void; onCantidad?:
               { label: "Participación", value: participacion, onChange: setParticipacion, placeholder: `Todas (${datos.invitaciones.length})`, options: [{ value: "en", label: `En la campaña (${datos.invitaciones.length - (conteos.retirada || 0)})` }, { value: "fuera", label: `Fuera de la campaña (${conteos.retirada || 0})` }] },
               { label: "Contrato", value: vigencia, onChange: setVigencia, placeholder: "Con o sin contrato", options: [{ value: "vigente", label: "Vigente" }, { value: "no_vigente", label: "No vigente" }, { value: "sin", label: SIN_CONTRATO }] },
               { label: "Cuenta para la campaña", value: cuenta, onChange: setCuenta, placeholder: "Todas", options: [{ value: "si", label: "Con contrato vigente en su empresa de cómputo" }, { value: "no", label: "Sin contrato vigente en su empresa de cómputo" }] },
+              { label: "Días Extra", value: conDiasExtra, onChange: setConDiasExtra, placeholder: "Con o sin Días Extra", options: [{ value: "si", label: `Con Días Extra (${datos.invitaciones.filter((i) => (i.dias?.extra || 0) > 0).length})` }, { value: "no", label: `Sin Días Extra (${datos.invitaciones.filter((i) => i.dias && !i.dias.extra).length})` }] },
+              { label: "Elige libre (L a D)", value: eligeLibre, onChange: setEligeLibre, placeholder: "Con o sin Elige libre", options: [{ value: "si", label: `Elige libre activo (${datos.invitaciones.filter((i) => i.eleccionLibre).length})` }, { value: "no", label: `Sin Elige libre (${datos.invitaciones.filter((i) => !i.eleccionLibre).length})` }] },
               { label: "Acuse de la invitación", value: acuse, onChange: setAcuse, placeholder: "Con o sin acuse", options: [{ value: "si", label: "Acusó recibo" }, { value: "no", label: "No acusó recibo" }] },
             ]}
             multiSelectFilters={[
@@ -1199,8 +1215,10 @@ const TableroCampania: React.FC<{ id: string; onVolver: () => void; onCantidad?:
               <th className={`${thFija} sticky -left-px z-[15] bg-white dark:bg-gray-800 ${COL_COLABORADOR}`}>Colaborador</th>
               {/* «Días» después de Colaborador y FIJA con él (29/11/2026, pedido del usuario): la sombra de fin de lo fijo pasa a ella. */}
               <th className={`${thFija} sticky z-[15] bg-white dark:bg-gray-800 ${COL_DIAS} ${BORDES_DIAS}`}>Días</th>
-              {/* Días Extra de esta campaña, editables (13/12/2026). */}
-              <th className={`${th} whitespace-nowrap`}>Días Extra</th>
+              {/* El saldo de hoy en columnas, no dentro de Días (13/12/2026, pedido del usuario). */}
+              <th className={th}>Tomados</th>
+              <th className={th}>Pendientes</th>
+              <th className={th}>Disponibles</th>
               {/* CUIT entre Días y Cliente/s (07/12/2026, pedido del usuario). */}
               <th className={th}>CUIT</th>
               <th className={th}>Cliente/s</th>
@@ -1222,7 +1240,7 @@ const TableroCampania: React.FC<{ id: string; onVolver: () => void; onCantidad?:
           <tbody>
             {filas.length === 0 && (
               <tr>
-                <td colSpan={18} className="py-8 px-4 text-center text-sm text-gray-500 dark:text-gray-400">
+                <td colSpan={20} className="py-8 px-4 text-center text-sm text-gray-500 dark:text-gray-400">
                   Nadie coincide con {busqueda.trim() ? `«${busqueda.trim()}»` : "los filtros"}.
                 </td>
               </tr>
@@ -1237,7 +1255,13 @@ const TableroCampania: React.FC<{ id: string; onVolver: () => void; onCantidad?:
                   <ComposicionDeLosDias i={i} />
                 </td>
                 <td className="py-3 px-4">
-                  <DiasExtraDeLaFila i={i} anio={c.anio} editable={c.estado !== "cerrada"} onGuardado={diasExtraGuardados} />
+                  <CeldaDeSaldo i={i} campo="tomados" />
+                </td>
+                <td className="py-3 px-4">
+                  <CeldaDeSaldo i={i} campo="pendientes" />
+                </td>
+                <td className="py-3 px-4">
+                  <CeldaDeSaldo i={i} campo="disponibles" />
                 </td>
                 <td className="py-3 px-4">
                   {i.cuit ? <span className="font-mono text-sm text-gray-700 dark:text-gray-300 whitespace-nowrap">{formatCuit(i.cuit)}</span> : <span className="text-xs text-gray-400">—</span>}
@@ -1372,7 +1396,7 @@ const TableroCampania: React.FC<{ id: string; onVolver: () => void; onCantidad?:
                 <td className="py-3 px-4 text-xs text-gray-600 dark:text-gray-400 whitespace-nowrap">{i.acuseOtorgamientoAt ? <span className="inline-flex items-center gap-1 text-green-700 dark:text-green-400"><FontAwesomeIcon icon={faCircleCheck} /> {fechaHora(i.acuseOtorgamientoAt)}</span> : <span className="text-gray-400">—</span>}</td>
                 <td className="py-3 px-4">
                   <div className="flex items-center justify-center gap-2">
-                    {/* Los Días Extra también acá, en la columna fija (13/12/2026, pedido del usuario); es el mismo dato que la columna. */}
+                    {/* Los Días Extra de esta campaña, en Acciones (fija) y no en una columna aparte (13/12/2026, pedido del usuario). */}
                     {i.dias && <DiasExtraDeLaFila i={i} anio={c.anio} editable={c.estado !== "cerrada"} onGuardado={diasExtraGuardados} compacto />}
                     {/* «Elige libre (L a D)» en Acciones, que queda fija a la derecha (13/12/2026, pedido del usuario). */}
                     {c.estado !== "cerrada" ? (
