@@ -346,3 +346,16 @@ test("mínimo del tramo, para avisarlo en el calendario antes de confirmar", () 
   // Los otros tramos incompletos no cuentan.
   assert.equal(m("2027-02-01", [["", ""]]), 7);
 });
+
+test("resetear: sólo lanzada y con su nombre; se respeta quien tiene algo aprobado o entregado", async () => {
+  const { errorAlResetearCampania, seRespetaAlResetear } = await import("./campania.js");
+  const lanzada = { nombre: "Vacaciones 2026/27", estado: "lanzada" as const };
+  assert.match(errorAlResetearCampania(lanzada), /escribí su nombre/);
+  assert.equal(errorAlResetearCampania(lanzada, " vacaciones 2026/27 "), "");
+  assert.match(errorAlResetearCampania({ ...lanzada, estado: "borrador" }, "Vacaciones 2026/27"), /sólo se resetea una campaña lanzada/);
+  assert.match(errorAlResetearCampania({ ...lanzada, estado: "cerrada" }, "Vacaciones 2026/27"), /sólo se resetea/);
+  assert.equal(seRespetaAlResetear([]), false);
+  assert.equal(seRespetaAlResetear(["pending", "pre_approved", "rejected", "cancelled"]), false);
+  assert.equal(seRespetaAlResetear(["pending", "approved"]), true);
+  assert.equal(seRespetaAlResetear(["delivered"]), true);
+});

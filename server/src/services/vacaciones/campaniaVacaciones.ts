@@ -31,6 +31,8 @@ import {
   normalizarConfigCampania,
   anticipacionDeLaPersona,
   errorAlEliminarCampania,
+  errorAlResetearCampania,
+  seRespetaAlResetear,
   errorDeNombreDeCampania,
   lanzadaQueBloquea,
   nombreLibre,
@@ -60,6 +62,7 @@ import { ErrorVacacion, adjustBalanceOnRequestChange, configsEfectivasEnLote, cr
 import { aprobarComoAdmin, iniciarAprobacion } from "./aprobacionPorEtapas.js";
 import { fechasBloqueadas } from "./solapamiento.js";
 import { Holiday } from "../../models/Holiday.js";
+import { DiasPorCampania } from "../../models/DiasPorCampania.js";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -1292,6 +1295,98 @@ export async function eliminarCampania(tid: Types.ObjectId, id: string, actorId:
   await CampaniaVacaciones.deleteOne({ _id: c._id, tenantId: tid });
   console.log(`[campania-vacaciones] ELIMINADA «${c.nombre}» (${String(c._id)}) por ${actorId || "—"}: ${vacs.length} vacaciones de ${resumen.personasConVacaciones} personas, ${invs.length} invitaciones. Respaldo: ${respaldo}`);
   return { ...resumen, eliminada: true };
+}
+
+/**
+ * RESETEAR LA CAMPAÑA A COMO ESTABA RECIÉN LANZADA (14/12/2026, pedido del usuario: «resetear una campaña a valores
+ * predeterminados»; eligió «todo lo de las personas» y que se respeten las aprobadas). La configuración (ventana,
+ * aviso, tramo, días de inicio, tipos, fecha límite) NO se toca. A cada persona invitada:
+ *  · se le borran las solicitudes de la campaña que no están otorgadas (pendientes, preaprobadas, rechazadas,
+ *    canceladas) y lo que tenían reservado vuelve al saldo, como al eliminar la campaña;
+ *  · la invitación vuelve a «Invitado»: sin acuse, propuesta, asignación, aviso, recordatorios ni historial (queda
+ *    sólo el paso «reseteada»), con sus días recalculados;
+ *  · «Elige libre» apagado y Días extra de la campaña en 0 (en 0 y no vacío: vacío hereda el de la ficha);
+ *  · le vuelve a llegar el aviso de la invitación.
+ * QUIEN TIENE ALGO APROBADO O ENTREGADO de la campaña no se toca (ver `seRespetaAlResetear`), y se cuenta aparte.
+ * Las retiradas no se tocan. Antes deja una copia en `migraciones-respaldo/`. `enSeco`: sólo la cuenta.
+ */
+export async function resetearCampania(tid: Types.ObjectId, id: string, actorId: string | null, opciones: { enSeco?: boolean; confirmarNombre?: string | null } = {}) {
+  const c = await cargarCampania(tid, id);
+  const noSePuede = errorAlResetearCampania(c, opciones.enSeco ? c.nombre : opciones.confirmarNombre);
+  if (noSePuede) throw new ErrorVacacion(noSePuede);
+  const invs = await InvitacionVacaciones.find({ tenantId: tid, campaniaId: c._id, estado: { $ne: "retirada" } });
+  const idsDeInvitaciones = invs.flatMap((i) => [...(i.tramos || []).map((t) => t.vacationId), i.asignacion?.vacationId]).filter(Boolean);
+  const vacs: any[] = await Vacation.find({ tenantId: tid, $or: [{ campaniaId: c._id }, ...(idsDeInvitaciones.length ? [{ _id: { $in: idsDeInvitaciones } }] : [])] }).lean();
+  const vacsDe = new Map<string, any[]>();
+  for (const v of vacs) vacsDe.set(String(v.userId), [...(vacsDe.get(String(v.userId)) || []), v]);
+  const respetadas = invs.filter((i) => seRespetaAlResetear((vacsDe.get(String(i.userId)) || []).map((v) => v.status)));
+  const aResetear = invs.filter((i) => !respetadas.includes(i));
+  const vacsABorrar = aResetear.flatMap((i) => vacsDe.get(String(i.userId)) || []);
+  const resumen = {
+    campania: c.nombre,
+    personas: invs.length,
+    seResetean: aResetear.length,
+    seRespetan: respetadas.length,
+    respetadas: respetadas.map((i) => i.nombre || String(i.userId)).sort((a, b) => a.localeCompare(b, "es")),
+    solicitudesQueSeBorran: vacsABorrar.length,
+  };
+  if (opciones.enSeco) return { ...resumen, reseteada: false };
+
+  let respaldo = "";
+  try {
+    const carpeta = path.resolve(process.cwd(), "migraciones-respaldo");
+    fs.mkdirSync(carpeta, { recursive: true });
+    respaldo = path.join(carpeta, `campania-reseteada-${String(c._id)}-${new Date().toISOString().replace(/[:.]/g, "-")}.json`);
+    const diasGuardados = await DiasPorCampania.find({ tenantId: tid, anio: c.anio, userId: { $in: aResetear.map((i) => i.userId) } }).lean();
+    fs.writeFileSync(respaldo, JSON.stringify({ reseteadaPor: actorId, reseteadaAt: new Date(), campania: c.toObject(), invitaciones: aResetear.map((i) => i.toObject()), vacaciones: vacsABorrar, diasPorCampania: diasGuardados }, null, 1));
+  } catch (e: any) {
+    // Sin respaldo no se toca nada: es lo único que permitiría deshacerlo.
+    throw new ErrorVacacion(`No se pudo guardar la copia de respaldo, así que no se reseteó nada: ${e?.message || e}`, 500);
+  }
+
+  for (const v of vacsABorrar) {
+    await Vacation.deleteOne({ _id: v._id, tenantId: tid });
+    if (["pending", "pre_approved"].includes(v.status)) {
+      await adjustBalanceOnRequestChange(tid, v.userId, new Date(v.startDate).getFullYear(), v.daysRequested, "cancel").catch((e) => console.error("[CAMPANIA] saldo al resetear:", e?.message || e));
+    }
+  }
+  const hoy = hoyArgentina();
+  const limite = c.fechaLimite && c.fechaLimite >= hoy ? c.fechaLimite : calcularFechaLimite(hoy, c.plazoParaDefinirDias);
+  const avisos: { userId: Types.ObjectId; diasDisponibles: number }[] = [];
+  for (const inv of aResetear) {
+    inv.estado = "invitado";
+    inv.invitadoAt = new Date();
+    inv.acuseInvitacionAt = null;
+    inv.propuestaAt = null;
+    inv.tramos = [] as any;
+    inv.rechazo = null;
+    inv.asignacion = null;
+    inv.notificacion = null;
+    inv.acuseOtorgamientoAt = null;
+    inv.eleccionLibre = false;
+    inv.recordatorios = [] as any;
+    inv.fechaLimite = limite;
+    inv.diasDisponibles = Math.round(await diasAhora(tid, String(inv.userId), c.anio).catch(() => inv.diasDisponibles));
+    inv.historial = [paso("reseteada", actorId, `El administrador reseteó la campaña: vuelve a elegir ${inv.diasDisponibles} días entre el ${fechaCorta(c.ventanaDesde)} y el ${fechaCorta(c.ventanaHasta)}, hasta el ${fechaCorta(limite)}.`)] as any;
+    await inv.save();
+    avisos.push({ userId: inv.userId as Types.ObjectId, diasDisponibles: inv.diasDisponibles });
+  }
+  if (aResetear.length) {
+    await DiasPorCampania.bulkWrite(
+      aResetear.map((inv) => ({
+        updateOne: {
+          filter: { _id: `${String(tid)}:${String(inv.userId)}:${c.anio}` },
+          update: { $set: { tenantId: tid, userId: inv.userId, anio: c.anio, diasExtra: 0, ...(actorId && Types.ObjectId.isValid(actorId) ? { actualizadoPor: oid(actorId) } : {}) } },
+          upsert: true,
+        },
+      })),
+    );
+  }
+  olvidarDiasDeLasCampanias(String(tid));
+  await recalcularTurnos(tid, c).catch((e) => console.error("[CAMPANIA] turnos al resetear:", e?.message || e));
+  await avisarInvitacion(tid, c, avisos, limite).catch((e) => console.error("[CAMPANIA] avisos al resetear:", e?.message || e));
+  console.log(`[campania-vacaciones] RESETEADA «${c.nombre}» (${String(c._id)}) por ${actorId || "—"}: ${aResetear.length} personas, ${vacsABorrar.length} solicitudes borradas, ${respetadas.length} respetadas. Respaldo: ${respaldo}`);
+  return { ...resumen, reseteada: true };
 }
 
 export async function eliminarInvitacion(tid: Types.ObjectId, campaniaId: string, invId: string, actorId: string | null) {
