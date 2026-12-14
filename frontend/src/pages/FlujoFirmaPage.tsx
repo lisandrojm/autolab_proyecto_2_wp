@@ -175,6 +175,7 @@ const GenerarDocumentos: React.FC<{ entidad: EntidadFlujo; onCount: (n: number) 
               </th>
               <th className="px-4 py-3 text-left">N°</th>
               <th className="px-4 py-3 text-left">Persona</th>
+              {entidad === "vacacion" && <th className="px-4 py-3 text-left">Campaña</th>}
               <th className="px-4 py-3 text-left">{entidad === "vacacion" ? "Período" : "Categoría"}</th>
               <th className="px-4 py-3 text-left">Documento</th>
               <th className="px-4 py-3 text-left">Aprobada</th>
@@ -185,7 +186,7 @@ const GenerarDocumentos: React.FC<{ entidad: EntidadFlujo; onCount: (n: number) 
           <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
             {items.length === 0 ? (
               <tr>
-                <td colSpan={8} className="px-4 py-10 text-center text-gray-400">No hay nada para generar: lo aprobado que requiere firma ya está en Dropbox Sign.</td>
+                <td colSpan={entidad === "vacacion" ? 9 : 8} className="px-4 py-10 text-center text-gray-400">No hay nada para generar: lo aprobado que requiere firma ya está en Dropbox Sign.</td>
               </tr>
             ) : (
               items.map((i) => (
@@ -196,13 +197,19 @@ const GenerarDocumentos: React.FC<{ entidad: EntidadFlujo; onCount: (n: number) 
                   <td className="px-4 py-3 font-mono text-xs text-gray-600 dark:text-gray-300">{i.numero}</td>
                   <td className="px-4 py-3 text-gray-800 dark:text-gray-100">
                     {i.persona}
-                    {/* Las de la campaña llevan su link (pedido del usuario: «que remitan a la campaña»). */}
-                    {i.campania && (
-                      <Link to="/vacations/campania" title={`Elegida en la campaña «${i.campania.nombre}»`} className="ml-2 inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold border bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-900/20 dark:text-amber-300 dark:border-amber-800 hover:underline">
-                        <FontAwesomeIcon icon={faBullhorn} className="h-2.5 w-2.5" /> {i.campania.nombre}
-                      </Link>
-                    )}
                   </td>
+                  {/* La campaña de la que salió, con su link (13/12/2026: en su propia columna, «cómo identifico a qué campaña pertenece»). */}
+                  {entidad === "vacacion" && (
+                    <td className="px-4 py-3">
+                      {i.campania ? (
+                        <Link to={`/vacations/campania?campaniaId=${encodeURIComponent(i.campania._id)}`} title={`Elegida en la campaña «${i.campania.nombre}»: ver la campaña`} className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs font-semibold border bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-900/20 dark:text-amber-300 dark:border-amber-800 hover:underline whitespace-nowrap">
+                          <FontAwesomeIcon icon={faBullhorn} className="h-2.5 w-2.5" /> {i.campania.nombre}
+                        </Link>
+                      ) : (
+                        <span className="text-xs text-gray-400">—</span>
+                      )}
+                    </td>
+                  )}
                   <td className="px-4 py-3 text-gray-600 dark:text-gray-300">{entidad === "vacacion" ? `${fechaCorta(i.detalle.desde)} → ${fechaCorta(i.detalle.hasta)} (${i.detalle.dias ?? "—"} días)` : i.detalle.categoria || "—"}</td>
                   <td className="px-4 py-3">
                     {/*

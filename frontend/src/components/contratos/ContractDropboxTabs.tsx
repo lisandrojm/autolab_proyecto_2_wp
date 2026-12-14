@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faArrowUpRightFromSquare, faCircleInfo, faDownload, faFilePdf, faFileZipper, faFolderOpen, faPen, faRotateRight, faSpinner, faTrash, faTriangleExclamation, faPaperPlane, faListCheck, faEdit } from "@fortawesome/free-solid-svg-icons";
+import { faArrowUpRightFromSquare, faCircleInfo, faDownload, faFilePdf, faFileZipper, faFolderOpen, faPen, faRotateRight, faSpinner, faTrash, faTriangleExclamation, faPaperPlane, faListCheck, faEdit, faBullhorn } from "@fortawesome/free-solid-svg-icons";
 import { dropboxAPI, DropboxEntry } from "../../api/dropbox";
 import { dropboxSignBotAPI } from "../../api/dropboxSign";
 import { firmaDigitalAPI } from "../../api/firmaDigital";
@@ -689,6 +689,26 @@ export const ContractDropboxTab: React.FC<{ tipo: TipoBandejaDropbox; onCount?: 
     );
   }, [tipo, entries, bot.estados, salida]);
 
+  /*
+    LA CAMPAÑA DE CADA DOCUMENTO DE VACACIONES (13/12/2026, «cómo identifico a qué campaña pertenece»): en el circuito
+    de vacaciones, la columna «Campaña». La pide al server por los nombres de los archivos; null = el server publicado
+    todavía no la sabe dar, y la columna no se dibuja.
+  */
+  const [campaniaDe, setCampaniaDe] = useState<Record<string, { _id: string; nombre: string }> | null>(null);
+  const nombresDelCircuito = useMemo(() => (circuito === "vacacion" ? entries.map((e) => e.name).sort().join("\n") : ""), [circuito, entries]);
+  useEffect(() => {
+    if (!nombresDelCircuito) return;
+    let vivo = true;
+    estadosFirmaAPI
+      .campaniasPorArchivo(nombresDelCircuito.split("\n"))
+      .then((m) => vivo && setCampaniaDe(m))
+      .catch(() => undefined);
+    return () => {
+      vivo = false;
+    };
+  }, [nombresDelCircuito]);
+  const conCampania = circuito === "vacacion" && !!campaniaDe;
+
   // El padre muestra la cantidad en la pestaña: lo que sale de una Solicitud, sin los recibos (igual que `contarCarpetasDropbox`).
   useEffect(() => {
     onCount?.(circuito ? entries.length : cantidadDeSolicitudes);
@@ -1194,6 +1214,7 @@ export const ContractDropboxTab: React.FC<{ tipo: TipoBandejaDropbox; onCount?: 
                     Contrato
                   </BotonOrden>
                 </th>
+                {conCampania && <th className="px-4 py-3 text-xs font-bold text-gray-500 uppercase tracking-wider whitespace-nowrap bg-gray-50 dark:bg-gray-900">Campaña</th>}
                 <th className="px-4 py-3 text-xs font-bold text-gray-500 uppercase tracking-wider whitespace-nowrap bg-gray-50 dark:bg-gray-900">
                   <BotonOrden columna="tamanio" orden={orden} onAlternar={alternar}>
                     Tamaño
@@ -1241,6 +1262,17 @@ export const ContractDropboxTab: React.FC<{ tipo: TipoBandejaDropbox; onCount?: 
                       )}
                     </span>
                   </td>
+                  {conCampania && (
+                    <td className="px-4 py-3">
+                      {campaniaDe?.[e.name] ? (
+                        <Link to={`/vacations/campania?campaniaId=${encodeURIComponent(campaniaDe[e.name]._id)}`} title={`Elegida en la campaña «${campaniaDe[e.name].nombre}»: ver la campaña`} className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs font-semibold border bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-900/20 dark:text-amber-300 dark:border-amber-800 hover:underline whitespace-nowrap">
+                          <FontAwesomeIcon icon={faBullhorn} className="h-2.5 w-2.5" /> {campaniaDe[e.name].nombre}
+                        </Link>
+                      ) : (
+                        <span className="text-xs text-gray-400">—</span>
+                      )}
+                    </td>
+                  )}
                   <td className="px-4 py-3 text-xs text-gray-500 dark:text-gray-400 whitespace-nowrap">{fmtTamanio(e.size)}</td>
                   {tipo === "para_firmar" && (
                     <td className="px-4 py-3">

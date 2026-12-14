@@ -1,10 +1,11 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import Swal from 'sweetalert2';
 import { RUTA_VACACIONES, rutaNuevaDeVacaciones, seccionDeVacaciones } from '../config/seccionesVacaciones';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faSpinner, faCalendar, faClock, faCheckCircle, faTimesCircle, faBan, faChartSimple, faTrash, faCheck, faTruck, faFilePdf, faFileArrowUp, faTimes, faTable, faGrip, faFileSignature, faBuilding, faIdCard, faBriefcase, faExclamationTriangle, faRotateRight, faEye } from '@fortawesome/free-solid-svg-icons';
+import { faSpinner, faCalendar, faClock, faCheckCircle, faTimesCircle, faBan, faChartSimple, faTrash, faCheck, faTruck, faFilePdf, faFileArrowUp, faTimes, faTable, faGrip, faFileSignature, faBuilding, faIdCard, faBriefcase, faExclamationTriangle, faRotateRight, faEye, faBullhorn } from '@fortawesome/free-solid-svg-icons';
 import { vacationsAPI, type VacationRequest } from '../api/vacations';
+import { campaniasVacacionesAPI } from '../api/campaniasVacaciones';
 import { projectsAPI, Project } from '../api/projects';
 import { clientsAPI, Client } from '../api/clients';
 import { roleFrameAPI, RoleFrameItem } from '../api/roleFrames';
@@ -64,6 +65,8 @@ interface VacationRequestMock {
   estadoFirmaId?: string | null;
   /** La campaña de goce de la que salió (08/12/2026: la solicitud remite a la campaña). */
   campaniaId?: string | null;
+  /** El nombre de esa campaña (lo manda el server desde el 13/12/2026; antes, null y se busca en la lista de campañas). */
+  campaniaNombre?: string | null;
   /** Su documento entró a Dropbox Sign: distingue «Envío de documentación» de «Firma pendiente» (09/12/2026). */
   firmaEnCircuito?: boolean;
   fechaSolicitud: string;
@@ -108,6 +111,7 @@ const aSolicitud = (item: any): VacationRequestMock => ({
   firmaEstado: item.signatureStatus || 'not_required',
   estadoFirmaId: (item as any).estadoFirmaId ? String((item as any).estadoFirmaId) : null,
   campaniaId: (item as any).campaniaId ? String((item as any).campaniaId) : null,
+  campaniaNombre: (item as any).campaniaNombre || null,
   firmaEnCircuito: !!(item as any).firmaEnCircuito,
   fechaSolicitud: item.createdAt,
   startDate: item.startDate,
@@ -156,10 +160,13 @@ const ETAPAS_DE_APROBADA: BaseFirma[] = ['envio_documentacion', 'pending', 'sent
 
 // Mock vacation data removed - now using API
 
-/** La solicitud salió de la campaña de goce: link a Vacaciones › Campaña (08/12/2026, «que remitan a la campaña»). */
-const LinkCampania: React.FC<{ className?: string }> = ({ className = "" }) => (
-  <Link to="/vacations/campania" onClick={(e) => e.stopPropagation()} title="Elegida en la campaña de goce: ver la campaña" className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold border bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-900/20 dark:text-amber-300 dark:border-amber-800 hover:underline whitespace-nowrap ${className}`}>
-    Campaña
+/**
+ * La solicitud salió de la campaña de goce: link a esa campaña en Vacaciones › Campaña (08/12/2026, «que remitan a la
+ * campaña»). Desde el 13/12/2026 dice CUÁL («cómo identifico a qué campaña pertenece»), en su propia columna.
+ */
+const LinkCampania: React.FC<{ id: string; nombre?: string | null; className?: string }> = ({ id, nombre, className = "" }) => (
+  <Link to={`/vacations/campania?campaniaId=${encodeURIComponent(id)}`} onClick={(e) => e.stopPropagation()} title={nombre ? `Elegida en la campaña «${nombre}»: ver la campaña` : "Elegida en la campaña de goce: ver la campaña"} className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs font-semibold border bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-900/20 dark:text-amber-300 dark:border-amber-800 hover:underline whitespace-nowrap ${className}`}>
+    <FontAwesomeIcon icon={faBullhorn} className="h-2.5 w-2.5" /> {nombre || "Campaña"}
   </Link>
 );
 
@@ -369,6 +376,25 @@ export const VacationsPage: React.FC = () => {
   };
 
   /** Los roles empresa de la persona, por nombre y separados por coma (los ids sin nombre no se muestran). */
+  /*
+    EL NOMBRE DE LA CAMPAÑA (columna «Campaña», 13/12/2026). Lo manda el server con cada solicitud; mientras el server
+    publicado no lo mande, sale de la lista de campañas (sólo la puede leer el admin: si no, queda «Campaña»).
+  */
+  const [nombresDeCampanias, setNombresDeCampanias] = useState<Record<string, string>>({});
+  const faltaNombreDeCampania = useMemo(() => mockVacations.some((v) => v.campaniaId && !v.campaniaNombre), [mockVacations]);
+  useEffect(() => {
+    if (!faltaNombreDeCampania) return;
+    let vivo = true;
+    campaniasVacacionesAPI
+      .listar()
+      .then((l) => vivo && setNombresDeCampanias(Object.fromEntries(l.map((c) => [c._id, c.nombre]))))
+      .catch(() => undefined);
+    return () => {
+      vivo = false;
+    };
+  }, [faltaNombreDeCampania]);
+  const nombreDeCampania = (v: VacationRequestMock): string | null => (v.campaniaId ? v.campaniaNombre || nombresDeCampanias[v.campaniaId] || null : null);
+
   const rolesEmpresaDe = (v: VacationRequestMock): string => {
     const ids = v.userSnapshot?.rolesFrameIds || [];
     const nombres = ids.length ? ids.map((id) => allRoleFrames.find((r) => r._id === id)?.name).filter(Boolean) : v.userSnapshot?.rolFrames || [];
@@ -585,7 +611,8 @@ export const VacationsPage: React.FC = () => {
     const fila = (rotulo: string, valor: string) => (valor ? `<tr><td style="padding:3px 10px 3px 0;color:#9ca3af;white-space:nowrap;vertical-align:top">${rotulo}</td><td style="padding:3px 0;vertical-align:top">${valor}</td></tr>` : '');
     const resumen = `<table style="width:100%;text-align:left;font-size:13px;line-height:1.35">${[
       fila('Colaborador', `<b>${esc(getUserName(v.solicitante))}</b>`),
-      fila('N° solicitud', `${esc(getFormattedVacationNumber(v.numeroPedido))}${v.campaniaId ? ' · <span style="color:#d97706">Campaña</span>' : ''}`),
+      fila('N° solicitud', `${esc(getFormattedVacationNumber(v.numeroPedido))}`),
+      fila('Campaña', v.campaniaId ? `<span style="color:#d97706">${esc(nombreDeCampania(v) || 'Campaña')}</span>` : ''),
       fila('Período', `<b>${fecha(v.startDate)} → ${fecha(v.endDate)}</b> (${esc(v.diasSolicitados)} días)`),
       fila('Pedida el', fecha(v.fechaSolicitud)),
       fila('Rol/es Empresa', esc(rolesEmpresaDe(v))),
@@ -1185,6 +1212,7 @@ export const VacationsPage: React.FC = () => {
                         <th className="text-left py-3 px-4 font-semibold text-gray-700 dark:text-gray-300 text-nowrap">Período</th>
                         <th className="text-left py-3 px-4 font-semibold text-gray-700 dark:text-gray-300 text-nowrap">Fecha</th>
                         <th className="text-left text-nowrap py-3 px-4 font-semibold text-gray-700 dark:text-gray-300">N° Solicitud</th>
+                        <th className="text-left text-nowrap py-3 px-4 font-semibold text-gray-700 dark:text-gray-300">Campaña</th>
                         {/*                       <th className="text-left py-3 px-4 font-semibold text-gray-700 dark:text-gray-300">Regla/s</th> */}
                         {/*<th className="text-left py-3 px-4 font-semibold text-gray-700 dark:text-gray-300">Cliente</th>*/}
                         <th className="text-left py-3 px-4 font-semibold text-gray-700 dark:text-gray-300 whitespace-nowrap">Rol/es Empresa</th>
@@ -1248,8 +1276,8 @@ export const VacationsPage: React.FC = () => {
                           <td className="py-3 px-4 text-sm text-gray-600 dark:text-gray-400 text-nowrap">{vacation.fechaSolicitud ? new Date(vacation.fechaSolicitud).toLocaleDateString('es-ES', { day: '2-digit', month: 'short', year: 'numeric' }) : '-'}</td>
                           <td className="py-3 px-4">
                             <span className="bg-gray-50 dark:bg-gray-600/20 text-xs text-nowrap text-gray-600 dark:text-gray-400 px-2 rounded">{getFormattedVacationNumber(vacation.numeroPedido)}</span>
-                            {vacation.campaniaId && <LinkCampania />}
                           </td>
+                          <td className="py-3 px-4">{vacation.campaniaId ? <LinkCampania id={vacation.campaniaId} nombre={nombreDeCampania(vacation)} /> : <span className="text-xs text-gray-400 dark:text-gray-500">-</span>}</td>
                           {/*                         <td className="py-3 px-4">
                         <div className="flex flex-col gap-2">
                           {vacation.reglas.map((regla, index) => (
@@ -1433,7 +1461,7 @@ export const VacationsPage: React.FC = () => {
             <div className="flex flex-wrap justify-between gap-3">
               <span>
                 <p className="text-sm px-2 text-gray-600 dark:bg-gray-600/20 dark:text-gray-400 rounded">Nº Solicitud: {getFormattedVacationNumber(selectedVacation.numeroPedido)}</p>
-                {selectedVacation.campaniaId && <LinkCampania className="mt-1 ml-2" />}
+                {selectedVacation.campaniaId && <LinkCampania id={selectedVacation.campaniaId} nombre={nombreDeCampania(selectedVacation)} className="mt-1 ml-2" />}
               </span>
               <div className="flex flex-wrap gap-2">
                 <StatusBadge type={mapVacationStatusToStatusType(selectedVacation.estado, etapaDeSolicitud(selectedVacation))} size="sm" />

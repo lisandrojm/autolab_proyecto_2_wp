@@ -11,6 +11,7 @@ import { generateVacationPDF } from "../utils/pdfGenerator.js";
 import { resolveContractEmpresa } from "../utils/contractEmpresa.js";
 import { User } from "../models/User.js";
 import UserProject from "../models/UserProject.js";
+import { CampaniaVacaciones } from "../models/CampaniaVacaciones.js";
 import { saldosDeVacaciones } from "../services/vacaciones/saldos.js";
 import { fechasBloqueadas } from "../services/vacaciones/solapamiento.js";
 import { ErrorVacacion, adjustBalanceOnRequestChange, crearVacacionParaPersona, preAprobarVacacion } from "../services/vacaciones/crearVacacion.js";
@@ -287,6 +288,17 @@ router.get("/", async (req, res) => {
             for (const g of gente)
                 nombresAprobadores[String(g._id)] = g.metadata?.fullName || `${g.firstName || ""} ${g.lastName || ""}`.trim();
         }
+        /*
+          LA COLUMNA «CAMPAÑA» DE LAS BANDEJAS (13/12/2026, «cómo identifico a qué campaña pertenece»): el nombre de la
+          campaña de goce de cada solicitud que salió de una, en una sola consulta.
+        */
+        const idsCampania = [...new Set(vacations.map((v) => v.campaniaId).filter(Boolean).map(String))].filter((id) => Types.ObjectId.isValid(id));
+        const nombresCampania = new Map();
+        if (idsCampania.length) {
+            const camps = await CampaniaVacaciones.find({ tenantId, _id: { $in: idsCampania.map((id) => new Types.ObjectId(id)) } }).select("nombre").lean();
+            for (const c of camps)
+                nombresCampania.set(String(c._id), c.nombre || "");
+        }
         const mappedVacations = vacations.map((v) => {
             const userObj = v.userId;
             let projectsInfo = [];
@@ -403,6 +415,7 @@ router.get("/", async (req, res) => {
                 userProject,
                 userRoleFrame,
                 projectsInfo,
+                campaniaNombre: v.campaniaId ? nombresCampania.get(String(v.campaniaId)) || "" : null,
                 nombresAprobadores: Object.fromEntries([...new Set([...(v.cadena?.proyectos || []).flatMap((p) => [...(p.supervisores || []), ...(p.coordinadores || [])]), v.aprobaciones?.supervisor?.userId, v.aprobaciones?.coordinador?.userId, v.rechazo?.userId].filter(Boolean).map(String))].map((id) => [id, nombresAprobadores[id] || ""])),
                 userSnapshot: {
                     sedes: Array.from(userSnapshot.sedes),

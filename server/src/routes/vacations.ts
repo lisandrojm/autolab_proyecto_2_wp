@@ -18,6 +18,7 @@ import { Project } from "../models/Project.js";
 import UserProject from "../models/UserProject.js";
 import { AntiguedadArca } from "../models/AntiguedadArca.js";
 import { Company } from "../models/Company.js";
+import { CampaniaVacaciones } from "../models/CampaniaVacaciones.js";
 import fs from "fs";
 import path from "path";
 import { Client } from "../models/Client.js";
@@ -328,6 +329,17 @@ router.get("/", async (req, res) => {
       for (const g of gente) nombresAprobadores[String(g._id)] = g.metadata?.fullName || `${g.firstName || ""} ${g.lastName || ""}`.trim();
     }
 
+    /*
+      LA COLUMNA «CAMPAÑA» DE LAS BANDEJAS (13/12/2026, «cómo identifico a qué campaña pertenece»): el nombre de la
+      campaña de goce de cada solicitud que salió de una, en una sola consulta.
+    */
+    const idsCampania = [...new Set((vacations as any[]).map((v) => v.campaniaId).filter(Boolean).map(String))].filter((id) => Types.ObjectId.isValid(id));
+    const nombresCampania = new Map<string, string>();
+    if (idsCampania.length) {
+      const camps: any[] = await CampaniaVacaciones.find({ tenantId, _id: { $in: idsCampania.map((id) => new Types.ObjectId(id)) } }).select("nombre").lean();
+      for (const c of camps) nombresCampania.set(String(c._id), c.nombre || "");
+    }
+
     const mappedVacations = vacations.map((v: any) => {
       const userObj = v.userId;
       let projectsInfo: { name: string; role: string }[] = [];
@@ -447,6 +459,7 @@ router.get("/", async (req, res) => {
         userProject,
         userRoleFrame,
         projectsInfo,
+        campaniaNombre: v.campaniaId ? nombresCampania.get(String(v.campaniaId)) || "" : null,
         nombresAprobadores: Object.fromEntries(
           [...new Set([...(v.cadena?.proyectos || []).flatMap((p: any) => [...(p.supervisores || []), ...(p.coordinadores || [])]), v.aprobaciones?.supervisor?.userId, v.aprobaciones?.coordinador?.userId, v.rechazo?.userId].filter(Boolean).map(String))].map((id) => [id, nombresAprobadores[id] || ""]),
         ),

@@ -65,6 +65,16 @@ export const estadosFirmaAPI = {
     await api.post("/estados-firma/flujo/quitar-documento", { entidad, id });
   },
   /** Después de borrar documentos de Dropbox Sign: la vacación se resetea y el pedido vuelve a Generar documentos. */
+  /** La campaña de goce de cada archivo de vacaciones (columna «Campaña» de las bandejas de Dropbox Sign). null = el server todavía no lo sabe responder. */
+  async campaniasPorArchivo(archivos: string[]): Promise<Record<string, { _id: string; nombre: string }> | null> {
+    try {
+      const r = await api.post("/estados-firma/flujo/campanias-por-archivo", { archivos });
+      return r.data?.campanias || {};
+    } catch (e: any) {
+      if (e?.response?.status === 404) return null;
+      throw e;
+    }
+  },
   async resetearPorArchivo(archivos: string[]): Promise<{ reseteadas: number; liberados: number }> {
     const r = await api.post("/estados-firma/flujo/resetear-por-archivo", { archivos });
     return r.data;

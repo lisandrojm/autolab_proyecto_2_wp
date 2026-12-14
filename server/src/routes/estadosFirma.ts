@@ -217,6 +217,48 @@ router.post("/flujo/quitar-documento", async (req: any, res) => {
 });
 
 /**
+ * LA CAMPAÑA DE CADA ARCHIVO (13/12/2026, «cómo identifico a qué campaña pertenece»): para la columna «Campaña» de
+ * Para firmar / Enviado a la firma / Firmados de Vacaciones. Por cada archivo, la solicitud se busca por su código
+ * (DocumentoGenerado) y, si no, por el número de la solicitud (…-VAC-000123) que va en el nombre. Devuelve sólo los
+ * archivos de una solicitud de la campaña: { [nombre]: { _id, nombre } }.
+ */
+router.post("/flujo/campanias-por-archivo", async (req: any, res) => {
+  try {
+    const tid = tenantDe(req);
+    if (!(await tienePermiso(req, PERMISO_ADMIN.vacacion))) return res.status(403).json({ error: "No tenés permiso." });
+    const archivos: string[] = (Array.isArray(req.body?.archivos) ? req.body.archivos.map(String) : []).slice(0, 3000);
+    if (!archivos.length) return res.json({ campanias: {} });
+    const codigoDe = new Map(archivos.map((a) => [a, leerAnclas(a).codigo || ""]));
+    const numeroDe = new Map(archivos.map((a) => [a, (/([A-Z0-9]+-VAC-\d{6})/i.exec(a)?.[1] || "").toUpperCase()]));
+    const codigos = [...new Set([...codigoDe.values()].filter(Boolean))];
+    const docs: any[] = codigos.length ? await DocumentoGenerado.find({ tenantId: tid, codigo: { $in: codigos }, clase: "vacacion" }).select("codigo refId").lean() : [];
+    const refPorCodigo = new Map(docs.filter((d) => d.refId).map((d) => [d.codigo, String(d.refId)]));
+    const numeros = [...new Set([...numeroDe.values()].filter(Boolean))];
+    const vacs: any[] = await Vacation.find({
+      tenantId: tid,
+      campaniaId: { $ne: null },
+      $or: [{ _id: { $in: [...new Set(refPorCodigo.values())].map((id) => new Types.ObjectId(id)) } }, { vacationNumber: { $in: numeros } }],
+    })
+      .select("_id vacationNumber campaniaId")
+      .lean();
+    const camps: any[] = vacs.length ? await CampaniaVacaciones.find({ tenantId: tid, _id: { $in: [...new Set(vacs.map((v) => String(v.campaniaId)))].map((id) => new Types.ObjectId(id)) } }).select("nombre").lean() : [];
+    const nombreCamp = new Map(camps.map((c) => [String(c._id), c.nombre || ""]));
+    const porId = new Map(vacs.map((v) => [String(v._id), v]));
+    const porNumero = new Map(vacs.map((v) => [String(v.vacationNumber).toUpperCase(), v]));
+    const campanias: Record<string, { _id: string; nombre: string }> = {};
+    for (const a of archivos) {
+      const ref = refPorCodigo.get(codigoDe.get(a) || "");
+      const v = (ref && porId.get(ref)) || porNumero.get(numeroDe.get(a) || "");
+      if (v?.campaniaId) campanias[a] = { _id: String(v.campaniaId), nombre: nombreCamp.get(String(v.campaniaId)) || "Campaña" };
+    }
+    res.json({ campanias });
+  } catch (e: any) {
+    console.error("[FLUJO-FIRMA] campañas por archivo:", e?.message || e);
+    res.status(500).json({ error: "No se pudieron leer las campañas" });
+  }
+});
+
+/**
  * BORRÉ SU DOCUMENTO DE DROPBOX SIGN → SE RESETEA (09/12/2026, «la eliminé, debe resetear todo»). Lo llaman las
  * bandejas de Dropbox (Para Firmar, Enviado, Firmados) después de borrar archivos: por el código de cada archivo, la
  * solicitud de vacaciones se resetea como con el tacho de Solicitudes (`resetearVacacion`) y el pedido vuelve a
