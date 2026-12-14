@@ -19,6 +19,7 @@ import { Paginador, POR_PAGINA } from "../../ui/Paginador";
 import { BadgeCentroCosto } from "../../ui/BadgeCentroCosto";
 import { getImageUrl } from "../../../utils/imageHelpers";
 import { formatCuit } from "../../../utils/cuit";
+import { vacationsAPI } from "../../../api/vacations";
 
 /**
  * «CAMPAÑA» (Vacaciones, 15/11/2026): la campaña de goce. Lista por temporada y, al abrir una, el tablero
@@ -671,6 +672,82 @@ const ComposicionDeLosDias: React.FC<{ i: Invitacion }> = ({ i }) => {
   );
 };
 
+/*
+  LOS DÍAS EXTRA DE LA PERSONA EN ESTA CAMPAÑA (13/12/2026, pedido del usuario: «la columna de Días Extra, que iba a ser
+  por campaña y no por usuario»). Se guardan por el año de la campaña (`dias_por_campania`, PUT /vacations/dias-campania),
+  los mismos que se cargan en Gestión por usuario con ese año. Se edita en la celda: al salir o con Enter.
+*/
+const DiasExtraDeLaFila: React.FC<{ i: Invitacion; anio: number; editable: boolean; onGuardado: (userId: string, extra: number) => void; compacto?: boolean }> = ({ i, anio, editable, onGuardado, compacto }) => {
+  const actual = i.dias?.extra;
+  const [valor, setValor] = useState(actual === undefined ? "" : String(actual));
+  const [guardando, setGuardando] = useState(false);
+  useEffect(() => setValor(actual === undefined ? "" : String(actual)), [actual]);
+  if (!i.dias) return <FontAwesomeIcon icon={faSpinner} spin className="h-3 w-3 text-gray-400" title="Cargando los días…" />;
+  if (!editable) return <span className={`text-sm font-semibold tabular-nums ${actual ? "text-blue-600 dark:text-blue-400" : "text-gray-400"}`}>{actual ? `+${actual}` : "0"}</span>;
+  const guardar = async () => {
+    const n = valor.trim() === "" ? 0 : Number(valor);
+    if (!Number.isInteger(n) || n < 0) {
+      sweetAlert.error("Días Extra", "Tienen que ser un número entero, de cero en adelante.");
+      setValor(String(actual ?? 0));
+      return;
+    }
+    if (n === (actual ?? 0)) {
+      setValor(String(n));
+      return;
+    }
+    setGuardando(true);
+    try {
+      await vacationsAPI.guardarDiasDeCampania(anio, [{ userId: String(i.userId), diasExtra: n }]);
+      onGuardado(String(i.userId), n);
+    } catch (e) {
+      sweetAlert.error("No se guardaron los Días Extra", errorDeCampania(e));
+      setValor(String(actual ?? 0));
+    } finally {
+      setGuardando(false);
+    }
+  };
+  if (compacto)
+    return (
+      <label className="inline-flex flex-col items-center gap-0.5" title={`Días Extra de ${i.nombre} en esta campaña (${anio}): se suman a los de ley`}>
+        <input
+          type="number"
+          min={0}
+          step={1}
+          value={valor}
+          disabled={guardando}
+          onChange={(e) => setValor(e.target.value)}
+          onBlur={() => void guardar()}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+          }}
+          aria-label={`Días Extra de ${i.nombre} (Acciones)`}
+          className="w-12 rounded border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-1 py-0.5 text-xs text-center tabular-nums text-gray-900 dark:text-white disabled:opacity-60"
+        />
+        <span className="text-[10px] leading-tight text-center whitespace-nowrap text-gray-500 dark:text-gray-400">{guardando ? "Guardando…" : "Días extra"}</span>
+      </label>
+    );
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <input
+        type="number"
+        min={0}
+        step={1}
+        value={valor}
+        disabled={guardando}
+        onChange={(e) => setValor(e.target.value)}
+        onBlur={() => void guardar()}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+        }}
+        aria-label={`Días Extra de ${i.nombre}`}
+        title={`Días Extra de ${i.nombre} en esta campaña (${anio}): se suman a los de ley`}
+        className="w-16 rounded border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-2 py-1 text-sm tabular-nums text-gray-900 dark:text-white disabled:opacity-60"
+      />
+      {guardando && <FontAwesomeIcon icon={faSpinner} spin className="h-3 w-3 text-gray-400" />}
+    </span>
+  );
+};
+
 type ProyectoDeLaFila = { nombre: string; centroCosto: string; cliente: string };
 /** Los proyectos de la persona: los que manda el server (con el centro de costo) o, si no los manda, el del contrato. */
 const proyectosDeLaFila = (i: Invitacion): ProyectoDeLaFila[] =>
@@ -824,6 +901,29 @@ const TableroCampania: React.FC<{ id: string; onVolver: () => void; onCantidad?:
     await accion(`libre-${i._id}`, async () => {
       await campaniasVacacionesAPI.cambiarEleccionLibre(id, i._id, prender);
     });
+  };
+
+  /*
+    Días Extra guardados desde la columna: se ven al instante (lo de ley no cambia) y la composición se vuelve a pedir,
+    porque el saldo puede tener un ajuste manual que manda sobre la suma.
+  */
+  const diasExtraGuardados = (userId: string, extra: number) => {
+    setDatos((prev) =>
+      prev
+        ? {
+            ...prev,
+            invitaciones: prev.invitaciones.map((x) => {
+              if (String(x.userId) !== userId || !x.dias) return x;
+              const delta = x.dias.ajusteManual ? 0 : extra - x.dias.extra;
+              return { ...x, dias: { ...x.dias, extra, total: x.dias.total + delta, disponibles: x.dias.disponibles + delta } };
+            }),
+          }
+        : prev,
+    );
+    campaniasVacacionesAPI
+      .tiposDeContrato(id)
+      .then((r) => setDatos((prev) => (prev ? { ...prev, invitaciones: prev.invitaciones.map((x) => (r.dias?.[String(x.userId)] ? { ...x, dias: r.dias[String(x.userId)] } : x)) } : prev)))
+      .catch(() => undefined);
   };
 
   const accion = async (clave: string, fn: () => Promise<string | void>) => {
@@ -1099,6 +1199,8 @@ const TableroCampania: React.FC<{ id: string; onVolver: () => void; onCantidad?:
               <th className={`${thFija} sticky -left-px z-[15] bg-white dark:bg-gray-800 ${COL_COLABORADOR}`}>Colaborador</th>
               {/* «Días» después de Colaborador y FIJA con él (29/11/2026, pedido del usuario): la sombra de fin de lo fijo pasa a ella. */}
               <th className={`${thFija} sticky z-[15] bg-white dark:bg-gray-800 ${COL_DIAS} ${BORDES_DIAS}`}>Días</th>
+              {/* Días Extra de esta campaña, editables (13/12/2026). */}
+              <th className={`${th} whitespace-nowrap`}>Días Extra</th>
               {/* CUIT entre Días y Cliente/s (07/12/2026, pedido del usuario). */}
               <th className={th}>CUIT</th>
               <th className={th}>Cliente/s</th>
@@ -1120,7 +1222,7 @@ const TableroCampania: React.FC<{ id: string; onVolver: () => void; onCantidad?:
           <tbody>
             {filas.length === 0 && (
               <tr>
-                <td colSpan={17} className="py-8 px-4 text-center text-sm text-gray-500 dark:text-gray-400">
+                <td colSpan={18} className="py-8 px-4 text-center text-sm text-gray-500 dark:text-gray-400">
                   Nadie coincide con {busqueda.trim() ? `«${busqueda.trim()}»` : "los filtros"}.
                 </td>
               </tr>
@@ -1129,27 +1231,13 @@ const TableroCampania: React.FC<{ id: string; onVolver: () => void; onCantidad?:
               <tr key={i._id} className="group border-b border-gray-100 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700/50 align-top">
                 <td className={`py-3 px-3 sticky -left-px z-[5] bg-white dark:bg-[#1b2637] group-hover:bg-gray-50 dark:group-hover:bg-[#293344] ${COL_COLABORADOR}`}>
                   <p className="font-medium text-gray-900 dark:text-white text-sm">{i.nombre}</p>
-                  {c.estado !== "cerrada" && (
-                    <label className="mt-2 inline-flex items-center gap-2 cursor-pointer select-none" title={`Elige libre: puede empezar cualquier día, de lunes a domingo, con tramos en módulos de ${c.minDiasPorTramo} días como el resto. Sólo para esta persona.`}>
-                      <button
-                        type="button"
-                        role="switch"
-                        aria-checked={!!i.eleccionLibre}
-                        aria-label={`Elige libre: ${i.nombre}`}
-                        disabled={!!ocupado}
-                        onClick={() => cambiarEleccionLibre(i)}
-                        className={`relative inline-flex h-4 w-7 shrink-0 items-center rounded-full transition-colors disabled:opacity-50 ${i.eleccionLibre ? "bg-indigo-600" : "bg-gray-300 dark:bg-gray-600"}`}
-                      >
-                        <span className={`inline-block h-3 w-3 rounded-full bg-white shadow transition-transform ${i.eleccionLibre ? "translate-x-3.5" : "translate-x-0.5"}`} />
-                      </button>
-                      <span className={`text-[11px] ${i.eleccionLibre ? "font-semibold text-indigo-700 dark:text-indigo-300" : "text-gray-500 dark:text-gray-400"}`}>Elige libre (L a D)</span>
-                    </label>
-                  )}
-                  {c.estado === "cerrada" && i.eleccionLibre && <p className="mt-1 text-[11px] font-semibold text-indigo-700 dark:text-indigo-300">Eligió libre (L a D)</p>}
                 </td>
                 <td className={`py-3 px-3 sticky z-[5] bg-white dark:bg-[#1b2637] group-hover:bg-gray-50 dark:group-hover:bg-[#293344] ${COL_DIAS} ${BORDES_DIAS}`}>
                   <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 whitespace-nowrap">{i.asignacion?.dias || i.diasDisponibles} d</span>
                   <ComposicionDeLosDias i={i} />
+                </td>
+                <td className="py-3 px-4">
+                  <DiasExtraDeLaFila i={i} anio={c.anio} editable={c.estado !== "cerrada"} onGuardado={diasExtraGuardados} />
                 </td>
                 <td className="py-3 px-4">
                   {i.cuit ? <span className="font-mono text-sm text-gray-700 dark:text-gray-300 whitespace-nowrap">{formatCuit(i.cuit)}</span> : <span className="text-xs text-gray-400">—</span>}
@@ -1284,6 +1372,27 @@ const TableroCampania: React.FC<{ id: string; onVolver: () => void; onCantidad?:
                 <td className="py-3 px-4 text-xs text-gray-600 dark:text-gray-400 whitespace-nowrap">{i.acuseOtorgamientoAt ? <span className="inline-flex items-center gap-1 text-green-700 dark:text-green-400"><FontAwesomeIcon icon={faCircleCheck} /> {fechaHora(i.acuseOtorgamientoAt)}</span> : <span className="text-gray-400">—</span>}</td>
                 <td className="py-3 px-4">
                   <div className="flex items-center justify-center gap-2">
+                    {/* Los Días Extra también acá, en la columna fija (13/12/2026, pedido del usuario); es el mismo dato que la columna. */}
+                    {i.dias && <DiasExtraDeLaFila i={i} anio={c.anio} editable={c.estado !== "cerrada"} onGuardado={diasExtraGuardados} compacto />}
+                    {/* «Elige libre (L a D)» en Acciones, que queda fija a la derecha (13/12/2026, pedido del usuario). */}
+                    {c.estado !== "cerrada" ? (
+                      <label className="inline-flex flex-col items-center gap-0.5 cursor-pointer select-none" title={`Elige libre: puede empezar cualquier día, de lunes a domingo, con tramos en módulos de ${c.minDiasPorTramo} días como el resto. Sólo para esta persona.`}>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={!!i.eleccionLibre}
+                          aria-label={`Elige libre: ${i.nombre}`}
+                          disabled={!!ocupado}
+                          onClick={() => cambiarEleccionLibre(i)}
+                          className={`relative inline-flex h-4 w-7 shrink-0 items-center rounded-full transition-colors disabled:opacity-50 ${i.eleccionLibre ? "bg-indigo-600" : "bg-gray-300 dark:bg-gray-600"}`}
+                        >
+                          <span className={`inline-block h-3 w-3 rounded-full bg-white shadow transition-transform ${i.eleccionLibre ? "translate-x-3.5" : "translate-x-0.5"}`} />
+                        </button>
+                        <span className={`text-[10px] leading-tight text-center whitespace-nowrap ${i.eleccionLibre ? "font-semibold text-indigo-700 dark:text-indigo-300" : "text-gray-500 dark:text-gray-400"}`}>Elige libre<br />(L a D)</span>
+                      </label>
+                    ) : (
+                      i.eleccionLibre && <span className="text-[10px] font-semibold text-indigo-700 dark:text-indigo-300 text-center leading-tight" title="Eligió libre: cualquier día de lunes a domingo">Eligió libre<br />(L a D)</span>
+                    )}
                     {i.estado === "vencido_sin_definir" && c.estado === "lanzada" && (
                       <>
                         <button type="button" onClick={() => setEditando(i)} disabled={!!ocupado} className="p-1.5 rounded text-gray-600 dark:text-gray-300 hover:bg-blue-100 dark:hover:bg-blue-900/40" title="Mover las fechas asignadas">
