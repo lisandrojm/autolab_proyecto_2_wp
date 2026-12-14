@@ -12,7 +12,7 @@ import { sweetAlert } from "../../../utils/sweetAlert";
  * EL CALENDARIO DE LA CAMPAÑA (14/12/2026, pedido del usuario: «en esta campaña y en todas, un calendario donde vaya
  * viendo las personas que están en el mismo», con la forma del plan de vacaciones de Gestionar Equipo).
  *
- *  · Filas: Área › Turno › Rol, con las personas como chips (y sus días disponibles). Quien está en dos áreas aparece en
+ *  · Filas: Proyecto › Área › Turno › Rol (el proyecto, 14/12/2026: sin él no se entendía de dónde era cada área), con las personas como chips (y sus días disponibles). Quien está en dos áreas aparece en
  *    las dos: lo que importa es con quién coincide en cada una.
  *  · Columnas: los meses de la ventana de la campaña.
  *  · Un bloque por período (lo que propuso la persona o lo que asignó la empresa), con su ESTADO. Sin eliminar: se
@@ -26,6 +26,7 @@ import { sweetAlert } from "../../../utils/sweetAlert";
 
 const SIN = "Sin área ni turno";
 const SIN_ROL = "Sin rol";
+const SIN_PROYECTO = "Sin proyecto";
 
 type EstadoBloque = "propuesto" | "sugerido" | "asignado" | "pending" | "pre_approved" | "approved" | "delivered" | "rejected" | "cancelled";
 
@@ -69,20 +70,21 @@ interface Bloque {
 }
 
 interface AreaTurno {
+  proyecto: string;
   area: string;
   turno: string;
   horario: string;
 }
 
-const claveAT = (a: AreaTurno) => `${a.area}|${a.turno}`;
-const textoAT = (a: AreaTurno) => (a.area === SIN ? SIN : `${a.area}${a.turno ? ` · ${a.turno}` : ""}`);
+const claveAT = (a: AreaTurno) => `${a.proyecto}|${a.area}|${a.turno}`;
+const textoAT = (a: AreaTurno) => `${a.proyecto === SIN_PROYECTO ? "" : `${a.proyecto} · `}${a.area === SIN ? SIN : `${a.area}${a.turno ? ` · ${a.turno}` : ""}`}`;
 
-/** El área y el turno de la persona (de su equipo en los proyectos con contrato vigente), sin repetir. */
+/** El proyecto, el área y el turno de la persona (de su equipo en los proyectos con contrato vigente), sin repetir. */
 const areasTurnos = (i: Invitacion): AreaTurno[] => {
   const m = new Map<string, AreaTurno>();
   for (const e of i.equipo || []) {
     if (!e.area && !e.turno) continue;
-    const at = { area: e.area || "Sin área", turno: e.turno || "", horario: e.horario || "" };
+    const at = { proyecto: e.proyecto || SIN_PROYECTO, area: e.area || "Sin área", turno: e.turno || "", horario: e.horario || "" };
     if (!m.has(claveAT(at))) m.set(claveAT(at), at);
   }
   return [...m.values()];
@@ -125,12 +127,12 @@ export const CalendarioCampania: React.FC<{
 
   const bloquesPorPersona = useMemo(() => new Map(invitaciones.map((i) => [String(i.userId), bloquesDe(i)])), [invitaciones]);
 
-  // Área › Turno › Rol. El rol es el primero de la ficha (los otros se ven en el chip).
+  // Proyecto › Área › Turno › Rol. El rol es el primero de la ficha (los otros se ven en el chip).
   const filas = useMemo(() => {
     const m = new Map<string, Fila>();
     for (const i of invitaciones) {
       const ats = areasTurnos(i);
-      const lista = ats.length ? ats : [{ area: SIN, turno: "", horario: "" }];
+      const lista = ats.length ? ats : [{ proyecto: SIN_PROYECTO, area: SIN, turno: "", horario: "" }];
       const rol = i.roles?.[0] || SIN_ROL;
       for (const at of lista) {
         if (filtroAT && claveAT(at) !== filtroAT) continue;
@@ -142,7 +144,7 @@ export const CalendarioCampania: React.FC<{
     }
     const orden = (s: string, sin: string) => (s === sin ? "￿" : s);
     return [...m.values()]
-      .sort((a, b) => orden(a.at.area, SIN).localeCompare(orden(b.at.area, SIN), "es") || a.at.turno.localeCompare(b.at.turno, "es") || orden(a.rol, SIN_ROL).localeCompare(orden(b.rol, SIN_ROL), "es"))
+      .sort((a, b) => orden(a.at.proyecto, SIN_PROYECTO).localeCompare(orden(b.at.proyecto, SIN_PROYECTO), "es") || orden(a.at.area, SIN).localeCompare(orden(b.at.area, SIN), "es") || a.at.turno.localeCompare(b.at.turno, "es") || orden(a.rol, SIN_ROL).localeCompare(orden(b.rol, SIN_ROL), "es"))
       .map((f) => ({ ...f, personas: [...f.personas].sort((a, b) => a.nombre.localeCompare(b.nombre, "es")) }));
   }, [invitaciones, filtroAT]);
 
@@ -168,7 +170,7 @@ export const CalendarioCampania: React.FC<{
     }
   };
 
-  const filtroActivo = filtroAT ? textoAT({ area: filtroAT.split("|")[0], turno: filtroAT.split("|")[1] || "", horario: "" }) : "";
+  const filtroActivo = filtroAT ? textoAT({ proyecto: filtroAT.split("|")[0], area: filtroAT.split("|")[1] || "", turno: filtroAT.split("|")[2] || "", horario: "" }) : "";
 
   return (
     <div className="space-y-2">
@@ -195,7 +197,7 @@ export const CalendarioCampania: React.FC<{
         <table className="w-full border-collapse text-left">
           <thead>
             <tr className="bg-gray-50 dark:bg-gray-900">
-              <th className="sticky left-0 z-[6] bg-gray-50 dark:bg-gray-900 px-4 py-3 text-xs font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300 min-w-[22rem] w-[22rem]">Área › Turno › Rol</th>
+              <th className="sticky left-0 z-[6] bg-gray-50 dark:bg-gray-900 px-4 py-3 text-xs font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300 min-w-[22rem] w-[22rem]">Proyecto › Área › Turno › Rol</th>
               {meses.map((m) => (
                 <th key={m} className="px-3 py-3 text-xs font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300 min-w-[17rem] border-l border-gray-100 dark:border-gray-700">
                   {mesCorto(m)}
@@ -213,13 +215,23 @@ export const CalendarioCampania: React.FC<{
             )}
             {filas.map((f, k) => {
               const anterior = filas[k - 1];
-              const mostrarArea = !anterior || anterior.at.area !== f.at.area;
+              const mostrarProyecto = !anterior || anterior.at.proyecto !== f.at.proyecto;
+              const mostrarArea = mostrarProyecto || anterior.at.area !== f.at.area;
               const mostrarTurno = mostrarArea || anterior.at.turno !== f.at.turno;
               const bloquesFila = f.personas.flatMap((p) => bloquesPorPersona.get(String(p.userId)) || []);
               return (
-                <tr key={f.clave} className="align-top border-t border-gray-100 dark:border-gray-700">
+                <React.Fragment key={f.clave}>
+                {/* El proyecto, como un título que cruza toda la fila: separa un proyecto del siguiente. */}
+                {mostrarProyecto && (
+                  <tr className="border-t-2 border-gray-300 dark:border-slate-600 bg-gray-100 dark:bg-slate-900">
+                    <td colSpan={meses.length + 1} className="px-4 py-2">
+                      <span className="sticky left-4 text-sm font-bold uppercase tracking-wider text-gray-900 dark:text-white">{f.at.proyecto}</span>
+                    </td>
+                  </tr>
+                )}
+                <tr className="align-top border-t border-gray-100 dark:border-gray-700">
                   <td className="sticky left-0 z-[5] bg-white dark:bg-[#1b2637] px-4 py-2 min-w-[22rem] w-[22rem]">
-                    {mostrarArea && <p className="text-xs font-bold uppercase tracking-wider text-blue-700 dark:text-blue-300">{f.at.area}</p>}
+                    {mostrarArea && <p className="pl-1 text-xs font-bold uppercase tracking-wider text-blue-700 dark:text-blue-300">{f.at.area}</p>}
                     {mostrarTurno && f.at.turno && (
                       <p className="text-xs font-bold uppercase tracking-wide text-orange-600 dark:text-orange-400 pl-2">
                         {f.at.turno}
@@ -252,6 +264,7 @@ export const CalendarioCampania: React.FC<{
                     <CeldaMes key={m} mes={m} bloques={bloquesFila} personas={f.personas} cantidad={f.personas.length} aprobando={aprobando} onAprobar={aprobar} onFiltrar={setFiltroAT} filtroAT={filtroAT} />
                   ))}
                 </tr>
+                </React.Fragment>
               );
             })}
           </tbody>
