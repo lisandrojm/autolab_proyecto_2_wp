@@ -790,10 +790,6 @@ export const UserVacationManagementTab: React.FC = () => {
     }
   };
 
-  if (loading) {
-    return <LoadingSpinner message="Cargando balances de vacaciones..." />;
-  }
-
   const yearsOptions = [];
   for (let y = currentYear - 2; y <= currentYear + 4; y++) {
     yearsOptions.push(y);
@@ -814,6 +810,10 @@ export const UserVacationManagementTab: React.FC = () => {
   const paginaActual = Math.min(pagina, totalPaginas);
   const balancesDeLaPagina = ordenAcumulado.ordenados.slice((paginaActual - 1) * POR_PAGINA, paginaActual * POR_PAGINA);
   const { filas: balancesEnTabla, todas: todosLosBalances } = useTodasLasFilas(balancesDeLaPagina, () => ordenAcumulado.ordenados);
+  // Después de TODOS los hooks (13/12/2026): con el return antes de useTodasLasFilas, al terminar de cargar había un hook más y la pantalla se rompía.
+  if (loading) {
+    return <LoadingSpinner message="Cargando balances de vacaciones..." />;
+  }
   const filasEmpresaDeLaPagina = ordenEmpresa.ordenados.slice((paginaActual - 1) * POR_PAGINA, paginaActual * POR_PAGINA);
 
   /*
