@@ -14,6 +14,10 @@
 import { RUTA_TODAS_LAS_VACACIONES } from "./flujoFirma";
 
 export const RUTA_VACACIONES = "/vacations";
+/** La lista de campañas; una campaña es `?campaniaId=…` sobre la misma ruta. */
+export const RUTA_CAMPANIAS = `${RUTA_VACACIONES}/campania`;
+/** El nombre corto de una campaña para el menú: «Vacaciones 2026/27 (2)» → «2026/27 (2)». */
+export const nombreCortoDeCampania = (nombre: string): string => nombre.replace(/^\s*vacaciones\s+/i, "").trim() || nombre;
 
 export type ClaveSeccionAdminVacaciones = "solicitudes" | "todas" | "gestion" | "plan" | "campania";
 
@@ -31,7 +35,8 @@ export const SECCIONES_VACACIONES: SeccionAdminVacaciones[] = [
   { clave: "todas", ruta: RUTA_TODAS_LAS_VACACIONES, label: "Listado", tabViejo: "todas" },
   { clave: "gestion", ruta: `${RUTA_VACACIONES}/gestion-por-usuario`, label: "Gestión por usuario", tabViejo: "gestion" },
   { clave: "plan", ruta: `${RUTA_VACACIONES}/plan-por-proyecto`, label: "Plan por proyecto", tabViejo: "plan" },
-  { clave: "campania", ruta: `${RUTA_VACACIONES}/campania`, label: "Campaña", tabViejo: "campania" },
+  // «Campañas» en plural (14/12/2026, pedido del usuario: «va a haber varias»); en el menú es un grupo con cada una.
+  { clave: "campania", ruta: RUTA_CAMPANIAS, label: "Campañas", tabViejo: "campania" },
 ];
 
 export const RUTAS_VACACIONES = SECCIONES_VACACIONES.map((s) => s.ruta);

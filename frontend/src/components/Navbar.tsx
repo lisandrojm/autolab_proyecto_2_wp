@@ -19,7 +19,8 @@ import { createNavbarEventListener } from '../utils/navbarEvents';
 import { BANDEJAS, BANDEJAS_DEL_FLUJO, MODULO_CONTRATOS, RUTA_CONTRATOS_TODOS, contadorDeBandeja, sumaAccionable } from '../config/bandejasContratacion';
 import { useContadoresContratacionStore } from '../stores/contadoresContratacionStore';
 import { RUTAS_REGLAS_VACACIONES, SECCIONES_REGLAS_VACACIONES } from '../config/seccionesReglasVacaciones';
-import { RUTAS_VACACIONES, SECCIONES_VACACIONES } from '../config/seccionesVacaciones';
+import { RUTAS_VACACIONES, SECCIONES_VACACIONES, RUTA_CAMPANIAS, nombreCortoDeCampania } from '../config/seccionesVacaciones';
+import { campaniasVacacionesAPI } from '../api/campaniasVacaciones';
 import { pasosDeFlujo, PERMISO_FLUJO, RUTA_TODAS_LAS_VACACIONES, RUTA_TODOS_LOS_PEDIDOS, TODOS_DEL_FLUJO, type EntidadFlujo } from '../config/flujoFirma';
 import { useFlujoFirmaStore } from '../stores/flujoFirmaStore';
 import { ITEMS_DE_TODOS, RUTAS_DE_TODOS, numeroDeItem, useNumerosDeTodos } from './contratos/PestanasContratos';
@@ -293,6 +294,8 @@ const CONFIG_GROUPS = [
     agruparlas. Agrupadas, el padre dice «Conexión» y los hijos dicen para qué es cada una.
   */
   { key: 'arcaConexion', storageKey: 'configArcaConexionOpen', paths: ARCA_CONEXION_PATHS },
+  // ANIDADO dentro de Vacaciones (14/12/2026): «Campañas» con cada campaña adentro.
+  { key: 'vacacionesCampanias', storageKey: 'generalVacacionesCampaniasOpen', paths: [RUTA_CAMPANIAS] },
 ] as const;
 
 /** El subgrupo al que pertenece una ruta (o `undefined` si no está en ninguno). */
@@ -376,6 +379,25 @@ export const MobileNavbar: React.FC = () => {
     const grupos = gruposDeRuta(location.pathname);
     if (grupos.length > 0) setOpenGroups((prev) => ({ ...prev, ...Object.fromEntries(grupos.map((g) => [g.key, true])) }));
   }, [location.pathname]);
+  /*
+    LAS CAMPAÑAS EN EL MENÚ (14/12/2026, pedido del usuario: «que Campañas tire un submenú con cada campaña y entre yo
+    a esa campaña»). Se leen con permiso de vacaciones y se releen al pasar por Campañas (una nueva aparece sola).
+    Sin permiso el server contesta 403 y el grupo queda sólo con «Todas las campañas».
+  */
+  const [campaniasDelMenu, setCampaniasDelMenu] = useState<{ _id: string; nombre: string; anio: number; estado: string; createdAt: string }[]>([]);
+  const enCampanias = location.pathname === RUTA_CAMPANIAS;
+  useEffect(() => {
+    if (!user || !hasPermission('admin_vacations:view')) return;
+    let vivo = true;
+    campaniasVacacionesAPI
+      .listar()
+      .then((cs) => vivo && setCampaniasDelMenu([...cs].sort((a, b) => b.anio - a.anio || String(b.createdAt).localeCompare(String(a.createdAt)))))
+      .catch(() => undefined);
+    return () => {
+      vivo = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.tenantSlug, enCampanias, location.search]);
   const [adminCounts, setAdminCounts] = useState<AdminCounts>({ clients: 0, tenants: 0, roles: 0, users: 0, areas: 0, projects: 0 });
   const SHOW_MENU_COUNTS = false;
 
@@ -688,7 +710,17 @@ export const MobileNavbar: React.FC = () => {
 
   // Renovaciones, Bajas, Recibos, Gestión colaboradores y Auditoría ARCA tienen su propio ítem en el submenú de «Todos»
   // (13/12/2026): ya no marcan «Contratos» como cuando eran sus pestañas.
-  const isActive = (path: string) => location.pathname === path;
+  /*
+    Un ítem con query (una campaña: `/vacations/campania?campaniaId=…`) está activo si la ruta y sus parámetros
+    coinciden; «Todas las campañas» deja de estarlo cuando hay una campaña abierta.
+  */
+  const isActive = (path: string) => {
+    const [ruta, query] = path.split('?');
+    if (location.pathname !== ruta) return false;
+    const actual = new URLSearchParams(location.search);
+    if (!query) return !(ruta === RUTA_CAMPANIAS && actual.has('campaniaId'));
+    return [...new URLSearchParams(query).entries()].every(([k, v]) => actual.get(k) === v);
+  };
   const numerosDeTodos = useNumerosDeTodos();
 
   const RoleChips: React.FC<{ className?: string }> = ({ className = 'text-[9px]' }) =>
@@ -810,7 +842,21 @@ export const MobileNavbar: React.FC = () => {
       });
     // El número del grupo: lo accionable del flujo (Solicitudes, Generar documentos, Para firmar).
     const accionableDe = (entidad: EntidadFlujo) => pasosDeFlujo(entidad).filter((p) => p.accionable).reduce((acc, p) => acc + (numerosFlujo[entidad][p.clave] || 0), 0);
-    const vacacionesGeneralChildren = conBloques(VACACIONES_BLOQUES, 'vacaciones');
+    const vacacionesGeneralChildren = conBloques(VACACIONES_BLOQUES, 'vacaciones').map((item: any) =>
+      item.path !== RUTA_CAMPANIAS
+        ? item
+        : {
+            path: '#vacaciones-campanias',
+            groupKey: 'vacacionesCampanias',
+            icon: item.icon,
+            label: 'Campañas',
+            scope: 'global' as const,
+            children: [
+              { ...item, label: 'Todas las campañas', title: 'Todas las campañas: crear una nueva o abrir una' },
+              ...campaniasDelMenu.map((c) => ({ ...item, path: `${RUTA_CAMPANIAS}?campaniaId=${c._id}`, label: nombreCortoDeCampania(c.nombre), title: `${c.nombre} · ${c.estado === 'lanzada' ? 'lanzada' : c.estado === 'cerrada' ? 'cerrada' : 'borrador'}` })),
+            ],
+          },
+    );
     const vacacionesGeneralGroup = { path: '#vacaciones-general', groupKey: 'vacacionesGeneral', icon: faUmbrellaBeach, label: 'Vacaciones', scope: 'global' as const, children: vacacionesGeneralChildren, accionable: true, pendientes: accionableDe('vacacion') || undefined };
     const pedidosGeneralChildren = conBloques(PEDIDOS_BLOQUES, 'pedidos');
     const pedidosGeneralGroup = { path: '#pedidos-general', groupKey: 'pedidosGeneral', icon: faShoppingCart, label: 'Pedidos', scope: 'global' as const, children: pedidosGeneralChildren, accionable: true, pendientes: accionableDe('pedido') || undefined };
