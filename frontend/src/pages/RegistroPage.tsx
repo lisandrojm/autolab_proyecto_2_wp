@@ -15,8 +15,6 @@ import { sweetAlert } from "../utils/sweetAlert";
 import { generarPassword } from "../utils/password";
 import { fuzzyMatch } from "../utils/searchHelpers";
 import { mensajeErrorArca } from "../utils/errorArca";
-import { CuentasDeTerceros, SelectorCobraEn } from "../components/users/CuentasDeTerceros";
-import { terceroConCuitPropio, type CobraEn, type CuentaDeTercero } from "@compartido/cuentasDeTerceros";
 import type { SimpleCatalogItem } from "../api/simpleCatalog";
 import { soloCaracteresDeTelefono, motivoCelularInvalido } from "../utils/telefono";
 import { CustomDatePicker } from "../apps/mobile/src/components/CustomDatePicker";
@@ -390,12 +388,10 @@ export const RegistroPage: React.FC = () => {
   const [tiposEntidad, setTiposEntidad] = useState<TipoEntidadConfig[] | null>(null);
   const [rolesFrame, setRolesFrame] = useState<InfoOption[]>([]);
   /*
-    A NOMBRE DE QUIÉN SE COBRA (13/12/2026, pedido del usuario): como en la ficha de Usuarios, la persona
-    elige su cuenta, la de un tercero que factura por ella (su productora, un familiar…) o ambas.
+    SÓLO SU CUENTA (14/12/2026, pedido del usuario: «dejar como única opción su cuenta y eliminar directamente la
+    cuenta de otra persona»). El 13/12 se había sumado elegir un tercero o ambas, como en la ficha de Usuarios; en el
+    registro ya no: la persona carga sólo su cuenta. Los terceros se siguen cargando desde la ficha de Usuarios.
   */
-  const [cobraEn, setCobraEn] = useState<CobraEn>("propia");
-  const [terceros, setTerceros] = useState<CuentaDeTercero[]>([]);
-  const [terceroEnEdicion, setTerceroEnEdicion] = useState(false);
   /**
    * El link mismo: cuántos días le quedan y, si lo compartió un supervisor o coordinador desde el
    * móvil, quién invita y para qué proyecto, área y turno. `null` para links viejos que no lo traen.
@@ -466,13 +462,6 @@ export const RegistroPage: React.FC = () => {
 
   // Los bancos del registro, con la forma del catálogo que usa el formulario de terceros.
   const bancosComoCatalogo = useMemo(() => bancos.map((b) => ({ _id: String(b.id), name: b.name, data: { id: b.id }, tipoEntidad: b.tipoEntidad })) as unknown as SimpleCatalogItem[], [bancos]);
-  // «Validar CUIT» del tercero: el registro no tiene sesión, así que va con el token de la invitación.
-  const consultarCuitDeTercero = async (cuit: string) => {
-    const res = await fetch(`${apiUrl}/auth/registro/validar-cuit`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token, cuit }) });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw { response: { status: res.status, data } };
-    return data;
-  };
 
   const set = <K extends keyof RegistroForm>(key: K, value: RegistroForm[K]) => {
     setForm((prev) => ({ ...prev, [key]: value }));
@@ -688,12 +677,7 @@ export const RegistroPage: React.FC = () => {
   };
 
   // Faltantes de datos bancarios (cascada según el tipo de entidad).
-  const getMissingBancarios = (): { key: string; label: string }[] => {
-    const deTerceros: { key: string; label: string }[] =
-      cobraEn === "propia" ? [] : terceroEnEdicion ? [{ key: "terceros", label: "terminar de cargar el tercero («Agregar tercero» o «Cancelar»)" }] : terceros.length === 0 ? [{ key: "terceros", label: "los datos del tercero que factura por vos" }] : terceroConCuitPropio(terceros, form.cuit) ? [{ key: "terceros", label: "un tercero con un CUIT distinto del tuyo (con el tuyo es «Su cuenta»)" }] : [];
-    if (cobraEn === "tercero") return deTerceros;
-    return [...getMissingCuentaPropia(), ...deTerceros];
-  };
+  const getMissingBancarios = (): { key: string; label: string }[] => getMissingCuentaPropia();
   const getMissingCuentaPropia = (): { key: string; label: string }[] => {
     const t = form.tipoEntidadFinanciera;
     if (!t) return [{ key: "tipoEntidadFinanciera", label: "Tipo de entidad financiera" }];
@@ -750,7 +734,7 @@ export const RegistroPage: React.FC = () => {
   // Marca los faltantes en rojo y arma el mensaje de error del paso.
   const flagMissing = (step: Tab, missing: { key: string; label: string }[]) => {
     setFieldErrors(Object.fromEntries(missing.map((m) => [m.key, true])));
-    if (step === "bancarios" && cobraEn !== "tercero" && form.tipoEntidadFinanciera === SIN_BANCO && missing.every((m) => m.key !== "terceros")) {
+    if (step === "bancarios" && form.tipoEntidadFinanciera === SIN_BANCO && missing.every((m) => m.key !== "terceros")) {
       setError(!form.sinBancoMotivo ? "Elegí una opción: cómo vas a cobrar sin cuenta bancaria." : "Contanos tu situación en «Otro».");
     } else {
       setError(`Completá los campos obligatorios: ${missing.map((m) => m.label).join(", ")}.`);
@@ -893,8 +877,8 @@ export const RegistroPage: React.FC = () => {
         cbu: form.cbu,
         aliasBancario: form.aliasBancario,
         nroDeCuentaBancaria: form.nroDeCuentaBancaria,
-        cobraEn,
-        cuentasDeTerceros: cobraEn === "propia" ? [] : terceros,
+        cobraEn: "propia",
+        cuentasDeTerceros: [],
         // El sello lo pone el servidor: vuelve a consultar el Padrón, no confía en este flag.
         validarConArca: validadoEnArca,
       };
@@ -1433,13 +1417,6 @@ export const RegistroPage: React.FC = () => {
               {/* Datos bancarios — flujo en cascada según el tipo de entidad */}
               {activeTab === "bancarios" && (
                 <div className="space-y-6">
-                  {/* `dark`: la página es siempre oscura y estas piezas son las de la ficha de Usuarios, que siguen el tema. */}
-                  <div className="dark">
-                    <SelectorCobraEn value={cobraEn} onChange={(v) => { setCobraEn(v); setError(null); setFieldErrors({}); }} />
-                  </div>
-                  {cobraEn !== "tercero" && (
-                  <>
-                  {cobraEn === "ambas" && <p className={labelClass}>Tu cuenta</p>}
                   {/*
                     Paso 0: EL CBU PRIMERO (13/12/2026, pedido del usuario). Con los 22 dígitos se eligen solos el
                     tipo de entidad y la entidad (`compartido/cbu.ts`). Con «No tengo Banco» no va.
@@ -1601,14 +1578,6 @@ export const RegistroPage: React.FC = () => {
                         )}
                       </div>
                     </>
-                  )}
-                  </>
-                  )}
-                  {/* El tercero que factura y cobra por la persona: nombre o razón social, CUIT y su cuenta. */}
-                  {cobraEn !== "propia" && (
-                    <div className={`dark rounded-lg ${fieldErrors.terceros ? "ring-2 ring-red-500/40" : ""}`}>
-                      <CuentasDeTerceros cuentas={terceros} onChange={(c) => { setTerceros(c); setFieldErrors((p) => ({ ...p, terceros: false })); }} banks={bancosComoCatalogo} tiposEntidad={tiposEntidad as never} onEditando={setTerceroEnEdicion} abrirAlta consultarCuit={consultarCuitDeTercero} cuitPropio={form.cuit} />
-                    </div>
                   )}
                 </div>
               )}
