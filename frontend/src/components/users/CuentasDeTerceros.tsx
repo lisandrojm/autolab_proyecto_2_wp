@@ -9,7 +9,7 @@ import { sweetAlert } from "../../utils/sweetAlert";
 import type { SimpleCatalogItem } from "../../api/simpleCatalog";
 import type { TipoEntidadFinanciera } from "../../api/tiposEntidadFinanciera";
 import { CuitInput, formatCuit } from "../ui/CuitInput";
-import { CBU_DIGITOS, cambiosPorCbu, completarCvu, soloDigitosCbu } from "../../utils/cbu";
+import { CBU_DIGITOS, cambiosPorCbu, completarCvu, entidadDelCbu, soloDigitosCbu } from "../../utils/cbu";
 import { EstadoCbu } from "./EstadoCbu";
 import { camposDe, declaraSinBanco, labelTipo, opcionesTipoEntidad } from "../../utils/bancarios";
 import { faltasDeCuentaDeTercero, normalizarCuentaDeTercero, terceroConCuitPropio, type CobraEn, type CuentaDeTercero } from "@compartido/cuentasDeTerceros";
@@ -294,9 +294,23 @@ export const CuentasDeTerceros: React.FC<Props> = ({ cuentas, onChange, banks, t
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {/* El CBU primero (13/12/2026): con los 22 dígitos se eligen solos el tipo de entidad y la entidad. */}
+        <div>
+          <label className={label}>
+            {tipo ? campos.cbuLabel : "CBU/CVU"} <span className="normal-case tracking-normal font-medium text-gray-400">(sin guiones)</span>
+          </label>
+          <input type="text" inputMode="numeric" value={borrador.cbu || ""} onChange={(e) => setCbu(soloDigitosCbu(e.target.value))} onBlur={() => campos.cbuLabel === "CVU" && setCbu(completarCvu(borrador.cbu || ""))} className="input-field" placeholder={`${CBU_DIGITOS} dígitos, sin guiones`} />
+          <EstadoCbu cbu={borrador.cbu || ""} tipoEntidadFinanciera={tipo} bancoId={borrador.bancoId} entidades={banks as never} rotulo={campos.cbuLabel} onUsar={(c) => set(aplicarCbu(c))} />
+        </div>
+        {!borrador.cbu ? <p className="self-center text-[12px] text-gray-500 dark:text-gray-400">Pegá el CBU o CVU del tercero: el banco o la billetera se completan solos.</p> : <div className="hidden md:block" />}
         <div>
           <label className={label}>Tipo de entidad financiera *</label>
-          <select value={tipo} onChange={(e) => set({ tipoEntidadFinanciera: e.target.value, bancoId: undefined, tipoDeCuentaBancaria: "", nroDeCuentaBancaria: "", cbu: "" })} className="input-field">
+          <select value={tipo} onChange={(e) => {
+              // El CBU no se borra al cambiar el tipo: es lo que eligió la entidad, que se vuelve a sacar de él si es de ese tipo.
+              const nuevo = e.target.value;
+              const ent = entidadDelCbu(borrador.cbu || "", banks as never);
+              set({ tipoEntidadFinanciera: nuevo, bancoId: ent?.tipoEntidadFinanciera === nuevo ? ent.bancoId : undefined, tipoDeCuentaBancaria: "", nroDeCuentaBancaria: "" });
+            }} className="input-field">
             <option value="">Seleccionar...</option>
             {opcionesTipoEntidad(tiposEntidad, tipo)
               .filter((o) => !declaraSinBanco(o.value))
@@ -329,13 +343,6 @@ export const CuentasDeTerceros: React.FC<Props> = ({ cuentas, onChange, banks, t
             </select>
           </div>
         )}
-        <div>
-          <label className={label}>
-            {campos.cbuLabel} <span className="normal-case tracking-normal font-medium text-gray-400">(sin guiones)</span>
-          </label>
-          <input type="text" inputMode="numeric" value={borrador.cbu || ""} onChange={(e) => setCbu(soloDigitosCbu(e.target.value))} onBlur={() => campos.cbuLabel === "CVU" && setCbu(completarCvu(borrador.cbu || ""))} className="input-field" placeholder={`${CBU_DIGITOS} dígitos, sin guiones`} />
-          <EstadoCbu cbu={borrador.cbu || ""} tipoEntidadFinanciera={tipo} bancoId={borrador.bancoId} entidades={banks as never} rotulo={campos.cbuLabel} onUsar={(c) => set(aplicarCbu(c))} />
-        </div>
         <div>
           <label className={label}>Alias</label>
           <input type="text" value={borrador.aliasBancario || ""} onChange={(e) => set({ aliasBancario: e.target.value })} className="input-field" placeholder="Ej: LUNES.MALETA.CUNA" />

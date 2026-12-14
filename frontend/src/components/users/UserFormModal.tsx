@@ -10,7 +10,7 @@ import { CuitInput, isValidCuit } from "../ui/CuitInput";
 import { Modal } from "../ui/Modal";
 import { BloqueEstado } from "../ui/BloqueEstado";
 import { sweetAlert } from "../../utils/sweetAlert";
-import { CBU_DIGITOS, soloDigitosCbu, cbuIncompleto as esCbuIncompleto, completarCvu, cambiosPorCbu, errorDeCbu } from "../../utils/cbu";
+import { CBU_DIGITOS, soloDigitosCbu, cbuIncompleto as esCbuIncompleto, completarCvu, cambiosPorCbu, entidadDelCbu, errorDeCbu } from "../../utils/cbu";
 import { EstadoCbu } from "./EstadoCbu";
 import { opcionesTipoEntidad, camposDe, labelTipo, declaraSinBanco, resumenSinBanco } from "../../utils/bancarios";
 import { tiposEntidadAPI, TipoEntidadFinanciera } from "../../api/tiposEntidadFinanciera";
@@ -1683,6 +1683,47 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({ isOpen, onClose, u
 
                 {(formData.cobraEn || "propia") !== "tercero" && ((formData.cobraEn || "propia") === "propia" || pestanaCuentas === "propia") && editandoPropia && (
                 <div className="rounded-lg border border-blue-300 dark:border-blue-800 bg-blue-50/40 dark:bg-blue-900/10 p-4 space-y-4">
+                {/*
+                  EL CBU PRIMERO (13/12/2026, pedido del usuario): con los 22 dígitos se eligen solos el tipo
+                  de entidad y la entidad (`compartido/cbu.ts`). Con «No tengo Banco» no va, salvo que ya
+                  haya un dato de cuenta cargado (para poder verlo y borrarlo).
+                */}
+                {(!declaraSinBanco(formData.tipoEntidadFinanciera || "") || hayDatosDeCuenta) && (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">
+                      {/* CBU o CVU según la entidad: son los dos 22 dígitos, pero no se llaman igual y
+                          rotularlos mal hace dudar de si se está cargando lo correcto. */}
+                      {formData.tipoEntidadFinanciera ? camposDe(formData.tipoEntidadFinanciera, tiposEntidad).cbuLabel : "CBU/CVU"} <span className="normal-case tracking-normal font-medium text-gray-400">(sin guiones)</span>
+                    </label>
+                    {/*
+                      SOLO DÍGITOS, Y EXACTAMENTE 22. La regla vive en `utils/cbu.ts`, con tests.
+
+                      Era un campo de texto libre con `minLength`/`maxLength`: `maxLength` frena el
+                      largo pero no el contenido —entraba cualquier cosa tipeada— y `minLength` solo
+                      actúa en una validación nativa de formulario que este modal no dispara, así que
+                      un CBU de 12 caracteres se guardaba igual.
+
+                      Se filtra al escribir en vez de avisar después: pegar «0170 0999 2000 0012 3456
+                      78» del homebanking entra limpio y del tirón, que es como se carga en la vida
+                      real. Y el «(sin guiones)» del rótulo explica por qué desaparecen al pegarlos.
+                    */}
+                    {/* CVU de billetera: si lo copiaron sin los ceros del principio, se completa al salir (ver `completarCvu`). */}
+                    <input type="text" inputMode="numeric" value={formData.cbu || ""} onChange={(e) => setFormData((prev) => conCbu(prev, soloDigitosCbu(e.target.value)))} onBlur={() => camposDe(formData.tipoEntidadFinanciera || "", tiposEntidad).cbuLabel === "CVU" && setFormData((prev) => conCbu(prev, completarCvu(prev.cbu || "")))} className="input-field" placeholder={`${CBU_DIGITOS} dígitos, sin guiones`} />
+                    {/* El contador va SIEMPRE, no solo cuando falta: contar 22 dígitos a ojo es lo que
+                        nadie hace, y es cuando se cuela uno de 21. */}
+                    <EstadoCbu
+                      cbu={formData.cbu || ""}
+                      tipoEntidadFinanciera={formData.tipoEntidadFinanciera}
+                      bancoId={formData.bancoId}
+                      entidades={banks as never}
+                      rotulo={camposDe(formData.tipoEntidadFinanciera || "", tiposEntidad).cbuLabel}
+                      onUsar={(c) => setFormData((prev) => aplicarCambiosDeCbu(prev, c))}
+                    />
+                  </div>
+                  {!formData.cbu && <p className="self-center text-[12px] text-gray-500 dark:text-gray-400">Pegá el CBU o CVU: el banco o la billetera se completan solos.</p>}
+                </div>
+                )}
                 <div>
                   <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">Tipo de entidad financiera</label>
                   <select
@@ -1697,7 +1738,13 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({ isOpen, onClose, u
                         que se manda sean lo mismo.
                       */
                       const tipo = e.target.value;
-                      setFormData((prev) => ({ ...prev, tipoEntidadFinanciera: tipo, bancoId: undefined, tipoDeCuentaBancaria: "", nroDeCuentaBancaria: "", cbu: "", aliasBancario: prev.aliasBancario }));
+                      // Desde que el CBU va primero (13/12/2026) no se borra al cambiar el tipo: es lo que eligió la
+                      // entidad. Sólo con «No tengo Banco». La entidad se vuelve a sacar del CBU si es de ese tipo.
+                      setFormData((prev) => {
+                        const ent = entidadDelCbu(prev.cbu || "", banks as never);
+                        const sinBanco = declaraSinBanco(tipo);
+                        return { ...prev, tipoEntidadFinanciera: tipo, bancoId: !sinBanco && ent?.tipoEntidadFinanciera === tipo ? ent.bancoId : undefined, tipoDeCuentaBancaria: "", nroDeCuentaBancaria: "", cbu: sinBanco ? "" : prev.cbu, aliasBancario: prev.aliasBancario };
+                      });
                     }}
                     className="input-field"
                   >
@@ -1769,50 +1816,6 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({ isOpen, onClose, u
                 {/* Desde el 13/12/2026 aparece con el tipo elegido, sin esperar la entidad: el CBU la elige solo. */}
                 {(formData.tipoEntidadFinanciera || formData.bancoId || hayDatosDeCuenta) && (
                 <>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {(camposDe(formData.tipoEntidadFinanciera || "", tiposEntidad).tipoCuenta || !!formData.tipoDeCuentaBancaria) && (
-                    <div>
-                      <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">Tipo de cuenta</label>
-                      <select value={formData.tipoDeCuentaBancaria || ""} onChange={(e) => setFormData((prev) => ({ ...prev, tipoDeCuentaBancaria: e.target.value }))} className="input-field">
-                        <option value="">Seleccionar...</option>
-                        <option value="Caja de ahorro $">Caja de ahorro $</option>
-                        <option value="Cuenta Corriente $">Cuenta Corriente $</option>
-                        <option value="Caja de ahorro u$s">Caja de ahorro u$s</option>
-                      </select>
-                    </div>
-                  )}
-                  <div>
-                    <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">
-                      {/* CBU o CVU según la entidad: son los dos 22 dígitos, pero no se llaman igual y
-                          rotularlos mal hace dudar de si se está cargando lo correcto. */}
-                      {camposDe(formData.tipoEntidadFinanciera || "", tiposEntidad).cbuLabel} <span className="normal-case tracking-normal font-medium text-gray-400">(sin guiones)</span>
-                    </label>
-                    {/*
-                      SOLO DÍGITOS, Y EXACTAMENTE 22. La regla vive en `utils/cbu.ts`, con tests.
-
-                      Era un campo de texto libre con `minLength`/`maxLength`: `maxLength` frena el
-                      largo pero no el contenido —entraba cualquier cosa tipeada— y `minLength` solo
-                      actúa en una validación nativa de formulario que este modal no dispara, así que
-                      un CBU de 12 caracteres se guardaba igual.
-
-                      Se filtra al escribir en vez de avisar después: pegar «0170 0999 2000 0012 3456
-                      78» del homebanking entra limpio y del tirón, que es como se carga en la vida
-                      real. Y el «(sin guiones)» del rótulo explica por qué desaparecen al pegarlos.
-                    */}
-                    {/* CVU de billetera: si lo copiaron sin los ceros del principio, se completa al salir (ver `completarCvu`). */}
-                    <input type="text" inputMode="numeric" value={formData.cbu || ""} onChange={(e) => setFormData((prev) => conCbu(prev, soloDigitosCbu(e.target.value)))} onBlur={() => camposDe(formData.tipoEntidadFinanciera || "", tiposEntidad).cbuLabel === "CVU" && setFormData((prev) => conCbu(prev, completarCvu(prev.cbu || "")))} className="input-field" placeholder={`${CBU_DIGITOS} dígitos, sin guiones`} />
-                    {/* El contador va SIEMPRE, no solo cuando falta: contar 22 dígitos a ojo es lo que
-                        nadie hace, y es cuando se cuela uno de 21. */}
-                    <EstadoCbu
-                      cbu={formData.cbu || ""}
-                      tipoEntidadFinanciera={formData.tipoEntidadFinanciera}
-                      bancoId={formData.bancoId}
-                      entidades={banks as never}
-                      rotulo={camposDe(formData.tipoEntidadFinanciera || "", tiposEntidad).cbuLabel}
-                      onUsar={(c) => setFormData((prev) => aplicarCambiosDeCbu(prev, c))}
-                    />
-                  </div>
-                </div>
 
                 {/*
                   SE OCULTA UN CAMPO VACÍO, NUNCA UNO CON DATO.
@@ -1827,6 +1830,17 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({ isOpen, onClose, u
                   vea y se borre a mano; esconderlo no lo hace desaparecer de la base.
                 */}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {(camposDe(formData.tipoEntidadFinanciera || "", tiposEntidad).tipoCuenta || !!formData.tipoDeCuentaBancaria) && (
+                    <div>
+                      <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">Tipo de cuenta</label>
+                      <select value={formData.tipoDeCuentaBancaria || ""} onChange={(e) => setFormData((prev) => ({ ...prev, tipoDeCuentaBancaria: e.target.value }))} className="input-field">
+                        <option value="">Seleccionar...</option>
+                        <option value="Caja de ahorro $">Caja de ahorro $</option>
+                        <option value="Cuenta Corriente $">Cuenta Corriente $</option>
+                        <option value="Caja de ahorro u$s">Caja de ahorro u$s</option>
+                      </select>
+                    </div>
+                  )}
                   <div>
                     <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">Alias</label>
                     <input type="text" value={formData.aliasBancario || ""} onChange={(e) => setFormData((prev) => ({ ...prev, aliasBancario: e.target.value }))} className="input-field" placeholder="Ej: LUNES.MALETA.CUNA" />
