@@ -907,13 +907,14 @@ const TableroCampania: React.FC<{ id: string; onVolver: () => void; onCantidad?:
   const resetearPersona = async (i: Invitacion) => {
     await accion("resetear-persona", async () => {
       const previa = await campaniasVacacionesAPI.resetearInvitacion(id, i._id, true);
+      const otorgadas = previa.otorgadas || [];
       const r = await sweetAlert.confirm(
         `Resetear a ${i.nombre}`,
-        `Vuelve a «Invitado» como recién lanzada: se borra${previa.solicitudesQueSeBorran ? `n sus ${previa.solicitudesQueSeBorran} solicitud(es) de la campaña (los días vuelven al saldo),` : ""} el acuse, lo propuesto, la asignación, el aviso y el historial; «Elige libre» se apaga y los Días extra quedan en 0. Le llega un aviso de que su campaña fue reseteada.`,
-        "Sí, resetear",
+        `${otorgadas.length ? `ATENCIÓN: tiene ${otorgadas.length} vacación(es) ya otorgada(s) (${otorgadas.join("; ")}). Se eliminan también y sus días vuelven al saldo. ` : ""}Vuelve a «Invitado» como recién lanzada: se borra${previa.solicitudesQueSeBorran ? `n sus ${previa.solicitudesQueSeBorran} solicitud(es) de la campaña (los días vuelven al saldo),` : ""} el acuse, lo propuesto, la asignación, el aviso y el historial; «Elige libre» se apaga y los Días extra quedan en 0. Le llega un aviso de que su campaña fue reseteada.`,
+        otorgadas.length ? "Sí, eliminar y resetear" : "Sí, resetear",
       );
       if (!r.isConfirmed) return;
-      const x = await campaniasVacacionesAPI.resetearInvitacion(id, i._id);
+      const x = await campaniasVacacionesAPI.resetearInvitacion(id, i._id, false, otorgadas.length > 0);
       return `Se reseteó a ${x.nombre}: le llegó el aviso de que su campaña fue reseteada.`;
     });
   };
