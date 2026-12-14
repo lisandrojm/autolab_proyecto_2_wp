@@ -1724,6 +1724,8 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({ isOpen, onClose, u
                   {!formData.cbu && <p className="self-center text-[12px] text-gray-500 dark:text-gray-400">Pegá el CBU o CVU: el banco o la billetera se completan solos.</p>}
                 </div>
                 )}
+                {/* Tipo y entidad lado a lado en escritorio, uno debajo del otro en el celular (13/12/2026); los dos salen del CBU. */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">Tipo de entidad financiera</label>
                   <select
@@ -1756,6 +1758,31 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({ isOpen, onClose, u
                     ))}
                   </select>
                 </div>
+                {/* La entidad. El rótulo lo pone el tipo elegido —«Billetera Virtual», no «Banco»—, igual que en el
+                    registro. Con «No tengo Banco» no va, salvo que ya haya datos de cuenta cargados. */}
+                {!(declaraSinBanco(formData.tipoEntidadFinanciera || "") && !hayDatosDeCuenta) && (
+                  <div>
+                    <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">{labelTipo(formData.tipoEntidadFinanciera || "", tiposEntidad)}</label>
+                    {/* Solo las entidades de ESE tipo: ofrecer los bancos cuando se eligió billetera
+                        virtual es ofrecer un error, y el listado es largo.
+
+                        Sin `tipoEntidad` cargado se asume banco: es el default del ABM y lo que ya
+                        asume el registro, así que las entidades viejas siguen apareciendo. */}
+                    <select value={formData.bancoId || ""} onChange={(e) => setFormData((prev) => ({ ...prev, bancoId: parseInt(e.target.value) || undefined }))} className="input-field" disabled={!formData.tipoEntidadFinanciera}>
+                      <option value="">{formData.tipoEntidadFinanciera ? "Seleccionar..." : "Elegí primero el tipo de entidad"}</option>
+                      {bancariosFiltrados.map((it) => (
+                        <option key={it._id} value={it.data?.id}>
+                          {it.name}
+                          {(it as { activo?: boolean }).activo === false ? " (inactiva)" : ""}
+                        </option>
+                      ))}
+                    </select>
+                    {/* El mismo aviso que el registro: la lista vacía no es un error de esta pantalla
+                        sino un ABM sin cargar, y sin decirlo se busca el problema donde no está. */}
+                    {formData.tipoEntidadFinanciera && bancariosFiltrados.length === 0 && <p className="mt-2 text-xs text-amber-600 dark:text-amber-400">No hay entidades cargadas de este tipo. Cargalas en el ABM de Entidades Financieras.</p>}
+                  </div>
+                )}
+                </div>
 
                 {/* El mismo aviso que ve quien se registra: la cuenta tiene que ser de la persona,
                     no de un familiar ni de la productora. Acá lo carga otro, así que corresponde
@@ -1779,31 +1806,6 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({ isOpen, onClose, u
                   </p>
                 ) : (
                   <>
-                {/* Paso 2: la entidad. El rótulo lo pone el tipo elegido —«Billetera Virtual», no
-                    «Banco»—, igual que en el registro: pedir «Banco» y listar Mercado Pago confunde. */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">{labelTipo(formData.tipoEntidadFinanciera || "", tiposEntidad)}</label>
-                    {/* Solo las entidades de ESE tipo: ofrecer los bancos cuando se eligió billetera
-                        virtual es ofrecer un error, y el listado es largo.
-
-                        Sin `tipoEntidad` cargado se asume banco: es el default del ABM y lo que ya
-                        asume el registro, así que las entidades viejas siguen apareciendo. */}
-                    <select value={formData.bancoId || ""} onChange={(e) => setFormData((prev) => ({ ...prev, bancoId: parseInt(e.target.value) || undefined }))} className="input-field" disabled={!formData.tipoEntidadFinanciera}>
-                      <option value="">{formData.tipoEntidadFinanciera ? "Seleccionar..." : "Elegí primero el tipo de entidad"}</option>
-                      {bancariosFiltrados.map((it) => (
-                        <option key={it._id} value={it.data?.id}>
-                          {it.name}
-                          {(it as { activo?: boolean }).activo === false ? " (inactiva)" : ""}
-                        </option>
-                      ))}
-                    </select>
-                    {/* El mismo aviso que el registro: la lista vacía no es un error de esta pantalla
-                        sino un ABM sin cargar, y sin decirlo se busca el problema donde no está. */}
-                    {formData.tipoEntidadFinanciera && bancariosFiltrados.length === 0 && <p className="mt-2 text-xs text-amber-600 dark:text-amber-400">No hay entidades cargadas de este tipo. Cargalas en el ABM de Entidades Financieras.</p>}
-                  </div>
-                </div>
-
                 {/*
                   Paso 3: los datos de la cuenta, cuando ya hay entidad elegida —como en el registro—,
                   O cuando la ficha ya trae algo cargado. Esa segunda mitad es lo que diferencia esta

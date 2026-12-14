@@ -1509,6 +1509,17 @@ export const RegistroPage: React.FC = () => {
                         invalid={!!fieldErrors.tipoEntidadFinanciera}
                       />
                     </div>
+                    {/* Paso 2: la entidad, AL LADO del tipo en escritorio y debajo en el celular (13/12/2026). Las dos
+                        se completan solas con el CBU; la lista se filtra por el tipo. */}
+                    {form.tipoEntidadFinanciera && form.tipoEntidadFinanciera !== SIN_BANCO && (
+                      <div>
+                        <label className={labelClass}>
+                          {labelTipo(form.tipoEntidadFinanciera, tiposEntidad)} <span className="text-red-500">*</span>
+                        </label>
+                        <SearchableSelect title={labelTipo(form.tipoEntidadFinanciera, tiposEntidad)} value={form.bancoId} options={bancosFiltrados} onChange={(v) => set("bancoId", v)} invalid={fieldErrors.bancoId} />
+                        {bancosFiltrados.length === 0 && <p className="mt-2 text-xs text-amber-400">No hay entidades cargadas de este tipo. Cargalas en el ABM de Entidades Financieras.</p>}
+                      </div>
+                    )}
                   </div>
 
                   {/* Aviso al elegir un tipo de entidad real (no aplica a "No tengo Banco", que ya tiene su propia leyenda). */}
@@ -1558,19 +1569,6 @@ export const RegistroPage: React.FC = () => {
                           </label>
                         );
                       })}
-                    </div>
-                  )}
-
-                  {/* Paso 2: entidad (aparece al elegir el tipo, filtrada por ese tipo) */}
-                  {form.tipoEntidadFinanciera && form.tipoEntidadFinanciera !== SIN_BANCO && (
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                      <div>
-                        <label className={labelClass}>
-                          {labelTipo(form.tipoEntidadFinanciera, tiposEntidad)} <span className="text-red-500">*</span>
-                        </label>
-                        <SearchableSelect title={labelTipo(form.tipoEntidadFinanciera, tiposEntidad)} value={form.bancoId} options={bancosFiltrados} onChange={(v) => set("bancoId", v)} invalid={fieldErrors.bancoId} />
-                        {bancosFiltrados.length === 0 && <p className="mt-2 text-xs text-amber-400">No hay entidades cargadas de este tipo. Cargalas en el ABM de Entidades Financieras.</p>}
-                      </div>
                     </div>
                   )}
 
