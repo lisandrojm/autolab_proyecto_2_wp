@@ -124,6 +124,8 @@ export const REGLAS_RUTAS: ReglaRuta[] = [
   { path: "/nomenclatura-archivos", permisos: ["config_releases:view", "config_contratos_frame:view"] },
   { path: "/arca/categorias", permisos: ["config_categorias_sat:view", "config_frame_functions:view"] },
   { path: "/bancos", permisos: ["config_bancos:view"] },
+  // Tipos de entidad (14/12/2026): era una pestaña de Entidades Financieras; mismo permiso.
+  { path: "/tipos-entidad", permisos: ["config_bancos:view"] },
   { path: "/obras-sociales", permisos: ["config_obras_sociales:view"] },
   { path: "/convenios", permisos: ["config_convenios:view"] },
   { path: "/sindicatos", permisos: ["config_sindicatos:view", "config_convenios:view"] },

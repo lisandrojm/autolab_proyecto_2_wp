@@ -79,6 +79,7 @@ import { ReleaseTiposPage } from "./pages/ReleaseTiposPage";
 import { HolidaysPage } from "./pages/HolidaysPage";
 import { ArcaCategoriasPage } from "./pages/ArcaCategoriasPage";
 import { BancosPage } from "./pages/BancosPage";
+import { TiposEntidadPage } from "./pages/TiposEntidadPage";
 import { ObrasSocialesPage } from "./pages/ObrasSocialesPage";
 import { SindicatosPage } from "./pages/SindicatosPage";
 import { CalificacionesConfigPage } from "./pages/CalificacionesConfigPage";
@@ -769,6 +770,14 @@ function App() {
                 element={
                   <ProtectedRoute>
                     <BancosPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/tipos-entidad"
+                element={
+                  <ProtectedRoute>
+                    <TiposEntidadPage />
                   </ProtectedRoute>
                 }
               />

@@ -622,6 +622,8 @@ export const MobileNavbar: React.FC = () => {
       if (puedeAbrir('/releases-tipos')) base.push({ permiso: 'config_releases:view', path: '/releases-tipos', icon: faRocket, label: 'Releases', scope: 'global' });
       if (puedeAbrir('/arca/categorias')) base.push({ path: '/arca/categorias', icon: faListCheck, label: 'Categorías', scope: 'global' });
       if (puedeAbrir('/bancos')) base.push({ permiso: 'config_bancos:view', path: '/bancos', icon: faBuildingColumns, label: 'Entidades Financieras', scope: 'global' });
+      // Tipos de entidad: ítem propio desde el 14/12/2026 (antes, pestaña de Entidades Financieras).
+      if (puedeAbrir('/tipos-entidad')) base.push({ permiso: 'config_bancos:view', path: '/tipos-entidad', icon: faTag, label: 'Tipos de entidad', scope: 'global' });
       if (puedeAbrir('/obras-sociales')) base.push({ permiso: 'config_obras_sociales:view', path: '/obras-sociales', icon: faBriefcaseMedical, label: 'Obras Sociales', scope: 'global' });
       if (puedeAbrir('/convenios')) base.push({ permiso: 'config_convenios:view', path: '/convenios', icon: faFileContract, label: 'Convenios', scope: 'global' });
       // `config_sindicatos:view` es nuevo: hasta que se tilde en los roles se muestra a quien ya
@@ -889,7 +891,7 @@ export const MobileNavbar: React.FC = () => {
     // Ojo: los paths de los grupos (Plantillas, ARCA, Documentos, Usuarios) NO van acá: se sacan
     // del listado plano para meterlos adentro de su subgrupo, y dejarlos también acá los duplicaría.
     // «/clients» y «/centros-costo» ya NO están acá: se mudaron a Admin GENERAL (ver `BLOQUES_GENERAL`).
-    const configPaths = ['/requests/config', '/order-types', '/holidays', '/formas-de-pago', '/bancos', '/sindicatos', '/calificaciones-config', '/paises-residencia', '/contratos', '/releases-tipos', '/admin/sedes'];
+    const configPaths = ['/requests/config', '/order-types', '/holidays', '/formas-de-pago', '/bancos', '/tipos-entidad', '/sindicatos', '/calificaciones-config', '/paises-residencia', '/contratos', '/releases-tipos', '/admin/sedes'];
     // "Mi Perfil" está en los DOS lados a propósito: como atajo en la barra de arriba (junto al
     // usuario) y acá, para quien lo busca recorriendo el menú. Entra en el orden alfabético.
     const profileItem = { path: '/mi-perfil', icon: faIdCard, label: 'Mi Perfil', scope: 'global' as const, permiso: 'config_profile:view' };
@@ -1011,7 +1013,7 @@ export const MobileNavbar: React.FC = () => {
     const BLOQUES_CONFIG: { titulo: string; rutas: string[]; alfabetico?: boolean }[] = [
       { titulo: 'Operación', rutas: ['/requests/config', '/order-types', '/contratos', '#vacaciones-reglas'] },
       { titulo: 'Organización', rutas: ['#empresas', '/admin/sedes', '#usuarios-config', '/mi-perfil'], alfabetico: true },
-      { titulo: 'Catálogos', rutas: ['/calificaciones-config', '/bancos', '/holidays', '/formas-de-pago', '/paises-residencia', '/sindicatos'], alfabetico: true },
+      { titulo: 'Catálogos', rutas: ['/calificaciones-config', '/bancos', '/tipos-entidad', '/holidays', '/formas-de-pago', '/paises-residencia', '/sindicatos'], alfabetico: true },
       { titulo: 'Sistema', rutas: ['#arca', '#automatizaciones', '#ddbb', '#documentos', '/users/import-wp', '#plantillas', '/releases-tipos'], alfabetico: true },
     ];
     const rutasConBloque = BLOQUES_CONFIG.flatMap((bloque) => bloque.rutas);

@@ -392,6 +392,12 @@ export const RegistroPage: React.FC = () => {
     cuenta de otra persona»). El 13/12 se había sumado elegir un tercero o ambas, como en la ficha de Usuarios; en el
     registro ya no: la persona carga sólo su cuenta. Los terceros se siguen cargando desde la ficha de Usuarios.
   */
+  /*
+    ¿TENÉS BANCO? PRIMERO (14/12/2026, pedido del usuario: «que diga tengo banco / no tengo banco de una y después
+    pegar el CBU o la opción de no tengo banco»). «Tengo banco» abre el CBU (el tipo y la entidad aparecen recién con
+    el CBU pegado); «No tengo banco» es el tipo SIN_BANCO de siempre, con sus motivos. null = todavía no eligió.
+  */
+  const [tieneBancoElegido, setTieneBanco] = useState<boolean | null>(null);
   /**
    * El link mismo: cuántos días le quedan y, si lo compartió un supervisor o coordinador desde el
    * móvil, quién invita y para qué proyecto, área y turno. `null` para links viejos que no lo traen.
@@ -677,10 +683,12 @@ export const RegistroPage: React.FC = () => {
   };
 
   // Faltantes de datos bancarios (cascada según el tipo de entidad).
-  const getMissingBancarios = (): { key: string; label: string }[] => getMissingCuentaPropia();
+  const tieneBanco: boolean | null = form.tipoEntidadFinanciera === SIN_BANCO ? false : form.tipoEntidadFinanciera ? true : tieneBancoElegido;
+  const getMissingBancarios = (): { key: string; label: string }[] => (tieneBanco === null ? [{ key: "tieneBanco", label: "si tenés banco o no" }] : getMissingCuentaPropia());
   const getMissingCuentaPropia = (): { key: string; label: string }[] => {
     const t = form.tipoEntidadFinanciera;
-    if (!t) return [{ key: "tipoEntidadFinanciera", label: "Tipo de entidad financiera" }];
+    // Sin CBU completo el tipo no se ve (14/12/2026): lo que falta es el CBU, o elegir «No tengo banco».
+    if (!t) return form.cbu.length === CBU_DIGITOS ? [{ key: "tipoEntidadFinanciera", label: "Tipo de entidad financiera" }] : [{ key: "cbu", label: "CBU/CVU" }];
     if (t === SIN_BANCO) {
       if (!form.sinBancoMotivo) return [{ key: "sinBancoMotivo", label: "Cómo vas a cobrar" }];
       if (form.sinBancoMotivo === "otro" && !form.sinBancoDetalle.trim()) return [{ key: "sinBancoDetalle", label: "Tu situación (Otro)" }];
@@ -1421,7 +1429,34 @@ export const RegistroPage: React.FC = () => {
                     Paso 0: EL CBU PRIMERO (13/12/2026, pedido del usuario). Con los 22 dígitos se eligen solos el
                     tipo de entidad y la entidad (`compartido/cbu.ts`). Con «No tengo Banco» no va.
                   */}
-                  {form.tipoEntidadFinanciera !== SIN_BANCO && (
+                  <div role="radiogroup" aria-label="¿Tenés banco?" className={`grid grid-cols-2 gap-3 ${fieldErrors.tieneBanco ? "rounded-lg ring-2 ring-red-500/40" : ""}`}>
+                    {[
+                      { valor: true, titulo: "Tengo banco", detalle: "Banco o billetera virtual: pegás tu CBU o CVU." },
+                      { valor: false, titulo: "No tengo banco", detalle: "Te contamos cómo vas a cobrar." },
+                    ].map((o) => {
+                      const elegido = tieneBanco === o.valor;
+                      return (
+                        <button
+                          key={o.titulo}
+                          type="button"
+                          role="radio"
+                          aria-checked={elegido}
+                          onClick={() => {
+                            setTieneBanco(o.valor);
+                            setFieldErrors((prev) => ({ ...prev, tieneBanco: false }));
+                            setError(null);
+                            if (!o.valor) onTipoEntidadChange(SIN_BANCO);
+                            else if (form.tipoEntidadFinanciera === SIN_BANCO) onTipoEntidadChange("");
+                          }}
+                          className={`rounded-lg border p-3 text-left transition-colors ${elegido ? "border-blue-500 bg-blue-500/15" : "border-gray-700 bg-gray-800/50 hover:border-gray-500"}`}
+                        >
+                          <p className={`font-semibold ${elegido ? "text-white" : "text-gray-200"}`}>{o.titulo}</p>
+                          <p className="mt-0.5 text-xs text-gray-400">{o.detalle}</p>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {tieneBanco === true && (
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                         <div>
                           <label className={labelClass}>
@@ -1472,7 +1507,11 @@ export const RegistroPage: React.FC = () => {
                     </div>
                   )}
 
-                  {/* Paso 1: tipo de entidad financiera */}
+                  {/*
+                    Paso 1: tipo de entidad financiera. APARECE RECIÉN CON EL CBU PEGADO (14/12/2026, pedido del usuario):
+                    con los 22 dígitos el tipo se elige solo y queda a la vista para corregirlo. Sin banco no va.
+                  */}
+                  {tieneBanco === true && (form.cbu.length === CBU_DIGITOS || !!form.tipoEntidadFinanciera) && (
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div>
                       <label className={labelClass}>
@@ -1481,7 +1520,7 @@ export const RegistroPage: React.FC = () => {
                       <SearchableSelect
                         title="Tipo de entidad financiera"
                         value={form.tipoEntidadFinanciera}
-                        options={opcionesTipoEntidad(tiposEntidad, form.tipoEntidadFinanciera).map((o) => ({ id: o.value, name: o.label }))}
+                        options={opcionesTipoEntidad(tiposEntidad, form.tipoEntidadFinanciera).filter((o) => o.value !== SIN_BANCO).map((o) => ({ id: o.value, name: o.label }))}
                         onChange={onTipoEntidadChange}
                         invalid={!!fieldErrors.tipoEntidadFinanciera}
                       />
@@ -1498,6 +1537,7 @@ export const RegistroPage: React.FC = () => {
                       </div>
                     )}
                   </div>
+                  )}
 
                   {/* Aviso al elegir un tipo de entidad real (no aplica a "No tengo Banco", que ya tiene su propia leyenda). */}
                   {form.tipoEntidadFinanciera && form.tipoEntidadFinanciera !== SIN_BANCO && (

@@ -1,9 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { faBuildingColumns, faTags } from "@fortawesome/free-solid-svg-icons";
+import { faBuildingColumns } from "@fortawesome/free-solid-svg-icons";
 import { SimpleCatalogManager, CatalogExtraField } from "../components/catalog/SimpleCatalogManager";
 import { createSimpleCatalogApi } from "../api/simpleCatalog";
 import { tiposEntidadAPI, TipoEntidadFinanciera } from "../api/tiposEntidadFinanciera";
-import { TiposEntidadFinancieraTab } from "../components/bancos/TiposEntidadFinancieraTab";
 
 const bancosApi = createSimpleCatalogApi("/bancos");
 
@@ -21,7 +20,7 @@ const TIPOS_DE_RESPALDO = [
 
 export const BancosPage: React.FC = () => {
   /*
-    LOS TIPOS SALEN DEL ABM (pestaña «Tipos de entidad»), no de una lista fija.
+    LOS TIPOS SALEN DEL ABM (Configuración › Catálogos › «Tipos de entidad», ítem propio del menú desde el 14/12/2026), no de una lista fija.
 
     Todos van a las opciones —también los inactivos—, para que la columna y el filtro sigan diciendo
     «Billetera Virtual» en las entidades que ya lo tienen. Los inactivos van marcados `oculta`: el
@@ -95,7 +94,6 @@ export const BancosPage: React.FC = () => {
       templateBaseName="entidades_financieras"
       helpKey="bancos"
       extraFields={extraFields}
-      pestanas={[{ id: "tipos", label: "Tipos de entidad", icon: faTags, render: (items) => <TiposEntidadFinancieraTab entidades={items} onCambio={cargarTipos} /> }]}
     />
   );
 };
