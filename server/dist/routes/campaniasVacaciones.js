@@ -3,7 +3,7 @@ import { authenticateToken } from "../middleware/auth.js";
 import { requireTenant } from "../middleware/tenant.js";
 import { requirePermission } from "../middleware/permissions.js";
 import { ErrorVacacion } from "../services/vacaciones/crearVacacion.js";
-import { acusarInvitacion, acusarOtorgamiento, cancelarPropuesta, cargarCampania, cerrarCampania, cambiarFechaLimite, cambiarDiasDeInicio, cambiarVentana, cambiarAnticipacion, eliminarCampania, cambiarTiposContrato, rearmarTurnos, confirmarAsignaciones, crearCampania, editarAsignacion, eliminarInvitacion, resetearAcuse, cambiarEleccionLibre, tiposDeContratoDeLaCampania, equipoDeLaCampania, guardarTiposContrato, lanzarCampania, listarCampanias, miInvitacion, proponerFechas, recordar, reporteCsv, sugerirAsignaciones, tablero, vistaPreviaDeInvitacion, } from "../services/vacaciones/campaniaVacaciones.js";
+import { acusarInvitacion, acusarOtorgamiento, cancelarPropuesta, cargarCampania, cerrarCampania, cambiarFechaLimite, cambiarDiasDeInicio, cambiarVentana, cambiarAnticipacion, eliminarCampania, cambiarTiposContrato, rearmarTurnos, confirmarAsignaciones, crearCampania, editarAsignacion, eliminarInvitacion, resetearAcuse, resetearCampania, cambiarEleccionLibre, tiposDeContratoDeLaCampania, equipoDeLaCampania, guardarTiposContrato, lanzarCampania, listarCampanias, miInvitacion, proponerFechas, recordar, reporteCsv, sugerirAsignaciones, tablero, vistaPreviaDeInvitacion, } from "../services/vacaciones/campaniaVacaciones.js";
 const manejar = (fn) => async (req, res) => {
     try {
         const r = await fn(req, res);
@@ -64,6 +64,8 @@ campaniasVacacionesRoutes.put("/:id/anticipacion", soloAdmin, manejar(async (req
 // Eliminar la campaña con todas sus vacaciones (07/12/2026). ?enSeco=true: sólo cuenta qué se borraría. Una lanzada
 // o cerrada pide { confirmarNombre } en el body; un borrador, no.
 campaniasVacacionesRoutes.delete("/:id", soloAdmin, manejar(async (req) => eliminarCampania(tid(req), String(req.params.id), yo(req), { enSeco: req.query.enSeco === "true", confirmarNombre: req.body?.confirmarNombre ?? null })));
+// Resetear la campaña lanzada a como estaba recién lanzada (14/12/2026). ?enSeco=true: sólo la cuenta. Pide { confirmarNombre }.
+campaniasVacacionesRoutes.post("/:id/resetear", soloAdmin, manejar(async (req) => resetearCampania(tid(req), String(req.params.id), yo(req), { enSeco: req.query.enSeco === "true", confirmarNombre: req.body?.confirmarNombre ?? null })));
 campaniasVacacionesRoutes.put("/:id/dias-de-inicio", soloAdmin, manejar(async (req) => cambiarDiasDeInicio(tid(req), String(req.params.id), req.body?.diasDeInicio, yo(req))));
 // Rearmar los turnos por antigüedad (se rearman solos al cambiar una regla de solapamiento con orden).
 campaniasVacacionesRoutes.post("/:id/turnos", soloAdmin, manejar(async (req) => rearmarTurnos(tid(req), String(req.params.id))));

@@ -176,6 +176,19 @@ export function errorAlEliminarCampania(c, confirmarNombre) {
         return "";
     return `«${c.nombre}» está ${c.estado}: se borra con todas las vacaciones pedidas en ella. Para confirmarlo, escribí su nombre.`;
 }
+/**
+ * RESETEAR UNA CAMPAÑA (14/12/2026): sólo lanzada, y escribiendo su nombre (vuelve a cero lo que eligió la gente).
+ * QUIÉN SE RESPETA: quien tiene una vacación de la campaña aprobada o entregada (otorgada, firmada o tomada) no se toca.
+ */
+export function errorAlResetearCampania(c, confirmarNombre) {
+    if (c.estado !== "lanzada")
+        return `«${c.nombre}» está ${c.estado}: sólo se resetea una campaña lanzada.`;
+    if (confirmarNombre && mismoNombre(confirmarNombre, c.nombre))
+        return "";
+    return `Resetear «${c.nombre}» borra lo que eligió cada persona. Para confirmarlo, escribí su nombre.`;
+}
+export const ESTADOS_QUE_SE_RESPETAN_AL_RESETEAR = ["approved", "delivered"];
+export const seRespetaAlResetear = (estadosDeSusVacaciones) => estadosDeSusVacaciones.some((e) => ESTADOS_QUE_SE_RESPETAN_AL_RESETEAR.includes(e));
 /** Los parámetros que se copian a un borrador nuevo «a partir de» otra campaña. Nunca invitaciones ni fecha límite. */
 export function parametrosParaCopiar(origen) {
     return {

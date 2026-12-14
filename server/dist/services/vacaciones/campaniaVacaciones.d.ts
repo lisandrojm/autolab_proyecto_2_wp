@@ -778,6 +778,31 @@ export declare function eliminarCampania(tid: Types.ObjectId, id: string, actorI
     personasConVacaciones: number;
     porEstado: Record<string, number>;
 }>;
+/**
+ * RESETEAR LA CAMPAÑA A COMO ESTABA RECIÉN LANZADA (14/12/2026, pedido del usuario: «resetear una campaña a valores
+ * predeterminados»; eligió «todo lo de las personas» y que se respeten las aprobadas). La configuración (ventana,
+ * aviso, tramo, días de inicio, tipos, fecha límite) NO se toca. A cada persona invitada:
+ *  · se le borran las solicitudes de la campaña que no están otorgadas (pendientes, preaprobadas, rechazadas,
+ *    canceladas) y lo que tenían reservado vuelve al saldo, como al eliminar la campaña;
+ *  · la invitación vuelve a «Invitado»: sin acuse, propuesta, asignación, aviso, recordatorios ni historial (queda
+ *    sólo el paso «reseteada»), con sus días recalculados;
+ *  · «Elige libre» apagado y Días extra de la campaña en 0 (en 0 y no vacío: vacío hereda el de la ficha);
+ *  · le vuelve a llegar el aviso de la invitación.
+ * QUIEN TIENE ALGO APROBADO O ENTREGADO de la campaña no se toca (ver `seRespetaAlResetear`), y se cuenta aparte.
+ * Las retiradas no se tocan. Antes deja una copia en `migraciones-respaldo/`. `enSeco`: sólo la cuenta.
+ */
+export declare function resetearCampania(tid: Types.ObjectId, id: string, actorId: string | null, opciones?: {
+    enSeco?: boolean;
+    confirmarNombre?: string | null;
+}): Promise<{
+    reseteada: boolean;
+    campania: string;
+    personas: number;
+    seResetean: number;
+    seRespetan: number;
+    respetadas: string[];
+    solicitudesQueSeBorran: number;
+}>;
 export declare function eliminarInvitacion(tid: Types.ObjectId, campaniaId: string, invId: string, actorId: string | null): Promise<{
     eliminada: boolean;
     nombre: string;

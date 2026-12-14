@@ -102,6 +102,16 @@ export declare function errorAlEliminarCampania(c: {
     nombre: string;
     estado: EstadoCampania;
 }, confirmarNombre?: string | null): string;
+/**
+ * RESETEAR UNA CAMPAÑA (14/12/2026): sólo lanzada, y escribiendo su nombre (vuelve a cero lo que eligió la gente).
+ * QUIÉN SE RESPETA: quien tiene una vacación de la campaña aprobada o entregada (otorgada, firmada o tomada) no se toca.
+ */
+export declare function errorAlResetearCampania(c: {
+    nombre: string;
+    estado: EstadoCampania;
+}, confirmarNombre?: string | null): string;
+export declare const ESTADOS_QUE_SE_RESPETAN_AL_RESETEAR: string[];
+export declare const seRespetaAlResetear: (estadosDeSusVacaciones: string[]) => boolean;
 /** Los parámetros que se copian a un borrador nuevo «a partir de» otra campaña. Nunca invitaciones ni fecha límite. */
 export declare function parametrosParaCopiar(origen: {
     anio: number;

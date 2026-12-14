@@ -13,7 +13,9 @@ import os from "node:os";
 import mongoose, { Types } from "mongoose";
 import { CampaniaVacaciones, InvitacionVacaciones } from "../../models/CampaniaVacaciones.js";
 import { VacationConfig } from "../../models/VacationConfig.js";
-import { crearCampania, eliminarCampania, lanzarCampania } from "./campaniaVacaciones.js";
+import { crearCampania, eliminarCampania, lanzarCampania, resetearCampania } from "./campaniaVacaciones.js";
+import { Vacation } from "../../models/Vacation.js";
+import { DiasPorCampania } from "../../models/DiasPorCampania.js";
 import { ErrorVacacion } from "./crearVacacion.js";
 const URI = process.env.MONGO_PRUEBA_URI || "";
 const esLocal = /^mongodb:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/?$/.test(URI);
@@ -65,5 +67,59 @@ describe("Campañas: varios borradores, una sola lanzada por temporada", { skip:
         await assert.rejects(eliminarCampania(T, String(lanzada._id), ADMIN), /escribí su nombre/);
         assert.equal(await CampaniaVacaciones.countDocuments({ _id: lanzada._id }), 1);
         assert.equal(await InvitacionVacaciones.countDocuments({ campaniaId: lanzada._id }), 1);
+    });
+});
+describe("Resetear una campaña lanzada (14/12/2026)", { skip: !URI ? "sin MONGO_PRUEBA_URI" : !esLocal ? "MONGO_PRUEBA_URI no es localhost: no se corre" : false }, () => {
+    const T = new Types.ObjectId();
+    const ADMIN = String(new Types.ObjectId());
+    const [ANA, BETO, CARLA] = [new Types.ObjectId(), new Types.ObjectId(), new Types.ObjectId()];
+    let c;
+    let vAna;
+    const cwd = process.cwd();
+    before(async () => {
+        process.chdir(os.tmpdir());
+        await mongoose.connect(URI, { dbName: `${DB}_reset` });
+        await VacationConfig.collection.insertOne({ tenantId: T, campania: { activa: true, plazoParaDefinirDias: 14, avisoMinimoDias: 30, minDiasPorTramo: 7 } });
+        c = await CampaniaVacaciones.create({ tenantId: T, anio: 2026, nombre: "Campaña de prueba", ventanaDesde: "2026-10-01", ventanaHasta: "2027-04-30", plazoParaDefinirDias: 14, avisoMinimoDias: 30, minDiasPorTramo: 7, diasDeInicio: [1], tiposContratoInvitar: [], fechaLimite: "2099-12-31", estado: "lanzada" });
+        const vac = (userId, status) => ({ tenantId: T, userId, campaniaId: c._id, startDate: new Date("2027-01-04"), endDate: new Date("2027-01-10"), daysRequested: 7, status, type: "vacation" });
+        // Ana propuso (pendiente) y acusó; Beto tiene una aprobada; Carla sólo acusó y tiene Elige libre.
+        vAna = (await Vacation.collection.insertOne(vac(ANA, "pending"))).insertedId;
+        const vBeto = (await Vacation.collection.insertOne(vac(BETO, "approved"))).insertedId;
+        const base = { tenantId: T, campaniaId: c._id, diasDisponibles: 14, fechaLimite: "2099-12-31", recordatorios: [{ at: new Date(), automatico: true }] };
+        await InvitacionVacaciones.collection.insertMany([
+            { ...base, userId: ANA, nombre: "Ana Prueba", estado: "propuso_fechas", acuseInvitacionAt: new Date(), propuestaAt: new Date(), tramos: [{ desde: "2027-01-04", hasta: "2027-01-10", dias: 7, vacationId: vAna }], historial: [{ accion: "propuso", at: new Date() }] },
+            { ...base, userId: BETO, nombre: "Beto Prueba", estado: "aprobado_notificado", acuseInvitacionAt: new Date(), tramos: [{ desde: "2027-01-04", hasta: "2027-01-10", dias: 7, vacationId: vBeto }], eleccionLibre: true, historial: [{ accion: "aprobado", at: new Date() }] },
+            { ...base, userId: CARLA, nombre: "Carla Prueba", estado: "acuso_recibo", acuseInvitacionAt: new Date(), eleccionLibre: true, historial: [{ accion: "acuse", at: new Date() }] },
+        ]);
+        await DiasPorCampania.collection.insertOne({ _id: `${T}:${CARLA}:2026`, tenantId: T, userId: CARLA, anio: 2026, diasExtra: 3 });
+    });
+    after(async () => {
+        await mongoose.connection.db?.dropDatabase().catch(() => undefined);
+        await mongoose.disconnect();
+        process.chdir(cwd);
+    });
+    it("en seco cuenta y no toca nada; sin el nombre no resetea", async () => {
+        const r = await resetearCampania(T, String(c._id), ADMIN, { enSeco: true });
+        assert.deepEqual([r.personas, r.seResetean, r.seRespetan, r.solicitudesQueSeBorran, r.reseteada], [3, 2, 1, 1, false]);
+        assert.deepEqual(r.respetadas, ["Beto Prueba"]);
+        assert.equal(await Vacation.countDocuments({ _id: vAna }), 1);
+        await assert.rejects(resetearCampania(T, String(c._id), ADMIN), /escribí su nombre/);
+    });
+    it("con el nombre: vuelven a Invitado, se borra lo no otorgado y se respeta lo aprobado", async () => {
+        const r = await resetearCampania(T, String(c._id), ADMIN, { confirmarNombre: "campaña de prueba" });
+        assert.equal(r.reseteada, true);
+        assert.equal(await Vacation.countDocuments({ _id: vAna }), 0);
+        const ana = await InvitacionVacaciones.findOne({ campaniaId: c._id, userId: ANA }).lean();
+        assert.deepEqual([ana.estado, ana.acuseInvitacionAt, ana.propuestaAt, ana.tramos.length, ana.recordatorios.length, ana.eleccionLibre], ["invitado", null, null, 0, 0, false]);
+        assert.deepEqual(ana.historial.map((h) => h.accion), ["reseteada"]);
+        const carla = await InvitacionVacaciones.findOne({ campaniaId: c._id, userId: CARLA }).lean();
+        assert.deepEqual([carla.estado, carla.eleccionLibre], ["invitado", false]);
+        assert.equal((await DiasPorCampania.findById(`${T}:${CARLA}:2026`).lean()).diasExtra, 0);
+        const beto = await InvitacionVacaciones.findOne({ campaniaId: c._id, userId: BETO }).lean();
+        assert.deepEqual([beto.estado, beto.eleccionLibre, beto.historial.length], ["aprobado_notificado", true, 1]);
+        assert.equal(await Vacation.countDocuments({ userId: BETO, status: "approved" }), 1);
+        // La configuración de la campaña no cambia.
+        const despues = await CampaniaVacaciones.findById(c._id).lean();
+        assert.deepEqual([despues.estado, despues.fechaLimite, despues.minDiasPorTramo], ["lanzada", "2099-12-31", 7]);
     });
 });
