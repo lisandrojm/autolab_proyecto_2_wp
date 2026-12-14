@@ -33,6 +33,7 @@ import {
   errorAlEliminarCampania,
   errorAlResetearCampania,
   seRespetaAlResetear,
+  ESTADOS_QUE_SE_RESPETAN_AL_RESETEAR,
   errorDeNombreDeCampania,
   lanzadaQueBloquea,
   nombreLibre,
@@ -563,15 +564,16 @@ async function invitar(tid: Types.ObjectId, c: ICampaniaVacaciones, nuevos: any[
 }
 
 /** El aviso de la invitación, uno por persona (cada uno dice sus días): un solo insertMany, no 1.500 viajes a la base. */
-async function avisarInvitacion(tid: Types.ObjectId, c: ICampaniaVacaciones, docs: { userId: Types.ObjectId; diasDisponibles: number }[], limite: string) {
+async function avisarInvitacion(tid: Types.ObjectId, c: ICampaniaVacaciones, docs: { userId: Types.ObjectId; diasDisponibles: number }[], limite: string, opciones: { reseteada?: boolean } = {}) {
   if (docs.length) {
     await Notification.insertMany(
       docs.map((d) => ({
         tenantId: tid,
         userId: d.userId,
         type: NOVEDAD_CAMPANIA_INVITACION,
-        title: "Elegí tus vacaciones",
-        message: `Tenés ${d.diasDisponibles} días de vacaciones para gozar entre el ${fechaCorta(c.ventanaDesde)} y el ${fechaCorta(c.ventanaHasta)}. Elegí tus fechas desde la app hasta el ${fechaCorta(limite)}; si no, la empresa te las asigna.`,
+        // RESETEADA (14/12/2026, pedido del usuario): el aviso dice que su campaña se reseteó, no sólo «elegí».
+        title: opciones.reseteada ? "Tu campaña de vacaciones fue reseteada" : "Elegí tus vacaciones",
+        message: `${opciones.reseteada ? `Tu campaña «${c.nombre}» fue reseteada: lo que habías elegido se borró y empezás de nuevo. ` : ""}Tenés ${d.diasDisponibles} días de vacaciones para gozar entre el ${fechaCorta(c.ventanaDesde)} y el ${fechaCorta(c.ventanaHasta)}. Elegí tus fechas desde la app hasta el ${fechaCorta(limite)}; si no, la empresa te las asigna.`,
         refId: c._id,
         isRead: false,
       })),
@@ -1298,6 +1300,87 @@ export async function eliminarCampania(tid: Types.ObjectId, id: string, actorId:
 }
 
 /**
+ * VUELVE A CERO A ESAS PERSONAS (lo comparten el reseteo de la campaña y el de una persona, 14/12/2026): borra esas
+ * solicitudes (las reservadas vuelven al saldo), la invitación queda en «Invitado» sin acuse, propuesta, asignación,
+ * aviso, recordatorios ni historial (sólo el paso «reseteada»), Elige libre apagado, Días extra de la campaña en 0, y
+ * le llega el aviso de que su campaña fue reseteada. Quién se puede resetear lo decide quien llama.
+ */
+async function reiniciarDesdeCero(tid: Types.ObjectId, c: ICampaniaVacaciones, aResetear: IInvitacionVacaciones[], vacsABorrar: any[], actorId: string | null, quien: string) {
+  for (const v of vacsABorrar) {
+    await Vacation.deleteOne({ _id: v._id, tenantId: tid });
+    if (["pending", "pre_approved"].includes(v.status)) {
+      await adjustBalanceOnRequestChange(tid, v.userId, new Date(v.startDate).getFullYear(), v.daysRequested, "cancel").catch((e) => console.error("[CAMPANIA] saldo al resetear:", e?.message || e));
+    }
+  }
+  const hoy = hoyArgentina();
+  const limite = c.fechaLimite && c.fechaLimite >= hoy ? c.fechaLimite : calcularFechaLimite(hoy, c.plazoParaDefinirDias);
+  const avisos: { userId: Types.ObjectId; diasDisponibles: number }[] = [];
+  for (const inv of aResetear) {
+    inv.estado = "invitado";
+    inv.invitadoAt = new Date();
+    inv.acuseInvitacionAt = null;
+    inv.propuestaAt = null;
+    inv.tramos = [] as any;
+    inv.rechazo = null;
+    inv.asignacion = null;
+    inv.notificacion = null;
+    inv.acuseOtorgamientoAt = null;
+    inv.eleccionLibre = false;
+    inv.recordatorios = [] as any;
+    inv.fechaLimite = limite;
+    inv.diasDisponibles = Math.round(await diasAhora(tid, String(inv.userId), c.anio).catch(() => inv.diasDisponibles));
+    inv.historial = [paso("reseteada", actorId, `${quien}: vuelve a elegir ${inv.diasDisponibles} días entre el ${fechaCorta(c.ventanaDesde)} y el ${fechaCorta(c.ventanaHasta)}, hasta el ${fechaCorta(limite)}.`)] as any;
+    await inv.save();
+    avisos.push({ userId: inv.userId as Types.ObjectId, diasDisponibles: inv.diasDisponibles });
+  }
+  if (aResetear.length) {
+    await DiasPorCampania.bulkWrite(
+      aResetear.map((inv) => ({
+        updateOne: {
+          filter: { _id: `${String(tid)}:${String(inv.userId)}:${c.anio}` },
+          update: { $set: { tenantId: tid, userId: inv.userId, anio: c.anio, diasExtra: 0, ...(actorId && Types.ObjectId.isValid(actorId) ? { actualizadoPor: oid(actorId) } : {}) } },
+          upsert: true,
+        },
+      })),
+    );
+  }
+  olvidarDiasDeLasCampanias(String(tid));
+  await recalcularTurnos(tid, c).catch((e) => console.error("[CAMPANIA] turnos al resetear:", e?.message || e));
+  await avisarInvitacion(tid, c, avisos, limite, { reseteada: true }).catch((e) => console.error("[CAMPANIA] avisos al resetear:", e?.message || e));
+}
+
+/**
+ * RESETEAR UNA PERSONA (14/12/2026, pedido del usuario: «un botón de reset por persona»): lo mismo que el reseteo de
+ * la campaña, para una sola invitación. Misma regla: con vacaciones de la campaña aprobadas o entregadas no se
+ * resetea (primero se eliminan desde Vacaciones). Deja copia en `migraciones-respaldo/`. `enSeco`: sólo la cuenta.
+ */
+export async function resetearInvitacion(tid: Types.ObjectId, campaniaId: string, invId: string, actorId: string | null, opciones: { enSeco?: boolean } = {}) {
+  const c = await cargarCampania(tid, campaniaId);
+  if (c.estado !== "lanzada") throw new ErrorVacacion(`«${c.nombre}» está ${c.estado}: sólo se resetea en una campaña lanzada.`);
+  const inv = await cargarInvitacion(tid, campaniaId, invId);
+  if (inv.estado === "retirada") throw new ErrorVacacion(`${inv.nombre || "La persona"} está fuera de la campaña: no hay nada que resetear.`);
+  const ids = [...(inv.tramos || []).map((t) => t.vacationId), inv.asignacion?.vacationId].filter(Boolean);
+  const vacs: any[] = await Vacation.find({ tenantId: tid, userId: inv.userId, $or: [{ campaniaId: c._id }, ...(ids.length ? [{ _id: { $in: ids } }] : [])] }).lean();
+  const otorgadas = vacs.filter((v) => ESTADOS_QUE_SE_RESPETAN_AL_RESETEAR.includes(v.status));
+  const nombre = inv.nombre || String(inv.userId);
+  if (otorgadas.length) {
+    throw new ErrorVacacion(`${nombre} tiene ${otorgadas.length} vacación(es) de la campaña ya otorgada(s) (${otorgadas.map((v) => `${periodoTexto({ desde: iso(v.startDate), hasta: iso(v.endDate) })} · ${v.status === "delivered" ? "entregada" : "aprobada"}`).join("; ")}): no se resetea. Si hace falta, primero eliminalas desde Vacaciones.`);
+  }
+  if (opciones.enSeco) return { nombre, solicitudesQueSeBorran: vacs.length, reseteada: false };
+  try {
+    const carpeta = path.resolve(process.cwd(), "migraciones-respaldo");
+    fs.mkdirSync(carpeta, { recursive: true });
+    const dias = await DiasPorCampania.findById(`${String(tid)}:${String(inv.userId)}:${c.anio}`).lean();
+    fs.writeFileSync(path.join(carpeta, `invitacion-reseteada-${String(inv._id)}-${new Date().toISOString().replace(/[:.]/g, "-")}.json`), JSON.stringify({ reseteadaPor: actorId, reseteadaAt: new Date(), campaniaId: String(c._id), invitacion: inv.toObject(), vacaciones: vacs, diasPorCampania: dias }, null, 1));
+  } catch (e: any) {
+    throw new ErrorVacacion(`No se pudo guardar la copia de respaldo, así que no se reseteó: ${e?.message || e}`, 500);
+  }
+  await reiniciarDesdeCero(tid, c, [inv], vacs, actorId, "El administrador le reseteó la campaña");
+  console.log(`[campania-vacaciones] «${c.nombre}»: se reseteó a ${nombre} (${vacs.length} solicitudes borradas) por ${actorId || "—"}.`);
+  return { nombre, solicitudesQueSeBorran: vacs.length, reseteada: true };
+}
+
+/**
  * RESETEAR LA CAMPAÑA A COMO ESTABA RECIÉN LANZADA (14/12/2026, pedido del usuario: «resetear una campaña a valores
  * predeterminados»; eligió «todo lo de las personas» y que se respeten las aprobadas). La configuración (ventana,
  * aviso, tramo, días de inicio, tipos, fecha límite) NO se toca. A cada persona invitada:
@@ -1344,47 +1427,7 @@ export async function resetearCampania(tid: Types.ObjectId, id: string, actorId:
     throw new ErrorVacacion(`No se pudo guardar la copia de respaldo, así que no se reseteó nada: ${e?.message || e}`, 500);
   }
 
-  for (const v of vacsABorrar) {
-    await Vacation.deleteOne({ _id: v._id, tenantId: tid });
-    if (["pending", "pre_approved"].includes(v.status)) {
-      await adjustBalanceOnRequestChange(tid, v.userId, new Date(v.startDate).getFullYear(), v.daysRequested, "cancel").catch((e) => console.error("[CAMPANIA] saldo al resetear:", e?.message || e));
-    }
-  }
-  const hoy = hoyArgentina();
-  const limite = c.fechaLimite && c.fechaLimite >= hoy ? c.fechaLimite : calcularFechaLimite(hoy, c.plazoParaDefinirDias);
-  const avisos: { userId: Types.ObjectId; diasDisponibles: number }[] = [];
-  for (const inv of aResetear) {
-    inv.estado = "invitado";
-    inv.invitadoAt = new Date();
-    inv.acuseInvitacionAt = null;
-    inv.propuestaAt = null;
-    inv.tramos = [] as any;
-    inv.rechazo = null;
-    inv.asignacion = null;
-    inv.notificacion = null;
-    inv.acuseOtorgamientoAt = null;
-    inv.eleccionLibre = false;
-    inv.recordatorios = [] as any;
-    inv.fechaLimite = limite;
-    inv.diasDisponibles = Math.round(await diasAhora(tid, String(inv.userId), c.anio).catch(() => inv.diasDisponibles));
-    inv.historial = [paso("reseteada", actorId, `El administrador reseteó la campaña: vuelve a elegir ${inv.diasDisponibles} días entre el ${fechaCorta(c.ventanaDesde)} y el ${fechaCorta(c.ventanaHasta)}, hasta el ${fechaCorta(limite)}.`)] as any;
-    await inv.save();
-    avisos.push({ userId: inv.userId as Types.ObjectId, diasDisponibles: inv.diasDisponibles });
-  }
-  if (aResetear.length) {
-    await DiasPorCampania.bulkWrite(
-      aResetear.map((inv) => ({
-        updateOne: {
-          filter: { _id: `${String(tid)}:${String(inv.userId)}:${c.anio}` },
-          update: { $set: { tenantId: tid, userId: inv.userId, anio: c.anio, diasExtra: 0, ...(actorId && Types.ObjectId.isValid(actorId) ? { actualizadoPor: oid(actorId) } : {}) } },
-          upsert: true,
-        },
-      })),
-    );
-  }
-  olvidarDiasDeLasCampanias(String(tid));
-  await recalcularTurnos(tid, c).catch((e) => console.error("[CAMPANIA] turnos al resetear:", e?.message || e));
-  await avisarInvitacion(tid, c, avisos, limite).catch((e) => console.error("[CAMPANIA] avisos al resetear:", e?.message || e));
+  await reiniciarDesdeCero(tid, c, aResetear, vacsABorrar, actorId, "El administrador reseteó la campaña");
   console.log(`[campania-vacaciones] RESETEADA «${c.nombre}» (${String(c._id)}) por ${actorId || "—"}: ${aResetear.length} personas, ${vacsABorrar.length} solicitudes borradas, ${respetadas.length} respetadas. Respaldo: ${respaldo}`);
   return { ...resumen, reseteada: true };
 }

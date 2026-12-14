@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import Swal from "sweetalert2";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faArrowLeft, faBell, faCheck, faCircleCheck, faCircleExclamation, faClockRotateLeft, faDownload, faEdit, faEye, faFilePdf, faLock, faPaperPlane, faPlus, faRotateLeft, faScaleBalanced, faSpinner, faTrash, faTriangleExclamation, faWandMagicSparkles, faTable, faCalendarDays } from "@fortawesome/free-solid-svg-icons";
+import { faArrowLeft, faBell, faCheck, faCircleCheck, faCircleExclamation, faClockRotateLeft, faListUl, faDownload, faEdit, faEye, faFilePdf, faLock, faPaperPlane, faPlus, faRotateLeft, faScaleBalanced, faSpinner, faTrash, faTriangleExclamation, faWandMagicSparkles, faTable, faCalendarDays } from "@fortawesome/free-solid-svg-icons";
 import { campaniasVacacionesAPI, errorDeCampania, type Alerta, type Campania, type CambioDeTipos, type EquipoDeLaPersona, type EstadoVisible, type Invitacion, type Tablero, type VistaPreviaDeInvitacion } from "../../../api/campaniasVacaciones";
 import { vacationConfigAPI, type TipoContratoVacaciones } from "../../../api/vacationConfig";
 import { SelectorTiposContrato } from "./SelectorTiposContrato";
@@ -901,6 +901,24 @@ const TableroCampania: React.FC<{ id: string; onVolver: () => void; onCantidad?:
   };
 
   /*
+    RESETEAR A UNA PERSONA (14/12/2026, pedido del usuario): vuelve a «Invitado» desde cero y le llega el aviso de que su
+    campaña fue reseteada. Primero cuenta en seco (si tiene algo otorgado, el servidor se niega y dice qué).
+  */
+  const resetearPersona = async (i: Invitacion) => {
+    await accion("resetear-persona", async () => {
+      const previa = await campaniasVacacionesAPI.resetearInvitacion(id, i._id, true);
+      const r = await sweetAlert.confirm(
+        `Resetear a ${i.nombre}`,
+        `Vuelve a «Invitado» como recién lanzada: se borra${previa.solicitudesQueSeBorran ? `n sus ${previa.solicitudesQueSeBorran} solicitud(es) de la campaña (los días vuelven al saldo),` : ""} el acuse, lo propuesto, la asignación, el aviso y el historial; «Elige libre» se apaga y los Días extra quedan en 0. Le llega un aviso de que su campaña fue reseteada.`,
+        "Sí, resetear",
+      );
+      if (!r.isConfirmed) return;
+      const x = await campaniasVacacionesAPI.resetearInvitacion(id, i._id);
+      return `Se reseteó a ${x.nombre}: le llegó el aviso de que su campaña fue reseteada.`;
+    });
+  };
+
+  /*
     RESETEAR EL RECIBO (28/11/2026, pedido del usuario): el «Sí» vuelve a «No» y a la persona le llega de nuevo el
     aviso de la invitación. Sólo mientras todavía puede elegir; con una propuesta hecha el servidor se niega.
   */
@@ -1503,8 +1521,14 @@ const TableroCampania: React.FC<{ id: string; onVolver: () => void; onCantidad?:
                       </>
                     )}
                     <button type="button" onClick={() => setHistorial(i)} className="p-1.5 rounded text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700" title="Historial (quién, cuándo, qué)">
-                      <FontAwesomeIcon icon={faClockRotateLeft} className="h-4 w-4" />
+                      <FontAwesomeIcon icon={faListUl} className="h-4 w-4" />
                     </button>
+                    {/* Resetear a la persona (14/12/2026): el ↺ es esto; el historial pasó a la lista para no confundirlos. */}
+                    {c.estado === "lanzada" && i.estado !== "retirada" && (
+                      <button type="button" onClick={() => resetearPersona(i)} disabled={!!ocupado} aria-label={`Resetear a ${i.nombre}`} className="p-1.5 rounded text-gray-600 dark:text-gray-300 hover:bg-amber-100 hover:text-amber-700 dark:hover:bg-amber-900/40 dark:hover:text-amber-300 disabled:opacity-50" title="Resetear: vuelve a «Invitado» desde cero y le avisa que su campaña fue reseteada">
+                        <FontAwesomeIcon icon={faClockRotateLeft} className="h-4 w-4" />
+                      </button>
+                    )}
                     {c.estado !== "cerrada" && (
                       <button type="button" onClick={() => borrarRegistro(i)} disabled={!!ocupado} className="p-1.5 rounded text-gray-500 dark:text-gray-400 hover:bg-red-100 hover:text-red-700 dark:hover:bg-red-900/40 dark:hover:text-red-300 disabled:opacity-50" title="Borrar el registro de la persona en la campaña (invitación, acuse, historial). Sólo sin solicitudes vivas.">
                         <FontAwesomeIcon icon={faTrash} className="h-4 w-4" />
