@@ -266,7 +266,15 @@ export const FlujoFirmaPage: React.FC = () => {
   const location = useLocation();
   const paso = pasoDeRuta(location.pathname);
   const [cantidad, setCantidad] = useState<number | undefined>(undefined);
-  const onCount = useCallback((n: number) => setCantidad(n), []);
+  const fijar = useFlujoFirmaStore((s) => s.fijar);
+  // El número de la bandeja abierta también va al menú: lo que se ve en pantalla es lo último contado.
+  const onCount = useCallback(
+    (n: number) => {
+      setCantidad(n);
+      if (paso) fijar(paso.entidad, paso.clave, n);
+    },
+    [paso, fijar],
+  );
   const titulo = useMemo(() => (paso ? tituloDelFlujo(paso.entidad, paso.label) : ""), [paso]);
   useEffect(() => setCantidad(undefined), [location.pathname]);
   if (!paso) return <Navigate to="/vacations" replace />;

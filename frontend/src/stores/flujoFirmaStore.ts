@@ -15,6 +15,8 @@ interface FlujoFirmaState {
   numeros: Record<EntidadFlujo, Numeros>;
   /** Vuelve a contar (con `forzar`, aunque haya contado hace poco). Sin forzar, a lo sumo una vez por minuto: lee tres carpetas de Dropbox. */
   cargar: (forzar?: boolean) => Promise<void>;
+  /** El número de un paso, contado por la propia bandeja al abrirla (así el menú lo tiene aunque el conteo general no haya llegado). */
+  fijar: (entidad: EntidadFlujo, clave: ClavePasoFlujo, n: number) => void;
 }
 
 let ultimo = 0;
@@ -22,20 +24,26 @@ let ultimo = 0;
 let enVuelo: Promise<void> | null = null;
 const RE: Record<EntidadFlujo, RegExp> = { vacacion: /-VAC-\d{6}/i, pedido: /-ORD-\d{6}/i };
 
-export const useFlujoFirmaStore = create<FlujoFirmaState>((set, get) => ({
+/*
+  CADA NÚMERO SE GUARDA APENAS SE CUENTA (14/12/2026, pedido del usuario: «faltan los números entre paréntesis»). Antes
+  se guardaba todo junto al final, después de leer las tres carpetas de Dropbox: en producción esa lectura tarda o se
+  corta, y el menú se quedaba sin NINGÚN número, ni siquiera los de la base (Solicitudes, Generar documentos), que
+  llegan al instante. Es lo mismo que se arregló en Contratación el 14/11.
+*/
+export const useFlujoFirmaStore = create<FlujoFirmaState>((set) => ({
   numeros: { vacacion: {}, pedido: {} },
+  fijar: (entidad, clave, n) => set((st) => ({ numeros: { ...st.numeros, [entidad]: { ...st.numeros[entidad], [clave]: n } } })),
   cargar: (forzar = false) => {
     if (enVuelo) return enVuelo;
     if (!forzar && Date.now() - ultimo < 60_000) return Promise.resolve();
     ultimo = Date.now();
     enVuelo = (async () => {
-      const numeros: Record<EntidadFlujo, Numeros> = { vacacion: { ...get().numeros.vacacion }, pedido: { ...get().numeros.pedido } };
+      const poner = (entidad: EntidadFlujo, valores: Numeros) => set((st) => ({ numeros: { ...st.numeros, [entidad]: { ...st.numeros[entidad], ...valores } } }));
       await Promise.all(
         (["vacacion", "pedido"] as EntidadFlujo[]).map(async (entidad) => {
           try {
             const c = await estadosFirmaAPI.contadoresFlujo(entidad);
-            numeros[entidad].solicitudes = c.solicitudes;
-            numeros[entidad]["generar-documentos"] = c.generar;
+            poner(entidad, { solicitudes: c.solicitudes, "generar-documentos": c.generar });
           } catch {
             /* sin número */
           }
@@ -54,7 +62,7 @@ export const useFlujoFirmaStore = create<FlujoFirmaState>((set, get) => ({
             try {
               const res = await dropboxAPI.list(ruta, true);
               const archivos = (res.entries || []).filter((e: any) => e.tag === "file");
-              for (const entidad of ["vacacion", "pedido"] as EntidadFlujo[]) numeros[entidad][clave] = archivos.filter((e: any) => RE[entidad].test(e.name)).length;
+              for (const entidad of ["vacacion", "pedido"] as EntidadFlujo[]) poner(entidad, { [clave]: archivos.filter((e: any) => RE[entidad].test(e.name)).length });
             } catch {
               /* sin número */
             }
@@ -63,7 +71,6 @@ export const useFlujoFirmaStore = create<FlujoFirmaState>((set, get) => ({
       } catch {
         /* sin Dropbox: sin números de las carpetas */
       }
-      set({ numeros });
     })().finally(() => {
       enVuelo = null;
     });
