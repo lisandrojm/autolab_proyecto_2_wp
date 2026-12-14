@@ -842,7 +842,7 @@ Si la copia histórica ya está restaurada, usarla y registrar qué datos e índ
   - **Cómo se usa.** Mientras la app siga leyendo el array, el array es la fuente. El migrador se puede volver a correr y sincroniza: agrega lo nuevo, reemplaza lo que cambió y saca lo que ya no está. Crea índices por vínculo y posición, por tipo, por fecha de baja y por solicitud. Está aplicado en `weprodu_propuesta_20261210`.
   - **Qué sigue.** Pasar el código del array a la colección. Hoy leen o escriben el array 146 archivos del servidor (501 líneas, 22 escrituras directas) y 20 del frontend, que reciben los contratos en las respuestas. El orden es el de D1 y D8:
     1. `contratos` al día mientras la app escribe el array (hecho, ver abajo);
-    2. los lectores, de a grupos, comparando contra el código anterior (la primera tanda, «el contrato que rige», está hecha; ver abajo);
+    2. los lectores, de a grupos, comparando contra el código anterior (hechas «el contrato que rige» y vacaciones; ver abajo);
     3. los escritores, con un servicio único de escritura (D4);
     4. la recuperación de los vínculos borrados como vínculos inactivos;
     5. dejar de escribir el array.
@@ -882,6 +882,23 @@ Si la copia histórica ya está restaurada, usarla y registrar qué datos e índ
     Después, la simulación del migrador encontró los 9.740 documentos del clon sin diferencias.
   - **Orden de despliegue.** Sin la colección `contratos`, estas pantallas muestran a todos sin contrato. La extracción tiene que estar aplicada antes de desplegar este código, como indica el [README de las herramientas](../herramientas-bd/README.md). Si falla la sincronización de un vínculo, el error queda en el log y la colección muestra el dato anterior hasta que el migrador la reconcilie. La comparación por clave evita que ese desfase lleve una escritura a otro contrato.
   - **Pruebas existentes.** Pasan 141 de las 142 pruebas de equipo, auditoría de contratos, contrato de solicitud, identidad, anulación y campañas de vacaciones. La que falla es la de anulación mencionada arriba, que falla igual con el código anterior.
+- **Lectores de vacaciones en `contratos` (14/12/2026, D3).** Vacaciones ya no lee el array.
+  - **Un lector común.** [`services/contratosDeVinculos.ts`](../server/src/services/contratosDeVinculos.ts) devuelve los contratos de cada vínculo en el orden del array y sólo con los campos pedidos, como una proyección `contracts.<campo>`. Ofrece etapas de agregación (`contratosComoArray`) y una lectura por vínculos (`contratosPorVinculo`, `conContratos`). Un anulado llega como lápida, con su clave, su estado y su posición: en la colección está el contrato entero, y sin esto sus fechas, su empresa y su rol volverían a contar. `vinculosDePersonas` y `conVinculos` aceptan `contratos` con los campos que hacen falta, y entonces leen el vínculo sin el array. «El contrato que rige» pasó a usar el mismo lector.
+  - **Qué pasó.**
+    - Los saldos de vacaciones ([`saldos.ts`](../server/src/services/vacaciones/saldos.ts)): antigüedad, empresa de cómputo y contrato vigente por empresa.
+    - Los tipos de contrato para vacaciones ([`tiposDeContrato.ts`](../server/src/services/vacaciones/tiposDeContrato.ts)), que leen los contratos vigentes de la colección y la persona de su vínculo. También `GET /vacation-config/contracts-available`, que pasó a `tiposDeContratoDisponibles` y recorre los vínculos en su orden para que «el primer nombre» de cada tipo siga siendo el mismo.
+    - Las reglas de solapamiento ([`solapamiento.ts`](../server/src/services/vacaciones/solapamiento.ts)): el horario y la baja para el choque de horario, y el rol de FRAME para las reglas por rol.
+    - La bandeja de vacaciones (`GET /vacations`): la baja, la sede y el rol de cada contrato.
+  - **Comparación con el código anterior.** Los módulos anteriores se corrieron al lado de los nuevos contra la misma base. Sobre `weprodu_propuesta_20261210` coincidieron:
+    - 8.649 filas de saldos (los dos tenants, años 2025 a 2027);
+    - los tipos para vacaciones, con y sin las reglas de visibilidad del tenant, y los 18 tipos disponibles;
+    - lo que mira el solapamiento de las 1.772 personas con vínculos y ficha (vínculos, proyectos, área y los campos de sus contratos) y las personas que alcanza cada uno de los 86 roles de FRAME;
+    - los vínculos de la bandeja para las mismas 1.772 personas.
+
+    La copia tiene una sola regla de solapamiento, inactiva. Por eso, en un clon se cargaron tres reglas (por rol, por el proyecto de 1.281 vínculos y general) y 300 vacaciones de prueba en 2027. Para 400 personas coincidieron las fechas bloqueadas (390 tenían alguna) y la evaluación de un pedido en febrero (384 violaban una regla). Las reglas y las vacaciones de prueba se retiraron al terminar. No hubo diferencias.
+  - **Tiempo.** Los saldos de todo el tenant tardan 773 ms en lugar de 642, y los de una persona lo mismo que antes (unos 55 ms). Los tipos para vacaciones tardan 42 ms en lugar de 49. El perfil de solapamiento de una persona con 9 vínculos, 8 ms en lugar de 12. Los tipos disponibles, 91 ms en lugar de 38. Son medianas en la réplica local.
+  - **Pruebas existentes.** Pasan 190 de 191 (vacaciones, plan de vacaciones, auditoría de ARCA y las de la tanda anterior). Falla la misma prueba de anulación.
+  - **Cómo se compara.** Los scripts de comparación y la copia del código anterior, con sus imports pasados a rutas absolutas, quedan en `privado/comparaciones/`, fuera de Git.
 - **Entorno del ensayo.** Durante las pruebas, Mongo se detuvo por superar el límite de 1.024 archivos abiertos del contenedor. Se recuperó desde su último punto de control y las colecciones de la etapa validaron sin errores. El contenedor `weprodu-propuesta-mongo` se recreó con los mismos volúmenes y un límite de 65.536 archivos. El anterior quedó detenido como `weprodu-propuesta-mongo-anterior`.
 - **Seguridad en paralelo.** Gestionar con quien administra Atlas la rotación de la credencial versionada (S1), verificar qué conexiones la usan y pasar los scripts a configuración externa.
 - **Cierre de cada etapa.** Registrar tiempo, conteos por tenant y excepciones. Verificar que las referencias conservadas resuelvan al mismo tenant o queden en un listado de excepciones históricas revisadas, y que la etapa no genere huérfanos nuevos. Repetir sobre la misma copia para verificar la idempotencia y desde el respaldo inicial para verificar la reproducibilidad y la reversión.

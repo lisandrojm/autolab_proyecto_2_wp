@@ -1,36 +1,19 @@
 import { Types, type PipelineStage } from "mongoose";
 import UserProject from "../models/UserProject.js";
-import { Contrato } from "../models/Contrato.js";
+import { contratosComoArray } from "../services/contratosDeVinculos.js";
 
 /*
   LOS CONTRATOS SALEN DE LA COLECCIÓN `contratos` (D3). Las dos agregaciones parten de los vínculos y
-  traen sus contratos con un `$lookup` (índice `{userProjectId, posicion}`), ordenados por `posicion` y
-  sólo con los campos que usan; el resto de cada una es la misma regla de siempre. La posición que
-  devuelven (`_indice`, `_vigentes[]._indice`) es la `posicion` guardada, no el orden en que llegan.
+  traen sus contratos con `contratosComoArray` (índice `{userProjectId, posicion}`), ordenados por
+  `posicion` y sólo con los campos que usan; el resto de cada una es la misma regla de siempre. La
+  posición que devuelven (`_indice`, `_vigentes[]._indice`) es la `posicion` guardada, no el orden en
+  que llegan. Los anulados llegan como lápidas, igual que en el array.
 
   Dos cosas cambian en lo que devuelven: las fechas de alta y baja vienen como en la colección
   («AAAA-MM-DD» o `null`) y no como estaban escritas en el array, y cada contrato trae su `contratoKey`
   (el `_id` del documento), que es con lo que se lo identifica para escribirlo.
 */
-const contratosDelVinculo = (campos: string[]): PipelineStage[] => [
-  /*
-    Un `$lookup` simple (por índice) y el orden con `$sortArray`, no un `$lookup` con subpipeline: ése corre
-    una consulta por vínculo y en un proyecto de 1.281 vínculos tardaba 130 ms contra 30 (medido en la
-    réplica local, 11/12/2026).
-  */
-  { $lookup: { from: Contrato.collection.collectionName, localField: "_id", foreignField: "userProjectId", as: "contracts" } },
-  {
-    $addFields: {
-      contracts: {
-        $map: {
-          input: { $sortArray: { input: "$contracts", sortBy: { posicion: 1 } } },
-          as: "c",
-          in: Object.fromEntries([["contratoKey", "$$c._id"], ...[...new Set(["posicion", ...campos])].filter((c) => c !== "contratoKey").map((c) => [c, `$$c.${c}`])]),
-        },
-      },
-    },
-  },
-];
+const contratosDelVinculo = (campos: string[]): PipelineStage[] => contratosComoArray(["contratoKey", "posicion", ...campos]);
 /** Los campos que la elección mira siempre, además de los que se devuelven. */
 const CAMPOS_DE_LA_ELECCION = ["estadoContrato", "fecha_alta_contrato", "fecha_baja_contrato", "fecha_carga"];
 /** Lo que se muestra de cada contrato vigente cuando hay más de uno (`_vigentes`). */

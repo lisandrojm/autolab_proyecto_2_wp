@@ -9,6 +9,8 @@ import { TipoContrato } from "../../models/TipoContrato.js";
 import { ContratoFrame } from "../../models/ContratoFrame.js";
 import { User } from "../../models/User.js";
 import UserProject from "../../models/UserProject.js";
+import { Contrato } from "../../models/Contrato.js";
+import { contratosComoArray } from "../contratosDeVinculos.js";
 import { esContratoVigente, hoyArgentina } from "../../utils/contratoVigencia.js";
 import { tipoDelCatalogo, tipoDeLaRegla, tiposSinVacaciones, type ContratoConTipo, type PlantillaConTipo, type ReglaDeVisibilidad, type TipoDelCatalogo } from "../../compartido/vacaciones/tipoDeContrato.js";
 
@@ -67,31 +69,25 @@ export async function tiposParaVacaciones(tenantId: Types.ObjectId | string, reg
   const hoy = hoyArgentina();
   const [cat, usuarios] = await Promise.all([cargarCatalogoDeTipos(), User.find({ tenantId: tid, isSystem: { $ne: true } }).select("_id").lean()]);
   const delTenant = new Set(usuarios.map((u: any) => String(u._id)));
-  // Sólo los contratos vigentes, con los campos que hacen falta: la base está lejos.
-  const ups: any[] = await UserProject.aggregate([
-    { $match: { "contracts.estadoContrato": "VIGENTE" } },
-    {
-      $project: {
-        _id: 0,
-        userId: 1,
-        cs: {
-          $map: {
-            input: { $filter: { input: { $ifNull: ["$contracts", []] }, as: "c", cond: { $eq: ["$$c.estadoContrato", "VIGENTE"] } } },
-            as: "c",
-            in: { estadoContrato: "$$c.estadoContrato", fecha_alta_contrato: "$$c.fecha_alta_contrato", fecha_baja_contrato: "$$c.fecha_baja_contrato", contrato_id: "$$c.contrato_id", nombre_contrato: "$$c.nombre_contrato", tipo_contrato_id: "$$c.tipo_contrato_id" },
-          },
-        },
-      },
-    },
-  ]);
+  /*
+    Sólo los contratos vigentes, con los campos que hacen falta: la base está lejos. Salen de la colección
+    `contratos` (D3) y la persona, de su vínculo. Un vínculo borrado no aporta: sus contratos son anulados.
+  */
+  const vigentes: any[] = await Contrato.find(
+    { estadoContrato: "VIGENTE" },
+    { userProjectId: 1, estadoContrato: 1, fecha_alta_contrato: 1, fecha_baja_contrato: 1, contrato_id: 1, nombre_contrato: 1, tipo_contrato_id: 1 },
+  ).lean();
+  const vinculos: any[] = await UserProject.find({ _id: { $in: [...new Set(vigentes.map((c) => String(c.userProjectId)))].map((id) => new Types.ObjectId(id)) } })
+    .select("userId")
+    .lean();
+  const personaDelVinculo = new Map(vinculos.map((v) => [String(v._id), String(v.userId)]));
   const personas = new Map<string, Set<string>>();
-  for (const up of ups) {
-    if (!delTenant.has(String(up.userId))) continue;
-    for (const c of up.cs || []) {
-      if (!esContratoVigente(c, hoy)) continue;
-      const t = tipoDelCatalogo(c, cat.tipos, cat.plantillas);
-      if (t) (personas.get(t) || personas.set(t, new Set()).get(t)!).add(String(up.userId));
-    }
+  for (const c of vigentes) {
+    const userId = personaDelVinculo.get(String(c.userProjectId));
+    if (!userId || !delTenant.has(userId)) continue;
+    if (!esContratoVigente(c, hoy)) continue;
+    const t = tipoDelCatalogo(c, cat.tipos, cat.plantillas);
+    if (t) (personas.get(t) || personas.set(t, new Set()).get(t)!).add(userId);
   }
   const sinVacaciones = new Set(tiposSinVacaciones(reglas, cat.tipos, cat.plantillas));
   return cat.tipos
@@ -99,6 +95,26 @@ export async function tiposParaVacaciones(tenantId: Types.ObjectId | string, reg
     .filter((t) => t.activo || t.vigentes > 0)
     .sort((a, b) => a.orden - b.orden || a.name.localeCompare(b.name, "es"))
     .map(({ orden: _o, ...t }) => t);
+}
+
+/**
+ * Los tipos de contrato que aparecen en algún contrato (`GET /vacation-config/contracts-available`, para Órdenes):
+ * uno por `tipo_contrato_id`, con el nombre del primer contrato que lo trae. Mira todos los vínculos, como siempre.
+ *
+ * Desde la colección `contratos` (D3), pero recorriendo los vínculos en su orden y sus contratos en el del array:
+ * así «el primero» sigue siendo el mismo contrato que con el array.
+ */
+export async function tiposDeContratoDisponibles(): Promise<Array<{ id: unknown; name: string }>> {
+  return UserProject.aggregate([
+    { $project: { _id: 1 } },
+    ...contratosComoArray(["estadoContrato", "tipo_contrato_id", "nombre_contrato"]),
+    { $unwind: "$contracts" },
+    // Sin los anulados: no tienen tipo y armaban un grupo vacío.
+    { $match: { "contracts.estadoContrato": { $ne: "ANULADO" } } },
+    { $group: { _id: "$contracts.tipo_contrato_id", name: { $first: "$contracts.nombre_contrato" } } },
+    { $project: { _id: 0, id: "$_id", name: "$name" } },
+    { $sort: { name: 1 } },
+  ]);
 }
 
 /** Las reglas que se guardan desde «Visibilidad por tipo de Contrato»: una por tipo del catálogo. */

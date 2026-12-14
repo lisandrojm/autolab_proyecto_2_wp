@@ -1,10 +1,9 @@
 import express from "express";
 import { VacationConfig } from "../models/VacationConfig.js";
-import UserProject from "../models/UserProject.js";
 import { authenticateToken } from "../middleware/auth.js";
 import { errorDeVentana, normalizarVentana } from "../compartido/ventanaGoce.js";
 import { normalizarConfigCampania } from "../compartido/vacaciones/campania.js";
-import { cargarCatalogoDeTipos, reglasParaGuardar, tiposParaVacaciones } from "../services/vacaciones/tiposDeContrato.js";
+import { cargarCatalogoDeTipos, reglasParaGuardar, tiposDeContratoDisponibles, tiposParaVacaciones } from "../services/vacaciones/tiposDeContrato.js";
 import { Types } from "mongoose";
 import { llevarVentanaGlobalALosPlanes } from "../services/vacaciones/ventanaYPlanes.js";
 
@@ -30,27 +29,7 @@ router.get("/tipos-contrato", async (req, res) => {
 
 router.get("/contracts-available", async (req, res) => {
   try {
-    // Aggregate all unique contract types from UserProject
-    const contracts = await UserProject.aggregate([
-      { $unwind: "$contracts" },
-      // Sin las lápidas de contratos anulados (etapa 2b): no tienen tipo y armaban un grupo vacío.
-      { $match: { "contracts.estadoContrato": { $ne: "ANULADO" } } },
-      {
-        $group: {
-          _id: "$contracts.tipo_contrato_id",
-          name: { $first: "$contracts.nombre_contrato" },
-        },
-      },
-      {
-        $project: {
-          _id: 0,
-          id: "$_id",
-          name: "$name",
-        },
-      },
-      { $sort: { name: 1 } },
-    ]);
-
+    const contracts = await tiposDeContratoDisponibles();
     res.json(contracts);
   } catch (error) {
     console.error("Error fetching available contracts:", error);

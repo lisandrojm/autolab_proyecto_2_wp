@@ -7,6 +7,7 @@ import { UserProfile } from "../../models/UserProfile.js";
 import { Area } from "../../models/Area.js";
 import UserProject from "../../models/UserProject.js";
 import { RoleFrame } from "../../models/RoleFrame.js";
+import { Contrato } from "../../models/Contrato.js";
 
 /**
  * LAS REGLAS DE SOLAPAMIENTO DE VACACIONES (Vacaciones → Reglas → Solapamiento), EN UN SOLO LUGAR.
@@ -28,6 +29,13 @@ import { RoleFrame } from "../../models/RoleFrame.js";
  * la regla no se evalúa (nunca se evaluó).
  */
 
+/**
+ * Lo que se mira de los contratos de cada vínculo: el horario y la baja (choque de horario) y el rol de
+ * FRAME (reglas por rol). Salen de la colección `contratos` (D3), en el orden del array y con los
+ * anulados como lápidas, sin horario ni rol, igual que en el array.
+ */
+const CONTRATOS_DEL_SOLAPAMIENTO = { contratos: ["fecha_baja_contrato", "hora_inicio", "hora_fin", "rol_frame_id"] };
+
 export interface PerfilSolapamiento {
   userId: string;
   /** El usuario con `metadata.projects` poblado: de ahí salen los roles y los horarios de sus contratos. */
@@ -41,7 +49,7 @@ export async function perfilDeSolapamiento(tenantId: any, userId: string): Promi
   // La ficha con sus vínculos de `users_&_projects` en `metadata.projects` (D1).
   const ficha: any = await User.findById(userId).lean();
   if (!ficha) return null;
-  const [user] = await conVinculos([ficha]);
+  const [user] = await conVinculos([ficha], CONTRATOS_DEL_SOLAPAMIENTO);
   let userAreaId: string | null = null;
   const profile = await UserProfile.findOne({ userId, tenantId });
   if (profile?.department) {
@@ -161,11 +169,15 @@ export async function personasDelAmbito(tenantId: any, perfil: PerfilSolapamient
   if (rule.roleFrameId) {
     const rf: any = await RoleFrame.findById(rule.roleFrameId);
     const values: any[] = rf ? [rf.externalId, rf.data?.rol?.id].filter((x) => x != null && x !== "") : [];
-    if (values.length > 0) acotar(await UserProject.find({ "contracts.rol_frame_id": { $in: values } }).distinct("userId"));
+    if (values.length > 0) {
+      // Los vínculos con un contrato de ese rol (los anulados no cuentan: en el array son lápidas sin rol).
+      const vinculos = await Contrato.distinct("userProjectId", { rol_frame_id: { $in: values }, estadoContrato: { $ne: "ANULADO" } });
+      acotar(await UserProject.find({ _id: { $in: vinculos } }).distinct("userId"));
+    }
   }
   const query: any = { tenantId, "metadata.activo": true, _id: { $ne: perfil.userId } };
   if (ids) query._id = { $in: [...(ids as Set<string>)].map((x) => new Types.ObjectId(x)), $ne: new Types.ObjectId(String(perfil.userId)) };
-  return conVinculos(await User.find(query).select("_id metadata").lean());
+  return conVinculos(await User.find(query).select("_id metadata").lean(), CONTRATOS_DEL_SOLAPAMIENTO);
 }
 
 /**

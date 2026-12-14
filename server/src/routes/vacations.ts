@@ -275,8 +275,10 @@ router.get("/", async (req, res) => {
 
     // Los vínculos de cada persona, de `users_&_projects` (D1): en `metadata.projects` y sus proyectos en `projectIds`.
     const personasDeLaPagina = (vacations as any[]).map((v) => v.userId).filter((u) => u && typeof u === "object");
+    // Los contratos, de la colección `contratos` (D3): sólo la baja, la sede y el rol, para los filtros de abajo.
     await conVinculos(personasDeLaPagina, {
-      select: "projectId nombre_proyecto nombre_rol_frame contracts.fecha_baja_contrato contracts.nombre_sede contracts.nombre_rol_frame",
+      select: "projectId nombre_proyecto nombre_rol_frame",
+      contratos: ["fecha_baja_contrato", "nombre_sede", "nombre_rol_frame"],
       populate: { path: "projectId", select: "name" },
     });
     for (const u of personasDeLaPagina) u.projectIds = (u.metadata?.projects ?? []).map((v: any) => v.projectId).filter(Boolean);

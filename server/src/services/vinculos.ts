@@ -3,6 +3,7 @@ import UserProject from "../models/UserProject.js";
 import { Project } from "../models/Project.js";
 import { Usuario } from "../models/Usuario.js";
 import { conClientes } from "./accesoClientes.js";
+import { conContratos } from "./contratosDeVinculos.js";
 
 /**
  * ═══════════════════════════════════════════════════════════════════════
@@ -87,14 +88,20 @@ export async function tieneVinculo(tenantId: unknown, personaId: unknown, projec
 /**
  * Los vínculos de cada persona, como objetos planos, con el `select` y el `populate` que se pidan sobre
  * `UserProject`. Reemplaza a poblar `metadata.projects`, la copia de la relación que guardaba la ficha.
+ *
+ * `contratos` (D3): los campos de cada contrato que hacen falta, leídos de la colección `contratos` y no
+ * del array (ver `contratosDeVinculos.ts`). Sin `select`, el vínculo viene entero salvo el array. No se
+ * combina con `conEsquema` ni con un `select` que nombre `contracts`.
  */
-export async function vinculosDePersonas(personaIds: unknown[], opciones: { select?: string; populate?: any; conEsquema?: boolean | "toJSON"; projectId?: unknown } = {}): Promise<Map<string, any[]>> {
+export async function vinculosDePersonas(personaIds: unknown[], opciones: { select?: string; populate?: any; conEsquema?: boolean | "toJSON"; projectId?: unknown; contratos?: string[] } = {}): Promise<Map<string, any[]>> {
   const ids = [...new Set(personaIds.map(String))].filter((id) => Types.ObjectId.isValid(id)).map(aObjectId);
   const resultado = new Map<string, any[]>(ids.map((id) => [String(id), []]));
   if (!ids.length) return resultado;
   // `projectId`: sólo el vínculo con ese proyecto.
   let consulta: any = UserProject.find({ userId: { $in: ids }, ...(opciones.projectId ? { projectId: aObjectId(opciones.projectId) } : {}) });
+  if (opciones.contratos && (opciones.conEsquema || /(^|\s)-?contracts(\.|\s|$)/.test(opciones.select ?? ""))) throw new Error("vinculosDePersonas: `contratos` no se combina con `conEsquema` ni con `contracts` en el select");
   if (opciones.select) consulta = consulta.select(`userId ${opciones.select}`);
+  else if (opciones.contratos) consulta = consulta.select("-contracts");
   if (opciones.populate) consulta = consulta.populate(opciones.populate);
   // `conEsquema`: como un `populate` sobre la ficha, sólo los campos que declara el modelo (sin los
   // que se escribieron por fuera, como el HTML de los contratos personalizados).
@@ -102,6 +109,7 @@ export async function vinculosDePersonas(personaIds: unknown[], opciones: { sele
   const vinculos: any[] = opciones.conEsquema
     ? (await consulta.exec()).map((d: any) => (opciones.conEsquema === "toJSON" ? d.toJSON() : d.toObject()))
     : await consulta.lean();
+  if (opciones.contratos) await conContratos(vinculos, opciones.contratos);
   const pidioUserId = !opciones.select || /(^|\s)userId(\s|$)/.test(opciones.select);
   for (const v of vinculos) {
     resultado.get(String(v.userId))?.push(v);
@@ -115,7 +123,7 @@ export async function vinculosDePersonas(personaIds: unknown[], opciones: { sele
  * que recorría esa lista siga igual mientras pasa a leer la fuente (D1). Sólo para objetos planos
  * (`lean` o `toObject`): sobre un documento de Mongoose, un `save` posterior escribiría la copia.
  */
-export async function conVinculos<T extends { _id: unknown; metadata?: any }>(fichas: T[], opciones: { select?: string; populate?: any; projectId?: unknown } = {}): Promise<T[]> {
+export async function conVinculos<T extends { _id: unknown; metadata?: any }>(fichas: T[], opciones: { select?: string; populate?: any; projectId?: unknown; contratos?: string[] } = {}): Promise<T[]> {
   const vinculos = await vinculosDePersonas(fichas.map((f) => f._id), opciones);
   for (const f of fichas) f.metadata = { ...(f.metadata ?? {}), projects: vinculos.get(String(f._id)) ?? [] };
   return fichas;

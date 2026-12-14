@@ -10,6 +10,7 @@ import { Company } from "../../models/Company.js";
 import { textoAntiguedad } from "../../compartido/antiguedadTexto.js";
 import { fechaISO, hoyArgentina } from "../../utils/contratoVigencia.js";
 import { contratosQueRigenDeLasPersonas } from "../../utils/contratosQueRigen.js";
+import { contratosComoArray } from "../contratosDeVinculos.js";
 import { contratoVigenteDeComputo } from "../../utils/contratoDeComputo.js";
 import { lectorDeTiposDeContrato } from "./tiposDeContrato.js";
 import { baseDeAntiguedad, empresaDeComputo, isoDia, type FilaEmpresaConDias, type ModoComputoAntiguedad, type MotivoEmpresaComputo } from "../../utils/antiguedadArca.js";
@@ -70,45 +71,37 @@ export async function saldosDeVacaciones(tenantId: any, tenantObjectId: any, sel
       .filter((r: { nombre: string }) => r.nombre);
 
   /*
-    LOS CONTRATOS, EN CUATRO CAMPOS POR CONTRATO.
+    LOS CONTRATOS, CON POCOS CAMPOS POR CONTRATO.
 
     Las cuentas se siguen haciendo en JavaScript y con las mismas funciones que antes —la
     antigüedad decide días de licencia por ley, y eso no se reescribe en una agregación—. Lo que
     cambia es que en vez del contrato entero viajan las dos fechas que miden el período, la de
-    carga (que desempata cuál rige) y los tres nombres que la pantalla muestra.
+    carga (que desempata cuál rige) y los nombres que la pantalla muestra.
+
+    Salen de la colección `contratos` (D3), en el orden del array; un anulado llega como lápida, sin
+    fechas ni empresa, igual que antes. Las fechas llegan como «AAAA-MM-DD»: las cuentas las leen con
+    `new Date`, `fechaISO` o `isoDia`, que dan el mismo día que con la hora de medianoche UTC del array.
   */
   const idsUsuarios = users.map((u: any) => u._id);
   const vinculos: any[] = await UserProject.aggregate([
     { $match: { userId: { $in: idsUsuarios } } },
-    {
-      $project: {
-        _id: 0,
-        userId: 1,
-        nombre_rol_frame: 1,
-        rol_frame_id: 1,
-        nombre_proyecto: 1,
-        contracts: {
-          $map: {
-            input: { $ifNull: ["$contracts", []] },
-            as: "c",
-            in: {
-              estadoContrato: "$$c.estadoContrato", fecha_alta_contrato: "$$c.fecha_alta_contrato",
-              fecha_baja_contrato: "$$c.fecha_baja_contrato",
-              nombre_rol_frame: "$$c.nombre_rol_frame",
-              // La empleadora del contrato: con ella se discriminan las vacaciones y la antigüedad por empresa.
-              empresaContratoId: "$$c.empresaContratoId",
-              nombre_empresa_contrato: "$$c.nombre_empresa_contrato",
-              nombre_contrato: "$$c.nombre_contrato",
-              // El tipo y la carga: para el contrato vigente en la empresa de cómputo (campaña de goce por tipo de contrato).
-              tipo_contrato_id: "$$c.tipo_contrato_id",
-              // El tipo del catálogo (lo creado en WeProdu tiene `tipo_contrato_id` 0): ver `tiposDeContrato.ts`.
-              contrato_id: "$$c.contrato_id",
-              fecha_carga: "$$c.fecha_carga",
-            },
-          },
-        },
-      },
-    },
+    { $project: { userId: 1, nombre_rol_frame: 1, rol_frame_id: 1, nombre_proyecto: 1 } },
+    ...contratosComoArray([
+      "estadoContrato",
+      "fecha_alta_contrato",
+      "fecha_baja_contrato",
+      "nombre_rol_frame",
+      // La empleadora del contrato: con ella se discriminan las vacaciones y la antigüedad por empresa.
+      "empresaContratoId",
+      "nombre_empresa_contrato",
+      "nombre_contrato",
+      // El tipo y la carga: para el contrato vigente en la empresa de cómputo (campaña de goce por tipo de contrato).
+      "tipo_contrato_id",
+      // El tipo del catálogo (lo creado en WeProdu tiene `tipo_contrato_id` 0): ver `tiposDeContrato.ts`.
+      "contrato_id",
+      "fecha_carga",
+    ]),
+    { $project: { _id: 0 } },
   ]);
 
   // El contrato que rige de cada persona, elegido adentro de Mongo: una fila chica por usuario.
