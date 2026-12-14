@@ -2,10 +2,10 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { TablaConEncabezadoFijo } from "../../ui/TablaConEncabezadoFijo";
 import { Link } from "react-router-dom";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faArrowLeft, faArrowRight, faCheck, faChevronDown, faChevronRight, faSpinner, faXmark } from "@fortawesome/free-solid-svg-icons";
+import { faCheck, faChevronDown, faChevronRight, faSpinner, faXmark } from "@fortawesome/free-solid-svg-icons";
 import type { Invitacion } from "../../../api/campaniasVacaciones";
 import { vacationsAPI } from "../../../api/vacations";
-import { fechaCorta, mesDe, mesesDeVentana, rangoDelMes, sumarDias, diasDelMes } from "@compartido/planVacaciones/fechas";
+import { fechaCorta, mesesDeVentana, rangoDelMes, sumarDias, diasDelMes } from "@compartido/planVacaciones/fechas";
 import { mesCorto } from "../plan/estilos";
 import { sweetAlert } from "../../../utils/sweetAlert";
 
@@ -16,9 +16,7 @@ import { sweetAlert } from "../../../utils/sweetAlert";
  *  · Filas: Proyecto › Área › Turno › Rol (el proyecto, 14/12/2026: sin él no se entendía de dónde era cada área), con las personas como chips (y sus días disponibles). Quien está en dos áreas aparece en
  *    las dos: lo que importa es con quién coincide en cada una.
  *  · Columnas: los meses de la ventana de la campaña.
- *  · Un bloque por período (lo que propuso la persona o lo que asignó la empresa), con su ESTADO. Sin eliminar: se
- *    aprueba desde acá si es una solicitud que espera, y si no se ve en qué estado está. Un período que cruza de mes
- *    aparece en cada mes que toca, con «viene de» / «sigue en».
+ *  · Un recuadro por período (lo que propuso la persona o lo que asignó la empresa), con su ESTADO, a lo largo de sus días aunque cruce de mes. Sin eliminar: se aprueba desde acá si es una solicitud que espera, y si no se ve en qué estado está.
  *  · Cada bloque lleva el botón del área y turno de la persona: filtra el calendario a esa área y turno.
  *  · Debajo, la cobertura del mes: cuántos días hay alguien de la fila afuera y cuántos a la vez como máximo.
  *
@@ -282,12 +280,12 @@ export const CalendarioCampania: React.FC<{
         </span>
       </div>
       <div ref={cajaRef}>
-      <TablaConEncabezadoFijo sinExportar className="rounded border border-gray-200 dark:border-slate-800" tabla="w-full border-collapse text-left">
+      <TablaConEncabezadoFijo sinExportar className="rounded border border-gray-200 dark:border-slate-800" tabla="w-full table-fixed border-collapse text-left">
           <thead>
             <tr className="bg-gray-50 dark:bg-gray-900">
               <th className="sticky left-0 z-[6] bg-gray-50 dark:bg-gray-900 px-4 py-3 text-xs font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300 min-w-[22rem] w-[22rem]">Proyecto › Área › Turno › Rol</th>
               {meses.map((m) => (
-                <th key={m} className="px-3 py-3 text-xs font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300 min-w-[17rem] border-l border-gray-100 dark:border-gray-700">
+                <th key={m} className="px-3 py-3 text-xs font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300 w-[17rem] border-l border-gray-100 dark:border-gray-700">
                   {mesCorto(m)}
                 </th>
               ))}
@@ -345,9 +343,7 @@ export const CalendarioCampania: React.FC<{
                       </div>
                     </div>
                   </td>
-                  {meses.map((m) => (
-                    <CeldaMes key={m} mes={m} bloques={bloquesFila} personas={f.personas} cantidad={f.personas.length} aprobando={aprobando} onAprobar={aprobar} onFiltrar={setFiltroAT} filtroAT={filtroAT} />
-                  ))}
+                  <CeldaLinea meses={meses} bloques={bloquesFila} personas={f.personas} cantidad={f.personas.length} aprobando={aprobando} onAprobar={aprobar} onFiltrar={setFiltroAT} filtroAT={filtroAT} />
                 </tr>
                 )}
                 </React.Fragment>
@@ -360,8 +356,35 @@ export const CalendarioCampania: React.FC<{
   );
 };
 
-const CeldaMes: React.FC<{
-  mes: string;
+/*
+  UNA LÍNEA DE TIEMPO POR FILA (14/12/2026, pedido del usuario: «que uno pueda pisar dos meses»). Antes cada mes era
+  una celda y un período que cruzaba de mes aparecía dos veces, partido. Ahora la fila es una sola celda que abarca
+  todos los meses y cada período es UN recuadro que empieza en su día y llega hasta su último día, pase por los meses
+  que pase. Las columnas de los meses miden lo mismo, así que un día ocupa 1/(días del mes) de su columna.
+
+  Un período corto (7 días son un cuarto de mes) no deja leer nada: el recuadro nunca es más angosto que casi una
+  columna, y la franja de color de arriba marca los días EXACTOS. Los recuadros que se pisan van en renglones
+  distintos.
+*/
+const MIN_COLUMNAS = 0.92;
+const ALTO_RENGLON = 100;
+
+/** Dónde empieza un día en la línea (0 = principio de la ventana, 1 = fin). `fin` = dónde termina ese día. */
+const posicion = (meses: string[], iso: string, fin = false): number => {
+  const n = meses.length;
+  if (!n) return 0;
+  const mes = iso.slice(0, 7);
+  if (mes < meses[0]) return 0;
+  if (mes > meses[n - 1]) return 1;
+  const i = meses.indexOf(mes);
+  const dia = Number(iso.slice(8, 10));
+  return (i + (fin ? dia : dia - 1) / diasDelMes(mes)) / n;
+};
+
+const fechaDiaMes = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
+
+const CeldaLinea: React.FC<{
+  meses: string[];
   bloques: Bloque[];
   personas: Invitacion[];
   cantidad: number;
@@ -369,122 +392,134 @@ const CeldaMes: React.FC<{
   onAprobar: (b: Bloque) => void;
   onFiltrar: (clave: string) => void;
   filtroAT: string;
-}> = ({ mes, bloques, personas, cantidad, aprobando, onAprobar, onFiltrar, filtroAT }) => {
-  const r = rangoDelMes(mes);
-  const delMes = bloques.filter((b) => b.desde <= r.hasta && b.hasta >= r.desde).sort((a, b) => a.desde.localeCompare(b.desde));
-  // La cobertura: cuántos de la fila están afuera cada día del mes.
-  const dias = diasDelMes(mes);
-  const porDia = Array.from({ length: dias }, (_, k) => {
-    const d = sumarDias(r.desde, k);
-    return new Set(delMes.filter((b) => !NO_CUENTA.includes(b.estado) && b.desde <= d && b.hasta >= d).map((b) => b.userId)).size;
-  });
-  const conAlguien = porDia.filter((n) => n > 0).length;
-  const maximo = Math.max(0, ...porDia);
+}> = ({ meses, bloques, personas, cantidad, aprobando, onAprobar, onFiltrar, filtroAT }) => {
+  const n = meses.length;
+  const desdeVentana = n ? rangoDelMes(meses[0]).desde : "";
+  const hastaVentana = n ? rangoDelMes(meses[n - 1]).hasta : "";
   const personaDe = new Map(personas.map((p) => [String(p.userId), p]));
+
+  // Cada período: dónde están sus días (real) y dónde se dibuja el recuadro (al menos casi una columna de ancho).
+  const ancho = Math.min(1, MIN_COLUMNAS / Math.max(1, n));
+  const ubicados = bloques
+    .filter((b) => b.hasta >= desdeVentana && b.desde <= hastaVentana)
+    .sort((a, b) => a.desde.localeCompare(b.desde) || a.hasta.localeCompare(b.hasta))
+    .map((b) => {
+      const ini = posicion(meses, b.desde);
+      const fin = posicion(meses, b.hasta, true);
+      const w = Math.max(fin - ini, ancho);
+      const izq = Math.min(ini, 1 - w);
+      return { b, ini, fin, izq, w, renglon: 0 };
+    });
+  const finDeRenglon: number[] = [];
+  for (const u of ubicados) {
+    let r = finDeRenglon.findIndex((f) => f <= u.izq + 1e-6);
+    if (r < 0) r = finDeRenglon.length;
+    finDeRenglon[r] = u.izq + u.w;
+    u.renglon = r;
+  }
+
+  // La cobertura de cada mes: cuántos de la fila están afuera cada día.
+  const cobertura = meses.map((mes) => {
+    const r = rangoDelMes(mes);
+    const dias = diasDelMes(mes);
+    const porDia = Array.from({ length: dias }, (_, k) => {
+      const d = sumarDias(r.desde, k);
+      return new Set(bloques.filter((b) => !NO_CUENTA.includes(b.estado) && b.desde <= d && b.hasta >= d).map((b) => b.userId)).size;
+    });
+    return { mes, r, dias, porDia, conAlguien: porDia.filter((x) => x > 0).length, maximo: Math.max(0, ...porDia) };
+  });
+
   return (
-    <td className="align-top px-2 py-2 border-l border-gray-100 dark:border-gray-700 min-w-[17rem]">
-      <div className="space-y-1.5 min-h-[56px]">
-        {delMes.map((b) => (
-          <BloqueDelMes key={b.clave} b={b} mes={mes} persona={personaDe.get(b.userId)} aprobando={aprobando === b.clave} onAprobar={onAprobar} onFiltrar={onFiltrar} filtroAT={filtroAT} />
+    <td colSpan={n} className="relative p-0 align-top">
+      {/* Las líneas de los meses, de arriba abajo. */}
+      <div className="pointer-events-none absolute inset-0 flex">
+        {meses.map((m) => (
+          <div key={m} className="flex-1 border-l border-gray-100 dark:border-gray-700" />
         ))}
-        {conAlguien > 0 && (
-          <div className="pt-1">
-            <div className="flex gap-px" title={`${conAlguien} de ${dias} días con alguien de la fila afuera · hasta ${maximo} a la vez`}>
-              {porDia.map((n, k) => (
-                <span key={k} title={`${fechaCorta(sumarDias(r.desde, k))}: ${n} afuera`} className={`h-1.5 flex-1 rounded-sm ${n === 0 ? "bg-green-300 dark:bg-green-800" : n >= cantidad ? "bg-red-500" : "bg-amber-400"}`} />
-              ))}
-            </div>
-            <p className="mt-1 text-[10px] text-gray-500">
-              {conAlguien} de {dias} días con alguien afuera{maximo > 1 && <span className={maximo >= cantidad ? "text-red-600 font-semibold" : "text-amber-600 font-semibold"}> · {maximo} a la vez</span>}
-            </p>
-          </div>
-        )}
       </div>
+      <div className="relative py-2" style={{ height: Math.max(1, finDeRenglon.length) * ALTO_RENGLON + 16, minHeight: 72 }}>
+        {ubicados.map((u) => (
+          <BloqueEnLinea
+            key={u.b.clave}
+            b={u.b}
+            estilo={{ left: `${u.izq * 100}%`, width: `${u.w * 100}%`, top: 8 + u.renglon * ALTO_RENGLON, height: ALTO_RENGLON - 8 }}
+            franja={{ left: `${((u.ini - u.izq) / u.w) * 100}%`, width: `${((u.fin - u.ini) / u.w) * 100}%` }}
+            persona={personaDe.get(u.b.userId)}
+            aprobando={aprobando === u.b.clave}
+            onAprobar={onAprobar}
+            onFiltrar={onFiltrar}
+            filtroAT={filtroAT}
+          />
+        ))}
+      </div>
+      {cobertura.some((c) => c.conAlguien > 0) && (
+        <div className="relative flex pb-2">
+          {cobertura.map((c) => (
+            <div key={c.mes} className="flex-1 px-2">
+              {c.conAlguien > 0 && (
+                <>
+                  <div className="flex gap-px" title={`${c.conAlguien} de ${c.dias} días con alguien de la fila afuera · hasta ${c.maximo} a la vez`}>
+                    {c.porDia.map((x, k) => (
+                      <span key={k} title={`${fechaCorta(sumarDias(c.r.desde, k))}: ${x} afuera`} className={`h-1.5 flex-1 rounded-sm ${x === 0 ? "bg-green-300 dark:bg-green-800" : x >= cantidad ? "bg-red-500" : "bg-amber-400"}`} />
+                    ))}
+                  </div>
+                  <p className="mt-1 text-[10px] text-gray-500">
+                    {c.conAlguien} de {c.dias} días con alguien afuera
+                    {c.maximo > 1 && <span className={c.maximo >= cantidad ? "text-red-600 font-semibold" : "text-amber-600 font-semibold"}> · {c.maximo} a la vez</span>}
+                  </p>
+                </>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
     </td>
   );
 };
 
-const BloqueDelMes: React.FC<{ b: Bloque; mes: string; persona?: Invitacion; aprobando: boolean; onAprobar: (b: Bloque) => void; onFiltrar: (clave: string) => void; filtroAT: string }> = ({ b, mes, persona, aprobando, onAprobar, onFiltrar, filtroAT }) => {
-  const r = rangoDelMes(mes);
-  const vieneDe = b.desde < r.desde ? mesDe(b.desde) : null;
-  const sigueEn = b.hasta > r.hasta ? mesDe(sumarDias(r.hasta, 1)) : null;
+const BloqueEnLinea: React.FC<{
+  b: Bloque;
+  estilo: React.CSSProperties;
+  franja: React.CSSProperties;
+  persona?: Invitacion;
+  aprobando: boolean;
+  onAprobar: (b: Bloque) => void;
+  onFiltrar: (clave: string) => void;
+  filtroAT: string;
+}> = ({ b, estilo, franja, persona, aprobando, onAprobar, onFiltrar, filtroAT }) => {
   const sePuedeAprobar = !!b.vacationId && (b.estado === "pending" || b.estado === "pre_approved");
   const ats = persona ? areasTurnos(persona) : [];
-  /*
-    DÓNDE CAE EN EL MES (14/12/2026, pedido del usuario: un período que pisa dos meses no se entendía). El recuadro se
-    corre hacia los días que ocupa en ESTE mes (aproximado: nunca queda más angosto que el 60% de la celda, para que
-    se lea), y abajo una barrita del mes con esos días marcados y cuántos son.
-  */
-  const total = diasDelMes(mes);
-  const iniMes = b.desde < r.desde ? r.desde : b.desde;
-  const finMes = b.hasta > r.hasta ? r.hasta : b.hasta;
-  const ini = Number(iniMes.slice(8, 10));
-  const fin = Number(finMes.slice(8, 10));
-  let izq = (ini - 1) / total;
-  let der = 1 - fin / total;
-  const falta = 0.6 - (1 - izq - der);
-  if (falta > 0) {
-    izq -= falta / 2;
-    der -= falta / 2;
-    if (izq < 0) [der, izq] = [der + izq, 0];
-    if (der < 0) [izq, der] = [izq + der, 0];
-  }
-  const diasEnElMes = fin - ini + 1;
   return (
-    <div className={`rounded-md border px-2 py-1 text-xs ${CLASE_ESTADO[b.estado]}`} style={{ marginLeft: `${izq * 100}%`, marginRight: `${der * 100}%` }}>
+    <div className={`absolute overflow-hidden rounded-md border px-2 pt-2 pb-1 text-xs ${CLASE_ESTADO[b.estado]}`} style={{ ...estilo, marginLeft: 2, marginRight: 2, maxWidth: "calc(100% - 4px)" }}>
+      {/* Los días exactos: el recuadro puede ser más ancho que el período para que se lea. */}
+      <span className="absolute top-0 h-1 rounded-b bg-current" style={franja} title={`${fechaCorta(b.desde)} al ${fechaCorta(b.hasta)}`} />
       <div className="flex items-start justify-between gap-1">
         <div className="min-w-0">
           <p className="font-semibold truncate" title={b.nombre}>
             {b.nombre}
           </p>
-          <p className="font-mono text-[11px]">
-            {fechaCorta(b.desde)} – {fechaCorta(b.hasta)} · {b.dias}d
+          <p className="font-mono text-[11px] truncate" title={`${fechaCorta(b.desde)} al ${fechaCorta(b.hasta)}`}>
+            {fechaDiaMes(b.desde)} – {fechaDiaMes(b.hasta)} · {b.dias}d
           </p>
-          <p className="text-[10px] opacity-75 inline-flex flex-wrap items-center gap-1">
+          <p className="text-[10px] opacity-75 truncate">
             {TEXTO_ESTADO[b.estado]}
-            {b.origen === "empresa" && b.estado !== "sugerido" && b.estado !== "asignado" && <span>· asignada por la empresa</span>}
+            {b.origen === "empresa" && b.estado !== "sugerido" && b.estado !== "asignado" && <span> · asignada por la empresa</span>}
             {b.vacationId && (
               <Link to={`/vacations?id=${b.vacationId}`} className="underline" title="Ver la solicitud de vacaciones">
-                · solicitud
+                {" "}· solicitud
               </Link>
             )}
           </p>
-          {(vieneDe || sigueEn) && (
-            <p className="text-[10px] font-semibold opacity-80 flex flex-wrap items-center gap-x-2">
-              {vieneDe && (
-                <span title="Empezó el mes anterior">
-                  <FontAwesomeIcon icon={faArrowLeft} className="h-2.5 w-2.5" /> viene de {mesCorto(vieneDe)}
-                </span>
-              )}
-              {sigueEn && (
-                <span title="Sigue en el mes siguiente">
-                  sigue en {mesCorto(sigueEn)} <FontAwesomeIcon icon={faArrowRight} className="h-2.5 w-2.5" />
-                </span>
-              )}
-            </p>
-          )}
-          {/* Los días de este mes, marcados sobre el mes entero. */}
-          <div className="mt-1" title={`En ${mesCorto(mes)}: del ${iniMes.slice(8, 10)}/${iniMes.slice(5, 7)} al ${finMes.slice(8, 10)}/${finMes.slice(5, 7)} (${diasEnElMes} ${diasEnElMes === 1 ? "día" : "días"})`}>
-            <div className="flex gap-px">
-              {Array.from({ length: total }, (_, k) => (
-                <span key={k} className={`h-1.5 flex-1 rounded-[1px] ${k + 1 >= ini && k + 1 <= fin ? "bg-current" : "bg-current opacity-15"}`} />
-              ))}
-            </div>
-            <p className="mt-0.5 text-[10px] font-semibold">
-              {(vieneDe || sigueEn) ? "En este mes: " : ""}
-              {iniMes.slice(8, 10)}/{iniMes.slice(5, 7)} al {finMes.slice(8, 10)}/{finMes.slice(5, 7)} · {diasEnElMes}d
-            </p>
-          </div>
           {/* El área y el turno de la persona: un clic deja el calendario sólo con esa área y turno. */}
           {ats.length > 0 && (
-            <div className="mt-1 flex flex-wrap gap-1">
+            <div className="mt-1 flex gap-1 overflow-hidden">
               {ats.map((at) => (
                 <button
                   key={claveAT(at)}
                   type="button"
                   onClick={() => onFiltrar(filtroAT === claveAT(at) ? "" : claveAT(at))}
                   title={filtroAT === claveAT(at) ? "Ver todas las áreas" : `Ver sólo ${textoAT(at)}`}
-                  className={`rounded px-1.5 py-0.5 text-[10px] font-semibold border ${filtroAT === claveAT(at) ? "bg-blue-600 text-white border-blue-600" : "bg-white/60 dark:bg-black/20 border-gray-300 dark:border-gray-600 hover:bg-white dark:hover:bg-black/40"}`}
+                  className={`truncate rounded px-1.5 py-0.5 text-[10px] font-semibold border ${filtroAT === claveAT(at) ? "bg-blue-600 text-white border-blue-600" : "bg-white/60 dark:bg-black/20 border-gray-300 dark:border-gray-600 hover:bg-white dark:hover:bg-black/40"}`}
                 >
                   {textoAT(at)}
                 </button>
@@ -493,7 +528,7 @@ const BloqueDelMes: React.FC<{ b: Bloque; mes: string; persona?: Invitacion; apr
           )}
         </div>
         {sePuedeAprobar && (
-          <button type="button" disabled={aprobando} onClick={() => onAprobar(b)} title={b.estado === "pending" ? "Aprobar tu etapa (supervisor o coordinador)" : "Aprobar (admin)"} className="shrink-0 h-7 w-7 rounded flex items-center justify-center bg-green-100 text-green-700 hover:bg-green-200 dark:bg-green-900/40 dark:text-green-300 dark:hover:bg-green-900/60 disabled:opacity-50">
+          <button type="button" disabled={aprobando} onClick={() => onAprobar(b)} title={b.estado === "pending" ? "Aprobar tu etapa (supervisor o coordinador)" : "Aprobar (admin)"} className="shrink-0 h-6 w-6 rounded flex items-center justify-center bg-green-100 text-green-700 hover:bg-green-200 dark:bg-green-900/40 dark:text-green-300 dark:hover:bg-green-900/60 disabled:opacity-50">
             <FontAwesomeIcon icon={aprobando ? faSpinner : faCheck} spin={aprobando} className="h-3 w-3" />
           </button>
         )}
