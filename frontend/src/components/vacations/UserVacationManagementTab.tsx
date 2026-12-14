@@ -376,12 +376,23 @@ export const UserVacationManagementTab: React.FC = () => {
     de hoy ya no es el suyo. Se averigua antes de pedir los saldos, para no calcular el tenant entero dos veces.
   */
   const [periodoListo, setPeriodoListo] = useState(false);
+  /*
+    SE ELIGE LA CAMPAÑA (13/12/2026, pedido del usuario: «en Gestión por usuario se debería elegir la campaña»). Los
+    saldos y los Días Extra / Días Empresa se guardan por el AÑO de la campaña: elegir una campaña fija `selectedYear`.
+    Dos campañas del mismo año comparten esos datos. Sin poder leer las campañas (no admin), queda el selector de años.
+  */
+  const [campanias, setCampanias] = useState<{ _id: string; nombre: string; anio: number; estado: string; createdAt: string }[] | null>(null);
+  const [campaniaElegidaId, setCampaniaElegidaId] = useState<string>("");
   useEffect(() => {
     campaniasVacacionesAPI
       .listar()
       .then((cs) => {
+        setCampanias(cs);
         const activas = cs.filter((c) => c.estado === "lanzada").map((c) => c.anio);
-        if (activas.length && !activas.includes(currentYear)) setSelectedYear(Math.max(...activas));
+        const anio = activas.length && !activas.includes(currentYear) ? Math.max(...activas) : currentYear;
+        if (anio !== currentYear) setSelectedYear(anio);
+        const delAnio = cs.filter((c) => c.anio === anio).sort((a, b) => Number(b.estado === "lanzada") - Number(a.estado === "lanzada") || String(b.createdAt).localeCompare(String(a.createdAt)));
+        if (delAnio[0]) setCampaniaElegidaId(delAnio[0]._id);
       })
       .catch(() => undefined)
       .finally(() => setPeriodoListo(true));
@@ -821,7 +832,48 @@ export const UserVacationManagementTab: React.FC = () => {
     esa fila queda fija con el buscador. Arriba a la derecha del título se perdía al scrollear, y para
     cambiar de año había que volver al principio de la lista.
   */
-  const selectorDePeriodo = (
+  const ordenCampanias = [...(campanias || [])].sort((a, b) => b.anio - a.anio || String(b.createdAt).localeCompare(String(a.createdAt)));
+  const aniosConCampania = new Set(ordenCampanias.map((c) => c.anio));
+  const campaniaElegida = ordenCampanias.find((c) => c._id === campaniaElegidaId && c.anio === selectedYear) || ordenCampanias.find((c) => c.anio === selectedYear) || null;
+  const selectorDePeriodo = campanias && campanias.length ? (
+    <label className="inline-flex items-center gap-2 px-3 py-1 rounded text-sm font-medium border bg-gray-50 dark:bg-gray-800 border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300">
+      <FontAwesomeIcon icon={faCalendarAlt} className="text-blue-500 dark:text-blue-400" />
+      Campaña:
+      <select
+        value={campaniaElegida ? `c:${campaniaElegida._id}` : `y:${selectedYear}`}
+        onChange={(e) => {
+          const [tipo, valor] = [e.target.value.slice(0, 1), e.target.value.slice(2)];
+          if (tipo === "c") {
+            const c = ordenCampanias.find((x) => x._id === valor);
+            if (!c) return;
+            setCampaniaElegidaId(c._id);
+            setSelectedYear(c.anio);
+          } else {
+            setCampaniaElegidaId("");
+            setSelectedYear(parseInt(valor));
+          }
+        }}
+        title="Los saldos, los Días Extra y Días Empresa son del año de la campaña"
+        className="bg-transparent border-none py-0.5 pl-0 text-sm font-bold text-blue-600 dark:text-blue-400 focus:ring-0 focus:outline-none"
+      >
+        {ordenCampanias.map((c) => (
+          <option key={c._id} value={`c:${c._id}`} className="bg-white dark:bg-gray-800 text-gray-900 dark:text-white">
+            {c.nombre}
+            {c.estado === "lanzada" ? " · lanzada" : c.estado === "cerrada" ? " · cerrada" : " · borrador"}
+          </option>
+        ))}
+        <optgroup label="Años sin campaña" className="bg-white dark:bg-gray-800 text-gray-500">
+          {yearsOptions
+            .filter((y) => !aniosConCampania.has(y))
+            .map((y) => (
+              <option key={y} value={`y:${y}`} className="bg-white dark:bg-gray-800 text-gray-900 dark:text-white">
+                {y} · sin campaña
+              </option>
+            ))}
+        </optgroup>
+      </select>
+    </label>
+  ) : (
     <label className="inline-flex items-center gap-2 px-3 py-1 rounded text-sm font-medium border bg-gray-50 dark:bg-gray-800 border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300">
       <FontAwesomeIcon icon={faCalendarAlt} className="text-blue-500 dark:text-blue-400" />
       Período Anual:
@@ -958,7 +1010,7 @@ export const UserVacationManagementTab: React.FC = () => {
             <th rowSpan={2} className="px-6 py-3 text-left text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider bg-gray-50 dark:bg-gray-900"><BotonOrden columna="rol" orden={ordenAcumulado.orden} onAlternar={ordenAcumulado.alternar}>Rol Empresa</BotonOrden></th>
             <th rowSpan={2} className="px-6 py-3 text-left text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider bg-gray-50 dark:bg-gray-900"><BotonOrden columna="contrato" orden={ordenAcumulado.orden} onAlternar={ordenAcumulado.alternar}>Contrato</BotonOrden></th>
             {/* DÍAS EMPRESA Y DÍAS EXTRA SON DE LA CAMPAÑA (11/12/2026, pedido del usuario): juntos, con su campaña de título. */}
-            <th colSpan={2} title={campaniaDelPeriodo || `Creá la campaña ${selectedYear} en Vacaciones › Campaña para cargar estos días`} className={`px-4 pt-2 pb-1 text-center text-xs font-bold uppercase tracking-wider whitespace-nowrap bg-gray-50 dark:bg-gray-900 border-x border-b border-gray-200 dark:border-gray-700 ${campaniaDelPeriodo ? 'text-amber-600 dark:text-amber-400' : 'text-gray-400'}`}>{campaniaDelPeriodo ? `Campaña ${selectedYear}/${selectedYear + 1}` : `Sin campaña ${selectedYear}/${selectedYear + 1}`}</th>
+            <th colSpan={2} title={campaniaDelPeriodo || `Creá la campaña ${selectedYear} en Vacaciones › Campaña para cargar estos días`} className={`px-4 pt-2 pb-1 text-center text-xs font-bold uppercase tracking-wider whitespace-nowrap bg-gray-50 dark:bg-gray-900 border-x border-b border-gray-200 dark:border-gray-700 ${campaniaDelPeriodo ? 'text-amber-600 dark:text-amber-400' : 'text-gray-400'}`}>{campaniaDelPeriodo ? campaniaElegida?.nombre || campaniaDelPeriodo : `Sin campaña ${selectedYear}/${selectedYear + 1}`}</th>
             <th rowSpan={2} className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider w-24 bg-gray-50 dark:bg-gray-900 text-violet-600 dark:text-violet-400"><BotonOrden columna="total" orden={ordenAcumulado.orden} onAlternar={ordenAcumulado.alternar}>Total Anual</BotonOrden></th>
             <th rowSpan={2} className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider w-24 bg-gray-50 dark:bg-gray-900 text-red-600 dark:text-red-400"><BotonOrden columna="tomados" orden={ordenAcumulado.orden} onAlternar={ordenAcumulado.alternar}>Tomados (Gozados)</BotonOrden></th>
             <th rowSpan={2} className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider w-24 bg-gray-50 dark:bg-gray-900 text-amber-600 dark:text-amber-400"><BotonOrden columna="pendientes" orden={ordenAcumulado.orden} onAlternar={ordenAcumulado.alternar}>Pendientes</BotonOrden></th>
