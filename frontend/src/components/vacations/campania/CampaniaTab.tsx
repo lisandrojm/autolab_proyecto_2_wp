@@ -1177,6 +1177,30 @@ const TableroCampania: React.FC<{ id: string; onVolver: () => void; onCantidad?:
           </>
         )}
         {boton("csv", faDownload, "Exportar CSV", exportar, { disabled: datos.invitaciones.length === 0 })}
+        {/*
+          RESETEAR (14/12/2026, pedido del usuario): vuelve la campaña a como estaba recién lanzada. Primero cuenta (en
+          seco) y se confirma escribiendo el nombre, como al eliminarla. La configuración no cambia.
+        */}
+        {c.estado === "lanzada" &&
+          boton("resetear", faRotateLeft, "Resetear campaña", () =>
+            accion("resetear", async () => {
+              const previa = await campaniasVacacionesAPI.resetearCampania(c._id, true);
+              const respetadas = previa.seRespetan
+                ? ` No se tocan ${previa.seRespetan} persona(s) con vacaciones aprobadas o entregadas de la campaña: ${previa.respetadas.slice(0, 8).join(", ")}${previa.respetadas.length > 8 ? ` y ${previa.respetadas.length - 8} más` : ""}.`
+                : "";
+              const r = await sweetAlert.prompt(`¿Resetear «${c.nombre}»?`, {
+                text: `${previa.seResetean} persona(s) vuelven a «Invitado» como recién lanzada: se borran sus ${previa.solicitudesQueSeBorran} solicitud(es) de la campaña sin otorgar (los días vuelven al saldo), acuses, propuestas, asignaciones, avisos e historial; «Elige libre» se apaga y los Días extra quedan en 0. A cada una le vuelve a llegar el aviso de la invitación. La configuración de la campaña no cambia.${respetadas} Para confirmar, escribí el nombre de la campaña.`,
+                placeholder: c.nombre,
+                confirmText: "Resetear",
+                mensajeVacio: "Escribí el nombre de la campaña.",
+                validar: (v) => (v.trim() === c.nombre.trim() ? null : "No coincide con el nombre de la campaña."),
+              });
+              if (!r.isConfirmed) return;
+              const hecho = await campaniasVacacionesAPI.resetearCampania(c._id, false, String(r.value || ""));
+              return `Se resetearon ${hecho.seResetean} persona(s) y se borraron ${hecho.solicitudesQueSeBorran} solicitud(es).${hecho.seRespetan ? ` ${hecho.seRespetan} con vacaciones otorgadas quedaron como estaban.` : ""}`;
+            }),
+            { title: "Volver la campaña a como estaba recién lanzada (se respeta lo aprobado)" },
+          )}
         {c.estado === "lanzada" &&
           boton("cerrar", faLock, "Cerrar campaña", async () => {
             const r = await sweetAlert.confirm("¿Cerrar la campaña?", "Sólo se cierra si todas las personas tienen sus vacaciones otorgadas y notificadas (o no les quedan días).", "Cerrar");

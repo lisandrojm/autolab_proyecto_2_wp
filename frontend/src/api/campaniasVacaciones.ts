@@ -242,6 +242,14 @@ class CampaniasVacacionesAPI {
     const { data } = await axios.post(`${BASE}/${id}/tipos-contrato`, o);
     return data;
   }
+  /**
+   * Resetear una campaña lanzada a como estaba recién lanzada (14/12/2026). `enSeco`: sólo la cuenta. Quien tiene algo
+   * aprobado o entregado de la campaña no se toca (`respetadas`).
+   */
+  async resetearCampania(id: string, enSeco = false, confirmarNombre?: string): Promise<{ campania: string; personas: number; seResetean: number; seRespetan: number; respetadas: string[]; solicitudesQueSeBorran: number; reseteada: boolean }> {
+    const { data } = await axios.post(`${BASE}/${id}/resetear`, confirmarNombre ? { confirmarNombre } : {}, { params: enSeco ? { enSeco: "true" } : {} });
+    return data;
+  }
   /** Eliminar la campaña con todas sus vacaciones (07/12/2026). `enSeco`: sólo cuenta qué se borraría. */
   async eliminarCampania(id: string, enSeco = false, confirmarNombre?: string): Promise<{ campania: string; estado: string; invitaciones: number; vacaciones: number; personasConVacaciones: number; porEstado: Record<string, number>; eliminada: boolean }> {
     // Una lanzada o cerrada se confirma con su nombre; un borrador, no (07/12/2026).
