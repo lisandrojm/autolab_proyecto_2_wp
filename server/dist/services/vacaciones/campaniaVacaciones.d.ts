@@ -779,6 +779,18 @@ export declare function eliminarCampania(tid: Types.ObjectId, id: string, actorI
     porEstado: Record<string, number>;
 }>;
 /**
+ * RESETEAR UNA PERSONA (14/12/2026, pedido del usuario: «un botón de reset por persona»): lo mismo que el reseteo de
+ * la campaña, para una sola invitación. Misma regla: con vacaciones de la campaña aprobadas o entregadas no se
+ * resetea (primero se eliminan desde Vacaciones). Deja copia en `migraciones-respaldo/`. `enSeco`: sólo la cuenta.
+ */
+export declare function resetearInvitacion(tid: Types.ObjectId, campaniaId: string, invId: string, actorId: string | null, opciones?: {
+    enSeco?: boolean;
+}): Promise<{
+    nombre: string;
+    solicitudesQueSeBorran: number;
+    reseteada: boolean;
+}>;
+/**
  * RESETEAR LA CAMPAÑA A COMO ESTABA RECIÉN LANZADA (14/12/2026, pedido del usuario: «resetear una campaña a valores
  * predeterminados»; eligió «todo lo de las personas» y que se respeten las aprobadas). La configuración (ventana,
  * aviso, tramo, días de inicio, tipos, fecha límite) NO se toca. A cada persona invitada:

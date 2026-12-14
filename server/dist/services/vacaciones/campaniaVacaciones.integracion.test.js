@@ -13,7 +13,8 @@ import os from "node:os";
 import mongoose, { Types } from "mongoose";
 import { CampaniaVacaciones, InvitacionVacaciones } from "../../models/CampaniaVacaciones.js";
 import { VacationConfig } from "../../models/VacationConfig.js";
-import { crearCampania, eliminarCampania, lanzarCampania, resetearCampania } from "./campaniaVacaciones.js";
+import { crearCampania, eliminarCampania, lanzarCampania, resetearCampania, resetearInvitacion } from "./campaniaVacaciones.js";
+import { Notification } from "../../models/Notification.js";
 import { Vacation } from "../../models/Vacation.js";
 import { DiasPorCampania } from "../../models/DiasPorCampania.js";
 import { ErrorVacacion } from "./crearVacacion.js";
@@ -118,8 +119,26 @@ describe("Resetear una campaña lanzada (14/12/2026)", { skip: !URI ? "sin MONGO
         const beto = await InvitacionVacaciones.findOne({ campaniaId: c._id, userId: BETO }).lean();
         assert.deepEqual([beto.estado, beto.eleccionLibre, beto.historial.length], ["aprobado_notificado", true, 1]);
         assert.equal(await Vacation.countDocuments({ userId: BETO, status: "approved" }), 1);
+        // El aviso dice que su campaña fue reseteada.
+        const aviso = await Notification.findOne({ userId: ANA }).lean();
+        assert.equal(aviso.title, "Tu campaña de vacaciones fue reseteada");
+        assert.match(aviso.message, /^Tu campaña «Campaña de prueba» fue reseteada/);
         // La configuración de la campaña no cambia.
         const despues = await CampaniaVacaciones.findById(c._id).lean();
         assert.deepEqual([despues.estado, despues.fechaLimite, despues.minDiasPorTramo], ["lanzada", "2099-12-31", 7]);
+    });
+    it("por persona: resetea a una y no a quien tiene algo otorgado", async () => {
+        const carla = await InvitacionVacaciones.findOne({ campaniaId: c._id, userId: CARLA });
+        carla.estado = "acuso_recibo";
+        carla.acuseInvitacionAt = new Date();
+        carla.eleccionLibre = true;
+        await carla.save();
+        const r = await resetearInvitacion(T, String(c._id), String(carla._id), ADMIN);
+        assert.deepEqual([r.nombre, r.reseteada], ["Carla Prueba", true]);
+        const despues = await InvitacionVacaciones.findById(carla._id).lean();
+        assert.deepEqual([despues.estado, despues.acuseInvitacionAt, despues.eleccionLibre], ["invitado", null, false]);
+        assert.equal(await Notification.countDocuments({ userId: CARLA, title: "Tu campaña de vacaciones fue reseteada" }), 2);
+        const beto = await InvitacionVacaciones.findOne({ campaniaId: c._id, userId: BETO }).lean();
+        await assert.rejects(resetearInvitacion(T, String(c._id), String(beto._id), ADMIN), /ya otorgada/);
     });
 });
