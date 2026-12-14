@@ -24,7 +24,7 @@ import type { Release } from "../../api/release";
 import { isContractVigente } from "../team/ContractCard";
 import { usersAPI } from "../../api/users";
 import { CeldaColaborador, CeldasDelPadron, EncabezadosDelPadron, accesoresDelPadron, traerContratosDelPadron, useDatosDelPadron, useTiposDeContrato, type FilaPadron } from "./ContractBulkTabs";
-import { busquedaDePersona, busquedasDelArchivo, contratoDelPeriodo, esDeLaPersona, indiceDeContratos, indiceDePersonas, periodoDelArchivo, type ContratoDelArchivo } from "./contratoDelArchivo";
+import { busquedaDePersona, busquedasDelArchivo, clavesDelArchivo, esCodigoDeContrato, contratoDelPeriodo, esDeLaPersona, indiceDeContratos, indiceDePersonas, periodoDelArchivo, type ContratoDelArchivo } from "./contratoDelArchivo";
 import { cachedFetch } from "../../utils/refCache";
 import { esClicDeLaFila, useEditarContratoEnModal, useVerContratoEnModal } from "./editarContratoEnModal";
 
@@ -106,11 +106,46 @@ const contratosPorBusqueda = new Map<string, Promise<FilaPadron[]>>();
  * ahí se sigue con un pedido por persona.
  */
 let servidorEntiendeBusquedas: boolean | null = null;
-const pedirContratosDeVariasPersonas = async (busquedas: string[]): Promise<FilaPadron[] | null> => {
+/** El server entiende `codigos` (13/12/2026): `null` mientras no se sabe. */
+let servidorEntiendeCodigos: boolean | null = null;
+/**
+ * Un pedido con todas sus páginas: el tope es de 1500 filas y lo que pasaba de ahí se perdía (así quedaban «Sin
+ * contrato» archivos cuya persona sí lo tenía). Hasta 4 páginas: más que eso es pedir la historia de medio padrón.
+ */
+const conTodasLasPaginas = async (params: Parameters<typeof usersAPI.listContractsOverview>[0]) => {
+  const r = await usersAPI.listContractsOverview({ ...params, limit: 1500, todosLosContratos: true });
+  let rows = r.rows;
+  for (let pagina = 2; pagina <= Math.min(r.totalPages, 4); pagina++) rows = rows.concat((await usersAPI.listContractsOverview({ ...params, limit: 1500, todosLosContratos: true, page: pagina })).rows);
+  return { ...r, rows };
+};
+/**
+ * `claves`: los códigos «ID-…» de los archivos que lo traen y las búsquedas por persona de los que no (`clavesDelArchivo`).
+ * `personasDeLosCodigos`: las búsquedas por persona de los archivos con código, para un server que todavía no entiende
+ * `codigos` (ahí se piden por persona, como antes). Sin búsquedas por persona va una que no encuentra a nadie: sin ninguna,
+ * un server anterior devolvería el padrón entero.
+ */
+const SIN_PERSONAS = "sinpersonasbuscadas";
+const pedirContratosDeVariasPersonas = async (claves: string[], personasDeLosCodigos: string[] = []): Promise<FilaPadron[] | null> => {
   if (servidorEntiendeBusquedas === false) return null;
-  const r = await usersAPI.listContractsOverview({ busquedas, limit: 1500, todosLosContratos: true });
+  const codigos = claves.filter(esCodigoDeContrato);
+  const busquedas = claves.filter((c) => !esCodigoDeContrato(c));
+  let filas: FilaPadron[] = [];
+  let faltanPersonas = busquedas;
+  if (codigos.length && servidorEntiendeCodigos !== false) {
+    const r = await conTodasLasPaginas({ codigos, busquedas: busquedas.length ? busquedas : [SIN_PERSONAS] });
+    if (!r.busquedasAplicadas) return (servidorEntiendeBusquedas = false), null;
+    servidorEntiendeBusquedas = true;
+    filas = r.rows as FilaPadron[];
+    if (r.codigosAplicados) return (servidorEntiendeCodigos = true), filas;
+    // Un server anterior ignoró los códigos: las personas de esos archivos se piden aparte, como antes.
+    servidorEntiendeCodigos = false;
+    faltanPersonas = [];
+  }
+  const personas = [...new Set([...faltanPersonas, ...(servidorEntiendeCodigos === false ? personasDeLosCodigos : [])])];
+  if (!personas.length) return filas;
+  const r = await conTodasLasPaginas({ busquedas: personas });
   servidorEntiendeBusquedas = !!r.busquedasAplicadas;
-  return r.busquedasAplicadas ? (r.rows as FilaPadron[]) : null;
+  return r.busquedasAplicadas ? [...filas, ...(r.rows as FilaPadron[])] : null;
 };
 const pedirContratosDePersona = (busqueda: string): Promise<FilaPadron[]> => {
   let p = contratosPorBusqueda.get(busqueda);
@@ -128,6 +163,8 @@ const pedirContratosDePersona = (busqueda: string): Promise<FilaPadron[]> => {
  */
 const busquedasPedidas = new Set<string>();
 const busquedasEnCamino = new Set<string>();
+/** Código «ID-…» → las búsquedas por persona de su archivo (para un server que no entiende `codigos`). */
+const personasPorCodigo = new Map<string, string[]>();
 let filasDeLasPaginas: FilaPadron[] = [];
 const agregarFilasDeLasPaginas = (filas: FilaPadron[]) => {
   const vistos = new Set(filasDeLasPaginas.map((f) => `${f._id}-${f.contractIndex}`));
@@ -532,7 +569,14 @@ export const ContractDropboxTab: React.FC<{ tipo: TipoBandejaDropbox; onCount?: 
     const bs = new Set<string>();
     for (const e of pag.visibles) {
       if (resuelto.get(e.path)?.contrato) continue;
-      for (const b of busquedasDelArchivo(e.name)) if (!busquedasPedidas.has(b)) bs.add(b);
+      // Por código si lo trae (sólo ese contrato); si ya se pidió y no apareció, por la persona (para mostrar al menos de quién es).
+      let claves = clavesDelArchivo(e.name);
+      const codigo = claves.find(esCodigoDeContrato);
+      if (codigo) {
+        personasPorCodigo.set(codigo, busquedasDelArchivo(e.name));
+        if (busquedasPedidas.has(codigo) && !busquedasEnCamino.has(codigo)) claves = busquedasDelArchivo(e.name);
+      }
+      for (const b of claves) if (!busquedasPedidas.has(b)) bs.add(b);
     }
     return bs.size ? [...bs] : SIN_BUSQUEDAS;
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -541,7 +585,8 @@ export const ContractDropboxTab: React.FC<{ tipo: TipoBandejaDropbox; onCount?: 
     if (busquedasDeLaPagina.length === 0) return;
     // Se marcan antes de pedir: al cambiar de página no se vuelven a pedir las que están en camino.
     busquedasDeLaPagina.forEach((b) => (busquedasPedidas.add(b), busquedasEnCamino.add(b)));
-    pedirContratosDeVariasPersonas(busquedasDeLaPagina)
+    const personasDeLosCodigos = busquedasDeLaPagina.filter(esCodigoDeContrato).flatMap((c) => personasPorCodigo.get(c) || []);
+    pedirContratosDeVariasPersonas(busquedasDeLaPagina, personasDeLosCodigos)
       .then((filas) => {
         if (filas === null) {
           busquedasDeLaPagina.forEach((b) => busquedasPedidas.delete(b));
@@ -570,7 +615,10 @@ export const ContractDropboxTab: React.FC<{ tipo: TipoBandejaDropbox; onCount?: 
   const buscandoElContrato = (e: DropboxEntry) => {
     if (resuelto.get(e.path)?.contrato) return false;
     if (modo === "todo") return !personasDe || !vigentes || (sinPersona.has(e.path) && !dePersona.has(sinPersona.get(e.path)!));
-    return busquedasDelArchivo(e.name).some((b) => !busquedasPedidas.has(b) || busquedasEnCamino.has(b));
+    const claves = clavesDelArchivo(e.name);
+    if (claves.some((b) => !busquedasPedidas.has(b) || busquedasEnCamino.has(b))) return true;
+    // El código ya se pidió y no apareció: se está buscando por la persona.
+    return claves.some(esCodigoDeContrato) && busquedasDelArchivo(e.name).some((b) => !busquedasPedidas.has(b) || busquedasEnCamino.has(b));
   };
 
   // Con un server anterior: los archivos de la página cuya persona no está en ninguna lista, de a una persona (dos a la vez).

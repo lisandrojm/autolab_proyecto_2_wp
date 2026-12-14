@@ -69,6 +69,7 @@ import { antiguedadArcaPorCuil } from "../services/arca/relacionesArcaStore.js";
 import { nombreParaSellar } from "../services/arca/nombreArca.js";
 import { etiquetaCentroCostoDe, resolverCentroCostoDeProyectos } from "../services/centroCostoDeProyectos.js";
 import { constanciasPorContrato } from "../services/arca/constanciasArca.js";
+import { ConstanciaArca } from "../models/ConstanciaArca.js";
 import { AnulacionInvalida } from "../services/anulacionContrato.js";
 import { ContratoAnulado } from "../models/ContratoAnulado.js";
 import { cuitsParaConstancia, prepararCuentasDeTerceros, regexCuitParcial } from "../compartido/cuentasDeTerceros.js";
@@ -1396,6 +1397,44 @@ router.get("/contracts-overview", requireTenant, authenticateToken, requirePermi
           users, sólo el _id) y se leen únicamente sus vínculos: una página de las bandejas de firma pasa de recorrer todo a
           unas decenas de personas. Lo de abajo (`usuariosBuscados`) confirma con el nombre completo.
         */
+        /*
+          CONTRATOS POR SU CÓDIGO (13/12/2026, «por qué en Para firmar aparece gente sin contrato como Garavano»). Las bandejas
+          de firma pedían los contratos de cada página por la PERSONA de cada archivo, y eso trae su historia entera: 50
+          archivos eran 2654 contratos (8 MB) y el tope de 1500 filas dejaba afuera a algunos (Garavano tiene 124). Casi todo
+          archivo trae el código «ID-000123» de su contrato (en el contrato, cada release y la constancia de alta): con
+          `codigos=ID-…,ID-…` vuelven sólo esos contratos. Se combina con `busquedas` (los archivos sin código, como los
+          recibos), que siguen trayendo todo lo de la persona. La respuesta lo confirma con `codigosAplicados`.
+        */
+        const codigos = req.query.codigos
+            ? [...new Set(String(req.query.codigos).split(",").map((c) => c.trim().toUpperCase()).filter((c) => /^ID-\d{6,}$/.test(c)))].slice(0, 300)
+            : [];
+        const codigosPedidos = new Set(codigos);
+        /** Vínculo → índices de sus contratos cuya constancia de alta tiene uno de los códigos. */
+        const constanciasPorCodigo = new Map();
+        let vinculosPorCodigo = [];
+        if (codigos.length) {
+            const reCodigos = new RegExp(`(${codigos.join("|")})(?!\\d)`, "i");
+            const [vinculos, constancias] = await Promise.all([
+                UserProject.find({ projectId: { $in: projectIds }, $or: [{ "contracts.firmaContratoNombre": reCodigos }, { "contracts.firmaReleases.nombre": reCodigos }] })
+                    .select("_id")
+                    .lean(),
+                ConstanciaArca.find({ tenantId: req.tenantObjectId, "documento.codigo": { $in: codigos } })
+                    .select("userProjectId contractIndex")
+                    .lean(),
+            ]);
+            for (const c of constancias) {
+                const k = String(c.userProjectId);
+                constanciasPorCodigo.set(k, (constanciasPorCodigo.get(k) || new Set()).add(Number(c.contractIndex) || 0));
+            }
+            vinculosPorCodigo = [...new Map([...vinculos.map((v) => v._id), ...constancias.map((c) => c.userProjectId)].map((id) => [String(id), id])).values()];
+        }
+        const idsVinculosPorCodigo = new Set(vinculosPorCodigo.map((id) => String(id)));
+        /** El código del contrato, de su documento o de un release. */
+        const codigosDelContrato = (c) => [c.firmaNombre, ...(Array.isArray(c.releasesNombres) ? c.releasesNombres : [])].map((n) => /ID-\d{6,}/i.exec(String(n || ""))?.[0]?.toUpperCase() || "").filter(Boolean);
+        if (codigos.length) {
+            camposContrato.f = "$x.firmaContratoNombre";
+            camposContrato.rl = "$x.firmaReleases.nombre";
+        }
         let idsBuscados = null;
         if (busquedas.length) {
             const cuitsConGuiones = [...busquedasCuit].flatMap((d) => [d, `${d.slice(0, 2)}-${d.slice(2, 10)}-${d.slice(10)}`]);
@@ -1412,7 +1451,8 @@ router.get("/contracts-overview", requireTenant, authenticateToken, requirePermi
             {
                 $match: {
                     projectId: { $in: projectIds },
-                    ...(idsBuscados ? { userId: { $in: idsBuscados } } : {}),
+                    // Las personas buscadas y/o los vínculos de los códigos pedidos.
+                    ...(idsBuscados || codigos.length ? { $and: [{ $or: [{ userId: { $in: idsBuscados || [] } }, { _id: { $in: vinculosPorCodigo } }] }] } : {}),
                     ...(nombresCrudosBandeja ? { "contracts.nombre_estado_empleado": { $in: nombresCrudosBandeja } } : {}),
                     // El padrón sin estados barrería todos los vínculos: los que sólo tienen contratos importados no viajan.
                     // Con $elemMatch: sobre un array, «solicitudId: {$ne: null}» exigiría que NINGÚN contrato sea nulo.
@@ -1433,7 +1473,7 @@ router.get("/contracts-overview", requireTenant, authenticateToken, requirePermi
             projectId: d.p,
             userId: d.u,
             nombre_rol_frame: d.r,
-            contracts: (d.c || []).map((c) => ({ estadoContrato: c.x, fecha_alta_contrato: c.a, fecha_baja_contrato: c.b, fecha_carga: c.g, nombre_contrato: c.n, nombre_estado_empleado: c.e, reemplazo: c.m, empresaContratoId: c.q, delSistema: !!c.o, historicoArca: !!c.h })),
+            contracts: (d.c || []).map((c) => ({ estadoContrato: c.x, fecha_alta_contrato: c.a, fecha_baja_contrato: c.b, fecha_carga: c.g, nombre_contrato: c.n, nombre_estado_empleado: c.e, reemplazo: c.m, empresaContratoId: c.q, delSistema: !!c.o, historicoArca: !!c.h, firmaNombre: c.f, releasesNombres: c.rl })),
         }));
         const msFase1 = Date.now() - tFase1;
         // Usuario, roles y cliente se resuelven con tres consultas en bloque en vez de con populate por
@@ -1545,8 +1585,12 @@ router.get("/contracts-overview", requireTenant, authenticateToken, requirePermi
             const project = projectMap.get(String(m.projectId));
             if (!user || !project)
                 continue;
-            if (usuariosBuscados && !usuariosBuscados.has(String(m.userId)))
+            // Con `busquedas` y/o `codigos`: la persona buscada trae todos sus contratos; el vínculo de un código, sólo ése.
+            const porPersona = !!usuariosBuscados?.has(String(m.userId));
+            const porCodigo = idsVinculosPorCodigo.has(String(m._id));
+            if ((usuariosBuscados || codigos.length) && !porPersona && !porCodigo)
                 continue;
+            const soloLosDelCodigo = porCodigo && !porPersona;
             const contratos = m.contracts || [];
             const contratoActivo = getContratoActivo(contratos);
             if (!contratoActivo)
@@ -1571,6 +1615,8 @@ router.get("/contracts-overview", requireTenant, authenticateToken, requirePermi
                     ? contratos.filter((c) => c?.estadoContrato !== "ANULADO" && enBandeja(c) && (c === contratoActivo || sinVentana || fechaISO(c.fecha_alta_contrato) >= desdeBandeja))
                     : [contratoActivo];
             for (const contrato of candidatosDeLaAsignacion) {
+                if (soloLosDelCodigo && !codigosDelContrato(contrato).some((c) => codigosPedidos.has(c)) && !constanciasPorCodigo.get(String(m._id))?.has(contratos.indexOf(contrato)))
+                    continue;
                 if (vigencia) {
                     const vigente = esContratoVigente(contrato);
                     if (vigencia === "vigente" ? !vigente : vigente)
@@ -2039,7 +2085,7 @@ router.get("/contracts-overview", requireTenant, authenticateToken, requirePermi
         // Deja a la vista dónde se va el tiempo (es la consulta más pesada de la app y depende del
         // ancho de banda contra Atlas, no del CPU): sin esto hay que adivinar si tarda por la fase 1 o la 2.
         console.log(`[contracts-overview] fase1 ${msFase1}ms (${memberships.length} memberships) · fase2 ${Date.now() - tFase2}ms (${pageRows.length} filas) · total ${total}`);
-        res.json({ rows: fullRows, total, page, totalPages, ...(busquedas.length ? { busquedasAplicadas: true } : {}) });
+        res.json({ rows: fullRows, total, page, totalPages, ...(busquedas.length ? { busquedasAplicadas: true } : {}), ...(codigos.length ? { codigosAplicados: true } : {}) });
     }
     catch (error) {
         console.error("Get contracts overview error:", error);

@@ -224,6 +224,18 @@ export function busquedasDelArchivo(nombre: string): string[] {
     .map((p) => p.toLowerCase());
 }
 
+/**
+ * LO QUE SE PIDE POR CADA ARCHIVO (13/12/2026, «por qué en Para firmar aparece gente sin contrato como Garavano»): con
+ * código «ID-…», el código (el server devuelve sólo ese contrato, ver `codigos` en contracts-overview); sin código (un
+ * recibo, un archivo viejo), la persona (`busquedasDelArchivo`). Pedir por persona trae toda su historia: 50 archivos
+ * eran 2654 contratos y el tope de 1500 filas dejaba gente afuera.
+ */
+export function clavesDelArchivo(nombre: string): string[] {
+  const codigo = anclasDelArchivo(nombre).codigo;
+  return codigo ? [codigo] : busquedasDelArchivo(nombre);
+}
+export const esCodigoDeContrato = (clave: string): boolean => /^ID-\d{6,}$/i.test(clave);
+
 /** ¿Esta fila es de la persona del archivo? Por CUIT si los dos lo tienen; si no, el email del nombre termina con el suyo. */
 export function esDeLaPersona(nombre: string, f: FilaBuscable): boolean {
   const a = anclasDelArchivo(nombre);

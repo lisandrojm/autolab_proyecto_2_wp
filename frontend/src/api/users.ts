@@ -755,15 +755,18 @@ class UsersAPI {
       origen?: "sistema";
       /** Varias personas en un pedido: filas cuyo nombre o email coincide con CUALQUIERA (sólo letras y números en cada una). */
       busquedas?: string[];
+      /** Contratos por su código «ID-000123» (el del documento, un release o la constancia de alta): vuelven sólo ésos. */
+      codigos?: string[];
       /** Sólo los vencidos sin renovar: sin contrato posterior, sin futuro, sin renovación pedida. */
       renovables?: boolean;
       /** Columna por la que ordena el server (ver `COLUMNAS_ORDEN` en la ruta) y su dirección. */
       sort?: string;
       dir?: "asc" | "desc";
     } = {},
-  ): Promise<{ rows: ContractOverviewRow[]; total: number; page: number; totalPages: number; /** El server entendió `busquedas` (uno anterior lo ignora). */ busquedasAplicadas?: boolean }> {
+  ): Promise<{ rows: ContractOverviewRow[]; total: number; page: number; totalPages: number; /** El server entendió `busquedas` (uno anterior lo ignora). */ busquedasAplicadas?: boolean; /** Ídem `codigos`. */ codigosAplicados?: boolean }> {
     const searchParams = new URLSearchParams();
     if (params.busquedas?.length) searchParams.append("busquedas", params.busquedas.join(","));
+    if (params.codigos?.length) searchParams.append("codigos", params.codigos.join(","));
     if (params.page) searchParams.append("page", params.page.toString());
     if (params.limit) searchParams.append("limit", params.limit.toString());
     if (params.search) searchParams.append("search", params.search);
@@ -792,6 +795,7 @@ class UsersAPI {
     const { data } = await axios.get(`/users/contracts-overview?${searchParams.toString()}`, { headers: this.getHeaders() });
     return {
       busquedasAplicadas: !!data?.busquedasAplicadas,
+      codigosAplicados: !!data?.codigosAplicados,
       rows: Array.isArray(data?.rows) ? data.rows : [],
       total: Number(data?.total ?? 0),
       page: Number(data?.page ?? 1),
