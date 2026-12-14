@@ -294,8 +294,6 @@ const CONFIG_GROUPS = [
     agruparlas. Agrupadas, el padre dice «Conexión» y los hijos dicen para qué es cada una.
   */
   { key: 'arcaConexion', storageKey: 'configArcaConexionOpen', paths: ARCA_CONEXION_PATHS },
-  // ANIDADO dentro de Vacaciones (14/12/2026): «Campañas» con cada campaña adentro.
-  { key: 'vacacionesCampanias', storageKey: 'generalVacacionesCampaniasOpen', paths: [RUTA_CAMPANIAS] },
 ] as const;
 
 /** El subgrupo al que pertenece una ruta (o `undefined` si no está en ninguno). */
@@ -844,20 +842,18 @@ export const MobileNavbar: React.FC = () => {
       });
     // El número del grupo: lo accionable del flujo (Solicitudes, Generar documentos, Para firmar).
     const accionableDe = (entidad: EntidadFlujo) => pasosDeFlujo(entidad).filter((p) => p.accionable).reduce((acc, p) => acc + (numerosFlujo[entidad][p.clave] || 0), 0);
-    const vacacionesGeneralChildren = conBloques(VACACIONES_BLOQUES, 'vacaciones').map((item: any) =>
+    /*
+      CADA CAMPAÑA SIEMPRE A LA VISTA (14/12/2026, pedido del usuario: «no quiero tener que hacer click en Campañas para
+      que aparezca 2026/27»). Antes era un subgrupo plegable; ahora «Campañas» es un ítem (todas) y cada campaña va
+      debajo, sangrada, sin nada que desplegar.
+    */
+    const vacacionesGeneralChildren = conBloques(VACACIONES_BLOQUES, 'vacaciones').flatMap((item: any) =>
       item.path !== RUTA_CAMPANIAS
-        ? item
-        : {
-            path: '#vacaciones-campanias',
-            groupKey: 'vacacionesCampanias',
-            icon: item.icon,
-            label: 'Campañas',
-            scope: 'global' as const,
-            children: [
-              { ...item, label: 'Todas las campañas', title: 'Todas las campañas: crear una nueva o abrir una' },
-              ...campaniasDelMenu.map((c) => ({ ...item, path: `${RUTA_CAMPANIAS}?campaniaId=${c._id}`, label: nombreCortoDeCampania(c.nombre), title: `${c.nombre} · ${c.estado === 'lanzada' ? 'lanzada' : c.estado === 'cerrada' ? 'cerrada' : 'borrador'}` })),
-            ],
-          },
+        ? [item]
+        : [
+            { ...item, label: 'Campañas', title: 'Todas las campañas: crear una nueva o abrir una' },
+            ...campaniasDelMenu.map((c) => ({ ...item, subItem: true, path: `${RUTA_CAMPANIAS}?campaniaId=${c._id}`, label: nombreCortoDeCampania(c.nombre), title: `${c.nombre} · ${c.estado === 'lanzada' ? 'lanzada' : c.estado === 'cerrada' ? 'cerrada' : 'borrador'}` })),
+          ],
     );
     const vacacionesGeneralGroup = { path: '#vacaciones-general', groupKey: 'vacacionesGeneral', icon: faUmbrellaBeach, label: 'Vacaciones', scope: 'global' as const, children: vacacionesGeneralChildren, accionable: true, pendientes: accionableDe('vacacion') || undefined };
     const pedidosGeneralChildren = conBloques(PEDIDOS_BLOQUES, 'pedidos');
@@ -1204,7 +1200,7 @@ export const MobileNavbar: React.FC = () => {
         );
       }
       return (
-        <Link key={item.path} to={item.path} onClick={onItemClick} title={item.title || item.label} aria-current={isActive(item.path) ? 'page' : undefined} className={`group relative flex items-center justify-between px-2 py-2 rounded border transition-all ${isActive(item.path) ? (isChild ? `border-transparent text-primary-700 dark:text-primary-300 font-semibold ${t ? t.hijoActivo : ''} ${hoverFila}` : `text-primary-700 dark:text-primary-300 ${t ? t.filaActiva : 'bg-primary-100 dark:bg-primary-900/30 border-blue-300 dark:border-blue-800'}`) : `border-transparent text-gray-700 dark:text-gray-300 ${hoverFila}`}`}>
+        <Link key={item.path} to={item.path} onClick={onItemClick} title={item.title || item.label} aria-current={isActive(item.path) ? 'page' : undefined} className={`${item.subItem ? 'ml-6 ' : ''}group relative flex items-center justify-between px-2 py-2 rounded border transition-all ${isActive(item.path) ? (isChild ? `border-transparent text-primary-700 dark:text-primary-300 font-semibold ${t ? t.hijoActivo : ''} ${hoverFila}` : `text-primary-700 dark:text-primary-300 ${t ? t.filaActiva : 'bg-primary-100 dark:bg-primary-900/30 border-blue-300 dark:border-blue-800'}`) : `border-transparent text-gray-700 dark:text-gray-300 ${hoverFila}`}`}>
           <div className="flex items-center space-x-3 lg:space-x-2 flex-1 min-w-0">
             {item.paso ? (
               // Paso del circuito: el número dice el orden, que es el dato.
