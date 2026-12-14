@@ -64,6 +64,8 @@ import { aprobarComoAdmin, iniciarAprobacion } from "./aprobacionPorEtapas.js";
 import { fechasBloqueadas } from "./solapamiento.js";
 import { Holiday } from "../../models/Holiday.js";
 import { DiasPorCampania } from "../../models/DiasPorCampania.js";
+import { DocumentoGenerado } from "../../models/DocumentoGenerado.js";
+import { DropboxSignEnvio } from "../../models/DropboxSignEnvio.js";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -1308,8 +1310,17 @@ export async function eliminarCampania(tid: Types.ObjectId, id: string, actorId:
 async function reiniciarDesdeCero(tid: Types.ObjectId, c: ICampaniaVacaciones, aResetear: IInvitacionVacaciones[], vacsABorrar: any[], actorId: string | null, quien: string) {
   for (const v of vacsABorrar) {
     await Vacation.deleteOne({ _id: v._id, tenantId: tid });
-    if (["pending", "pre_approved"].includes(v.status)) {
+    // Aprobadas o entregadas sólo llegan acá desde el reseteo de una persona, confirmándolas aparte: sus días vuelven igual.
+    if (["pending", "pre_approved", "approved", "delivered"].includes(v.status)) {
       await adjustBalanceOnRequestChange(tid, v.userId, new Date(v.startDate).getFullYear(), v.daysRequested, "cancel").catch((e) => console.error("[CAMPANIA] saldo al resetear:", e?.message || e));
+    }
+  }
+  // Sus documentos salen del circuito de Dropbox Sign, como al eliminar una solicitud (`resetearVacacion`).
+  if (vacsABorrar.length) {
+    const docs = await DocumentoGenerado.find({ tenantId: tid, clase: "vacacion", refId: { $in: vacsABorrar.map((v) => v._id) } }).select("_id codigo").lean();
+    if (docs.length) {
+      await DropboxSignEnvio.deleteMany({ tenantId: tid, codigo: { $in: docs.map((d: any) => d.codigo) }, estado: "en_cola" });
+      await DocumentoGenerado.updateMany({ _id: { $in: docs.map((d: any) => d._id) } }, { $unset: { clase: "", refId: "" } });
     }
   }
   const hoy = hoyArgentina();
@@ -1354,7 +1365,7 @@ async function reiniciarDesdeCero(tid: Types.ObjectId, c: ICampaniaVacaciones, a
  * la campaña, para una sola invitación. Misma regla: con vacaciones de la campaña aprobadas o entregadas no se
  * resetea (primero se eliminan desde Vacaciones). Deja copia en `migraciones-respaldo/`. `enSeco`: sólo la cuenta.
  */
-export async function resetearInvitacion(tid: Types.ObjectId, campaniaId: string, invId: string, actorId: string | null, opciones: { enSeco?: boolean } = {}) {
+export async function resetearInvitacion(tid: Types.ObjectId, campaniaId: string, invId: string, actorId: string | null, opciones: { enSeco?: boolean; incluirOtorgadas?: boolean } = {}) {
   const c = await cargarCampania(tid, campaniaId);
   if (c.estado !== "lanzada") throw new ErrorVacacion(`«${c.nombre}» está ${c.estado}: sólo se resetea en una campaña lanzada.`);
   const inv = await cargarInvitacion(tid, campaniaId, invId);
@@ -1363,10 +1374,16 @@ export async function resetearInvitacion(tid: Types.ObjectId, campaniaId: string
   const vacs: any[] = await Vacation.find({ tenantId: tid, userId: inv.userId, $or: [{ campaniaId: c._id }, ...(ids.length ? [{ _id: { $in: ids } }] : [])] }).lean();
   const otorgadas = vacs.filter((v) => ESTADOS_QUE_SE_RESPETAN_AL_RESETEAR.includes(v.status));
   const nombre = inv.nombre || String(inv.userId);
-  if (otorgadas.length) {
-    throw new ErrorVacacion(`${nombre} tiene ${otorgadas.length} vacación(es) de la campaña ya otorgada(s) (${otorgadas.map((v) => `${periodoTexto({ desde: iso(v.startDate), hasta: iso(v.endDate) })} · ${v.status === "delivered" ? "entregada" : "aprobada"}`).join("; ")}): no se resetea. Si hace falta, primero eliminalas desde Vacaciones.`);
+  /*
+    OTORGADAS (14/12/2026, pedido del usuario: «ya la eliminé y todavía no me deja»): borrar el documento firmado desde
+    «Firmados» no elimina la vacación firmada, así que quedaba trabada. En el reseteo de UNA persona se pueden incluir,
+    confirmándolas aparte (`incluirOtorgadas`): se eliminan y sus días vuelven al saldo. El de la campaña las respeta.
+  */
+  const textoOtorgadas = otorgadas.map((v) => `${periodoTexto({ desde: iso(v.startDate), hasta: iso(v.endDate) })} · ${v.status === "delivered" ? "entregada" : "aprobada"}${v.signatureStatus === "signed" ? " y firmada" : ""}`);
+  if (opciones.enSeco) return { nombre, solicitudesQueSeBorran: vacs.length, otorgadas: textoOtorgadas, reseteada: false };
+  if (otorgadas.length && !opciones.incluirOtorgadas) {
+    throw new ErrorVacacion(`${nombre} tiene ${otorgadas.length} vacación(es) de la campaña ya otorgada(s) (${textoOtorgadas.join("; ")}). Para resetearla hay que confirmar que se eliminan también.`);
   }
-  if (opciones.enSeco) return { nombre, solicitudesQueSeBorran: vacs.length, reseteada: false };
   try {
     const carpeta = path.resolve(process.cwd(), "migraciones-respaldo");
     fs.mkdirSync(carpeta, { recursive: true });
@@ -1377,7 +1394,7 @@ export async function resetearInvitacion(tid: Types.ObjectId, campaniaId: string
   }
   await reiniciarDesdeCero(tid, c, [inv], vacs, actorId, "El administrador le reseteó la campaña");
   console.log(`[campania-vacaciones] «${c.nombre}»: se reseteó a ${nombre} (${vacs.length} solicitudes borradas) por ${actorId || "—"}.`);
-  return { nombre, solicitudesQueSeBorran: vacs.length, reseteada: true };
+  return { nombre, solicitudesQueSeBorran: vacs.length, otorgadas: textoOtorgadas, reseteada: true };
 }
 
 /**

@@ -153,6 +153,12 @@ describe("Resetear una campaña lanzada (14/12/2026)", { skip: !URI ? "sin MONGO
     assert.deepEqual([despues.estado, despues.acuseInvitacionAt, despues.eleccionLibre], ["invitado", null, false]);
     assert.equal(await Notification.countDocuments({ userId: CARLA, title: "Tu campaña de vacaciones fue reseteada" }), 2);
     const beto: any = await InvitacionVacaciones.findOne({ campaniaId: c._id, userId: BETO }).lean();
-    await assert.rejects(resetearInvitacion(T, String(c._id), String(beto._id), ADMIN), /ya otorgada/);
+    const previa: any = await resetearInvitacion(T, String(c._id), String(beto._id), ADMIN, { enSeco: true });
+    assert.equal(previa.otorgadas.length, 1);
+    await assert.rejects(resetearInvitacion(T, String(c._id), String(beto._id), ADMIN), /confirmar que se eliminan/);
+    // Confirmando las otorgadas, se resetea y la aprobada se elimina.
+    await resetearInvitacion(T, String(c._id), String(beto._id), ADMIN, { incluirOtorgadas: true });
+    assert.equal(await Vacation.countDocuments({ userId: BETO }), 0);
+    assert.equal(((await InvitacionVacaciones.findById(beto._id).lean()) as any).estado, "invitado");
   });
 });
