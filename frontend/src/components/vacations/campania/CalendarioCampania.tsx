@@ -410,8 +410,28 @@ const BloqueDelMes: React.FC<{ b: Bloque; mes: string; persona?: Invitacion; apr
   const sigueEn = b.hasta > r.hasta ? mesDe(sumarDias(r.hasta, 1)) : null;
   const sePuedeAprobar = !!b.vacationId && (b.estado === "pending" || b.estado === "pre_approved");
   const ats = persona ? areasTurnos(persona) : [];
+  /*
+    DÓNDE CAE EN EL MES (14/12/2026, pedido del usuario: un período que pisa dos meses no se entendía). El recuadro se
+    corre hacia los días que ocupa en ESTE mes (aproximado: nunca queda más angosto que el 60% de la celda, para que
+    se lea), y abajo una barrita del mes con esos días marcados y cuántos son.
+  */
+  const total = diasDelMes(mes);
+  const iniMes = b.desde < r.desde ? r.desde : b.desde;
+  const finMes = b.hasta > r.hasta ? r.hasta : b.hasta;
+  const ini = Number(iniMes.slice(8, 10));
+  const fin = Number(finMes.slice(8, 10));
+  let izq = (ini - 1) / total;
+  let der = 1 - fin / total;
+  const falta = 0.6 - (1 - izq - der);
+  if (falta > 0) {
+    izq -= falta / 2;
+    der -= falta / 2;
+    if (izq < 0) [der, izq] = [der + izq, 0];
+    if (der < 0) [izq, der] = [izq + der, 0];
+  }
+  const diasEnElMes = fin - ini + 1;
   return (
-    <div className={`rounded-md border px-2 py-1 text-xs ${CLASE_ESTADO[b.estado]}`}>
+    <div className={`rounded-md border px-2 py-1 text-xs ${CLASE_ESTADO[b.estado]}`} style={{ marginLeft: `${izq * 100}%`, marginRight: `${der * 100}%` }}>
       <div className="flex items-start justify-between gap-1">
         <div className="min-w-0">
           <p className="font-semibold truncate" title={b.nombre}>
@@ -430,7 +450,7 @@ const BloqueDelMes: React.FC<{ b: Bloque; mes: string; persona?: Invitacion; apr
             )}
           </p>
           {(vieneDe || sigueEn) && (
-            <p className="text-[10px] font-semibold opacity-80 inline-flex items-center gap-2">
+            <p className="text-[10px] font-semibold opacity-80 flex flex-wrap items-center gap-x-2">
               {vieneDe && (
                 <span title="Empezó el mes anterior">
                   <FontAwesomeIcon icon={faArrowLeft} className="h-2.5 w-2.5" /> viene de {mesCorto(vieneDe)}
@@ -443,6 +463,18 @@ const BloqueDelMes: React.FC<{ b: Bloque; mes: string; persona?: Invitacion; apr
               )}
             </p>
           )}
+          {/* Los días de este mes, marcados sobre el mes entero. */}
+          <div className="mt-1" title={`En ${mesCorto(mes)}: del ${iniMes.slice(8, 10)}/${iniMes.slice(5, 7)} al ${finMes.slice(8, 10)}/${finMes.slice(5, 7)} (${diasEnElMes} ${diasEnElMes === 1 ? "día" : "días"})`}>
+            <div className="flex gap-px">
+              {Array.from({ length: total }, (_, k) => (
+                <span key={k} className={`h-1.5 flex-1 rounded-[1px] ${k + 1 >= ini && k + 1 <= fin ? "bg-current" : "bg-current opacity-15"}`} />
+              ))}
+            </div>
+            <p className="mt-0.5 text-[10px] font-semibold">
+              {(vieneDe || sigueEn) ? "En este mes: " : ""}
+              {iniMes.slice(8, 10)}/{iniMes.slice(5, 7)} al {finMes.slice(8, 10)}/{finMes.slice(5, 7)} · {diasEnElMes}d
+            </p>
+          </div>
           {/* El área y el turno de la persona: un clic deja el calendario sólo con esa área y turno. */}
           {ats.length > 0 && (
             <div className="mt-1 flex flex-wrap gap-1">
