@@ -1,5 +1,40 @@
-import { Types } from "mongoose";
+import { Types, type PipelineStage } from "mongoose";
 import UserProject from "../models/UserProject.js";
+import { Contrato } from "../models/Contrato.js";
+
+/*
+  LOS CONTRATOS SALEN DE LA COLECCIÓN `contratos` (D3). Las dos agregaciones parten de los vínculos y
+  traen sus contratos con un `$lookup` (índice `{userProjectId, posicion}`), ordenados por `posicion` y
+  sólo con los campos que usan; el resto de cada una es la misma regla de siempre. La posición que
+  devuelven (`_indice`, `_vigentes[]._indice`) es la `posicion` guardada, no el orden en que llegan.
+
+  Dos cosas cambian en lo que devuelven: las fechas de alta y baja vienen como en la colección
+  («AAAA-MM-DD» o `null`) y no como estaban escritas en el array, y cada contrato trae su `contratoKey`
+  (el `_id` del documento), que es con lo que se lo identifica para escribirlo.
+*/
+const contratosDelVinculo = (campos: string[]): PipelineStage[] => [
+  /*
+    Un `$lookup` simple (por índice) y el orden con `$sortArray`, no un `$lookup` con subpipeline: ése corre
+    una consulta por vínculo y en un proyecto de 1.281 vínculos tardaba 130 ms contra 30 (medido en la
+    réplica local, 11/12/2026).
+  */
+  { $lookup: { from: Contrato.collection.collectionName, localField: "_id", foreignField: "userProjectId", as: "contracts" } },
+  {
+    $addFields: {
+      contracts: {
+        $map: {
+          input: { $sortArray: { input: "$contracts", sortBy: { posicion: 1 } } },
+          as: "c",
+          in: Object.fromEntries([["contratoKey", "$$c._id"], ...[...new Set(["posicion", ...campos])].filter((c) => c !== "contratoKey").map((c) => [c, `$$c.${c}`])]),
+        },
+      },
+    },
+  },
+];
+/** Los campos que la elección mira siempre, además de los que se devuelven. */
+const CAMPOS_DE_LA_ELECCION = ["estadoContrato", "fecha_alta_contrato", "fecha_baja_contrato", "fecha_carga"];
+/** Lo que se muestra de cada contrato vigente cuando hay más de uno (`_vigentes`). */
+const CAMPOS_DE_VIGENTES = ["nombre_contrato", "nombre_estado_empleado", "hora_inicio", "hora_fin", "areaShiftAssignments", "areaId", "shiftId"];
 
 /**
  * Normaliza una fecha de contrato ADENTRO de Mongo, igual que `fechaISO` de `contratoVigencia`:
@@ -66,7 +101,7 @@ export const condicionVigenteExpr = (hoy: string) => ({
 /** Lo que devuelve siempre: lo que miran los contadores y la Jerarquía. */
 // `sede_id`: la sede del contrato decide en qué fila «área · sede» cae la persona (ver `compartido/areaTurno.ts`).
 // `areaId`/`shiftId`: los contratos viejos sólo tienen ésos (ver `services/equipoSegunContratos.ts`).
-const CAMPOS_BASE = ["estadoContrato", "fecha_alta_contrato", "fecha_baja_contrato", "nombre_estado_empleado", "nombre_contrato", "areaShiftAssignments", "areaId", "shiftId", "sede_id"];
+const CAMPOS_BASE = ["contratoKey", "estadoContrato", "fecha_alta_contrato", "fecha_baja_contrato", "nombre_estado_empleado", "nombre_contrato", "areaShiftAssignments", "areaId", "shiftId", "sede_id"];
 
 /**
  * `camposExtra`: campos del contrato que además hacen falta. La tabla de Gestionar Equipo pide una
@@ -87,6 +122,8 @@ export async function contratosQueRigenDelProyecto(projectId: string, hoy: strin
   const condVigente = condicionVigenteExpr(hoy);
   const filas = await UserProject.aggregate([
     { $match: { projectId: new Types.ObjectId(projectId) } },
+    { $project: { userId: 1 } },
+    ...contratosDelVinculo([...CAMPOS_DE_LA_ELECCION, ...CAMPOS_DE_VIGENTES, ...campos]),
     {
       $project: {
         userId: 1,
@@ -104,6 +141,7 @@ export async function contratosQueRigenDelProyecto(projectId: string, hoy: strin
                     vars: { c: { $arrayElemAt: ["$contracts", "$$i"] } },
                     in: {
                       i: "$$i",
+                      p: "$$c.posicion",
                       anulado: { $eq: ["$$c.estadoContrato", "ANULADO"] },
                       estado: { $ifNull: ["$$c.estadoContrato", null] },
                       alta: fechaISOExpr("$$c.fecha_alta_contrato"),
@@ -152,7 +190,7 @@ export async function contratosQueRigenDelProyecto(projectId: string, hoy: strin
       $project: {
         _id: 0,
         userId: 1,
-        indice: "$elegido.i",
+        indice: "$elegido.p",
         // Cuántos contratos de verdad: sin lápidas.
         total: { $size: { $filter: { input: { $ifNull: ["$contracts", []] }, as: "c", cond: { $ne: ["$$c.estadoContrato", "ANULADO"] } } } },
         vigentes: {
@@ -166,7 +204,8 @@ export async function contratosQueRigenDelProyecto(projectId: string, hoy: strin
                   $let: {
                     vars: { c: { $arrayElemAt: ["$contracts", "$$k.i"] } },
                     in: {
-                      _indice: "$$k.i",
+                      _indice: "$$k.p",
+                      contratoKey: "$$c.contratoKey",
                       estadoContrato: "$$c.estadoContrato", fecha_alta_contrato: "$$c.fecha_alta_contrato",
                       fecha_baja_contrato: "$$c.fecha_baja_contrato",
                       nombre_contrato: "$$c.nombre_contrato",
@@ -233,6 +272,8 @@ export async function contratosQueRigenDeLasPersonas(
 
   const filas = await UserProject.aggregate([
     { $match: { userId: { $in: ids } } },
+    { $project: { userId: 1 } },
+    ...contratosDelVinculo([...CAMPOS_DE_LA_ELECCION, ...camposExtra]),
     /*
       Se desarma el array y se vuelve a armar con TRES CAMPOS por contrato, no con el contrato.
 

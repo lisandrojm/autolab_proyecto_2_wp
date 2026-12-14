@@ -148,6 +148,7 @@ try {
       ...antes.sobrantes.map((d) => ({ deleteOne: { filter: { _id: d._id } } })),
     ];
     for (let i = 0; i < ops.length; i += 1000) await col.bulkWrite(ops.slice(i, i + 1000), { ordered: false });
+    await col.createIndex({ userProjectId: 1, posicion: 1 }, { name: 'userProjectId_1_posicion_1' });
     await col.createIndex({ tenantId: 1, userProjectId: 1, posicion: 1 }, { name: 'tenantId_1_userProjectId_1_posicion_1' });
     await col.createIndex({ tenantId: 1, tipoContratoId: 1 }, { name: 'tenantId_1_tipoContratoId_1' });
     await col.createIndex({ tenantId: 1, fecha_baja_contrato: 1 }, { name: 'tenantId_1_fecha_baja_contrato_1' });

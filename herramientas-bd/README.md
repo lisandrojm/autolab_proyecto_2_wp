@@ -154,7 +154,7 @@ umask 077; DB=weprodu_propuesta RESPALDO=../privado/tipos-contratos-respaldo.jso
 DB=weprodu_propuesta node aplicar-tipos-contratos.mts --deshacer ../privado/tipos-contratos-respaldo.json
 ```
 
-Para extraer los contratos (D3), simular y aplicar. Mientras la app siga leyendo el array, el array es la fuente: la app mantiene `contratos` al día (`server/src/services/contratosAlDia.ts`) con la misma transformación que el migrador, y el migrador reconcilia lo que se escape (por ejemplo, un cambio de catálogo o de plantilla). En la migración real se corre por última vez con la app pausada, justo antes de desplegar el código que lea `contratos`.
+Para extraer los contratos (D3), simular y aplicar. Mientras la app siga leyendo el array, el array es la fuente: la app mantiene `contratos` al día (`server/src/services/contratosAlDia.ts`) con la misma transformación que el migrador, y el migrador reconcilia lo que se escape (por ejemplo, un cambio de catálogo o de plantilla). En la migración real se corre por última vez con la app pausada, justo antes de desplegar el código que lea `contratos`. Ese código ya incluye «el contrato que rige» (`server/src/utils/contratosQueRigen.ts`): desplegado sin la colección, el equipo, las vacaciones y los selectores muestran a todos sin contrato.
 
 ```bash
 DB=weprodu_propuesta ../server/node_modules/.bin/tsx extraer-contratos.mts

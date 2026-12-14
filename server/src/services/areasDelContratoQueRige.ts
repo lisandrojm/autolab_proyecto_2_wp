@@ -17,8 +17,9 @@ import { areasDelContrato, filasDeArea, repartirAreas, vigentesALaVez } from "./
  *
  * Toca SÓLO el área/turno del contrato (`areaShiftAssignments`, `areaId`, `shiftId`, `nombre_area`,
  * `nombre_turno`): ni fechas, ni horario, ni sueldos, ni `sede_id` (de la sede del contrato sale el
- * domicilio de ARCA). Los contratos no tienen `_id` en los viejos, así que se escribe por posición, pero
- * condicionado a que en esa posición siga estando el mismo contrato (misma alta y baja).
+ * domicilio de ARCA). Se escribe por posición en el array, pero condicionado a que en esa posición siga
+ * estando el mismo contrato: el de la misma `contratoKey` (antes se comparaban alta y baja, pero el lector
+ * ahora devuelve las fechas normalizadas y en el array siguen como se escribieron).
  *
  * VARIOS CONTRATOS VIGENTES A LA VEZ (14/11/2026): el equipo muestra la suma de todos, así que lo que llega
  * de ahí se reparte entre ellos con `repartirAreas` —cada uno conserva lo suyo, lo nuevo va al que rige— en
@@ -60,7 +61,7 @@ export async function llevarAreasAlContratoQueRige(projectId: string | Types.Obj
       const shiftId = primera?.shiftIds?.[0] ?? null;
       const r = await UserProject.updateOne(
         // Sólo si en esa posición sigue el mismo contrato (alguien pudo borrar uno en el medio).
-        { projectId: new Types.ObjectId(String(projectId)), userId: new Types.ObjectId(p.userId), [`contracts.${i}.fecha_alta_contrato`]: e.contrato.fecha_alta_contrato ?? null, [`contracts.${i}.fecha_baja_contrato`]: e.contrato.fecha_baja_contrato ?? null, [`contracts.${i}.estadoContrato`]: { $ne: "ANULADO" } },
+        { projectId: new Types.ObjectId(String(projectId)), userId: new Types.ObjectId(p.userId), [`contracts.${i}.contratoKey`]: e.contrato.contratoKey, [`contracts.${i}.estadoContrato`]: { $ne: "ANULADO" } },
         {
           $set: {
             [`contracts.${i}.areaShiftAssignments`]: e.asignaciones,
