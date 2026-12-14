@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import Swal from "sweetalert2";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faArrowLeft, faBell, faCheck, faCircleCheck, faCircleExclamation, faClockRotateLeft, faDownload, faEdit, faEye, faFilePdf, faLock, faPaperPlane, faPlus, faRotateLeft, faScaleBalanced, faSpinner, faTrash, faTriangleExclamation, faWandMagicSparkles } from "@fortawesome/free-solid-svg-icons";
+import { faArrowLeft, faBell, faCheck, faCircleCheck, faCircleExclamation, faClockRotateLeft, faDownload, faEdit, faEye, faFilePdf, faLock, faPaperPlane, faPlus, faRotateLeft, faScaleBalanced, faSpinner, faTrash, faTriangleExclamation, faWandMagicSparkles, faTable, faCalendarDays } from "@fortawesome/free-solid-svg-icons";
 import { campaniasVacacionesAPI, errorDeCampania, type Alerta, type Campania, type CambioDeTipos, type EquipoDeLaPersona, type EstadoVisible, type Invitacion, type Tablero, type VistaPreviaDeInvitacion } from "../../../api/campaniasVacaciones";
 import { vacationConfigAPI, type TipoContratoVacaciones } from "../../../api/vacationConfig";
 import { SelectorTiposContrato } from "./SelectorTiposContrato";
@@ -20,6 +20,7 @@ import { BadgeCentroCosto } from "../../ui/BadgeCentroCosto";
 import { getImageUrl } from "../../../utils/imageHelpers";
 import { formatCuit } from "../../../utils/cuit";
 import { BotonOrden, useOrdenTabla, type ValorOrden } from "../../ui/OrdenTabla";
+import { CalendarioCampania } from "./CalendarioCampania";
 import { vacationsAPI } from "../../../api/vacations";
 
 /**
@@ -811,6 +812,12 @@ const TableroCampania: React.FC<{ id: string; onVolver: () => void; onCantidad?:
   // Filtros de las excepciones de la persona (13/12/2026, pedido del usuario): con Días Extra y con «Elige libre».
   const [conDiasExtra, setConDiasExtra] = useState("");
   const [eligeLibre, setEligeLibre] = useState("");
+  // Tabla o calendario (14/12/2026, pedido del usuario). Los dos con los mismos filtros.
+  const [vista, setVista] = useState<"tabla" | "calendario">(() => (localStorage.getItem("campaniaVista") === "calendario" ? "calendario" : "tabla"));
+  const cambiarVista = (v: "tabla" | "calendario") => {
+    setVista(v);
+    localStorage.setItem("campaniaVista", v);
+  };
   const [cuenta, setCuenta] = useState("");
   const [conAlertas, setConAlertas] = useState(false);
   const [editando, setEditando] = useState<Invitacion | null>(null);
@@ -1206,7 +1213,18 @@ const TableroCampania: React.FC<{ id: string; onVolver: () => void; onCantidad?:
             ]}
             switchFilters={[{ label: "Sólo con alertas", value: conAlertas, onChange: setConAlertas }]}
           />
-          <p className="text-xs text-gray-500 dark:text-gray-400">Mostrando {filas.length} de {datos.invitaciones.length}</p>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs text-gray-500 dark:text-gray-400">Mostrando {filas.length} de {datos.invitaciones.length}</p>
+            {c.estado !== "borrador" && (
+              <div className="inline-flex rounded-lg border border-gray-300 dark:border-gray-600 overflow-hidden text-xs font-semibold" role="group" aria-label="Vista">
+                {(["tabla", "calendario"] as const).map((v) => (
+                  <button key={v} type="button" onClick={() => cambiarVista(v)} aria-pressed={vista === v} className={`inline-flex items-center gap-1.5 px-3 py-1.5 ${vista === v ? "bg-blue-600 text-white" : "bg-white dark:bg-gray-800 text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700"}`}>
+                    <FontAwesomeIcon icon={v === "tabla" ? faTable : faCalendarDays} /> {v === "tabla" ? "Tabla" : "Calendario"}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       )}
 
@@ -1239,6 +1257,8 @@ const TableroCampania: React.FC<{ id: string; onVolver: () => void; onCantidad?:
             </>
           )}
         </div>
+      ) : vista === "calendario" ? (
+        <CalendarioCampania invitaciones={filas} ventanaDesde={c.ventanaDesde} ventanaHasta={c.ventanaHasta} onCambio={() => void cargar()} />
       ) : (
         <TablaConEncabezadoFijo sinExportar className="rounded border dark:border-slate-800" tabla="w-full dark:bg-slate-800/80 table-auto">
           <thead>
@@ -1473,7 +1493,7 @@ const TableroCampania: React.FC<{ id: string; onVolver: () => void; onCantidad?:
           </tbody>
         </TablaConEncabezadoFijo>
       )}
-      {datos && <Paginador total={filas.length} pagina={paginaActual} onCambiar={setPagina} entidadPlural="personas" />}
+      {datos && vista === "tabla" && <Paginador total={filas.length} pagina={paginaActual} onCambiar={setPagina} entidadPlural="personas" />}
 
       {editando && <ModalAsignacion campania={c} invitacion={editando} onCerrar={() => setEditando(null)} onGuardado={() => { setEditando(null); void cargar(); }} />}
       {cambiandoLimite && (
