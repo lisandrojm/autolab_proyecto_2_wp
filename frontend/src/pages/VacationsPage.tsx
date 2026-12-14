@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useLocation } from 'react-router-dom';
 import Swal from 'sweetalert2';
 import { RUTA_VACACIONES, rutaNuevaDeVacaciones, seccionDeVacaciones } from '../config/seccionesVacaciones';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
@@ -27,7 +27,6 @@ import { LoadingSpinner } from '../components/ui/LoadingSpinner';
 import { sweetAlert } from '../utils/sweetAlert';
 import { getHelp, hasHelp } from '../data/help/helpContent';
 import { mapVacationStatusToStatusType, mapVacationSignatureStateToStatusType, isVacationInFinalState } from '../utils/statusHelpers';
-import { usePuedeAbrir } from '../hooks/usePuedeAbrir';
 import { TablaConEncabezadoFijo } from '../components/ui/TablaConEncabezadoFijo';
 import { NivelDeAprobacion } from '../components/vacations/NivelDeAprobacion';
 import { NombreArca, estadoNombreArca } from '../components/arca/NombreArca';
@@ -171,8 +170,6 @@ const LinkCampania: React.FC<{ id: string; nombre?: string | null; className?: s
 );
 
 export const VacationsPage: React.FC = () => {
-  const navigate = useNavigate();
-  const puedeAbrir = usePuedeAbrir();
   const helpEntry = getHelp(HELP_KEY);
 
   const [openInfo, setOpenInfo] = useState(false);
@@ -1073,11 +1070,6 @@ export const VacationsPage: React.FC = () => {
             <button onClick={() => setShowStatsModal(true)} className="p-2 rounded bg-blue-600 text-white hover:bg-blue-700 transition-colors flex items-center gap-2 text-sm" aria-label="Ver resumen de vacaciones" title="Ver resumen de vacaciones">
               <FontAwesomeIcon icon={faChartSimple} className="h-4 w-4" />
             </button>
-            {puedeAbrir('/vacations/calendar') && (
-              <button onClick={() => navigate('/vacations/calendar')} className="hidden lg:flex p-2 rounded bg-blue-600 text-white hover:bg-blue-700 transition-colors items-center gap-2 text-sm h-full" title="Ver calendario de vacaciones" aria-label="Ver calendario de vacaciones">
-                <FontAwesomeIcon icon={faCalendar} className="h-4 w-4" />
-              </button>
-            )}
           </div>
         ) : activeTab === 'campania' && accionesCampania ? (
           <div className="flex items-center gap-2">{accionesCampania}</div>

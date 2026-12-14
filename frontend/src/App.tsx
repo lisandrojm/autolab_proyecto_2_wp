@@ -73,7 +73,6 @@ import { EscaneoDropboxConfigPage } from "./pages/EscaneoDropboxConfigPage";
 import { DropboxSignConfigPage } from "./pages/DropboxSignConfigPage";
 import { AfipConfigPage } from "./pages/AfipConfigPage";
 import { ArcaObrasSocialesConexionPage } from "./pages/ArcaObrasSocialesConexionPage";
-import { VacationsCalendarPage } from "./pages/VacationsCalendarPage";
 import { PdfTemplatesPage } from "./pages/PdfTemplatesPage";
 import { ReleasesPage } from "./pages/ReleasesPage";
 import { ReleaseTiposPage } from "./pages/ReleaseTiposPage";
@@ -644,14 +643,8 @@ function App() {
                   </ProtectedRoute>
                 }
               />
-              <Route
-                path="/vacations/calendar"
-                element={
-                  <ProtectedRoute>
-                    <VacationsCalendarPage />
-                  </ProtectedRoute>
-                }
-              />
+              {/* El «Calendario de Vacaciones» se sacó (14/12/2026, pedido del usuario): el calendario está en cada campaña. */}
+              <Route path="/vacations/calendar" element={<Navigate to="/vacations/campania" replace />} />
               <Route
                 path="/vacations-rules"
                 element={

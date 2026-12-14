@@ -109,7 +109,6 @@ export const REGLAS_RUTAS: ReglaRuta[] = [
   ...RUTAS_VACACIONES.map((path) => ({ path, permisos: ["admin_vacations:view"] })),
   // El flujo de vacaciones y de pedidos (08/12/2026): las bandejas 2 a 5 (la 1 es /vacations y /orders; «Todas» de vacaciones es una sección de arriba).
   ...PASOS_FLUJO_FIRMA.filter((p) => !PASOS_CON_PANTALLA_PROPIA.includes(p.clave)).map((p) => ({ path: p.ruta, permisos: [PERMISO_FLUJO[p.entidad]] })),
-  { path: "/vacations/calendar", permisos: ["admin_vacations:view"] },
   { path: "/documents", permisos: ["admin_hr_documents:view"] },
 
   // --- Configuración ---------------------------------------------------------------------------
