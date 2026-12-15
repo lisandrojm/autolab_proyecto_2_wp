@@ -2,6 +2,8 @@ import mongoose, { type ClientSession } from "mongoose";
 import UserProject from "../models/UserProject.js";
 import { consultasDelServicio, sincronizarContratosDeVinculos } from "./contratosAlDia.js";
 import { esLapida } from "../utils/anulacionContrato.js";
+import { conClaveNueva } from "../utils/identidadContrato.js";
+import { conEstadoCalculado } from "./estadoContratoAlGuardar.js";
 
 /**
  * ═══════════════════════════════════════════════════════════════════════
@@ -22,7 +24,7 @@ import { esLapida } from "../utils/anulacionContrato.js";
  *
  * Con `session`, se suma a la transacción de quien llama; sin ella, abre la suya.
  *
- * Cuatro formas de usarlo:
+ * Las formas de usarlo:
  *  - `cambiarContrato` / `cambiarContratos`: cambiar campos de contratos que ya existen. Carga el vínculo
  *    adentro de la transacción, así que se puede reintentar.
  *  - `guardarVinculo`: guardar un vínculo que quien llama ya cargó y cambió, cuando el cambio no es de
@@ -30,6 +32,9 @@ import { esLapida } from "../utils/anulacionContrato.js";
  *    contrato. Va sin reintentos (ver `enTransaccionUnica`).
  *  - `actualizarContratos`: lo que antes era un `updateOne` sobre campos del contrato ($set, $unset, $inc,
  *    con condiciones), sin reescribir el contrato entero (las corridas de ARCA, las transiciones diarias).
+ *  - `actualizarContratosDeVinculos`: lo mismo en muchos vínculos, de a tandas (renombrar un proyecto o un estado).
+ *  - `agregarContratos`: sumar contratos sin cargar el vínculo (la importación de FRAME): les pone la clave
+ *    y el estado que falten.
  *  - La anulación (`anulacionContrato.ts`): archivo, lápida o borrado del vínculo, y la colección, juntos.
  */
 
@@ -245,6 +250,70 @@ export async function actualizarContratos(userProjectId: unknown, lista: Actuali
   if (!Object.keys(update).length) return { coincidio: false, cambio: false };
   return enTransaccion(opciones.session, async (session) => {
     const consulta = UserProject.updateOne(filtro, update, { session, ...(arrayFilters.length ? { arrayFilters } : {}) });
+    consultasDelServicio.add(consulta);
+    const r = await consulta;
+    if (r.modifiedCount > 0) await sincronizarContratosDeVinculos([_id], { session });
+    return { coincidio: r.matchedCount > 0, cambio: r.modifiedCount > 0 };
+  });
+}
+
+/**
+ * Un cambio en los contratos de MUCHOS vínculos (renombrar un proyecto o un estado): los campos de `set`
+ * en cada contrato que cumpla `si`, y los de `vinculo` en el vínculo mismo. Nunca una lápida. Va de a
+ * tandas de vínculos, cada una en su transacción con la colección: un renombre que se corta a la mitad
+ * se completa repitiéndolo. Devuelve cuántos vínculos coincidieron y cuántos cambiaron.
+ */
+export async function actualizarContratosDeVinculos(
+  filtroVinculos: Record<string, unknown>,
+  cambios: { set: Record<string, unknown>; si?: Record<string, unknown>; vinculo?: Record<string, unknown> },
+  opciones: { session?: ClientSession | null; tanda?: number } = {},
+): Promise<{ vinculos: number; cambiados: number }> {
+  const enContratos = Object.entries(cambios.set);
+  const $set = { ...(cambios.vinculo || {}), ...Object.fromEntries(enContratos.map(([k, v]) => [`contracts.$[c].${k}`, v])) };
+  if (!Object.keys($set).length) return { vinculos: 0, cambiados: 0 };
+  const arrayFilters = enContratos.length ? [filtroDeArray({ estadoContrato: { $ne: "ANULADO" }, ...(cambios.si || {}) }, "c")] : undefined;
+  const ids = ((await UserProject.find(filtroVinculos).select("_id").sort({ _id: 1 }).session(opciones.session ?? null).lean()) as any[]).map((d) => d._id);
+  const tanda = opciones.tanda ?? 200;
+  let vinculos = 0;
+  let cambiados = 0;
+  for (let i = 0; i < ids.length; i += tanda) {
+    const parte = ids.slice(i, i + tanda);
+    const r = await enTransaccion(opciones.session, async (session) => {
+      // Por `_id`: los vínculos ya se eligieron, y la auditoría relee los mismos.
+      const consulta = UserProject.updateMany({ _id: { $in: parte } }, { $set }, { session, ...(arrayFilters ? { arrayFilters } : {}) });
+      consultasDelServicio.add(consulta);
+      const res = await consulta;
+      if (res.modifiedCount > 0) await sincronizarContratosDeVinculos(parte, { session });
+      return res;
+    });
+    vinculos += r.matchedCount;
+    cambiados += r.modifiedCount;
+  }
+  return { vinculos, cambiados };
+}
+
+/**
+ * Agrega contratos al final de un vínculo con una operación por consulta, como la importación de FRAME:
+ * sin cargar el vínculo ni pasar por los ganchos de guardar. Por eso la clave y el estado de cada contrato
+ * nuevo se ponen acá: se respeta la clave que traiga y el estado que traiga; lo que falta se completa
+ * (una clave nueva, el estado con la regla compartida). Con `vinculo`, también campos del vínculo, en la
+ * misma escritura. En una transacción, con la colección.
+ */
+export async function agregarContratos(
+  userProjectId: unknown,
+  contratos: Record<string, unknown>[],
+  opciones: { vinculo?: Record<string, unknown>; session?: ClientSession | null } = {},
+): Promise<{ coincidio: boolean; cambio: boolean }> {
+  if (!mongoose.Types.ObjectId.isValid(String(userProjectId))) throw new ErrorDeContrato("Vínculo inválido.", 400);
+  if (contratos.some((c) => c?.estadoContrato === "ANULADO")) throw new ErrorDeContrato("No se agrega un contrato anulado.", 400);
+  const _id = new mongoose.Types.ObjectId(String(userProjectId));
+  const conClave = contratos.map((c) => (c.contratoKey ? c : conClaveNueva([c])[0]));
+  const update: Record<string, unknown> = {};
+  if (Object.keys(opciones.vinculo || {}).length) update.$set = opciones.vinculo;
+  if (contratos.length) update.$push = { contracts: { $each: await conEstadoCalculado(conClave) } };
+  if (!Object.keys(update).length) return { coincidio: false, cambio: false };
+  return enTransaccion(opciones.session, async (session) => {
+    const consulta = UserProject.updateOne({ _id }, update, { session });
     consultasDelServicio.add(consulta);
     const r = await consulta;
     if (r.modifiedCount > 0) await sincronizarContratosDeVinculos([_id], { session });

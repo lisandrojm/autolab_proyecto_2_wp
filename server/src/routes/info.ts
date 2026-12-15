@@ -11,7 +11,8 @@ import { TipoContrato } from "../models/TipoContrato.js";
 import { esEstadoDeFirma, tipoEnviaAFirmar } from "../compartido/estadosFirma.js";
 import { ESTADO_TYPE, PASO_IMPOSITIVOS, esEstadoDeSistema, ensureEstadosImpositivosSistema } from "../utils/estadosImpositivosSistema.js";
 import { claveEstado } from "../utils/estadoClave.js";
-import UserProject from "../models/UserProject.js";
+import { actualizarContratosDeVinculos } from "../services/escrituraContratos.js";
+import { Contrato } from "../models/Contrato.js";
 
 const router = Router();
 
@@ -505,8 +506,10 @@ router.patch("/estados/:id", requireTenant, authenticateToken, async (req: Authe
     const avisos: string[] = [];
     if (nombreAnterior !== parsed.name) {
       try {
-        const crudos = ((await UserProject.distinct("contracts.nombre_estado_empleado")) as unknown[]).map((n) => String(n ?? "")).filter((n) => n && n !== parsed.name && claveEstado(n) === claveEstado(nombreAnterior));
-        if (crudos.length > 0) await UserProject.updateMany({ "contracts.nombre_estado_empleado": { $in: crudos } }, { $set: { "contracts.$[c].nombre_estado_empleado": parsed.name } }, { arrayFilters: [{ "c.nombre_estado_empleado": { $in: crudos } }] });
+        // Los nombres guardados, de la colección `contratos` (D3): sin los anulados, que no se renombran.
+        const crudos = ((await Contrato.distinct("nombre_estado_empleado", { estadoContrato: { $ne: "ANULADO" } })) as unknown[]).map((n) => String(n ?? "")).filter((n) => n && n !== parsed.name && claveEstado(n) === claveEstado(nombreAnterior));
+        // Por el servicio de escritura (D4), con la colección `contratos`.
+        if (crudos.length > 0) await actualizarContratosDeVinculos({ "contracts.nombre_estado_empleado": { $in: crudos } }, { set: { nombre_estado_empleado: parsed.name }, si: { nombre_estado_empleado: { $in: crudos } } });
       } catch (e) {
         console.error("Renombrar estado en contratos error:", e);
         avisos.push("El estado se renombró, pero no se pudo actualizar el nombre en los contratos guardados. Volvé a guardarlo para reintentar.");

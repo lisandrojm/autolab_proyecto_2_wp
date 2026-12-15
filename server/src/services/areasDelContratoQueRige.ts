@@ -1,5 +1,6 @@
 import { Types } from "mongoose";
 import UserProject from "../models/UserProject.js";
+import { actualizarContratos } from "./escrituraContratos.js";
 import { Area } from "../models/Area.js";
 import { Shift } from "../models/Shift.js";
 import { contratosQueRigenDelProyecto } from "../utils/contratosQueRigen.js";
@@ -17,9 +18,9 @@ import { areasDelContrato, filasDeArea, repartirAreas, vigentesALaVez } from "./
  *
  * Toca SÓLO el área/turno del contrato (`areaShiftAssignments`, `areaId`, `shiftId`, `nombre_area`,
  * `nombre_turno`): ni fechas, ni horario, ni sueldos, ni `sede_id` (de la sede del contrato sale el
- * domicilio de ARCA). Se escribe por posición en el array, pero condicionado a que en esa posición siga
- * estando el mismo contrato: el de la misma `contratoKey` (antes se comparaban alta y baja, pero el lector
- * ahora devuelve las fechas normalizadas y en el array siguen como se escribieron).
+ * domicilio de ARCA). Se escribe por el servicio de escritura (D4), por la `contratoKey` del contrato: si
+ * alguien lo anuló en el medio, no se escribe (antes, por posición y con la misma clave en esa posición;
+ * y antes todavía comparando alta y baja, que el lector ahora devuelve normalizadas).
  *
  * VARIOS CONTRATOS VIGENTES A LA VEZ (14/11/2026): el equipo muestra la suma de todos, así que lo que llega
  * de ahí se reparte entre ellos con `repartirAreas` —cada uno conserva lo suyo, lo nuevo va al que rige— en
@@ -52,27 +53,33 @@ export async function llevarAreasAlContratoQueRige(projectId: string | Types.Obj
   const nombreArea = new Map((areas as any[]).map((a) => [String(a._id), String(a.name || "")]));
   const nombreTurno = new Map((turnos as any[]).map((t) => [String(t._id), String(t.name || "")]));
 
+  // El vínculo de cada persona en el proyecto (uno por persona y proyecto): el servicio escribe por vínculo.
+  const vinculoDe = new Map(
+    ((await UserProject.find({ projectId: new Types.ObjectId(String(projectId)), userId: { $in: pendientes.map((p) => new Types.ObjectId(p.userId)) } }).select("_id userId").lean()) as any[]).map((v) => [String(v.userId), v._id]),
+  );
+
   let cambiados = 0;
   for (const p of pendientes) {
+    const vinculo = vinculoDe.get(String(p.userId));
+    if (!vinculo) continue;
     for (const e of p.escrituras) {
-      const i = e.contrato._indice;
       const primera = e.asignaciones[0];
       const areaId = primera?.areaId ?? null;
       const shiftId = primera?.shiftIds?.[0] ?? null;
-      const r = await UserProject.updateOne(
-        // Sólo si en esa posición sigue el mismo contrato (alguien pudo borrar uno en el medio).
-        { projectId: new Types.ObjectId(String(projectId)), userId: new Types.ObjectId(p.userId), [`contracts.${i}.contratoKey`]: e.contrato.contratoKey, [`contracts.${i}.estadoContrato`]: { $ne: "ANULADO" } },
+      // Por el servicio de escritura (D4): por su clave (la posición, si no tiene), nunca una lápida, uno por uno.
+      const r = await actualizarContratos(vinculo, [
         {
-          $set: {
-            [`contracts.${i}.areaShiftAssignments`]: e.asignaciones,
-            [`contracts.${i}.areaId`]: areaId,
-            [`contracts.${i}.shiftId`]: shiftId,
-            [`contracts.${i}.nombre_area`]: (areaId && nombreArea.get(String(areaId))) || "Sin área",
-            [`contracts.${i}.nombre_turno`]: (shiftId && nombreTurno.get(String(shiftId))) || "Sin turno",
+          ...(e.contrato.contratoKey ? { contratoKey: e.contrato.contratoKey } : { posicion: e.contrato._indice }),
+          set: {
+            areaShiftAssignments: e.asignaciones,
+            areaId,
+            shiftId,
+            nombre_area: (areaId && nombreArea.get(String(areaId))) || "Sin área",
+            nombre_turno: (shiftId && nombreTurno.get(String(shiftId))) || "Sin turno",
           },
         },
-      );
-      cambiados += r.modifiedCount || 0;
+      ]);
+      if (r.cambio) cambiados++;
     }
   }
   return cambiados;

@@ -15,6 +15,7 @@ import { filaSegunContratos, superponerContratos } from "../services/equipoSegun
 import { Info } from "../models/Info.js";
 import { RoleFrame } from "../models/RoleFrame.js";
 import UserProject from "../models/UserProject.js"; // This registers the model
+import { guardarVinculo } from "../services/escrituraContratos.js";
 import { RenovacionContrato } from "../models/RenovacionContrato.js";
 import { borrarContratoDeSolicitud, buscarContratoDeSolicitud, datosDeSolicitud } from "../services/contratoDeSolicitud.js";
 import { Notification } from "../models/Notification.js";
@@ -4055,11 +4056,11 @@ router.put("/:id/approve-solicitud", requireTenant, authenticateToken, requirePe
           nombre_rol_frame: contractData.nombre_rol_frame,
           contracts: [contractData],
         });
-        await userProject.save();
       } else {
         userProject.contracts.push(contractData as any);
-        await userProject.save();
       }
+      // Por el servicio de escritura (D4): el vínculo, su auditoría y la colección `contratos`, en una transacción.
+      await guardarVinculo(userProject);
     }
 
     // Hash the new password

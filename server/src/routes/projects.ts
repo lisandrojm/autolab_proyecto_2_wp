@@ -48,7 +48,7 @@ import { ponerSedeEnArea } from "../services/sedeDeArea.js";
 import { llevarAreasAlContratoQueRige } from "../services/areasDelContratoQueRige.js";
 import { conContratos } from "../services/contratosDeVinculos.js";
 import { vinculosConContratosDesalineables } from "../services/contratosDesalineados.js";
-import { cambiarContrato, cambiarContratos, guardarVinculo, refDelContrato, responderErrorDeContrato, type ContratoAEscribir } from "../services/escrituraContratos.js";
+import { actualizarContratosDeVinculos, cambiarContrato, cambiarContratos, guardarVinculo, refDelContrato, responderErrorDeContrato, type ContratoAEscribir } from "../services/escrituraContratos.js";
 
 import { equipoSegunContratos, superponerContratos, turnosPorContrato } from "../services/equipoSegunContratos.js";
 import { FRECUENCIAS_MINUTOS, MAX_INTENTOS_AUTOMATICOS, configDe, proximaDeLaCola, validarConfig, yaPasoLaHora } from "../services/arca/horarioAltasAutomaticas.js";
@@ -1569,7 +1569,8 @@ router.patch("/projects/:projectId", requireTenant, authenticateToken, requireAn
       los nombres de FRAME con el centro de costo («705_TOB_NOVELA_GRAFICA»). Ahora se copia el nombre nuevo.
     */
     if (nombreAntes !== undefined && currentProject.name && currentProject.name !== nombreAntes) {
-      await UserProject.updateMany({ projectId: currentProject._id }, { $set: { nombre_proyecto: currentProject.name, "contracts.$[].nombre_proyecto": currentProject.name } }).catch((e: any) => console.warn("[PROJECTS] No se pudo copiar el nombre nuevo a los vínculos:", e?.message || e));
+      // Por el servicio de escritura (D4): el vínculo y sus contratos (no las lápidas), con la colección `contratos`.
+      await actualizarContratosDeVinculos({ projectId: currentProject._id }, { vinculo: { nombre_proyecto: currentProject.name }, set: { nombre_proyecto: currentProject.name } }).catch((e: any) => console.warn("[PROJECTS] No se pudo copiar el nombre nuevo a los vínculos:", e?.message || e));
     }
 
     const projectObj = currentProject.toObject();

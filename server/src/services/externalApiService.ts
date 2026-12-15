@@ -17,8 +17,7 @@ import { cuentaDeLegajo } from "./responsables.js";
 import { resolveRoleFrameRefs, FrameRolFrame } from "../utils/roleFrameSync.js";
 import { valoracionParaMargen } from "./valoracionDelTenant.js";
 
-import { conClaveNueva } from "../utils/identidadContrato.js";
-import { conEstadoCalculado } from "./estadoContratoAlGuardar.js";
+import { agregarContratos, guardarVinculo } from "./escrituraContratos.js";
 import { TipoContrato } from "../models/TipoContrato.js";
 import { DiscrepanciaFrame } from "../models/DiscrepanciaFrame.js";
 export class ExternalApiService {
@@ -515,7 +514,7 @@ export class ExternalApiService {
 
                                     if (!savedProj) {
                                         // ── New UserProject: insert with all contracts ──
-                                        savedProj = await UserProject.create({
+                                        savedProj = new UserProject({
                                             externalProjectId: extProjId,
                                             externalEmployeeId: emp.id,
                                             nombre_proyecto: projectName,
@@ -525,6 +524,8 @@ export class ExternalApiService {
                                             contracts: sinRepetidosDeFrame(frameContracts, catalogoTipos),
                                             nombre_rol_frame: frameContracts.length > 0 ? frameContracts[0].nombre_rol_frame : "",
                                         });
+                                        // Por el servicio de escritura (D4): el vínculo, su auditoría y la colección `contratos`, en una transacción.
+                                        await guardarVinculo(savedProj);
                                         addedProjectsMap.set(extProjId, projectName);
                                     } else {
                                         // ── Existing UserProject: additive merge ──────
@@ -572,27 +573,23 @@ export class ExternalApiService {
                                         }
                                         discrepanciasFrame += discrepancias.length;
 
-                                        // Build the update operation
-                                        const updateOps: any = {};
+                                        // Lo que se escribe: los campos vacíos del vínculo y los contratos nuevos, al final.
+                                        let contratosNuevos: Record<string, unknown>[] = [];
 
                                         if (Object.keys(flatSet).length > 0) {
-                                            updateOps.$set = flatSet;
                                             upChanged = true;
                                         }
 
                                         if (newContracts.length > 0) {
-                                            // `updateOne` no pasa por los hooks del modelo: la clave (etapa 2) y el estado (etapa 3) de
-                                            // cada contrato nuevo van acá.
-                                            updateOps.$push = { contracts: { $each: await conEstadoCalculado(conClaveNueva(newContracts)) } };
+                                            // La clave (etapa 2) y el estado (etapa 3) de cada contrato nuevo los pone el servicio.
+                                            contratosNuevos = newContracts;
                                             upChanged = true;
                                             console.log(`[EXTERNAL API] Appending ${newContracts.length} new contract(s) to UserProject ${savedProj._id} (emp ${emp.email}, proj ${extProjId}).`);
                                         }
 
                                         if (upChanged) {
-                                            await UserProject.updateOne(
-                                                { _id: savedProj._id },
-                                                updateOps,
-                                            );
+                                            // Por el servicio de escritura (D4): una escritura, en una transacción con la colección `contratos`.
+                                            await agregarContratos(savedProj._id, contratosNuevos, { vinculo: flatSet });
                                         }
                                     }
 

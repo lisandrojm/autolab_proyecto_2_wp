@@ -843,7 +843,7 @@ Si la copia histórica ya está restaurada, usarla y registrar qué datos e índ
   - **Qué sigue.** Pasar el código del array a la colección. Hoy leen o escriben el array 146 archivos del servidor (501 líneas, 22 escrituras directas) y 20 del frontend, que reciben los contratos en las respuestas. El orden es el de D1 y D8:
     1. `contratos` al día mientras la app escribe el array (hecho, ver abajo);
     2. los lectores, de a grupos, comparando contra el código anterior (hechas «el contrato que rige», vacaciones, novedades y pedidos, las respuestas que mandan contratos al frontend, las lecturas de proyectos, las de ARCA y recibos, y las de usuarios y las sueltas; ver abajo);
-    3. los escritores, con un servicio único de escritura (D4) (hechos: los cambios por posición de proyectos, el asistente de contratos, la anulación, la firma digital y las constancias, ARCA, las transiciones de estado y Dropbox; ver abajo);
+    3. los escritores, con un servicio único de escritura (D4) (hechos: los cambios por posición de proyectos, el asistente de contratos, la anulación, la firma digital y las constancias, ARCA, las transiciones de estado y Dropbox, y los renombres y la importación de FRAME: ya no queda código de la app que escriba contratos por fuera; faltan los scripts; ver abajo);
     4. la recuperación de los vínculos borrados como vínculos inactivos;
     5. dejar de escribir el array.
 
@@ -1062,6 +1062,31 @@ Si la copia histórica ya está restaurada, usarla y registrar qué datos e índ
   - **Un error que encontró la comparación.** Con un `$or` en la condición (la verificación), mongoose casteaba el `$or` como si fuera un contrato y MongoDB rechazaba el filtro. Los lógicos van ahora dentro de un `$and`.
   - **Prueba del servicio.** Suma 12 chequeos, 48 en total: condiciones verdaderas y falsas, `$or` por clave y por posición, dos contratos con condiciones distintas, una clave y una posición que no existen, la lápida, y el mismo documento guardado dos veces, como hace el reloj de Dropbox. Fallan las mismas 11 pruebas de antes.
   - **Lo que falta pasar al servicio.** Cuatro escritores que propagan nombres o importan contratos: el nombre del proyecto en sus contratos (`routes/projects.ts`), el nombre de un estado (`routes/info.ts`), las áreas del contrato que rige (`areasDelContratoQueRige`) y los contratos que trae la API externa (`externalApiService`). Faltan también los scripts. Mientras tanto, los ganchos mantienen `contratos` al día.
+- **Los últimos escritores de la app pasan por el servicio (15/12/2026, D4).**
+  - **Dos operaciones nuevas.**
+    - `actualizarContratosDeVinculos` cambia los contratos de muchos vínculos: renombrar un proyecto o un estado. Va de a tandas de 200 vínculos, cada una en su transacción con la colección, y nunca toca una lápida. Un renombre que se corta a la mitad se completa repitiéndolo.
+    - `agregarContratos` suma contratos al final de un vínculo sin cargarlo, como la importación de FRAME. A los que no traen clave o estado se los pone el servicio, así que no depende de que quien llama se acuerde.
+  - **Los escritores que pasaron:**
+    - renombrar un proyecto (`routes/projects.ts`) copia el nombre al vínculo y a sus contratos;
+    - renombrar un estado (`routes/info.ts`) renombra sus contratos; los nombres guardados se leen ahora de la colección;
+    - las áreas del contrato que rige (`areasDelContratoQueRige`) se escriben por la clave del contrato;
+    - la importación de FRAME (`externalApiService`) crea el vínculo nuevo con `guardarVinculo` y suma contratos a uno existente con `agregarContratos`;
+    - aprobar una solicitud por la ruta vieja (`PUT /users/:id/approve-solicitud`) guarda con `guardarVinculo`. No se probó: está desactivada desde el 30/10/2026 y contesta 410.
+
+    Con esto, ningún código de la app escribe contratos por fuera del servicio.
+  - **Lo que cambia.** Renombrar un proyecto escribía el nombre también en las lápidas de sus vínculos, y la auditoría lo registraba como un cambio del contrato anulado. Ahora las lápidas quedan como están.
+  - **Comparación.** Con el mismo esquema que el lote anterior, en dos clones nuevos:
+    - renombrar dos proyectos: uno de 271 vínculos, con lápidas, y otro de 1.281, en tandas de 7 con el código nuevo;
+    - renombrar el estado «ARCA» (43 vínculos);
+    - llevar áreas y turnos al contrato que rige de 25 personas (cambiaron 20 contratos) y repetirlo (no cambió ninguno);
+    - la importación: un vínculo nuevo con 2 contratos y 3 existentes (campos y contratos, sólo campos, sólo contratos).
+
+    Coincidieron los resultados y los 9.745 documentos de `contratos`. En los vínculos y la auditoría coincidió todo salvo lo esperado: el código anterior escribió el nombre en 21 lápidas de 20 vínculos y registró esos 21 eventos. El migrador encontró las dos colecciones al día.
+  - **Pruebas.** La prueba del servicio suma 12 chequeos, 60 en total: las tandas de a uno, la lápida, la condición falsa, el agregado sin clave ni estado y el rechazo de un anulado. Dos pruebas que revisan el código exigían que todo `$push` de contratos pusiera la clave y el estado. Ahora lo hace el servicio, así que la importación ya no los calcula. Fallan las mismas 11 de antes.
+  - **Lo que queda de la etapa.**
+    - Tres rutas borran vínculos enteros con sus contratos: sacar a una persona de un proyecto, borrar un proyecto y borrar un usuario (una cuarta, la del registro, sólo borra si la persona no tiene proyectos). Es el paso 4 de arriba: un vínculo con historia no se borra, queda inactivo.
+    - Los scripts siguen escribiendo el array. Mientras tanto, los ganchos mantienen `contratos` al día.
+    - Después, dejar de escribir el array.
 - **Entorno del ensayo.** Durante las pruebas, Mongo se detuvo por superar el límite de 1.024 archivos abiertos del contenedor. Se recuperó desde su último punto de control y las colecciones de la etapa validaron sin errores. El contenedor `weprodu-propuesta-mongo` se recreó con los mismos volúmenes y un límite de 65.536 archivos. El anterior quedó detenido como `weprodu-propuesta-mongo-anterior`.
 - **Seguridad en paralelo.** Gestionar con quien administra Atlas la rotación de la credencial versionada (S1), verificar qué conexiones la usan y pasar los scripts a configuración externa.
 - **Cierre de cada etapa.** Registrar tiempo, conteos por tenant y excepciones. Verificar que las referencias conservadas resuelvan al mismo tenant o queden en un listado de excepciones históricas revisadas, y que la etapa no genere huérfanos nuevos. Repetir sobre la misma copia para verificar la idempotencia y desde el respaldo inicial para verificar la reproducibilidad y la reversión.
