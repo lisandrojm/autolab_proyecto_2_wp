@@ -48,7 +48,7 @@ import { ponerSedeEnArea } from "../services/sedeDeArea.js";
 import { llevarAreasAlContratoQueRige } from "../services/areasDelContratoQueRige.js";
 import { conContratos } from "../services/contratosDeVinculos.js";
 import { vinculosConContratosDesalineables } from "../services/contratosDesalineados.js";
-import { cambiarContrato, cambiarContratos, guardarVinculo, responderErrorDeContrato, type ContratoAEscribir } from "../services/escrituraContratos.js";
+import { cambiarContrato, cambiarContratos, guardarVinculo, refDelContrato, responderErrorDeContrato, type ContratoAEscribir } from "../services/escrituraContratos.js";
 
 import { equipoSegunContratos, superponerContratos, turnosPorContrato } from "../services/equipoSegunContratos.js";
 import { FRECUENCIAS_MINUTOS, MAX_INTENTOS_AUTOMATICOS, configDe, proximaDeLaCola, validarConfig, yaPasoLaHora } from "../services/arca/horarioAltasAutomaticas.js";
@@ -166,8 +166,6 @@ import { arrancarDescargaConstancias, descargaConstanciasDe, pendientesDeConstan
 import { numeroALetras } from "../utils/numeroALetras.js";
 import { cambiosAlAprobar, solicitudSegunElContrato } from "../services/revisionDeSolicitud.js";
 
-/** El contrato de la posición `idx` del vínculo, para el servicio de escritura: por su clave y su posición. */
-const refDelContrato = (up: any, idx: number) => ({ userProjectId: up._id, contratoKey: up.contracts?.[idx]?.contratoKey, posicion: idx });
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -2801,6 +2799,7 @@ router.post("/projects/:projectId/members/:userId/contracts/:index/cerrar-sin-fi
       throw e;
     }
   } catch (error) {
+    if (responderErrorDeContrato(res, error)) return;
     console.error("Cerrar sin firma error:", error);
     res.status(500).json({ error: "Internal server error" });
   }

@@ -843,7 +843,7 @@ Si la copia histórica ya está restaurada, usarla y registrar qué datos e índ
   - **Qué sigue.** Pasar el código del array a la colección. Hoy leen o escriben el array 146 archivos del servidor (501 líneas, 22 escrituras directas) y 20 del frontend, que reciben los contratos en las respuestas. El orden es el de D1 y D8:
     1. `contratos` al día mientras la app escribe el array (hecho, ver abajo);
     2. los lectores, de a grupos, comparando contra el código anterior (hechas «el contrato que rige», vacaciones, novedades y pedidos, las respuestas que mandan contratos al frontend, las lecturas de proyectos, las de ARCA y recibos, y las de usuarios y las sueltas; ver abajo);
-    3. los escritores, con un servicio único de escritura (D4) (hechos: los cambios por posición de proyectos, el asistente de contratos y la anulación; ver abajo);
+    3. los escritores, con un servicio único de escritura (D4) (hechos: los cambios por posición de proyectos, el asistente de contratos, la anulación, la firma digital y las constancias; ver abajo);
     4. la recuperación de los vínculos borrados como vínculos inactivos;
     5. dejar de escribir el array.
 
@@ -1020,6 +1020,25 @@ Si la copia histórica ya está restaurada, usarla y registrar qué datos e índ
   - **Prueba existente arreglada.** La de anulación que esperaba que también se quitara la copia del vínculo en la ficha ahora espera sólo la limpieza del equipo, como quedó con D1. Sobre las 1.776 pruebas, fallan 11: las mismas que antes, menos ésa.
   - **Para el ensayo.** Los backends de ensayo arrancan con `ARCA_VALIDACION_AUTOMATICA=0`. Asignar empleadora encola la validación de la obra social contra ARCA. En el ensayo no podía llegar a ARCA, porque la clave guardada se descifra con `ENCRYPTION_KEY` (o el secreto de JWT), que no estaba, pero así no depende de eso.
   - **Lo que falta pasar al servicio.** La firma digital, el envío de recibos, las corridas y operaciones de ARCA, la transición de estados, Dropbox, `contratosSinDias` al guardar, la generación de documentos y los scripts.
+- **Firma digital, documentos y constancias por el servicio (15/12/2026, D4).**
+  - **Qué pasó.** Todos son cambios de campos de un contrato, salvo uno, y van por `cambiarContrato`:
+    - firma digital (`routes/firmaDigital.ts`): generar el contrato y los releases, quitarlos, el texto custom del contrato y de un release, y la marca de enviado a firmar;
+    - cerrar sin firma (`services/cierreSinFirma.ts`) y la carga del alta temprana (`registrarAltaDeContrato`, que arma los cambios sobre el contrato como está guardado);
+    - en `routes/afip.ts`: quitar la constancia archivada, habilitar la firma sin constancia y la validación de quien no tiene CUIT (cargar, validar y quitar documentos).
+
+    La consulta masiva al padrón cambia varios contratos de varios vínculos y guarda al final: cada vínculo va por `guardarVinculo`. `refDelContrato` pasó al servicio para que lo usen todas las rutas, y estas rutas contestan un `ErrorDeContrato` con su estado.
+  - **Lo que cambia.** Escribir sobre una lápida ahora es un 409 del servicio. Antes era un 500, porque el modelo se negaba a guardarla. En los dos casos no se escribe nada.
+  - **Los nombres de archivo, todavía no.** Los documentos se siguen generando con el contrato leído del array, así que sus nombres no cambian. Lo anotado sobre `fechaCompacta` aplica cuando la generación lea de la colección.
+  - **Comparación de escrituras.** Con dos clones nuevos y los dos backends:
+    - el texto custom de 30 contratos y de 15 releases;
+    - quitar el contrato y los releases generados de 15 contratos cada uno;
+    - cerrar sin firma 15 contratos en un estado anterior al final;
+    - la validación sin CUIT de 10;
+    - los rechazos: 5 ya enviados a firmar y 5 sobre una lápida.
+
+    Coincidieron las respuestas (salvo las 5 de la lápida, 500 antes y 409 ahora) y lo que quedó para los 74 vínculos tocados: el array, los 2.232 documentos de `contratos` y los 888 eventos de auditoría. El migrador encontró las dos colecciones al día. No se probaron por HTTP generar documentos (escriben archivos en `server/storage`), enviar a firmar, habilitar la firma, la constancia archivada ni la consulta al padrón, porque llaman a Dropbox o a ARCA. Su escritura es la misma del servicio, probada aparte.
+  - **Pruebas existentes.** La que recorre los reemplazos de contratos pedía al menos 20 sitios para asegurarse de que la búsqueda funciona. Quedan 7 (el servicio, la lápida, el asistente, la consulta al padrón y dos escritores que faltan), así que ahora pide 3. Fallan las mismas 11 de antes.
+  - **Lo que falta pasar al servicio.** El envío de recibos, las corridas y operaciones de ARCA (`corridaAltas`, `operacionRelacion`, `bajasArcaContratos`, `constanciasArca`, `verificacionAltas`), la transición de estados (`transicionEstadoContratos`, `estadoTransicionAutomaticaService`), Dropbox (`dropboxSignMailService`, `estadoDropboxCronService`), el lote de obras sociales, `contratosSinDias` al guardar y los scripts.
 - **Entorno del ensayo.** Durante las pruebas, Mongo se detuvo por superar el límite de 1.024 archivos abiertos del contenedor. Se recuperó desde su último punto de control y las colecciones de la etapa validaron sin errores. El contenedor `weprodu-propuesta-mongo` se recreó con los mismos volúmenes y un límite de 65.536 archivos. El anterior quedó detenido como `weprodu-propuesta-mongo-anterior`.
 - **Seguridad en paralelo.** Gestionar con quien administra Atlas la rotación de la credencial versionada (S1), verificar qué conexiones la usan y pasar los scripts a configuración externa.
 - **Cierre de cada etapa.** Registrar tiempo, conteos por tenant y excepciones. Verificar que las referencias conservadas resuelvan al mismo tenant o queden en un listado de excepciones históricas revisadas, y que la etapa no genere huérfanos nuevos. Repetir sobre la misma copia para verificar la idempotencia y desde el respaldo inicial para verificar la reproducibilidad y la reversión.

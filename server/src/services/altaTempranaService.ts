@@ -3,6 +3,7 @@ import path from "path";
 import { dirname } from "path";
 import { fileURLToPath } from "url";
 import { Types } from "mongoose";
+import { cambiarContrato, refDelContrato } from "./escrituraContratos.js";
 import { Info } from "../models/Info.js";
 import { fichaDePersona } from "./personas.js";
 import { Company } from "../models/Company.js";
@@ -137,18 +138,19 @@ export async function registrarAltaDeContrato(o: {
     };
   }
 
-  const conAlta: any = { ...(up.contracts[idx] as any).toObject(), altaDocumentoUrl: o.altaDocumentoUrl, altaDocumentoNombre: o.altaDocumentoNombre };
-  if (altaConstancia) {
-    conAlta.altaConstancia = altaConstancia;
-    // Enviada = quedó en el Outbox. Si no se pudo subir, no se marca: viaja con el contrato cuando
-    // se lo envíe a firmar, que es el camino de antes, y tampoco sale dos veces.
-    conAlta.altaEnviadaAFirmarEl = ruteo?.vaAFirma && ruteo.archivadaEn ? new Date() : undefined;
-    // La clave de alta que da ARCA: es la que la presentación no pudo leer de la pantalla.
-    if (conAlta.altaArcaPresentada && constancia.clave) conAlta.altaArcaPresentada = { ...conAlta.altaArcaPresentada, cat: constancia.clave };
-  }
-  up.contracts[idx] = conAlta;
-  up.markModified("contracts");
-  await up.save();
+  // Por el servicio de escritura (D4): los cambios se arman sobre el contrato como está guardado.
+  await cambiarContrato(refDelContrato(up, idx), (actual) => {
+    const conAlta: any = { altaDocumentoUrl: o.altaDocumentoUrl, altaDocumentoNombre: o.altaDocumentoNombre };
+    if (altaConstancia) {
+      conAlta.altaConstancia = altaConstancia;
+      // Enviada = quedó en el Outbox. Si no se pudo subir, no se marca: viaja con el contrato cuando
+      // se lo envíe a firmar, que es el camino de antes, y tampoco sale dos veces.
+      conAlta.altaEnviadaAFirmarEl = ruteo?.vaAFirma && ruteo.archivadaEn ? new Date() : undefined;
+      // La clave de alta que da ARCA: es la que la presentación no pudo leer de la pantalla.
+      if (actual.altaArcaPresentada && constancia.clave) conAlta.altaArcaPresentada = { ...actual.altaArcaPresentada, cat: constancia.clave };
+    }
+    return conAlta;
+  });
 
   if (ruteo) {
     try {

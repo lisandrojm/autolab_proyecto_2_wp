@@ -159,7 +159,8 @@ describe("cada sitio que reemplaza un contrato entero usa un patrón cubierto", 
     });
   }
 
-  it("hay sitios para revisar (si esto da 0, la búsqueda se rompió)", () => assert.ok(sitios.length >= 20, `encontré ${sitios.length}`));
+  // Desde el servicio de escritura (D4) quedan pocos: el del propio servicio, la lápida y los que faltan pasar.
+  it("hay sitios para revisar (si esto da 0, la búsqueda se rompió)", () => assert.ok(sitios.length >= 3, `encontré ${sitios.length}`));
 
   for (const s of sitios) {
     it(s.donde, () => {

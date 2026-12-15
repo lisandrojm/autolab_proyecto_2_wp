@@ -9,6 +9,7 @@ import { Project } from "../models/Project.js";
 import { User } from "../models/User.js";
 import { fichasDePersonas } from "../services/personas.js";
 import UserProject from "../models/UserProject.js";
+import { cambiarContrato, refDelContrato, responderErrorDeContrato } from "../services/escrituraContratos.js";
 import { authenticateToken, AuthenticatedRequest } from "../middleware/auth.js";
 import { requireTenant, TenantRequest } from "../middleware/tenant.js";
 import { getTenantDropboxConfig, uploadFile } from "../services/dropboxService.js";
@@ -133,19 +134,18 @@ router.post("/generar-contrato", async (req: AuthenticatedRequest & TenantReques
 
     const firmaContratoUrl = `/storage/${tenantId}/${userId}/firma/${contratoFilename}`;
     const firmaGeneradoAt = new Date();
-    up.contracts[contractIndex] = {
-      ...(up.contracts[contractIndex] as any).toObject(),
+    // Por el servicio de escritura (D4): el array y la colección `contratos`, en una transacción.
+    await cambiarContrato(refDelContrato(up, contractIndex), {
       firmaContratoUrl,
       firmaContratoNombre: contratoFilename,
       firmaEmpresaContratoId: empresaContratoId || null,
       firmaGeneradoAt,
       firmaEnviadaAt: null,
-    } as any;
-    up.markModified("contracts");
-    await up.save();
+    });
 
     res.json({ firmaContratoUrl, firmaContratoNombre: contratoFilename, firmaGeneradoAt });
   } catch (error: any) {
+    if (responderErrorDeContrato(res, error)) return;
     console.error("Firma digital generar-contrato error:", error);
     // Plantilla sin contenido o contrato custom sin texto: es un 400 (lo que falta lo tiene que poner
     // quien genera), no una falla del server.
@@ -208,18 +208,16 @@ router.post("/generar-release", async (req: AuthenticatedRequest & TenantRequest
     }
 
     const firmaReleasesGeneradoAt = new Date();
-    up.contracts[contractIndex] = {
-      ...(up.contracts[contractIndex] as any).toObject(),
+    await cambiarContrato(refDelContrato(up, contractIndex), {
       firmaReleases,
       firmaEmpresaReleaseId: empresaReleaseId || null,
       firmaReleasesGeneradoAt,
       firmaEnviadaAt: null,
-    } as any;
-    up.markModified("contracts");
-    await up.save();
+    });
 
     res.json({ firmaReleases, firmaReleasesGeneradoAt });
   } catch (error: any) {
+    if (responderErrorDeContrato(res, error)) return;
     console.error("Firma digital generar-release error:", error);
     res.status(statusDeErrorDePdf(String(error?.message || ""))).json({ error: error?.message || "No se pudieron generar los release(s)." });
   }
@@ -260,19 +258,17 @@ router.post("/eliminar-contrato", async (req: AuthenticatedRequest & TenantReque
     }
 
     borrarArchivoStorage(contract.firmaContratoUrl);
-    up.contracts[contractIndex] = {
-      ...contract.toObject(),
+    await cambiarContrato(refDelContrato(up, contractIndex), {
       firmaContratoUrl: null,
       firmaContratoNombre: null,
       firmaEmpresaContratoId: null,
       firmaGeneradoAt: null,
       firmaEnviadaAt: null,
-    } as any;
-    up.markModified("contracts");
-    await up.save();
+    });
 
     res.json({ ok: true });
   } catch (error: any) {
+    if (responderErrorDeContrato(res, error)) return;
     console.error("Firma digital eliminar-contrato error:", error);
     res.status(500).json({ error: error?.message || "No se pudo eliminar el contrato." });
   }
@@ -300,18 +296,16 @@ router.post("/eliminar-release", async (req: AuthenticatedRequest & TenantReques
     }
 
     ((contract.firmaReleases || []) as { url: string }[]).forEach((r) => borrarArchivoStorage(r.url));
-    up.contracts[contractIndex] = {
-      ...contract.toObject(),
+    await cambiarContrato(refDelContrato(up, contractIndex), {
       firmaReleases: [],
       firmaEmpresaReleaseId: null,
       firmaReleasesGeneradoAt: null,
       firmaEnviadaAt: null,
-    } as any;
-    up.markModified("contracts");
-    await up.save();
+    });
 
     res.json({ ok: true });
   } catch (error: any) {
+    if (responderErrorDeContrato(res, error)) return;
     console.error("Firma digital eliminar-release error:", error);
     res.status(500).json({ error: error?.message || "No se pudieron eliminar los release(s)." });
   }
@@ -368,16 +362,14 @@ router.post("/contenido-custom-contrato", async (req: AuthenticatedRequest & Ten
       return;
     }
     const contenidoCustomEditadoEl = new Date();
-    up.contracts[contractIndex] = {
-      ...contract.toObject(),
+    await cambiarContrato(refDelContrato(up, contractIndex), {
       contenidoCustomContrato: content,
       contenidoCustomEditadoPor: req.user?.userId || null,
       contenidoCustomEditadoEl,
-    } as any;
-    up.markModified("contracts");
-    await up.save();
+    });
     res.json({ contenidoCustomContrato: content, contenidoCustomEditadoEl });
   } catch (error: any) {
+    if (responderErrorDeContrato(res, error)) return;
     console.error("Firma digital contenido-custom-contrato error:", error);
     res.status(500).json({ error: error?.message || "No se pudo guardar el texto del contrato." });
   }
@@ -418,16 +410,14 @@ router.post("/contenido-custom-release", async (req: AuthenticatedRequest & Tena
       .filter((c) => c.releaseId !== releaseId);
     const contenidoCustomReleases = textoCustomUsable(content) ? [...otros, { releaseId, content }] : otros;
     const contenidoCustomEditadoEl = new Date();
-    up.contracts[contractIndex] = {
-      ...contract.toObject(),
+    await cambiarContrato(refDelContrato(up, contractIndex), {
       contenidoCustomReleases,
       contenidoCustomEditadoPor: req.user?.userId || null,
       contenidoCustomEditadoEl,
-    } as any;
-    up.markModified("contracts");
-    await up.save();
+    });
     res.json({ contenidoCustomReleases, contenidoCustomEditadoEl });
   } catch (error: any) {
+    if (responderErrorDeContrato(res, error)) return;
     console.error("Firma digital contenido-custom-release error:", error);
     res.status(500).json({ error: error?.message || "No se pudo guardar el texto del release." });
   }
@@ -603,10 +593,7 @@ router.post("/enviar", async (req: AuthenticatedRequest & TenantRequest, res) =>
           await uploadFile(tenantId, dropboxCfg, `${carpeta}/${archivo.nombre}`, archivo.buffer);
         }
 
-        contract.firmaEnviadaAt = new Date();
-        if (mandaAlta) contract.altaEnviadaAFirmarEl = new Date();
-        up.markModified("contracts");
-        await up.save();
+        await cambiarContrato(refDelContrato(up, t.contractIndex), { firmaEnviadaAt: new Date(), ...(mandaAlta ? { altaEnviadaAFirmarEl: new Date() } : {}) });
 
         resultados.push({ ...base, ok: true, archivosSubidos: archivos.length });
       } catch (e: any) {

@@ -1,4 +1,5 @@
 import { Types } from "mongoose";
+import { cambiarContrato, refDelContrato } from "./escrituraContratos.js";
 import { Info } from "../models/Info.js";
 import { User } from "../models/User.js";
 import { copiarConstanciaAContratados, estadoContratado } from "./contratadoDirecto.js";
@@ -41,14 +42,12 @@ export async function cerrarSinFirma(o: { up: any; idx: number; motivo: string; 
     porNombre = u ? u.metadata?.fullName || `${u.firstName || ""} ${u.lastName || ""}`.trim() || u.email || "" : "";
   }
   const estadoAnterior = { id: c.estado_id != null ? Number(c.estado_id) : null, nombre: String(c.nombre_estado_empleado || actual?.name || "") };
-  up.contracts[idx] = {
-    ...c.toObject(),
+  // Por el servicio de escritura (D4).
+  await cambiarContrato(refDelContrato(up, idx), {
     estado_id: final.data.id,
     nombre_estado_empleado: final.name,
     cierreSinFirma: { el: new Date(), por, porNombre, motivo, estadoAnterior },
-  };
-  up.markModified("contracts");
-  await up.save();
+  });
   const r = await copiarConstanciaAContratados(up.projectId, c);
   console.log(`[cierre-sin-firma] ${up._id}#${idx} (${c.contratoKey}) «${estadoAnterior.nombre}» → «${final.name}» por ${porNombre || por || "?"}. Motivo: ${motivo}. Constancia: ${r.path || r.motivo}`);
   return { estadoAnterior: estadoAnterior.nombre, estadoNuevo: final.name, constancia: r.path ? `copiada a ${r.path}` : `no se copió (${r.motivo})` };

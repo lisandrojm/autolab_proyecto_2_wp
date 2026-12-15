@@ -163,6 +163,9 @@ export async function cambiarContrato(
   return contrato;
 }
 
+/** El contrato de la posición `idx` de un vínculo ya cargado: por su clave y su posición (tienen que coincidir al escribir). */
+export const refDelContrato = (up: any, idx: number) => ({ userProjectId: up._id, contratoKey: up.contracts?.[idx]?.contratoKey, posicion: idx });
+
 /** La respuesta para un `ErrorDeContrato` en una ruta; `false` si el error es otro. */
 export function responderErrorDeContrato(res: { status: (n: number) => { json: (b: unknown) => unknown } }, error: unknown): boolean {
   if (!(error instanceof ErrorDeContrato)) return false;

@@ -13,6 +13,7 @@ import { User } from "../models/User.js";
 import { fichaDePersona, fichasDePersonas } from "../services/personas.js";
 import { datosDeCuentas } from "../services/cuentas.js";
 import UserProject from "../models/UserProject.js";
+import { cambiarContrato, guardarVinculo, refDelContrato, responderErrorDeContrato } from "../services/escrituraContratos.js";
 import { conContratos } from "../services/contratosDeVinculos.js";
 import { Info } from "../models/Info.js";
 import { AfipLog } from "../models/AfipLog.js";
@@ -730,7 +731,8 @@ router.post("/consulta-padron/bulk", async (req: AuthenticatedRequest & TenantRe
       );
     }
 
-    await Promise.all([...docsCache.values()].map((up) => up.save()));
+    // Cada vínculo, por el servicio de escritura (D4): el array y la colección `contratos`, en una transacción.
+    await Promise.all([...docsCache.values()].map((up) => guardarVinculo(up)));
 
     /*
       CON LA CONSTANCIA ARCHIVADA EL TRÁMITE TERMINÓ: el contrato pasa YA al estado siguiente («Envío de
@@ -870,12 +872,11 @@ router.post("/constancia-archivada/eliminar", async (req: AuthenticatedRequest &
       }
     }
 
-    up.contracts[contractIndex] = { ...contrato.toObject(), constanciaAfipDropboxSubidaAt: undefined, constanciaAfipDropboxPath: undefined } as any;
-    up.markModified("contracts");
-    await up.save();
+    await cambiarContrato(refDelContrato(up, contractIndex), { constanciaAfipDropboxSubidaAt: undefined, constanciaAfipDropboxPath: undefined });
 
     res.json({ ok: true, aviso: avisoDropbox });
   } catch (error: any) {
+    if (responderErrorDeContrato(res, error)) return;
     console.error("AFIP eliminar constancia archivada error:", error);
     res.status(500).json({ error: `No se pudo eliminar el archivo: ${error?.message || "error interno"}` });
   }
@@ -1034,13 +1035,7 @@ router.post("/habilitar-firma", async (req: AuthenticatedRequest & TenantRequest
         const subida = await uploadFile(req.tenantObjectId!.toString(), dropboxCfg, `${carpeta.replace(/\/$/, "")}/${nombreArchivo}.json`, contenido);
         // Se registra igual que la constancia real para que la UI pueda mostrar que ya está archivado
         // y para no volver a subirlo por error.
-        up.contracts[t.contractIndex] = {
-          ...contract.toObject(),
-          constanciaAfipDropboxSubidaAt: new Date(),
-          constanciaAfipDropboxPath: subida.path,
-        } as any;
-        up.markModified("contracts");
-        await up.save();
+        await cambiarContrato(refDelContrato(up, t.contractIndex), { constanciaAfipDropboxSubidaAt: new Date(), constanciaAfipDropboxPath: subida.path });
         habilitados.push({ userId: t.userId, nombre, path: subida.path });
       } catch (e: any) {
         const detalle = e?.response?.data ? JSON.stringify(e.response.data) : e?.message || String(e);
@@ -1194,12 +1189,11 @@ router.post("/sin-cuit/documento", uploadSinCuitDoc, async (req: AuthenticatedRe
       validacion.fechaSeguimiento = d.toISOString().slice(0, 10);
     }
 
-    up.contracts[contractIndex] = { ...contrato, sinCuitValidacion: validacion } as any;
-    up.markModified("contracts");
-    await up.save();
+    await cambiarContrato(refDelContrato(up, contractIndex), { sinCuitValidacion: validacion });
 
     res.json({ ok: true, sinCuitValidacion: validacion });
   } catch (error: any) {
+    if (responderErrorDeContrato(res, error)) return;
     console.error("AFIP sin-cuit documento error:", error);
     res.status(500).json({ error: error?.message || "No se pudo guardar la documentación." });
   }
@@ -1233,12 +1227,11 @@ router.patch("/sin-cuit/validado", async (req: AuthenticatedRequest & TenantRequ
       validacion.fechaSeguimiento = fechaSeguimiento;
     }
 
-    up.contracts[contractIndex] = { ...contrato, sinCuitValidacion: validacion } as any;
-    up.markModified("contracts");
-    await up.save();
+    await cambiarContrato(refDelContrato(up, contractIndex), { sinCuitValidacion: validacion });
 
     res.json({ ok: true, sinCuitValidacion: validacion });
   } catch (error: any) {
+    if (responderErrorDeContrato(res, error)) return;
     console.error("AFIP sin-cuit validado error:", error);
     res.status(500).json({ error: "No se pudo guardar la validación." });
   }
@@ -1276,12 +1269,11 @@ router.delete("/sin-cuit/documento", async (req: AuthenticatedRequest & TenantRe
       validacion.validadoAt = undefined;
     }
 
-    up.contracts[contractIndex] = { ...contrato, sinCuitValidacion: validacion } as any;
-    up.markModified("contracts");
-    await up.save();
+    await cambiarContrato(refDelContrato(up, contractIndex), { sinCuitValidacion: validacion });
 
     res.json({ ok: true, sinCuitValidacion: validacion });
   } catch (error: any) {
+    if (responderErrorDeContrato(res, error)) return;
     console.error("AFIP sin-cuit borrar documento error:", error);
     res.status(500).json({ error: "No se pudo eliminar el documento." });
   }
