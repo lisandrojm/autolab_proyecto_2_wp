@@ -11,7 +11,7 @@ import { Holiday } from "../../models/Holiday.js";
 import { MovimientoCompensatorio } from "../../models/MovimientoCompensatorio.js";
 import UserProject from "../../models/UserProject.js";
 import { sincronizarNovedad } from "./desdeNovedades.js";
-import { validarEnLote, altaManual } from "./validacion.js";
+import { validarEnLote, altaManual, deLaNovedad } from "./validacion.js";
 import { resumenDePersona } from "./banco.js";
 
 const URI = process.env.MONGO_PRUEBA_URI || "";
@@ -54,6 +54,11 @@ describe("Banco de Compensatorios: desde los partes", { skip: !URI ? "sin MONGO_
     // Idempotente: reprocesar no duplica.
     assert.equal((await sincronizarNovedad(tid, id)).length, 0);
     assert.equal((await movsDe(ana)).length, 1);
+    // El detalle de la novedad: lo ve quien la cargó (y puede validar); un tercero, nada.
+    const delParte = await deLaNovedad(tid, String(id), String(supervisor), false);
+    assert.equal(delParte.length, 2);
+    assert.ok(delParte.every((x) => x.puedoValidar));
+    assert.equal((await deLaNovedad(tid, String(id), String(new Types.ObjectId()), false)).length, 0);
   });
 
   it("franco: el sábado genera para el fijo, no para el rotativo", async () => {

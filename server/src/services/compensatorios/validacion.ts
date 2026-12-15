@@ -42,6 +42,36 @@ export async function bandejaDeValidacion(tenantId: Types.ObjectId, quien: strin
   }));
 }
 
+/**
+ * Lo que movió un parte en el banco (generados y descuentos, sin los anulados), para el detalle de la novedad
+ * en el escritorio. Lo ve el admin del módulo, quien cargó el parte o quien valida lo que generó.
+ */
+export async function deLaNovedad(tenantId: Types.ObjectId, novedadId: string, quien: string, esAdmin: boolean): Promise<any[]> {
+  if (!Types.ObjectId.isValid(novedadId)) return [];
+  const movs: any[] = await MovimientoCompensatorio.find({ tenantId, novedadId: oid(novedadId), estado: { $ne: "CANCELLED" } })
+    .sort({ fechaOrigen: 1 })
+    .populate("userId", "firstName lastName fullName name email")
+    .lean();
+  if (!movs.length) return [];
+  if (!esAdmin) {
+    const esValidador = movs.some((m) => (m.validadores || []).some((v: any) => String(v) === String(quien)));
+    const parte: any = esValidador ? null : await Request.findOne({ _id: oid(novedadId), tenantId }, { userId: 1 }).lean();
+    if (!esValidador && String(parte?.userId ?? "") !== String(quien)) return [];
+  }
+  return movs.map((m) => ({
+    _id: String(m._id),
+    userId: String(m.userId?._id ?? m.userId),
+    persona: nombre(m.userId),
+    tipo: m.tipo,
+    cantidad: m.cantidad,
+    estado: m.estado,
+    fechaOrigen: m.fechaOrigen,
+    vencimiento: m.vencimiento ?? null,
+    feriado: m.feriado ?? null,
+    puedoValidar: m.estado === "PENDING_VALIDATION" && (esAdmin || (m.validadores || []).some((v: any) => String(v) === String(quien))),
+  }));
+}
+
 export async function contarPorValidar(tenantId: Types.ObjectId, quien: string, esAdmin: boolean): Promise<number> {
   const filtro: any = { tenantId, estado: "PENDING_VALIDATION" };
   if (!esAdmin) filtro.validadores = oid(quien);

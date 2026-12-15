@@ -234,6 +234,7 @@ import { useSearchParams } from "react-router-dom";
 import { useEffect } from "react";
 import { etiquetaCentroCosto, CLASE_BADGE_CENTRO_COSTO } from "../utils/centroCosto";
 import { TablaConEncabezadoFijo } from "../components/ui/TablaConEncabezadoFijo";
+import { CompensatoriosDelParte } from "../components/compensatorios/CompensatoriosDelParte";
 import { traerTodas, useTodasLasFilas } from "../components/ui/useTodasLasFilas";
 
 /*
@@ -1093,6 +1094,9 @@ export const RequestsPage: React.FC = () => {
             </div>
             {renderAreaShiftBadgesDetail(selectedReport)}
           </div>
+
+          {/* Banco de Compensatorios (15/12/2026): lo que generó o descontó este parte; no se ve si no hay nada. */}
+          <CompensatoriosDelParte novedadId={selectedReport.id} />
 
           {/* Tabs Navigation */}
           <div className="flex border-b border-gray-200 dark:border-gray-700 mb-6 bg-white dark:bg-gray-800 rounded-t-lg px-2 pt-2 overflow-x-auto">

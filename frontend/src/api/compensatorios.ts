@@ -79,6 +79,19 @@ export interface PorValidar {
   aRevisar: string | null;
 }
 
+export interface MovimientoDelParte {
+  _id: string;
+  userId: string;
+  persona: string;
+  tipo: TipoMovimiento;
+  cantidad: number;
+  estado: EstadoMovimiento;
+  fechaOrigen: string;
+  vencimiento: string | null;
+  feriado: { nombre: string; tipo: string } | null;
+  puedoValidar: boolean;
+}
+
 export type EstadoSolicitud = "pending" | "approved" | "rejected" | "cancelled";
 
 export interface Solicitud {
@@ -136,6 +149,9 @@ export const compensatoriosAPI = {
   },
   async contarPorValidar(): Promise<number> {
     return (await axios.get(`${BASE}/validacion/contar`)).data?.total ?? 0;
+  },
+  async deLaNovedad(novedadId: string): Promise<MovimientoDelParte[]> {
+    return (await axios.get(`${BASE}/novedad/${novedadId}`)).data;
   },
   async validar(ids: string[], accion: "confirmar" | "rechazar", motivo?: string): Promise<{ hechos: number; saltados: string[] }> {
     return (await axios.post(`${BASE}/validacion`, { ids, accion, motivo })).data;
