@@ -1,0 +1,187 @@
+import axios from "./axiosConfig";
+import type { EstadoMovimiento, ResumenBanco, TipoMovimiento } from "@compartido/compensatorios/reglas";
+
+/**
+ * BANCO DE COMPENSATORIOS (15/12/2026): `/api/v1/compensatorios` (ver `routes/compensatorios.ts` en el server).
+ * Las reglas (saldo, FIFO, vencimiento, validar una solicitud) son las de `@compartido/compensatorios/*`.
+ */
+const BASE = "/compensatorios";
+
+export type { EstadoMovimiento, ResumenBanco, TipoMovimiento };
+
+export interface ConfigCompensatorios {
+  vencimiento: { dia: number; mes: number };
+  avisoMinimoDias: number;
+  maximoContinuoDias: number;
+  generaPorFranco: boolean;
+  diasPorFeriado: number;
+  diasPorFranco: number;
+  tiposDeFeriadoQueGeneran: string[];
+  alertasVencimientoDias: number[];
+  cancelacionHastaDiasAntes: number;
+}
+
+export interface Movimiento {
+  _id: string;
+  tipo: TipoMovimiento;
+  cantidad: number;
+  estado: EstadoMovimiento;
+  fechaOrigen: string;
+  vencimiento?: string | null;
+  restante?: number | null;
+  sinCubrir?: number;
+  feriado?: { nombre: string; tipo: string } | null;
+  comentario?: string;
+  aRevisar?: string | null;
+  anulacion?: { motivo: string; at: string } | null;
+  novedadId?: { _id: string; reportNumber?: string; date?: string } | null;
+  projectId?: { _id: string; name?: string } | null;
+  solicitudId?: { _id: string; numero?: string } | null;
+  validadoPor?: { firstName?: string; lastName?: string } | null;
+  validadoEn?: string | null;
+  creadoPor?: { firstName?: string; lastName?: string } | null;
+  createdAt: string;
+}
+
+export interface BancoDePersona {
+  resumen: ResumenBanco;
+  movimientos: Movimiento[];
+  config: Pick<ConfigCompensatorios, "alertasVencimientoDias" | "avisoMinimoDias" | "maximoContinuoDias" | "cancelacionHastaDiasAntes">;
+}
+
+export interface FilaBanco {
+  userId: string;
+  persona: string;
+  cuil: string;
+  proyectoIds: string[];
+  resumen: ResumenBanco;
+}
+
+export interface TablaBanco {
+  filas: FilaBanco[];
+  proyectos: { _id: string; name: string; clientId: string | null }[];
+  clientes: { _id: string; name: string }[];
+}
+
+export interface PorValidar {
+  _id: string;
+  userId: string;
+  persona: string;
+  proyecto: string;
+  projectId: string | null;
+  novedadId: string | null;
+  novedad: string | null;
+  fechaOrigen: string;
+  tipo: TipoMovimiento;
+  cantidad: number;
+  vencimiento: string | null;
+  feriado: { nombre: string; tipo: string } | null;
+  aRevisar: string | null;
+}
+
+export type EstadoSolicitud = "pending" | "approved" | "rejected" | "cancelled";
+
+export interface Solicitud {
+  _id: string;
+  numero: string;
+  userId: string;
+  persona: string;
+  proyecto: string;
+  fechas: string[];
+  cantidadDias: number;
+  estado: EstadoSolicitud;
+  comentario?: string;
+  avisos?: string[];
+  paso: "supervisor" | "coordinador" | "admin" | null;
+  puedoResolver: boolean;
+  aprobaciones?: Record<string, { at: string } | undefined>;
+  rechazo?: { motivo: string; nivel: string; at: string } | null;
+  cancelacion?: { at: string; motivo?: string } | null;
+  createdAt: string;
+}
+
+export interface Revision {
+  errores: string[];
+  avisos: string[];
+  fechas: string[];
+}
+
+export const ETIQUETA_ESTADO_SOLICITUD: Record<EstadoSolicitud, string> = {
+  pending: "Pendiente",
+  approved: "Aprobada",
+  rejected: "Rechazada",
+  cancelled: "Cancelada",
+};
+
+export const ETIQUETA_PASO: Record<string, string> = { supervisor: "Supervisor", coordinador: "Coordinador", admin: "Admin" };
+
+export const compensatoriosAPI = {
+  async config(): Promise<ConfigCompensatorios> {
+    return (await axios.get(`${BASE}/config`)).data;
+  },
+  async guardarConfig(datos: Partial<ConfigCompensatorios>): Promise<ConfigCompensatorios> {
+    return (await axios.put(`${BASE}/config`, datos)).data;
+  },
+  async miBanco(): Promise<BancoDePersona> {
+    return (await axios.get(`${BASE}/mi-banco`)).data;
+  },
+  async persona(userId: string): Promise<BancoDePersona> {
+    return (await axios.get(`${BASE}/personas/${userId}`)).data;
+  },
+  async banco(): Promise<TablaBanco> {
+    return (await axios.get(`${BASE}/banco`, { timeout: 3 * 60 * 1000 })).data;
+  },
+  async porValidar(): Promise<PorValidar[]> {
+    return (await axios.get(`${BASE}/validacion`)).data;
+  },
+  async contarPorValidar(): Promise<number> {
+    return (await axios.get(`${BASE}/validacion/contar`)).data?.total ?? 0;
+  },
+  async validar(ids: string[], accion: "confirmar" | "rechazar", motivo?: string): Promise<{ hechos: number; saltados: string[] }> {
+    return (await axios.post(`${BASE}/validacion`, { ids, accion, motivo })).data;
+  },
+  async altaManual(datos: { userId: string; cantidad: number; fecha: string; comentario: string }) {
+    return (await axios.post(`${BASE}/manual`, datos)).data;
+  },
+  async anular(id: string, motivo: string) {
+    return (await axios.post(`${BASE}/movimientos/${id}/anular`, { motivo })).data;
+  },
+  async reprocesar(desde: string, hasta: string, enSeco: boolean): Promise<{ partes: number; porAccion: Record<string, number>; acciones: { accion: string; userId: string; detalle: string }[]; enSeco: boolean }> {
+    return (await axios.post(`${BASE}/reprocesar`, { desde, hasta }, { params: { enSeco }, timeout: 10 * 60 * 1000 })).data;
+  },
+  async solicitudes(filtro: { estado?: string; mias?: boolean; userId?: string } = {}): Promise<Solicitud[]> {
+    return (await axios.get(`${BASE}/solicitudes`, { params: { estado: filtro.estado || undefined, mias: filtro.mias ? 1 : undefined, userId: filtro.userId } })).data;
+  },
+  async contarSolicitudes(): Promise<number> {
+    return (await axios.get(`${BASE}/solicitudes/contar`)).data?.total ?? 0;
+  },
+  async revisar(fechas: string[]): Promise<Revision> {
+    return (await axios.post(`${BASE}/solicitudes/revisar`, { fechas })).data;
+  },
+  async solicitar(fechas: string[], comentario?: string): Promise<Solicitud> {
+    return (await axios.post(`${BASE}/solicitudes`, { fechas, comentario })).data;
+  },
+  async aprobar(id: string): Promise<Solicitud> {
+    return (await axios.put(`${BASE}/solicitudes/${id}/aprobar`)).data;
+  },
+  async rechazar(id: string, motivo: string): Promise<Solicitud> {
+    return (await axios.put(`${BASE}/solicitudes/${id}/rechazar`, { motivo })).data;
+  },
+  async cancelar(id: string, motivo?: string): Promise<Solicitud> {
+    return (await axios.put(`${BASE}/solicitudes/${id}/cancelar`, { motivo })).data;
+  },
+  async aprobadosDelDia(fecha: string, projectId?: string | null): Promise<string[]> {
+    return (await axios.get(`${BASE}/aprobados-del-dia`, { params: { fecha, projectId: projectId || undefined } })).data?.userIds ?? [];
+  },
+  async plantilla(): Promise<Blob> {
+    return (await axios.get(`${BASE}/importar/plantilla`, { responseType: "blob" })).data;
+  },
+  async importar(archivo: File, enSeco: boolean) {
+    const form = new FormData();
+    form.append("archivo", archivo);
+    return (await axios.post(`${BASE}/importar`, form, { params: { enSeco }, headers: { "Content-Type": "multipart/form-data" }, timeout: 5 * 60 * 1000 })).data;
+  },
+  async totalesPorProyecto(): Promise<{ projectId: string | null; proyecto: string; saldo: number; porVencer: number; personas: number }[]> {
+    return (await axios.get(`${BASE}/totales-por-proyecto`, { timeout: 3 * 60 * 1000 })).data;
+  },
+};
