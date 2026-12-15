@@ -37,6 +37,10 @@ export interface IMovimientoCompensatorio extends Document {
   comentario?: string;
   anulacion?: { por?: Types.ObjectId | null; at: Date; motivo: string } | null;
   creadoPor?: Types.ObjectId | null;
+  /** Quiénes pueden validar lo generado por un parte: quien lo cargó (el supervisor de esa gente) y el coordinador del proyecto. El admin, siempre. */
+  validadores?: Types.ObjectId[];
+  /** Algo que una persona tiene que mirar (p. ej. el parte ya no lo marca trabajando pero el día ya se usó). */
+  aRevisar?: string | null;
   importacionId?: string | null;
   createdAt: Date;
   updatedAt: Date;
@@ -65,6 +69,8 @@ const movimientoSchema = new Schema<IMovimientoCompensatorio>(
     comentario: { type: String, trim: true },
     anulacion: { type: new Schema({ por: { type: Schema.Types.ObjectId, ref: "User" }, at: Date, motivo: String }, { _id: false }), default: null },
     creadoPor: { type: Schema.Types.ObjectId, ref: "User", default: null },
+    validadores: { type: [{ type: Schema.Types.ObjectId, ref: "User" }], default: undefined },
+    aRevisar: { type: String, default: null },
     importacionId: { type: String, default: null },
   },
   { timestamps: true, collection: "compensatorios_movimientos" },
@@ -74,6 +80,7 @@ movimientoSchema.index({ tenantId: 1, userId: 1, fechaOrigen: 1 });
 movimientoSchema.index({ tenantId: 1, estado: 1, vencimiento: 1 });
 movimientoSchema.index({ tenantId: 1, novedadId: 1 });
 movimientoSchema.index({ tenantId: 1, solicitudId: 1 });
+movimientoSchema.index({ tenantId: 1, estado: 1, validadores: 1 });
 movimientoSchema.index({ tenantId: 1, claveOrigen: 1 }, { unique: true, partialFilterExpression: { claveOrigen: { $type: "string" } } });
 
 export const MovimientoCompensatorio = mongoose.model<IMovimientoCompensatorio>("MovimientoCompensatorio", movimientoSchema);

@@ -35,13 +35,6 @@ import { aprobadoresDe, etapaDe } from '@compartido/vacaciones/etapaDeAprobacion
 
 const HELP_KEY = 'vacations' as const;
 
-/**
- * La línea y la sombra que marcan dónde termina la columna fija (Solicitante). La línea es una sombra
- * interna y no un `border-r`: la tabla tiene `border-collapse`, y ahí el borde de una celda sticky se queda
- * en su lugar cuando la tabla se corre. Va en `-left-px` y no en `left-0`: con el zoom de Windows al 125 %
- * quedaba una astilla de 1 px de lo que pasa por debajo.
- */
-const FIN_COL_FIJA = 'shadow-[inset_-2px_0_0_0_#d1d5db,4px_0_6px_-4px_rgba(0,0,0,0.25)] dark:shadow-[inset_-2px_0_0_0_#4b5563,4px_0_6px_-4px_rgba(0,0,0,0.5)]';
 
 interface VacationRequestMock {
   id: string;
@@ -1183,8 +1176,8 @@ export const VacationsPage: React.FC = () => {
                   <TablaConEncabezadoFijo className="rounded border dark:border-slate-800" tabla="w-full dark:bg-slate-800/80 table-auto">
                     <thead>
                       <tr>
-                        {/* Colaborador primero y fija a la izquierda: es lo que identifica la fila al correr la tabla. La casilla va adentro, así queda fija con el nombre. */}
-                        <th className={`text-left py-3 px-4 font-semibold text-gray-700 dark:text-gray-300 sticky -left-px z-[15] bg-white dark:bg-gray-800 ${FIN_COL_FIJA}`}>
+                        {/* Colaborador primero y fija a la izquierda (`col-fija-izq`: sin línea, con el mismo fondo que Acciones, 15/12/2026). La casilla va adentro, así queda fija con el nombre. */}
+                        <th className="col-fija-izq text-left py-3 px-4 font-semibold text-gray-700 dark:text-gray-300">
                           <span className="flex items-center gap-3">
                             <input
                               type="checkbox"
@@ -1223,12 +1216,11 @@ export const VacationsPage: React.FC = () => {
                     <tbody>
                       {filteredVacations.map((vacation) => (
                         <tr key={vacation.id} style={saliendo.has(vacation.id) ? { transform: 'translateX(-110%)', opacity: 0, transition: `transform ${MS_SALIDA_FILA}ms ease-in, opacity ${MS_SALIDA_FILA}ms ease-in`, pointerEvents: 'none' } : undefined} className={`group border-b border-gray-100 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700/50 cursor-pointer ${saliendo.has(vacation.id) ? 'bg-green-50 dark:bg-green-900/20' : ''}`} onClick={() => handleOpenModal(vacation)}>
-                          {/* Fondo opaco: la celda fija tapa lo que pasa por debajo al correr la tabla. */}
                           {/*
                             Como el Colaborador de Solicitudes y Contratos: el nombre, el tilde si ya se validó
                             contra el Padrón de ARCA y el globo si dejó un comentario (en el hover; el click abre el detalle).
                           */}
-                          <td className={`py-3 px-4 sticky -left-px z-[5] bg-white dark:bg-[#1b2637] group-hover:bg-gray-50 dark:group-hover:bg-[#293344] ${FIN_COL_FIJA}`}>
+                          <td className="py-3 px-4">
                             <p className="flex items-center gap-1.5 font-medium text-gray-900 dark:text-white text-sm whitespace-nowrap">
                               <input
                                 type="checkbox"
