@@ -69,6 +69,7 @@ import { CAMPOS_DEL_TIPO_PARA_IMPORTES, jornadasQueFijaElTipo, sueldosConEscala 
 import UserProject from "../models/UserProject.js";
 import { conInactivos } from "../services/vinculosInactivos.js";
 import { olvidarContratosPorVencer } from "../services/contratosPorVencer.js";
+import { contratosEnLaHistoria, porQueNoSeBorra } from "../services/historiaDeContratos.js";
 
 import { authenticateToken, AuthenticatedRequest } from "../middleware/auth.js";
 import { requireTenant, TenantRequest } from "../middleware/tenant.js";
@@ -1607,6 +1608,21 @@ router.delete("/projects/:projectId", requireTenant, authenticateToken, requireA
       await restringirAEditables(filter, req);
     }
 
+    /*
+      CON HISTORIA NO SE BORRA (15/12/2026, D3 paso 4; lo decidió el usuario). Borrar el proyecto se
+      llevaba sus vínculos con todos sus contratos. Si tiene alguno, vivo o anulado, se rechaza y se
+      ofrece archivarlo (ver `services/historiaDeContratos.ts`). Sin contratos se borra como siempre.
+    */
+    const aBorrar: any = await Project.findOne(filter).select("_id").lean();
+    if (!aBorrar) {
+      res.status(404).json({ error: "Project not found" });
+      return;
+    }
+    const enLaHistoria = await contratosEnLaHistoria({ projectId: aBorrar._id });
+    if (enLaHistoria > 0) {
+      res.status(409).json({ error: porQueNoSeBorra("proyecto", enLaHistoria), contratos: enLaHistoria });
+      return;
+    }
     const project = await Project.findOneAndDelete(filter);
 
     if (!project) {
@@ -1620,7 +1636,7 @@ router.delete("/projects/:projectId", requireTenant, authenticateToken, requireA
     });
 
     // --- CLEANUP ASSOCIATED DATA ---
-    // Los vínculos del proyecto. La ficha ya no guarda copias de ellos (D1): no hay nada que sacar de ella.
+    // Los vínculos del proyecto, ya sin contratos (si no, no se llegaba acá). La ficha ya no guarda copias de ellos (D1).
     await UserProject.deleteMany({ projectId: project._id });
 
     res.json({ message: "Project deleted successfully" });

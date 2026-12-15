@@ -6,6 +6,7 @@ import { RegistroLink, getRegistroLinkExpiry } from "../models/RegistroLink.js";
 import { Client } from "../models/Client.js";
 import { User } from "../models/User.js";
 import { proyectosRelacionados } from "../services/vinculos.js";
+import { contratosEnLaHistoria } from "../services/historiaDeContratos.js";
 import { Project } from "../models/Project.js";
 import { Area } from "../models/Area.js";
 import { Shift } from "../models/Shift.js";
@@ -508,12 +509,12 @@ router.delete("/mis-registrados/:userId", requireTenant, authenticateToken, requ
       return;
     }
 
-    const [asignaciones, solicitudes] = await Promise.all([
-      UserProject.find({ userId }).select("contracts").lean(),
+    // Los contratos de toda su historia: también los de un vínculo inactivo (salió del equipo) y los anulados (D3, paso 4).
+    const [enLaHistoria, solicitudes] = await Promise.all([
+      contratosEnLaHistoria({ userId: persona._id }),
       User.countDocuments({ tenantId, "metadata.solicitudUserId": userId, "metadata.solicitudStatus": { $in: ["pendiente", "aprobada"] } }),
     ]);
-    const conContrato = asignaciones.some((a: any) => (a.contracts || []).length > 0);
-    if (conContrato) {
+    if (enLaHistoria > 0) {
       res.status(409).json({ error: "Esta persona ya tiene un contrato cargado, así que no es sólo un registro. Pedile a administración que la dé de baja desde el panel." });
       return;
     }

@@ -17,6 +17,7 @@ import { RoleFrame } from "../models/RoleFrame.js";
 import UserProject from "../models/UserProject.js"; // This registers the model
 import { guardarVinculo } from "../services/escrituraContratos.js";
 import { conInactivos } from "../services/vinculosInactivos.js";
+import { contratosEnLaHistoria, porQueNoSeBorra } from "../services/historiaDeContratos.js";
 import { RenovacionContrato } from "../models/RenovacionContrato.js";
 import { borrarContratoDeSolicitud, buscarContratoDeSolicitud, datosDeSolicitud } from "../services/contratoDeSolicitud.js";
 import { Notification } from "../models/Notification.js";
@@ -3889,6 +3890,12 @@ router.delete("/:id/solicitud", requireTenant, authenticateToken, permisoSobreSo
       }
     }
 
+    // Con historia no se borra (D3, paso 4): sus vínculos se borran abajo. Una solicitud no tiene contratos propios.
+    const enLaHistoria = await contratosEnLaHistoria({ userId: new Types.ObjectId(String(id)) });
+    if (enLaHistoria > 0) {
+      res.status(409).json({ error: porQueNoSeBorra("solicitud", enLaHistoria), contratos: enLaHistoria });
+      return;
+    }
     await User.deleteOne({ _id: id, tenantId: req.tenantObjectId });
     await Promise.all([
       // Sólo resta si contaba: una solicitud nunca aprobada no está en el conteo.
@@ -4132,6 +4139,17 @@ router.delete("/:id", requireTenant, authenticateToken, requirePermission("admin
 
     if (userToDelete.isSystem) {
       res.status(403).json({ error: "No se puede eliminar un usuario del sistema protegido." });
+      return;
+    }
+
+    /*
+      CON HISTORIA NO SE BORRA (15/12/2026, D3 paso 4; lo decidió el usuario). Borrar la ficha dejaba sus
+      vínculos y contratos apuntando a una persona que ya no existe. Si tiene algún contrato, vivo o
+      anulado, se rechaza y se ofrece marcarla inactiva (ver `services/historiaDeContratos.ts`).
+    */
+    const enLaHistoria = await contratosEnLaHistoria({ userId: userToDelete._id });
+    if (enLaHistoria > 0) {
+      res.status(409).json({ error: porQueNoSeBorra("persona", enLaHistoria), contratos: enLaHistoria });
       return;
     }
 
