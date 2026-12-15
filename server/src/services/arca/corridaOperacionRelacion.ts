@@ -26,7 +26,7 @@
  */
 import { Types } from "mongoose";
 import { pathToFileURL } from "node:url";
-import UserProject from "../../models/UserProject.js";
+import { actualizarContratos } from "../escrituraContratos.js";
 import { ArcaAltasLog } from "../../models/ArcaAltasLog.js";
 import { abrirSesionArca, credencialesDe, guardarSesion } from "./navegador.js";
 import { MOTOR_MODIFICACIONES } from "./motor.js";
@@ -245,13 +245,10 @@ async function correr(o: { corrida: CorridaOperacion; ctx: ContextoOperacion; te
   const motivoAuditoria = `${NOMBRE_OPERACION[op]} en ARCA (Relaciones Laborales → Modificaciones y Bajas)`;
   const que = op === "anulacion" ? ((corrida.plan.payload as any).que as "alta" | "baja") : undefined;
 
-  /** Escribe campos del contrato por su clave (o por la posición resuelta si no tiene clave), auditado por los hooks del modelo. */
+  /** Escribe campos del contrato por su clave (o por la posición resuelta si no tiene clave), por el servicio de escritura (D4), auditado. */
   const escribir = (set: Record<string, unknown>): Promise<unknown> =>
     // Sin contrato no hay dónde: el rastro y el resultado van sólo al log (ver `guardar`).
-    ctx.sinContrato ? Promise.resolve() : enContexto({ motivo: motivoAuditoria }, () => {
-      const conClave = Object.fromEntries(Object.entries(set).map(([k, v]) => [key ? `contracts.$[c].${k}` : `contracts.${ctx.idx}.${k}`, v]));
-      return key ? UserProject.updateOne({ _id: ctx.up._id, "contracts.contratoKey": key }, { $set: conClave }, { arrayFilters: [{ "c.contratoKey": key }] }).exec() : UserProject.updateOne({ _id: ctx.up._id }, { $set: conClave }).exec();
-    });
+    ctx.sinContrato ? Promise.resolve() : enContexto({ motivo: motivoAuditoria }, () => actualizarContratos(ctx.up._id, [{ ...(key ? { contratoKey: key } : { posicion: ctx.idx }), set }]));
 
   // El log se crea ANTES de operar y se completa al final: si el servidor se cae, queda.
   const log = await ArcaAltasLog.create({

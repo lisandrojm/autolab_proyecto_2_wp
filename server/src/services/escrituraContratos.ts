@@ -1,6 +1,6 @@
 import mongoose, { type ClientSession } from "mongoose";
 import UserProject from "../models/UserProject.js";
-import { sincronizarContratosDeVinculos } from "./contratosAlDia.js";
+import { consultasDelServicio, sincronizarContratosDeVinculos } from "./contratosAlDia.js";
 import { esLapida } from "../utils/anulacionContrato.js";
 
 /**
@@ -22,12 +22,14 @@ import { esLapida } from "../utils/anulacionContrato.js";
  *
  * Con `session`, se suma a la transacción de quien llama; sin ella, abre la suya.
  *
- * Tres formas de usarlo:
+ * Cuatro formas de usarlo:
  *  - `cambiarContrato` / `cambiarContratos`: cambiar campos de contratos que ya existen. Carga el vínculo
  *    adentro de la transacción, así que se puede reintentar.
  *  - `guardarVinculo`: guardar un vínculo que quien llama ya cargó y cambió, cuando el cambio no es de
  *    campos sueltos: el asistente reemplaza el contrato entero, lo agrega o crea el vínculo con su primer
  *    contrato. Va sin reintentos (ver `enTransaccionUnica`).
+ *  - `actualizarContratos`: lo que antes era un `updateOne` sobre campos del contrato ($set, $unset, $inc,
+ *    con condiciones), sin reescribir el contrato entero (las corridas de ARCA, las transiciones diarias).
  *  - La anulación (`anulacionContrato.ts`): archivo, lápida o borrado del vínculo, y la colección, juntos.
  */
 
@@ -161,6 +163,93 @@ export async function cambiarContrato(
 ): Promise<Record<string, any>> {
   const [contrato] = await cambiarContratos(ref.userProjectId, [{ contratoKey: ref.contratoKey, posicion: ref.posicion, cambios }], opciones);
   return contrato;
+}
+
+/**
+ * Una actualización por consulta de un contrato: lo que hacían los escritores con `updateOne` ($set,
+ * $unset, $inc sobre campos del contrato, con condiciones). Las rutas son relativas al contrato
+ * ("altaArcaPresentada", "altaConstancia.validadaEl").
+ */
+export interface ActualizacionDeContrato {
+  contratoKey?: unknown;
+  /** Sólo para un contrato sin clave. */
+  posicion?: number;
+  set?: Record<string, unknown>;
+  unset?: string[];
+  inc?: Record<string, number>;
+  /** Condiciones sobre el contrato, como en un filtro de MongoDB (admite `$or`). */
+  si?: Record<string, unknown>;
+}
+
+/** Las condiciones de un contrato con cada ruta antepuesta (`c0.campo`, `contracts.3.campo`), también adentro de `$or`/`$and`. */
+function conPrefijo(cond: Record<string, unknown>, prefijo: string): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(cond).map(([k, v]) => (k === "$or" || k === "$and" || k === "$nor" ? [k, (v as any[]).map((x) => conPrefijo(x, prefijo))] : [`${prefijo}.${k}`, v])),
+  );
+}
+
+/**
+ * La condición de un contrato como filtro de `arrayFilters`. Los lógicos (`$or`) van adentro de un
+ * `$and`: al lado de otros campos, mongoose los castea como si fueran el valor del contrato (los
+ * convierte en contratos con sus valores por defecto) y MongoDB rechaza el filtro.
+ */
+function filtroDeArray(cond: Record<string, unknown>, identificador: string): Record<string, unknown> {
+  const conP = conPrefijo(cond, identificador);
+  const logicos = Object.keys(conP).filter((k) => k.startsWith("$"));
+  if (!logicos.length) return conP;
+  return { $and: [Object.fromEntries(Object.entries(conP).filter(([k]) => !k.startsWith("$"))), ...logicos.map((k) => ({ [k]: conP[k] }))] };
+}
+
+/**
+ * Actualiza contratos de un vínculo con UNA operación por consulta, como los escritores de `updateOne`:
+ * no reescribe el contrato entero, no completa los valores por defecto del esquema y no pasa por los
+ * ganchos de guardar (sí por los de auditoría por consulta). En una transacción, con la colección.
+ *
+ * Nunca escribe una lápida. Con un solo contrato, las condiciones van también en el filtro del
+ * documento: `coincidio` dice si el contrato existe y las cumple. Con varios, cada uno se aplica si
+ * cumple las suyas, independiente de los demás.
+ */
+export async function actualizarContratos(userProjectId: unknown, lista: ActualizacionDeContrato[], opciones: { session?: ClientSession | null } = {}): Promise<{ coincidio: boolean; cambio: boolean }> {
+  if (!mongoose.Types.ObjectId.isValid(String(userProjectId))) throw new ErrorDeContrato("Vínculo inválido.", 400);
+  const _id = new mongoose.Types.ObjectId(String(userProjectId));
+  const filtro: Record<string, unknown> = { _id };
+  const set: Record<string, unknown> = {};
+  const unset: Record<string, ""> = {};
+  const inc: Record<string, number> = {};
+  const arrayFilters: Record<string, unknown>[] = [];
+  const unico = lista.length === 1;
+  lista.forEach((c, n) => {
+    const clave = c.contratoKey != null && String(c.contratoKey) !== "" ? new mongoose.Types.ObjectId(String(c.contratoKey)) : null;
+    let ruta: string;
+    if (clave) {
+      ruta = `contracts.$[c${n}]`;
+      const condicion = { contratoKey: clave, estadoContrato: { $ne: "ANULADO" }, ...(c.si || {}) };
+      arrayFilters.push(filtroDeArray(condicion, `c${n}`));
+      if (unico) filtro.contracts = { $elemMatch: condicion };
+    } else {
+      const p = Number(c.posicion);
+      if (!Number.isInteger(p) || p < 0) throw new ErrorDeContrato("Contrato no encontrado.", 404);
+      ruta = `contracts.${p}`;
+      // Que exista: un `$set` en una posición que no está rellena el array con `null` hasta ella.
+      filtro[ruta] = { $type: "object" };
+      Object.assign(filtro, conPrefijo({ estadoContrato: { $ne: "ANULADO" }, ...(c.si || {}) }, ruta));
+    }
+    for (const [k, v] of Object.entries(c.set || {})) set[`${ruta}.${k}`] = v;
+    for (const k of c.unset || []) unset[`${ruta}.${k}`] = "";
+    for (const [k, v] of Object.entries(c.inc || {})) inc[`${ruta}.${k}`] = v;
+  });
+  const update: Record<string, unknown> = {};
+  if (Object.keys(set).length) update.$set = set;
+  if (Object.keys(unset).length) update.$unset = unset;
+  if (Object.keys(inc).length) update.$inc = inc;
+  if (!Object.keys(update).length) return { coincidio: false, cambio: false };
+  return enTransaccion(opciones.session, async (session) => {
+    const consulta = UserProject.updateOne(filtro, update, { session, ...(arrayFilters.length ? { arrayFilters } : {}) });
+    consultasDelServicio.add(consulta);
+    const r = await consulta;
+    if (r.modifiedCount > 0) await sincronizarContratosDeVinculos([_id], { session });
+    return { coincidio: r.matchedCount > 0, cambio: r.modifiedCount > 0 };
+  });
 }
 
 /** El contrato de la posición `idx` de un vínculo ya cargado: por su clave y su posición (tienen que coincidir al escribir). */

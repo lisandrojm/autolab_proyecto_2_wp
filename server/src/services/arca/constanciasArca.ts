@@ -1,5 +1,6 @@
 import { Types } from "mongoose";
 import UserProject from "../../models/UserProject.js";
+import { actualizarContratos } from "../escrituraContratos.js";
 import { Project } from "../../models/Project.js";
 import { User } from "../../models/User.js";
 import { Company } from "../../models/Company.js";
@@ -337,6 +338,11 @@ export interface ResultadoRedescarga {
  * estaba. Antes de llamar, `actualizarUbicaciones` sobre estas filas: un documento que reapareció sale
  * de revisión y acá ya no se toca.
  */
+/** El contrato de una constancia para el servicio de escritura (D4): por su clave; la posición, sólo si no la tiene. */
+function contratoDeLaConstancia(d: { contratoKey?: unknown; contractIndex: number }): { contratoKey?: unknown; posicion?: number } {
+  return d.contratoKey ? { contratoKey: d.contratoKey } : { posicion: d.contractIndex };
+}
+
 export async function pedirRedescarga(tenantObjectId: any, claves: string[], o: { porUsuarioId?: string | null; ahora?: Date } = {}): Promise<ResultadoRedescarga[]> {
   const ahora = o.ahora || new Date();
   const docs: any[] = await ConstanciaArca.find({ tenantId: tenantObjectId, clave: { $in: claves } }).select("-historial").lean();
@@ -365,9 +371,9 @@ export async function pedirRedescarga(tenantObjectId: any, claves: string[], o: 
       out.push({ ...base, pedida: false, motivo: "Ya se pidió volver a bajarla, o el documento reapareció." });
       continue;
     }
-    const enContrato = `contracts.${d.contractIndex}`;
-    const limpio = await UserProject.updateOne({ _id: d.userProjectId, [`${enContrato}.fecha_alta_contrato`]: contrato.fecha_alta_contrato }, { $unset: { [`${enContrato}.altaConstancia.validadaEl`]: "" } });
-    if (limpio.matchedCount === 0) {
+    // Por el servicio de escritura (D4): por su clave (la posición, si la constancia no la tiene), si sigue con esa fecha de alta.
+    const limpio = await actualizarContratos(d.userProjectId, [{ ...contratoDeLaConstancia(d), unset: ["altaConstancia.validadaEl"], si: { fecha_alta_contrato: contrato.fecha_alta_contrato } }]);
+    if (!limpio.coincidio) {
       await ConstanciaArca.updateOne(
         { _id: d._id },
         { $set: { estado: d.estado, documento: d.documento, motivoRevision: d.motivoRevision, tipoConstancia: d.tipoConstancia, mismoDia: d.mismoDia, redescarga: d.redescarga ?? null }, $pull: { intentos: { fecha: ahora, resultado: "redescarga" } }, $push: { historial: { estado: d.estado, fecha: new Date(), motivo: "Re-descarga cancelada: el contrato cambió mientras se pedía" } } },
@@ -668,8 +674,9 @@ const guardarEnLaBase: GuardarRetomar = {
   copiada: async (d, copia) => {
     await ConstanciaArca.updateOne({ _id: d._id }, { $set: { "documento.path": copia.path, "documento.nombre": copia.name, ...(copia.id ? { "documento.dropboxId": copia.id } : {}) } });
     // El contrato dice a dónde se subió su constancia: ahora es la copia.
-    const k = `contracts.${d.contractIndex}`;
-    await UserProject.updateOne({ _id: d.userProjectId, [`${k}.fecha_alta_contrato`]: d.fechaAlta }, { $set: { [`${k}.altaConstancia.archivadaEn`]: copia.path, [`${k}.altaConstancia.enviadaComo`]: copia.name, ...(copia.id ? { [`${k}.altaConstancia.dropboxId`]: copia.id } : {}) } });
+    await actualizarContratos(d.userProjectId, [
+      { ...contratoDeLaConstancia(d), set: { "altaConstancia.archivadaEn": copia.path, "altaConstancia.enviadaComo": copia.name, ...(copia.id ? { "altaConstancia.dropboxId": copia.id } : {}) }, si: { fecha_alta_contrato: d.fechaAlta } },
+    ]);
   },
   revertir: async (d, motivo) => {
     await ConstanciaArca.updateOne({ _id: d._id }, { $set: { estado: d.estado, motivoRevision: d.motivoRevision, tipoConstancia: d.tipoConstancia ?? null, mismoDia: !!d.mismoDia, "documento.fueraDelCircuito": true, "documento.carpeta": null }, $push: { historial: { estado: d.estado, fecha: new Date(), motivo } } });

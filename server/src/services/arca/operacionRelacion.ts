@@ -14,6 +14,7 @@
  */
 import { Types } from "mongoose";
 import UserProject from "../../models/UserProject.js";
+import { actualizarContratos } from "../escrituraContratos.js";
 import { Project } from "../../models/Project.js";
 import { User } from "../../models/User.js";
 import { Company } from "../../models/Company.js";
@@ -236,18 +237,9 @@ export async function guardarMotivoDeBaja(tenantObjectId: Types.ObjectId, ref: R
     throw new OperacionInvalida(String(e?.message || e));
   }
   // Por clave, nunca por posición; un contrato sin clave (no debería quedar ninguno) va por su posición.
-  const filtro: Record<string, unknown> = { _id: ctx.up._id };
-  const set: Record<string, unknown> = {};
-  if (ctx.contratoKey) {
-    filtro["contracts.contratoKey"] = new Types.ObjectId(ctx.contratoKey);
-    set["contracts.$.motivoBajaArca"] = guardar.motivoBajaArca;
-    set["contracts.$.fechaTelegramaBaja"] = guardar.fechaTelegramaBaja;
-  } else {
-    set[`contracts.${ctx.idx}.motivoBajaArca`] = guardar.motivoBajaArca;
-    set[`contracts.${ctx.idx}.fechaTelegramaBaja`] = guardar.fechaTelegramaBaja;
-  }
-  const r = await UserProject.updateOne(filtro, { $set: set });
-  if (!r.matchedCount) throw new OperacionInvalida("No se encontró el contrato para guardar el motivo.");
+  // Por el servicio de escritura (D4).
+  const r = await actualizarContratos(ctx.up._id, [{ contratoKey: ctx.contratoKey || undefined, posicion: ctx.contratoKey ? undefined : ctx.idx, set: { motivoBajaArca: guardar.motivoBajaArca, fechaTelegramaBaja: guardar.fechaTelegramaBaja } }]);
+  if (!r.coincidio) throw new OperacionInvalida("No se encontró el contrato para guardar el motivo.");
   return guardar;
 }
 

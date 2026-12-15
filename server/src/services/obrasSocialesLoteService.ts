@@ -1,5 +1,6 @@
 import { Types } from "mongoose";
 import UserProject from "../models/UserProject.js";
+import { guardarVinculo } from "./escrituraContratos.js";
 import { User } from "../models/User.js";
 import { fichasDelTenant } from "./personas.js";
 import { Company } from "../models/Company.js";
@@ -230,7 +231,8 @@ export async function aplicarLoteObrasSociales(opts: OpcionesLoteOS): Promise<Re
       });
       if (tocado && !previsualizar) {
         up.markModified("contracts");
-        await up.save();
+        // Por el servicio de escritura (D4).
+        await guardarVinculo(up);
       }
     }
 

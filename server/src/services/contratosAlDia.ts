@@ -112,6 +112,12 @@ const BORRADOS = ["deleteOne", "deleteMany", "findOneAndDelete"] as const;
 const pendientes = new WeakMap<object, unknown[]>();
 const sesionDe = (q: any) => q.getOptions()?.session ?? null;
 
+/**
+ * Las consultas del servicio de escritura (`actualizarContratos` en `escrituraContratos.ts`): sincroniza
+ * él mismo, en su transacción y sin tragarse el error, así que los ganchos no las repiten.
+ */
+export const consultasDelServicio = new WeakSet<object>();
+
 /** Engancha la sincronización en `UserProject`. */
 export function instalarContratosAlDia(schema: Schema): void {
   schema.pre("save", function (this: any) {
@@ -125,7 +131,7 @@ export function instalarContratosAlDia(schema: Schema): void {
     await contratosAlDia((docs ?? []).map((d) => d._id), null);
   });
   schema.pre(ESCRITURAS as any, { document: false, query: true }, async function (this: any) {
-    if (!tocaContratos(this.getUpdate())) return;
+    if (consultasDelServicio.has(this) || !tocaContratos(this.getUpdate())) return;
     const ids = (await this.model.find(this.getFilter()).select("_id").session(sesionDe(this)).lean()).map((d: any) => d._id);
     pendientes.set(this, ids);
   });

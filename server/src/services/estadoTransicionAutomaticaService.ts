@@ -1,5 +1,6 @@
 import { Info, IInfo } from "../models/Info.js";
 import { IUserProject } from "../models/UserProject.js";
+import { guardarVinculo } from "./escrituraContratos.js";
 import { destinoSiNoSeFirma, copiarConstanciaAContratados, tipoGeneraDocumentos } from "./contratadoDirecto.js";
 import { motivoParaNoAvanzar, sigueElCircuito, tieneDocumentosGenerados } from "../utils/circuitoContrato.js";
 
@@ -70,7 +71,8 @@ export async function aplicarTransicion(up: IUserProject, contractIndex: number,
 
   up.contracts[contractIndex] = { ...contrato.toObject(), estado_id: destinoId, nombre_estado_empleado: estadoDestino.name } as any;
   up.markModified("contracts");
-  await up.save();
+  // Por el servicio de escritura (D4), sobre el mismo documento: quien llama lo sigue usando.
+  await guardarVinculo(up);
   // Si se salteó Generar Documentos por no firmarse, la constancia va también a «Contratados sin firma».
   if (estadoDestino !== estadoPedido) await copiarConstanciaAContratados(up.projectId, contrato);
 

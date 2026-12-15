@@ -1,6 +1,7 @@
 import { Types } from "mongoose";
 import { pathToFileURL } from "node:url";
 import UserProject from "../../models/UserProject.js";
+import { actualizarContratos } from "../escrituraContratos.js";
 import { ArcaAltasLog } from "../../models/ArcaAltasLog.js";
 import { ArcaVerificacionAlta } from "../../models/ArcaVerificacionAlta.js";
 import { Company } from "../../models/Company.js";
@@ -239,7 +240,6 @@ export function aplicador(o: {
 
   return async (item: ItemVerificacion, d: DecisionVerificacion & { ladoALado?: LadoALado }, consulta: ConsultaConPantalla | null): Promise<string> => {
     if (o.enSeco) return "en_seco";
-    const campo = `contracts.${item.contractIndex}`;
     // ¿Sigue siendo ESE contrato y sigue sin presentar? Si no, no se toca nada.
     const up: any = await UserProject.findById(item.userProjectId).select(`contracts.fecha_alta_contrato contracts.empresaContratoId contracts.altaArcaPresentada contracts.verificacionArca contracts.contratoKey`).lean();
     const c = up?.contracts?.[item.contractIndex];
@@ -287,17 +287,19 @@ export function aplicador(o: {
       auditoriaId: auditoria._id,
     };
     // Sólo si sigue sin presentar (o rechazada): una segunda verificación, o una corrida que llegó antes, no la pisa.
-    const sinPresentar = { $or: [{ [`${campo}.altaArcaPresentada`]: null }, { [`${campo}.altaArcaPresentada.resultado`]: "fallida" }] };
+    // Por el servicio de escritura (D4): por su clave (la posición, si no tiene).
+    const sinPresentar = { $or: [{ altaArcaPresentada: null }, { "altaArcaPresentada.resultado": "fallida" }] };
+    const elContrato = { contratoKey: contratoKey ?? undefined, posicion: contratoKey ? undefined : item.contractIndex, si: sinPresentar };
 
     // Todavía no está en ARCA: no se toca la marca de presentación; queda anotado cuándo se miró.
     if (d.accion === "sin_alta") {
-      const r = await UserProject.updateOne({ _id: item.userProjectId, ...sinPresentar }, { $set: { [`${campo}.verificacionArca`]: verificacionArca } });
-      return r.modifiedCount > 0 ? "sigue_trabada" : "ya_resuelta";
+      const r = await actualizarContratos(item.userProjectId, [{ ...elContrato, set: { verificacionArca } }]);
+      return r.cambio ? "sigue_trabada" : "ya_resuelta";
     }
 
     if (d.accion === "revision_manual") {
-      const r = await UserProject.updateOne({ _id: item.userProjectId, ...sinPresentar }, { $set: { [`${campo}.verificacionArca`]: verificacionArca } });
-      return r.modifiedCount > 0 ? "revision_manual" : "ya_resuelta";
+      const r = await actualizarContratos(item.userProjectId, [{ ...elContrato, set: { verificacionArca } }]);
+      return r.cambio ? "revision_manual" : "ya_resuelta";
     }
 
     if (!logId) {
@@ -316,16 +318,16 @@ export function aplicador(o: {
       });
       logId = log._id as Types.ObjectId;
     }
-    const r = await UserProject.updateOne(
-      { _id: item.userProjectId, ...sinPresentar },
+    const r = await actualizarContratos(item.userProjectId, [
       {
-        $set: {
-          [`${campo}.altaArcaPresentada`]: { via, fecha: new Date(), resultado: "presentada", ...(via === "verificacion" ? { porConsulta: true } : {}), motivo: d.motivo, logId },
-          [`${campo}.verificacionArca`]: verificacionArca,
+        ...elContrato,
+        set: {
+          altaArcaPresentada: { via, fecha: new Date(), resultado: "presentada", ...(via === "verificacion" ? { porConsulta: true } : {}), motivo: d.motivo, logId },
+          verificacionArca,
         },
       },
-    );
-    if (r.modifiedCount === 0) {
+    ]);
+    if (!r.cambio) {
       await ArcaVerificacionAlta.updateOne({ _id: auditoria._id }, { $set: { accion: "ya_resuelta" } });
       return "ya_resuelta";
     }

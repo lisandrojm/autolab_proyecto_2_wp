@@ -18,6 +18,7 @@
  */
 import { Types } from "mongoose";
 import UserProject from "../models/UserProject.js";
+import { actualizarContratos } from "./escrituraContratos.js";
 import { hoyArgentina } from "../utils/contratoVigencia.js";
 import { estadoSegunDatosLocales, tipoEsIndeterminado, transicionDiaria } from "../utils/estadoDeContrato.js";
 import { catalogoDeTipos } from "./estadoContratoAlGuardar.js";
@@ -38,7 +39,8 @@ export async function transicionarEstados(opciones: { escribir?: boolean; hoy?: 
     if (!claves.length) continue;
     finalizados += claves.length;
     vinculos++;
-    if (escribir) await enContexto({ motivo: `Transición diaria: la baja ya pasó (hoy ${hoy})` }, () => UserProject.updateOne({ _id: up._id }, { $set: { "contracts.$[c].estadoContrato": "FINALIZADO" } }, { arrayFilters: [{ "c.contratoKey": { $in: claves }, "c.estadoContrato": "VIGENTE" }] }).exec());
+    // Por el servicio de escritura (D4): cada contrato, si sigue VIGENTE.
+    if (escribir) await enContexto({ motivo: `Transición diaria: la baja ya pasó (hoy ${hoy})` }, () => actualizarContratos(up._id, claves.map((contratoKey) => ({ contratoKey, set: { estadoContrato: "FINALIZADO" }, si: { estadoContrato: "VIGENTE" } }))));
   }
 
   // 2. Los que quedaron sin estado.
@@ -55,15 +57,12 @@ export async function transicionarEstados(opciones: { escribir?: boolean; hoy?: 
       }
       if (!grupos.size) continue;
       vinculos++;
-      const set: Record<string, unknown> = {};
-      const arrayFilters: any[] = [];
-      [...grupos.values()].forEach((g, n) => {
+      // Por el servicio de escritura (D4): cada contrato, si sigue sin estado.
+      const cambios = [...grupos.values()].flatMap((g) => {
         completados += g.claves.length;
-        set[`contracts.$[e${n}].estadoContrato`] = g.estado;
-        if (g.motivo) set[`contracts.$[e${n}].estadoContratoMotivo`] = g.motivo;
-        arrayFilters.push({ [`e${n}.contratoKey`]: { $in: g.claves }, [`e${n}.estadoContrato`]: { $in: [null] } });
+        return g.claves.map((contratoKey) => ({ contratoKey, set: { estadoContrato: g.estado, ...(g.motivo ? { estadoContratoMotivo: g.motivo } : {}) }, si: { estadoContrato: { $in: [null] } } }));
       });
-      if (escribir) await enContexto({ motivo: "Contrato sin estado: se completa con la regla de datos locales" }, () => UserProject.updateOne({ _id: up._id }, { $set: set }, { arrayFilters }).exec());
+      if (escribir) await enContexto({ motivo: "Contrato sin estado: se completa con la regla de datos locales" }, () => actualizarContratos(up._id, cambios));
     }
   }
   return { finalizados, completados, vinculos };

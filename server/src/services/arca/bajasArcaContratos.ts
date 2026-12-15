@@ -17,6 +17,7 @@
  */
 import { Types } from "mongoose";
 import UserProject from "../../models/UserProject.js";
+import { actualizarContratos } from "../escrituraContratos.js";
 import { User } from "../../models/User.js";
 import { Company } from "../../models/Company.js";
 import { Tenant } from "../../models/Tenant.js";
@@ -225,21 +226,22 @@ export async function aplicarBajasArca(tenantId: Types.ObjectId | string, opcion
         // Con baja el tipo no hace falta: el cálculo compartido nunca devuelve null acá.
         const estado = estadoAlEscribir({ fecha_alta_contrato: x.altaCruda, fecha_baja_contrato: fin }, null, plan.hoy)!;
         const vacia = x.bajaCruda === null || x.bajaCruda === undefined || x.bajaCruda === "" || x.bajaCruda === "null";
-        const r = await UserProject.updateOne(
-          { _id: new Types.ObjectId(upId) },
+        // Por el servicio de escritura (D4). La condición lleva la baja que tenía: lo que cambió en el medio no se pisa.
+        const r = await actualizarContratos(upId, [
           {
-            $set: {
-              "contracts.$[c].fecha_baja_contrato": fin,
-              "contracts.$[c].origenBaja": "ARCA_SYNC",
-              "contracts.$[c].bajaArca": { fin: x.finArca, situacionBaja: x.situacionBaja, empleadoraCuit: x.empleadoraCuit, bajaAnterior: vacia ? null : String(x.bajaCruda), aplicadaEl: new Date(), tipo: x.tipo },
-              "contracts.$[c].estadoContrato": estado.estadoContrato,
-              ...(estado.estadoContratoMotivo ? { "contracts.$[c].estadoContratoMotivo": estado.estadoContratoMotivo } : {}),
+            contratoKey: x.contratoKey,
+            set: {
+              fecha_baja_contrato: fin,
+              origenBaja: "ARCA_SYNC",
+              bajaArca: { fin: x.finArca, situacionBaja: x.situacionBaja, empleadoraCuit: x.empleadoraCuit, bajaAnterior: vacia ? null : String(x.bajaCruda), aplicadaEl: new Date(), tipo: x.tipo },
+              estadoContrato: estado.estadoContrato,
+              ...(estado.estadoContratoMotivo ? { estadoContratoMotivo: estado.estadoContratoMotivo } : {}),
             },
-            ...(estado.estadoContratoMotivo ? {} : { $unset: { "contracts.$[c].estadoContratoMotivo": "" } }),
+            ...(estado.estadoContratoMotivo ? {} : { unset: ["estadoContratoMotivo"] }),
+            si: { fecha_baja_contrato: vacia ? { $in: [null, "", "null"] } : x.bajaCruda },
           },
-          { arrayFilters: [{ "c.contratoKey": new Types.ObjectId(x.contratoKey), "c.estadoContrato": { $ne: "ANULADO" }, "c.fecha_baja_contrato": vacia ? { $in: [null, "", "null"] } : x.bajaCruda }] },
-        );
-        (r.modifiedCount ? escritos : cambiaron).push(x);
+        ]);
+        (r.cambio ? escritos : cambiaron).push(x);
       }
     }
   });

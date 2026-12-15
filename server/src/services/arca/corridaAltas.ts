@@ -1,6 +1,7 @@
 import { Types } from "mongoose";
 import { pathToFileURL } from "node:url";
 import UserProject from "../../models/UserProject.js";
+import { actualizarContratos } from "../escrituraContratos.js";
 import { ArcaAltasLog } from "../../models/ArcaAltasLog.js";
 import { clavesDeContratos } from "../claveDeContrato.js";
 import { abrirSesionArca, credencialesDe, guardarSesion } from "./navegador.js";
@@ -22,6 +23,12 @@ import { presentadasDeLaCorrida } from "./colaEncadenada.js";
  *
  * Sólo hacia adelante (`aplicarTransicion`), y nunca corta la corrida: si falla, queda el log.
  */
+/** El contrato de un ítem de la corrida para el servicio de escritura (D4): por su clave; la posición, si no la tiene. */
+function contratoDelItem(claves: Map<string, Types.ObjectId | null>, i: { userProjectId: string; contractIndex: number }): { contratoKey?: unknown; posicion?: number } {
+  const clave = claves.get(`${i.userProjectId}:${i.contractIndex}`);
+  return clave ? { contratoKey: clave } : { posicion: i.contractIndex };
+}
+
 export async function avanzarPresentada(userProjectId: string, contractIndex: number): Promise<void> {
   try {
     const destino = await estadoDestinoPorProposito("alta_temprana");
@@ -317,11 +324,12 @@ async function correr(o: { corrida: CorridaAltas; lote: LoteAltasValidado; tenan
     for (const i of lote.items) {
       const x = resultadoDe(i.cuil);
       if (!x.contrato) continue;
-      await UserProject.updateOne(
-        { _id: i.userProjectId },
+      // Por el servicio de escritura (D4): por su clave (la posición, si no la tiene).
+      await actualizarContratos(i.userProjectId, [
         {
-          $set: {
-            [`contracts.${i.contractIndex}.altaArcaPresentada`]: {
+          ...contratoDelItem(claves, i),
+          set: {
+            altaArcaPresentada: {
               via: lote.modo,
               fecha: new Date(),
               resultado: x.contrato,
@@ -332,9 +340,9 @@ async function correr(o: { corrida: CorridaAltas; lote: LoteAltasValidado; tenan
             },
           },
           // Llegó a ARCA (con el resultado que sea): un envío más. Ver `enviosArca` en UserProject.
-          $inc: { [`contracts.${i.contractIndex}.enviosArca`]: 1 },
+          inc: { enviosArca: 1 },
         },
-      ).catch((e: any) => console.error("Altas ARCA: no pude marcar el contrato:", e?.message || e));
+      ]      ).catch((e: any) => console.error("Altas ARCA: no pude marcar el contrato:", e?.message || e));
       if (x.contrato === "presentada") await avanzarPresentada(i.userProjectId, i.contractIndex);
     }
     // Lo presentado se baja enseguida (ver `descargaEncadenada.ts`): después de marcar los contratos, que es de donde sale la cola.
@@ -408,14 +416,9 @@ async function correrPorTandas(o: { corrida: CorridaAltas; lote: LoteAltasValida
     return null;
   });
 
+  // Por el servicio de escritura (D4): por su clave (la posición, si no la tiene).
   const marcar = async (i: ItemTanda, campos: Record<string, unknown>, envio = false) => {
-    await UserProject.updateOne(
-      { _id: i.userProjectId },
-      {
-        $set: { [`contracts.${i.contractIndex}.altaArcaPresentada`]: { via: "altas_masivas", fecha: new Date(), logId: log?._id, ...campos } },
-        ...(envio ? { $inc: { [`contracts.${i.contractIndex}.enviosArca`]: 1 } } : {}),
-      },
-    );
+    await actualizarContratos(i.userProjectId, [{ ...contratoDelItem(claves, i), set: { altaArcaPresentada: { via: "altas_masivas", fecha: new Date(), logId: log?._id, ...campos } }, ...(envio ? { inc: { enviosArca: 1 } } : {}) }]);
   };
   /*
     LOS INTENTOS PREVIOS DE CADA CONTRATO, leídos ANTES de tocar nada: `marcar` reescribe el subdocumento
@@ -443,8 +446,7 @@ async function correrPorTandas(o: { corrida: CorridaAltas; lote: LoteAltasValida
     resultado: async (x) => {
       if (x.estado === "pendiente") {
         // No se presentó: se borra la marca de «presentando», y solo esa.
-        const campo = `contracts.${x.item.contractIndex}.altaArcaPresentada`;
-        await UserProject.updateOne({ _id: x.item.userProjectId, [`${campo}.resultado`]: "presentando" }, { $unset: { [campo]: "" } });
+        await actualizarContratos(x.item.userProjectId, [{ ...contratoDelItem(claves, x.item), unset: ["altaArcaPresentada"], si: { "altaArcaPresentada.resultado": "presentando" } }]);
         return;
       }
       const res = x.estado === "registrada" ? "presentada" : x.estado === "rechazada" ? "fallida" : "indeterminado";

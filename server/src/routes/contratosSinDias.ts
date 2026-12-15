@@ -5,6 +5,7 @@ import { requireTenant, TenantRequest } from "../middleware/tenant.js";
 import { requirePermission } from "../middleware/permissions.js";
 import UserProject from "../models/UserProject.js";
 import { conContratos } from "../services/contratosDeVinculos.js";
+import { actualizarContratos } from "../services/escrituraContratos.js";
 import { User } from "../models/User.js";
 import { Project } from "../models/Project.js";
 import { Shift } from "../models/Shift.js";
@@ -102,15 +103,15 @@ router.put("/", ...acceso, async (req: AuthenticatedRequest & TenantRequest, res
       res.status(400).json({ error: "Falta indicar qué contrato." });
       return;
     }
-    const up: any = await UserProject.findById(userProjectId).select("projectId contracts.fecha_alta_contrato contracts.estadoContrato").lean();
+    const up: any = await UserProject.findById(userProjectId).select("projectId contracts.fecha_alta_contrato contracts.estadoContrato contracts.contratoKey").lean();
     const deEsteTenant = up && (await Project.exists({ _id: up.projectId, tenantId: req.tenantObjectId }));
     const c = up?.contracts?.[Number(indice)];
     if (!deEsteTenant || !c || c.estadoContrato === "ANULADO" || fechaISO(c.fecha_alta_contrato) !== String(fechaAlta || "")) {
       res.status(409).json({ error: "Ese contrato cambió mientras tanto. Recargá la lista." });
       return;
     }
-    const i = Number(indice);
-    await UserProject.updateOne({ _id: userProjectId, [`contracts.${i}.estadoContrato`]: { $ne: "ANULADO" } }, { $set: { [`contracts.${i}.dias_semana`]: dias, [`contracts.${i}.dias_por_semana`]: porSemana, [`contracts.${i}.dias_rotativos`]: rotativos } });
+    // Por el servicio de escritura (D4): por su clave, y nunca sobre una lápida.
+    await actualizarContratos(userProjectId, [{ contratoKey: c.contratoKey, posicion: c.contratoKey ? undefined : Number(indice), set: { dias_semana: dias, dias_por_semana: porSemana, dias_rotativos: rotativos } }]);
     res.json({ ok: true });
   } catch (error) {
     console.error("Guardar días del contrato error:", error);
