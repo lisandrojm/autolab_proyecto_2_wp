@@ -3,6 +3,7 @@ import { Types } from "mongoose";
 import { authenticateToken, AuthenticatedRequest } from "../middleware/auth.js";
 import { requireTenant, TenantRequest } from "../middleware/tenant.js";
 import UserProject from "../models/UserProject.js";
+import { conContratos } from "../services/contratosDeVinculos.js";
 import { Project } from "../models/Project.js";
 import { fichaDePersona, fichasDelTenant } from "../services/personas.js";
 import { Area } from "../models/Area.js";
@@ -62,7 +63,11 @@ router.get("/projects/:projectId/miembros/:userId/contrato", requireTenant, auth
     }
 
     const [asignacion, persona]: any[] = await Promise.all([
-      UserProject.findOne({ projectId, userId }).select("contracts").lean(),
+      // Sus contratos enteros, de la colección `contratos` (D3).
+      UserProject.findOne({ projectId, userId })
+        .select("_id")
+        .lean()
+        .then(async (v: any) => (v ? (await conContratos([v], "todos"))[0] : null)),
       fichaDePersona(userId, { tenantId }),
     ]);
     if (!persona) {

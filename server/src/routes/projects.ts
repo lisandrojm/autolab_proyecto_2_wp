@@ -46,6 +46,8 @@ import { claveAreaTurnoDelMiembro } from "../utils/areaTurno.js";
 import { partirClaveAreaTurno, sedeDe, sedePrincipalDe, pendientesDeSede, idDe as idDeArea } from "../compartido/areaTurno.js";
 import { ponerSedeEnArea } from "../services/sedeDeArea.js";
 import { llevarAreasAlContratoQueRige } from "../services/areasDelContratoQueRige.js";
+import { conContratos } from "../services/contratosDeVinculos.js";
+import { vinculosConContratosDesalineables } from "../services/contratosDesalineados.js";
 import { equipoSegunContratos, superponerContratos, turnosPorContrato } from "../services/equipoSegunContratos.js";
 import { FRECUENCIAS_MINUTOS, MAX_INTENTOS_AUTOMATICOS, configDe, proximaDeLaCola, validarConfig, yaPasoLaHora } from "../services/arca/horarioAltasAutomaticas.js";
 import { Tenant } from "../models/Tenant.js";
@@ -1133,12 +1135,16 @@ router.get("/projects/:projectId", requireTenant, authenticateToken, requireAnyR
         // Sólo los campos de contrato que lee el móvil (vigencia, horario y área/turno), los mismos que
         // manda `/users/directory`: el vínculo entero de 254 personas eran 5,5 MB y ~56 s, y la
         // llamada se cortaba por timeout. El historial completo sigue en `/users/:id`.
-        const vinculos = await UserProject.find({
-          projectId: project._id,
-          userId: { $in: miembros.map((u: any) => u._id) },
-        })
-          .select("projectId userId areaId nombre_proyecto nombre_rol_frame contracts.fecha_alta_contrato contracts.fecha_baja_contrato contracts.fecha_carga contracts.hora_inicio contracts.hora_fin contracts.areaId contracts.shiftId contracts.areaShiftAssignments contracts.estadoContrato")
-          .lean();
+        // Los contratos, de la colección `contratos` (D3).
+        const vinculos = await conContratos(
+          await UserProject.find({
+            projectId: project._id,
+            userId: { $in: miembros.map((u: any) => u._id) },
+          })
+            .select("projectId userId areaId nombre_proyecto nombre_rol_frame")
+            .lean(),
+          ["fecha_alta_contrato", "fecha_baja_contrato", "fecha_carga", "hora_inicio", "hora_fin", "areaId", "shiftId", "areaShiftAssignments", "estadoContrato"],
+        );
         const porUsuario = new Map(vinculos.map((v: any) => [String(v.userId), v]));
         for (const miembro of miembros) {
           const vinculo = porUsuario.get(String(miembro._id));
@@ -1930,18 +1936,7 @@ router.get("/projects/:projectId/contratos-desalineados", requireTenant, authent
         desalineado (su rol va con otra), así que el filtro fino se hace abajo, por rol. La consulta
         sigue trayendo solo las columnas de la tabla.
       */
-      UserProject.find({
-        projectId,
-        $or: [
-          { contracts: { $elemMatch: { valoracion_id: delProyecto ? { $nin: [null, new Types.ObjectId(delProyecto)] } : { $ne: null } } } },
-          // Los que nacieron con una excepción pueden estar desalineados aunque coincidan con la del proyecto.
-          { "contracts.valoracion_regla_id": { $ne: null } },
-        ],
-      })
-        .select(
-          "userId contracts.valoracion_id contracts.nombre_valoracion contracts.valoracionOverride contracts.nombre_categoria_sat contracts.nombre_rol_frame contracts.rol_frame_id contracts.valoracion_regla_id contracts.fecha_alta_contrato contracts.fecha_baja_contrato contracts.estadoContrato",
-        )
-        .lean(),
+      vinculosConContratosDesalineables(projectId, delProyecto),
       Valoracion.find({ tenantId: req.tenantObjectId }).select("name color").lean(),
     ]);
     const nombreValoracion = new Map((valoraciones as any[]).map((v) => [String(v._id), String(v.name)]));

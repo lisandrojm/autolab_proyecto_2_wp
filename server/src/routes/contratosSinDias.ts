@@ -4,6 +4,7 @@ import { authenticateToken, AuthenticatedRequest } from "../middleware/auth.js";
 import { requireTenant, TenantRequest } from "../middleware/tenant.js";
 import { requirePermission } from "../middleware/permissions.js";
 import UserProject from "../models/UserProject.js";
+import { conContratos } from "../services/contratosDeVinculos.js";
 import { User } from "../models/User.js";
 import { Project } from "../models/Project.js";
 import { Shift } from "../models/Shift.js";
@@ -34,9 +35,13 @@ router.get("/", ...acceso, async (req: AuthenticatedRequest & TenantRequest, res
     const hoy = hoyArgentina();
     const proyectos: any[] = await Project.find({ tenantId: req.tenantObjectId }).select("name clientId").populate("clientId", "name").lean();
     const nombreProyecto = new Map(proyectos.map((p) => [String(p._id), p.clientId?.name ? `${p.clientId.name} | ${p.name}` : p.name]));
-    const ups: any[] = await UserProject.find({ projectId: { $in: proyectos.map((p) => p._id) } })
-      .select("userId projectId nombre_proyecto contracts.fecha_alta_contrato contracts.fecha_baja_contrato contracts.dias_semana contracts.dias_por_semana contracts.dias_rotativos contracts.hora_inicio contracts.hora_fin contracts.shiftId contracts.areaShiftAssignments contracts.nombre_contrato contracts.nombre_rol_frame contracts.cantidad_jornadas_laborales contracts.estadoContrato")
-      .lean();
+    // Los contratos, de la colección `contratos` (D3), en el orden del array: `indice` es su posición.
+    const ups: any[] = await conContratos(
+      await UserProject.find({ projectId: { $in: proyectos.map((p) => p._id) } })
+        .select("userId projectId nombre_proyecto")
+        .lean(),
+      ["fecha_alta_contrato", "fecha_baja_contrato", "dias_semana", "dias_por_semana", "dias_rotativos", "hora_inicio", "hora_fin", "shiftId", "areaShiftAssignments", "nombre_contrato", "nombre_rol_frame", "cantidad_jornadas_laborales", "estadoContrato"],
+    );
 
     const filas: any[] = [];
     for (const up of ups) {

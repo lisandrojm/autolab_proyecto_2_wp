@@ -842,7 +842,7 @@ Si la copia histórica ya está restaurada, usarla y registrar qué datos e índ
   - **Cómo se usa.** Mientras la app siga leyendo el array, el array es la fuente. El migrador se puede volver a correr y sincroniza: agrega lo nuevo, reemplaza lo que cambió y saca lo que ya no está. Crea índices por vínculo y posición, por tipo, por fecha de baja y por solicitud. Está aplicado en `weprodu_propuesta_20261210`.
   - **Qué sigue.** Pasar el código del array a la colección. Hoy leen o escriben el array 146 archivos del servidor (501 líneas, 22 escrituras directas) y 20 del frontend, que reciben los contratos en las respuestas. El orden es el de D1 y D8:
     1. `contratos` al día mientras la app escribe el array (hecho, ver abajo);
-    2. los lectores, de a grupos, comparando contra el código anterior (hechas «el contrato que rige», vacaciones, novedades y pedidos, y las respuestas que mandan contratos al frontend; ver abajo);
+    2. los lectores, de a grupos, comparando contra el código anterior (hechas «el contrato que rige», vacaciones, novedades y pedidos, las respuestas que mandan contratos al frontend y las lecturas de proyectos; ver abajo);
     3. los escritores, con un servicio único de escritura (D4);
     4. la recuperación de los vínculos borrados como vínculos inactivos;
     5. dejar de escribir el array.
@@ -932,6 +932,22 @@ Si la copia histórica ya está restaurada, usarla y registrar qué datos e índ
     Las pantallas y el servidor leen esas fechas por día o como instante, que es igual con las dos formas. El asistente ya mandaba las fechas como «AAAA-MM-DD» al guardar, y el guardado compara fechas por día. Ninguna pantalla lee las claves de FRAME de una lápida. Además se volvieron a correr las comparaciones de las tandas anteriores con las lápidas nuevas, sin diferencias.
   - **Tiempo.** Leer los vínculos de cien personas tarda entre 1,1 y 2 veces lo de antes, según el caso, porque suma la consulta a la colección. Por ejemplo, la lista de usuarios pasa de unos 15 a unos 30 ms por cada cien personas, y el perfil, de unos 74 a unos 89 ms.
   - **Sin probar por HTTP.** No se levantó el backend. Las rutas sólo cambian las opciones de la llamada; lo que hacen después con los contratos (el área del equipo en la ficha, los contratos vigentes y la antigüedad del perfil) lee las fechas por día o como instante.
+- **Lecturas de proyectos (15/12/2026, D3).** Casi todo `routes/projects.ts` escribe contratos por posición, y eso queda para la etapa de los escritores. Pasaron las lecturas:
+  - **Qué pasó.**
+    - El detalle del proyecto (`GET /projects/:projectId`): los vínculos de sus miembros, con los campos que lee el móvil.
+    - Los contratos desalineados (`GET /projects/:projectId/contratos-desalineados`), con la consulta en [`contratosDesalineados.ts`](../server/src/services/contratosDesalineados.ts).
+    - El contrato de un miembro (`GET /projects/:projectId/miembros/:userId/contrato`), con los contratos enteros.
+    - Los contratos sin días (`GET /contratos-sin-dias`).
+    - Los contratos por vencer ([`contratosPorVencer.ts`](../server/src/services/contratosPorVencer.ts)): como la baja ya es «AAAA-MM-DD», la ventana es un rango exacto sobre el índice `{tenantId, fecha_baja_contrato}`. Se retiró `variantesDMY`, que armaba las formas día/mes/año de cada fecha.
+  - **Un cambio a propósito: más contratos desalineados.** Sobre el array, la condición de los contratos con excepción por rol era `"contracts.valoracion_regla_id": { $ne: null }`. En un array, eso pide que NINGÚN contrato del vínculo tenga la excepción vacía. Así, un vínculo con un contrato con excepción y otro sin ella quedaba afuera, aunque el de la excepción estuviera desalineado según la misma regla de la ruta. En la colección el filtro es por contrato. Con la valoración real de cada proyecto, la lista pasa de 85 a 121 contratos: los 36 nuevos vienen de los 42 vínculos que mezclan contratos con y sin excepción. Los 85 de antes siguen iguales.
+  - **Comparación con el código anterior.** Sobre `weprodu_propuesta_20261210` coincidieron, salvo los 36 contratos desalineados nuevos y las fechas que llegan como día (18.884, y 143 vacías como `null`):
+    - los vínculos del detalle de los 53 proyectos;
+    - los contratos desalineados de cada proyecto con su valoración y con cada una de las tres valoraciones del catálogo (180 casos);
+    - el contrato que rige de cada uno de los 2.190 vínculos en tres días (6.570 casos);
+    - los contratos sin días de los dos tenants en dos días;
+    - los contratos por vencer de cada cuenta en dos días, con ventanas de 7, 30 y 60 días, por vencer y vencidos (1.476 casos, 265 filas).
+  - **Tiempo.** Los contratos por vencer de la cuenta con más filas tardan 36 ms en lugar de 42. Los desalineados del proyecto de 1.281 vínculos, 18 ms en lugar de 3. Son medianas en la réplica local.
+  - **Pruebas existentes.** Pasan 300 de 302; fallan las mismas dos que fallaban antes.
 - **Entorno del ensayo.** Durante las pruebas, Mongo se detuvo por superar el límite de 1.024 archivos abiertos del contenedor. Se recuperó desde su último punto de control y las colecciones de la etapa validaron sin errores. El contenedor `weprodu-propuesta-mongo` se recreó con los mismos volúmenes y un límite de 65.536 archivos. El anterior quedó detenido como `weprodu-propuesta-mongo-anterior`.
 - **Seguridad en paralelo.** Gestionar con quien administra Atlas la rotación de la credencial versionada (S1), verificar qué conexiones la usan y pasar los scripts a configuración externa.
 - **Cierre de cada etapa.** Registrar tiempo, conteos por tenant y excepciones. Verificar que las referencias conservadas resuelvan al mismo tenant o queden en un listado de excepciones históricas revisadas, y que la etapa no genere huérfanos nuevos. Repetir sobre la misma copia para verificar la idempotencia y desde el respaldo inicial para verificar la reproducibilidad y la reversión.

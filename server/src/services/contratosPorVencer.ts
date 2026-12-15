@@ -1,6 +1,8 @@
 import { Types } from "mongoose";
 import { claveAreaTurno, clavesDelMiembro, sedePrincipalDe } from "../compartido/areaTurno.js";
 import UserProject from "../models/UserProject.js";
+import { Contrato } from "../models/Contrato.js";
+import { conContratos } from "./contratosDeVinculos.js";
 import { Project } from "../models/Project.js";
 import { User } from "../models/User.js";
 import { fichasDePersonas } from "./personas.js";
@@ -76,19 +78,6 @@ const sumarDias = (iso: string, dias: number): string => {
 };
 const diasEntre = (desde: string, hasta: string): number => Math.round((Date.parse(`${hasta}T12:00:00Z`) - Date.parse(`${desde}T12:00:00Z`)) / 86_400_000);
 const idDe = (x: any): string => (x && typeof x === "object" ? String(x._id ?? "") : x ? String(x) : "");
-
-/**
- * Cómo puede estar escrita, en día/mes/año, una fecha de la ventana: con "/" o "-", y con o sin cero
- * adelante en el día y el mes. Son las formas que `fechaISO` acepta además de la ISO.
- */
-export const variantesDMY = (desde: string, dias: number): string[] => {
-  const formas = new Set<string>();
-  for (let i = 0; i <= dias; i++) {
-    const [y, m, d] = sumarDias(desde, i).split("-");
-    for (const sep of ["/", "-"]) for (const mm of [m, String(Number(m))]) for (const dd of [d, String(Number(d))]) formas.add(`${dd}${sep}${mm}${sep}${y}`);
-  }
-  return [...formas];
-};
 
 /** Las combinaciones área/turno de un contrato. */
 const combosDeContrato = (c: any): { areaId: string; shiftIds: string[]; sedeId?: number }[] => {
@@ -177,21 +166,21 @@ async function calcular(tenantId: Types.ObjectId | string, userId: string, hoy: 
     2. Las asignaciones con algún contrato que termina en la ventana, FILTRADAS EN LA BASE.
 
     Antes se traían todas las de los proyectos a cargo y se filtraba acá: miles de asignaciones para
-    quedarse con un puñado. Ahora la base sólo devuelve las que tienen una baja en la ventana, escrita
-    como ISO (rango de texto: "2026-09-20" y "2026-09-20T03:00" caen adentro) o como día/mes/año (la
-    lista de formas posibles). Lo usa el índice de `contracts.fecha_baja_contrato`. El filtro exacto
-    sigue acá abajo: la base puede dejar pasar de más, nunca de menos.
+    quedarse con un puñado. Ahora la base sólo devuelve las que tienen una baja en la ventana. En la
+    colección `contratos` (D3) la baja ya es «AAAA-MM-DD», así que el rango es exacto y usa el índice
+    `{tenantId, fecha_baja_contrato}`. De esos vínculos se traen TODOS sus contratos, en el orden del
+    array: la regla de abajo mira si hay uno posterior. El filtro exacto sigue acá abajo.
   */
   // La ventana de bajas: [hoy, hoy+dias] por vencer; [hoy−dias, ayer] vencidos.
   const desde = vencidos ? sumarDias(hoy, -dias) : hoy;
   const limite = vencidos ? sumarDias(hoy, -1) : sumarDias(hoy, dias);
-  const seleccion = ["projectId", "userId", ...CAMPOS_CONTRATO.map((c) => `contracts.${c}`)].join(" ");
-  const asignaciones: any[] = await UserProject.find({
-    projectId: { $in: projectIds.map((id) => new Types.ObjectId(id)) },
-    $or: [{ "contracts.fecha_baja_contrato": { $gte: desde, $lt: sumarDias(limite, 1) } }, { "contracts.fecha_baja_contrato": { $in: variantesDMY(desde, diasEntre(desde, limite)) } }],
-  })
-    .select(seleccion)
-    .lean();
+  const vinculosEnVentana = await Contrato.distinct("userProjectId", { tenantId: tenant, fecha_baja_contrato: { $gte: desde, $lte: limite }, estadoContrato: { $ne: "ANULADO" } });
+  const asignaciones: any[] = await conContratos(
+    await UserProject.find({ _id: { $in: vinculosEnVentana }, projectId: { $in: projectIds.map((id) => new Types.ObjectId(id)) } })
+      .select("projectId userId")
+      .lean(),
+    CAMPOS_CONTRATO,
+  );
   const t2 = Date.now();
 
   const candidatos: { up: any; c: any; alta: string; baja: string; pid: string; indice: number }[] = [];
