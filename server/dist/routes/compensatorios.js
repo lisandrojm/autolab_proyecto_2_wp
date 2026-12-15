@@ -7,7 +7,7 @@ import { requireTenant } from "../middleware/tenant.js";
 import { requirePermission, tienePermiso } from "../middleware/permissions.js";
 import { ConfigCompensatorios } from "../models/ConfigCompensatorios.js";
 import { TIPOS_DE_FERIADO } from "../compartido/tiposDeFeriado.js";
-import { altaManual, bandejaDeValidacion, contarPorValidar, reprocesarPartes, validarEnLote } from "../services/compensatorios/validacion.js";
+import { altaManual, bandejaDeValidacion, contarPorValidar, deLaNovedad, reprocesarPartes, validarEnLote } from "../services/compensatorios/validacion.js";
 import { anularMovimiento } from "../services/compensatorios/ledger.js";
 import { aprobadosDelDia, aprobarComoAdmin, aprobarEtapa, cancelar, crearSolicitud, listarSolicitudes, rechazar, revisar } from "../services/compensatorios/solicitudes.js";
 import { puedeAprobarEtapa } from "../compartido/vacaciones/etapaDeAprobacion.js";
@@ -119,6 +119,15 @@ router.get("/validacion/contar", async (req, res) => {
     }
     catch (e) {
         responderError(res, e, "GET /validacion/contar");
+    }
+});
+/** Lo que movió un parte en el banco: el detalle de la novedad en el escritorio. */
+router.get("/novedad/:novedadId", async (req, res) => {
+    try {
+        res.json(await deLaNovedad(req.tenantObjectId, req.params.novedadId, req.user.userId, await esAdminDe(req)));
+    }
+    catch (e) {
+        responderError(res, e, "GET /novedad/:novedadId");
     }
 });
 router.post("/validacion", async (req, res) => {
