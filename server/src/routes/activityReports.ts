@@ -20,6 +20,7 @@ import { conHorarioDelProyecto, diaDeLaSemana } from "../compartido/horarioTurno
 import { Holiday } from "../models/Holiday.js";
 import { armarConsolidado } from "../services/consolidadoNovedades.js";
 import { xlsxDesdeHojas, type HojaXlsx } from "../utils/xlsxDesdeHojas.js";
+import { sincronizarNovedadSinFallar } from "../services/compensatorios/desdeNovedades.js";
 
 const router = Router();
 
@@ -248,13 +249,18 @@ router.get("/", async (req: AuthenticatedRequest & TenantRequest, res) => {
         registros: { $size: { $ifNull: ["$attendance", []] } },
         ausentes: contar(noVino("status")),
         reemplazos: contar({ $and: [noVino("status"), tieneReemplazo] }),
-        otrosPresentes: contar({ $regexMatch: { input: { $ifNull: ["$a.absenceReason", ""] }, regex: "adicional", options: "i" } }),
+        otrosPresentes: contar({ $regexMatch: { input: { $ifNull: ["$$a.absenceReason", ""] }, regex: "adicional", options: "i" } }),
         /*
           Los que se tomaron un compensatorio. Es uno de los estados del parte, así que estas personas
           TAMBIÉN cuentan en «ausentes» —ausente es todo lo que no sea presente ni tarde— y eso no
           cambia: la columna nueva dice cuántas de esas ausencias fueron por compensatorio.
+
+          15/12/2026: daba siempre 0. Leía `$a` (un campo del parte que no existe) en vez de `$$a` (la fila), y el
+          estado `compensatory` no lo escribe nadie: el parte guarda «ausente» con el motivo «Compensatorio(s)». Ahora
+          cuenta las dos formas, con la misma regla que el Banco de Compensatorios (`esMotivoCompensatorio`).
+          `otrosPresentes` tenía el mismo `$a`.
         */
-        compensatorios: contar({ $eq: ["$a.status", "compensatory"] }),
+        compensatorios: contar({ $or: [{ $eq: ["$$a.status", "compensatory"] }, { $and: [{ $eq: ["$$a.status", "absent"] }, { $regexMatch: { input: { $ifNull: ["$$a.absenceReason", ""] }, regex: "compensatori", options: "i" } }] }] }),
         conHorasExtra: contar({ $gt: [horasExtraDeLaFila, 0] }),
         // El total de horas de la cabecera, que suma horas y no renglones.
         sumaHorasExtra: { $sum: { $map: { input: { $ifNull: ["$attendance", []] }, as: "a", in: horasExtraDeLaFila } } },
@@ -377,6 +383,8 @@ router.post("/", async (req: AuthenticatedRequest & TenantRequest, res) => {
       submittedAt: new Date(),
     });
 
+    // Banco de Compensatorios (15/12/2026): feriado/franco trabajado y compensatorios tomados. Nunca hace fallar el parte.
+    sincronizarNovedadSinFallar(req.tenantObjectId, report._id, userId);
     res.status(201).json(report);
   } catch (error) {
     if (error instanceof z.ZodError) {
@@ -865,6 +873,7 @@ router.delete("/:id", async (req: AuthenticatedRequest & TenantRequest, res) => 
       return;
     }
 
+    sincronizarNovedadSinFallar(req.tenantObjectId, report._id, userId);
     res.json({ message: "Reporte eliminado correctamente" });
   } catch (error) {
     console.error("Delete report error:", error);
@@ -915,6 +924,7 @@ router.put("/:id", async (req: AuthenticatedRequest & TenantRequest, res) => {
       return;
     }
 
+    sincronizarNovedadSinFallar(req.tenantObjectId, report._id, userId);
     res.json(report);
   } catch (error) {
     if (error instanceof z.ZodError) {

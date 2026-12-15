@@ -6,6 +6,9 @@ import { requireTenant } from "../middleware/tenant.js";
 import { requirePermission, tienePermiso } from "../middleware/permissions.js";
 import { ConfigCompensatorios } from "../models/ConfigCompensatorios.js";
 import { TIPOS_DE_FERIADO } from "../compartido/tiposDeFeriado.js";
+import { altaManual, type AltaManual, bandejaDeValidacion, contarPorValidar, reprocesarPartes, validarEnLote } from "../services/compensatorios/validacion.js";
+import { anularMovimiento } from "../services/compensatorios/ledger.js";
+import { MovimientoCompensatorio } from "../models/MovimientoCompensatorio.js";
 import { ErrorCompensatorio, PERMISO_ADMIN_COMPENSATORIOS, PERMISO_CONFIG_COMPENSATORIOS, puedeVerPersona, resumenDePersona } from "../services/compensatorios/banco.js";
 
 /**
@@ -87,6 +90,77 @@ router.get("/personas/:userId", async (req: Req, res: Response) => {
     res.json(await resumenDePersona(req.tenantObjectId!, userId));
   } catch (e) {
     responderError(res, e, "GET /personas/:userId");
+  }
+});
+
+// ─── validación de lo generado por los partes ─────────────────────────────
+
+const esAdminDe = (req: Req) => tienePermiso(req, PERMISO_ADMIN_COMPENSATORIOS);
+const fechaIso = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Fecha AAAA-MM-DD");
+
+router.get("/validacion", async (req: Req, res: Response) => {
+  try {
+    res.json(await bandejaDeValidacion(req.tenantObjectId!, req.user!.userId, await esAdminDe(req)));
+  } catch (e) {
+    responderError(res, e, "GET /validacion");
+  }
+});
+
+router.get("/validacion/contar", async (req: Req, res: Response) => {
+  try {
+    res.json({ total: await contarPorValidar(req.tenantObjectId!, req.user!.userId, await esAdminDe(req)) });
+  } catch (e) {
+    responderError(res, e, "GET /validacion/contar");
+  }
+});
+
+router.post("/validacion", async (req: Req, res: Response) => {
+  try {
+    const { ids, accion, motivo } = z.object({ ids: z.array(z.string()).min(1).max(2000), accion: z.enum(["confirmar", "rechazar"]), motivo: z.string().max(500).optional() }).parse(req.body);
+    res.json(await validarEnLote(req.tenantObjectId!, ids, accion, req.user!.userId, await esAdminDe(req), motivo));
+  } catch (e) {
+    responderError(res, e, "POST /validacion");
+  }
+});
+
+// ─── alta manual y anulación ──────────────────────────────────────────────
+
+router.post("/manual", async (req: Req, res: Response) => {
+  try {
+    const datos = z.object({ userId: z.string(), cantidad: z.number().min(-60).max(60), fecha: fechaIso, comentario: z.string().min(1).max(1000), projectId: z.string().nullish() }).parse(req.body);
+    if (!Types.ObjectId.isValid(datos.userId)) throw new ErrorCompensatorio("Persona inválida");
+    const esAdmin = await esAdminDe(req);
+    if (!esAdmin && datos.userId === req.user!.userId) throw new ErrorCompensatorio("No podés cargarte días a vos mismo.", 403);
+    if (!(await puedeVerPersona(req.tenantObjectId!, req.user!.userId, datos.userId, esAdmin))) throw new ErrorCompensatorio("Sólo el supervisor o coordinador de la persona, o el admin, cargan días a mano.", 403);
+    res.status(201).json(await altaManual(req.tenantObjectId!, datos as AltaManual, req.user!.userId));
+  } catch (e) {
+    responderError(res, e, "POST /manual");
+  }
+});
+
+router.post("/movimientos/:id/anular", requirePermission(PERMISO_ADMIN_COMPENSATORIOS), async (req: Req, res: Response) => {
+  try {
+    const { motivo } = z.object({ motivo: z.string().min(1).max(500) }).parse(req.body);
+    const mov = await MovimientoCompensatorio.findOne({ _id: req.params.id, tenantId: req.tenantObjectId }).lean();
+    if (!mov) throw new ErrorCompensatorio("No existe el movimiento", 404);
+    const anulado = await anularMovimiento(mov, motivo, req.user!.userId);
+    if (!anulado) throw new ErrorCompensatorio("Ese día ya se usó: primero hay que anular el compensatorio tomado.", 409, "LOTE_USADO");
+    res.json({ ok: true });
+  } catch (e) {
+    responderError(res, e, "POST /movimientos/:id/anular");
+  }
+});
+
+// ─── reprocesar partes de un período ──────────────────────────────────────
+
+router.post("/reprocesar", requirePermission(PERMISO_ADMIN_COMPENSATORIOS), async (req: Req, res: Response) => {
+  try {
+    const { desde, hasta } = z.object({ desde: fechaIso, hasta: fechaIso }).parse(req.body);
+    if (hasta < desde) throw new ErrorCompensatorio("«Hasta» es anterior a «desde».");
+    const enSeco = req.query.enSeco !== "false";
+    res.json(await reprocesarPartes(req.tenantObjectId!, desde, hasta, { enSeco, actorId: req.user!.userId }));
+  } catch (e) {
+    responderError(res, e, "POST /reprocesar");
   }
 });
 
