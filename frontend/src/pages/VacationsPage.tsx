@@ -35,7 +35,6 @@ import { aprobadoresDe, etapaDe } from '@compartido/vacaciones/etapaDeAprobacion
 
 const HELP_KEY = 'vacations' as const;
 
-
 interface VacationRequestMock {
   id: string;
   userId?: string;
