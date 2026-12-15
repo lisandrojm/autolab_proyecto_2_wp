@@ -1919,6 +1919,14 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({ isOpen, onClose, u
                   ARCA completa, y acá no hay ninguno. Igual la pestaña no se puede abrir sin validar,
                   como las otras dos.
                 */}
+                {/* El legajo va primero (15/12/2026, pedido del usuario). */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">Legajo Memo</label>
+                    <input type="text" value={formData.numeroLegajoTango || ""} onChange={(e) => setFormData((prev) => ({ ...prev, numeroLegajoTango: e.target.value }))} className="input-field" placeholder="Ej: 01505" />
+                  </div>
+                </div>
+
                 {/* La fecha de ingreso es del VÍNCULO con la empresa, no de la persona: por eso viaja con los
                     roles y el estado de la cuenta. Los días extra se fueron a la campaña de vacaciones (11/12/2026). */}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -1927,13 +1935,6 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({ isOpen, onClose, u
                       Fecha de Ingreso <span className="text-red-500">*</span>
                     </label>
                     <input type="date" required value={formData.hireDate} onChange={(e) => setFormData((prev) => ({ ...prev, hireDate: e.target.value }))} className="input-field" />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">Legajo Memo</label>
-                    <input type="text" value={formData.numeroLegajoTango || ""} onChange={(e) => setFormData((prev) => ({ ...prev, numeroLegajoTango: e.target.value }))} className="input-field" placeholder="Ej: 01505" />
                   </div>
                 </div>
 
