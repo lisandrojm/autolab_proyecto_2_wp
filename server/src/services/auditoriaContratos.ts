@@ -13,9 +13,9 @@
  *
  * Si registrar falla, la escritura ya ocurrió: se avisa fuerte en el log y no se rompe la operación.
  */
-import { Types } from "mongoose";
+import mongoose, { Types } from "mongoose";
 import { conInactivos } from "./vinculosInactivos.js";
-import { contratosAlDia } from "./contratosAlDia.js";
+import { sincronizarContratosDeVinculos } from "./contratosAlDia.js";
 import type { Schema, Collection, ClientSession } from "mongoose";
 import { AuditoriaContrato } from "../models/AuditoriaContrato.js";
 import { contextoActual } from "../utils/contextoAuditoria.js";
@@ -62,6 +62,7 @@ async function auditarAlrededor<R>(
   uno: boolean,
   escribir: () => Promise<R>,
   operacion: string,
+  session?: ClientSession | null,
 ): Promise<R> {
   if (!t.toca) return escribir();
   const proy = proyeccionPara(t);
@@ -76,25 +77,46 @@ async function auditarAlrededor<R>(
     return { vinculo: a, eventos: diferenciasDeContratos(a.contracts || [], d ? d.contracts || [] : null, { campos, motivoQuitado: d ? undefined : "vínculo eliminado" }) };
   });
   if (!ids.length) for (const d of despues) lista.push({ vinculo: d, eventos: diferenciasDeContratos([], d.contracts || [], { campos }) });
-  await registrarEventosDeVarios(lista, operacion);
+  await registrarEventosDeVarios(lista, operacion, session);
   return r;
 }
 
 /**
  * Para los scripts que escriben con el driver: la misma auditoría que los hooks. `uno` = updateOne.
  * Devuelve lo mismo que la escritura.
+ *
+ * ES PARTE DEL SERVICIO DE ESCRITURA (D4, 15/12/2026): si toca contratos, la escritura, su auditoría y
+ * la colección `contratos` van en UNA transacción (la de quien llama, si pasa `session`), y si la
+ * colección no se puede escribir no queda nada (antes se reconciliaba después con el migrador). Sigue
+ * escribiendo con el driver a propósito: los scripts que la usan respetan el tipo guardado de cada
+ * campo (una empleadora guardada como texto sigue como texto), que el modelo convertiría. La
+ * transacción se arma acá y no con `enTransaccion` de `escrituraContratos.ts`: el modelo importa este
+ * archivo, y el servicio importa el modelo.
  */
 export async function escribirContratosAuditado(coleccion: Collection, filtro: any, update: any, opciones: any = {}, uno = true) {
-  const leer = (f: any, proy: Record<string, 1>, solo1: boolean) => {
-    const c = coleccion.find(f, { projection: proy });
-    return (solo1 ? c.limit(1) : c).toArray();
-  };
   const t = camposTocados(update);
-  // Transición D3: los vínculos tocados se reflejan en `contratos` (ver `services/contratosAlDia.ts`).
-  const afectados = t.toca ? (await leer(filtro, { _id: 1 }, uno)).map((d: any) => d._id) : [];
-  const r: any = await auditarAlrededor(leer, filtro, t, uno, () => (uno ? coleccion.updateOne(filtro, update, opciones) : coleccion.updateMany(filtro, update, opciones)), uno ? "crudo:updateOne" : "crudo:updateMany");
-  if (t.toca) await contratosAlDia([...afectados, ...(r?.upsertedId ? [r.upsertedId] : [])], opciones?.session ?? null);
-  return r;
+  const correr = async (session: ClientSession | null) => {
+    const conSesion = session ? { ...opciones, session } : opciones;
+    const leer = (f: any, proy: Record<string, 1>, solo1: boolean) => {
+      const c = coleccion.find(f, { projection: proy, ...(session ? { session } : {}) });
+      return (solo1 ? c.limit(1) : c).toArray();
+    };
+    const afectados = t.toca ? (await leer(filtro, { _id: 1 }, uno)).map((d: any) => d._id) : [];
+    const r: any = await auditarAlrededor(leer, filtro, t, uno, () => (uno ? coleccion.updateOne(filtro, update, conSesion) : coleccion.updateMany(filtro, update, conSesion)), uno ? "crudo:updateOne" : "crudo:updateMany", session);
+    if (t.toca) await sincronizarContratosDeVinculos([...afectados, ...(r?.upsertedId ? [r.upsertedId] : [])], { session });
+    return r;
+  };
+  if (!t.toca || opciones?.session) return correr(opciones?.session ?? null);
+  const propia = await mongoose.startSession();
+  try {
+    let resultado: any;
+    await propia.withTransaction(async () => {
+      resultado = await correr(propia);
+    });
+    return resultado;
+  } finally {
+    await propia.endSession();
+  }
 }
 
 const pendientes = new WeakMap<object, { antes: any[]; proy: Record<string, 1>; t: CamposTocados; filtro: any }>();

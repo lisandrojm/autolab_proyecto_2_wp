@@ -1,6 +1,7 @@
 import mongoose from "mongoose";
 import { Tenant } from "../models/Tenant.js";
 import UserProject from "../models/UserProject.js";
+import { guardarVinculo } from "../services/escrituraContratos.js";
 import { User } from "../models/User.js";
 import { Info } from "../models/Info.js";
 import { TipoContrato } from "../models/TipoContrato.js";
@@ -156,7 +157,8 @@ async function main() {
       if (!doc) continue;
       doc.contracts.push(nuevo);
       doc.markModified("contracts");
-      await doc.save();
+      // Por el servicio de escritura (D4): el array, la auditoría y `contratos`, juntos (y reactiva el vínculo si estaba inactivo).
+      await guardarVinculo(doc);
       const contractIndex = doc.contracts.length - 1;
       creados.push({ userProjectId: String(doc._id), contractIndex });
       await User.updateOne({ _id: f.userId }, { $set: { "metadata.activo": true } });
@@ -227,7 +229,7 @@ async function crearFichas(tenantId: any, filas: any[]) {
     await user.save();
     await sumarAlConteo(tenantId, user._id as any);
     const up = new UserProject({ projectId: proyecto._id, userId: user._id, nombre_proyecto: proyecto.name, contracts: contratos.map((x) => x.c) });
-    await up.save();
+    await guardarVinculo(up);
     await Project.updateOne({ _id: proyecto._id, "teamConfig.userId": { $ne: user._id } }, { $push: { teamConfig: { userId: user._id, canRegister: true, useProjectSchedule: true } } });
     console.log(`      creada la ficha ${user._id} y el vínculo ${up._id} con ${contratos.length} contrato(s).`);
   }

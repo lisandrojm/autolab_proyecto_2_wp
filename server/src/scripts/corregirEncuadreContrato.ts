@@ -1,6 +1,7 @@
 import mongoose from "mongoose";
 import { writeFileSync } from "node:fs";
 import UserProject from "../models/UserProject.js";
+import { guardarVinculo } from "../services/escrituraContratos.js";
 import { Categoria } from "../models/Categoria.js";
 import { buscarCategoriaCompatPorLegacyId } from "../utils/categoriaCompat.js";
 
@@ -237,7 +238,8 @@ async function run() {
       escritos++;
     }
     doc.markModified("contracts");
-    await doc.save();
+    // Por el servicio de escritura (D4): el array, la auditoría y `contratos`, juntos.
+    await guardarVinculo(doc);
   }
 
   const archivo = `logs/correccion-encuadre-${new Date().toISOString().replace(/[:.]/g, "-")}.json`;

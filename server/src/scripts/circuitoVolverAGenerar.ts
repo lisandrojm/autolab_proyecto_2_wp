@@ -3,6 +3,7 @@ import { Tenant } from "../models/Tenant.js";
 import { Project } from "../models/Project.js";
 import { User } from "../models/User.js";
 import UserProject from "../models/UserProject.js";
+import { actualizarContratos } from "../services/escrituraContratos.js";
 import { Info } from "../models/Info.js";
 import { TipoContrato } from "../models/TipoContrato.js";
 import { DocumentoGenerado } from "../models/DocumentoGenerado.js";
@@ -74,14 +75,13 @@ async function main() {
       if (!/REC_SUELDO/.test(String(c.firmaContratoNombre || ""))) continue;
       desvinculados++;
       if (!APLICAR) continue;
-      const k = `contracts.${idx}`;
       // Lo «enviado» era el recibo: si además tenía releases propios, el envío es de ellos y se deja.
       const sinReleases = !(Array.isArray(c.firmaReleases) && c.firmaReleases.some((r: any) => !/REC_SUELDO/.test(String(r?.nombre || ""))));
       const campos = ["firmaContratoUrl", "firmaContratoNombre", "firmaEmpresaContratoId", "firmaGeneradoAt", ...(sinReleases ? ["firmaEnviadaAt"] : [])];
-      await UserProject.updateOne(
-        { _id: up._id, [`${k}.firmaContratoNombre`]: c.firmaContratoNombre },
-        { $set: { [`${k}.reciboDesvinculado`]: { el: new Date(), firmaAnterior: Object.fromEntries(campos.filter((f) => c[f] != null).map((f) => [f, c[f]])) } }, $unset: Object.fromEntries(campos.map((f) => [`${k}.${f}`, ""])) },
-      );
+      // Por el servicio de escritura (D4): por su posición (la que leyó), si sigue con ese recibo.
+      await actualizarContratos(up._id, [
+        { posicion: idx, set: { reciboDesvinculado: { el: new Date(), firmaAnterior: Object.fromEntries(campos.filter((f) => c[f] != null).map((f) => [f, c[f]])) } }, unset: campos, si: { firmaContratoNombre: c.firmaContratoNombre } },
+      ]);
     }
   }
   console.log(`Contratos con un recibo guardado como su contrato: ${desvinculados}${APLICAR ? " → se les quitó" : ""}\n`);
@@ -135,16 +135,17 @@ async function main() {
       }
       console.log(`${`${u?.firstName || ""} ${u?.lastName || ""}`.trim()} · ${cuil} · ${alta} → ${baja || "—"} · ${c.nombre_contrato || "—"} · ${estado}\n   ${r.motivo}`);
       if (!APLICAR) continue;
-      const k = `contracts.${idx}`;
       const firmaAnterior = Object.fromEntries(CAMPOS_FIRMA.filter((f) => c[f] != null && !(Array.isArray(c[f]) && c[f].length === 0)).map((f) => [f, c[f]]));
-      const w = await UserProject.updateOne(
-        { _id: up._id, [`${k}.estado_id`]: c.estado_id, [`${k}.fecha_alta_contrato`]: c.fecha_alta_contrato },
+      // Por el servicio de escritura (D4): por su posición (la que leyó), si sigue en ese estado y con esa alta.
+      const w = await actualizarContratos(up._id, [
         {
-          $set: { [`${k}.estado_id`]: generar.data.id, [`${k}.nombre_estado_empleado`]: generar.name, [`${k}.circuitoReparado`]: { el: new Date(), estadoAnterior: { id: c.estado_id ?? null, nombre: estado }, firmaAnterior, motivo: r.motivo } },
-          $unset: Object.fromEntries(CAMPOS_FIRMA.map((f) => [`${k}.${f}`, ""])),
+          posicion: idx,
+          set: { estado_id: generar.data.id, nombre_estado_empleado: generar.name, circuitoReparado: { el: new Date(), estadoAnterior: { id: c.estado_id ?? null, nombre: estado }, firmaAnterior, motivo: r.motivo } },
+          unset: [...CAMPOS_FIRMA],
+          si: { estado_id: c.estado_id, fecha_alta_contrato: c.fecha_alta_contrato },
         },
-      );
-      console.log(`   ${w.modifiedCount ? `→ pasó a «${generar.name}»` : "→ NO se tocó: el contrato cambió mientras tanto"}`);
+      ]);
+      console.log(`   ${w.cambio ? `→ pasó a «${generar.name}»` : "→ NO se tocó: el contrato cambió mientras tanto"}`);
     }
   }
   console.log(`\nResumen:\n${Object.entries(resumen).sort().map(([k, v]) => `${String(v).padStart(5)}  ${k}`).join("\n")}`);

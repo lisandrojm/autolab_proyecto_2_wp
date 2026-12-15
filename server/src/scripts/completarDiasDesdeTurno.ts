@@ -3,6 +3,7 @@ import path from "path";
 import mongoose, { Types } from "mongoose";
 
 import UserProject from "../models/UserProject.js";
+import { actualizarContratos } from "../services/escrituraContratos.js";
 import { Shift } from "../models/Shift.js";
 import { fechaISO, hoyArgentina } from "../utils/contratoVigencia.js";
 
@@ -84,16 +85,10 @@ async function run() {
 
   if (!DRY_RUN) {
     for (const x of cambios) {
-      await UserProject.updateOne(
-        { _id: x.userProjectId },
-        {
-          $set: {
-            [`contracts.${x.indice}.dias_semana`]: x.despues,
-            [`contracts.${x.indice}.dias_rotativos`]: false,
-            ...(x.antes.dias_por_semana ? {} : { [`contracts.${x.indice}.dias_por_semana`]: x.despues.length }),
-          },
-        },
-      );
+      // Por el servicio de escritura (D4), por la posición que leyó (nunca una lápida).
+      await actualizarContratos(x.userProjectId, [
+        { posicion: x.indice, set: { dias_semana: x.despues, dias_rotativos: false, ...(x.antes.dias_por_semana ? {} : { dias_por_semana: x.despues.length }) } },
+      ]);
     }
     if (cambios.length) {
       const dir = path.resolve(process.cwd(), "logs");
@@ -119,14 +114,14 @@ async function revertir(archivo: string) {
   const cambios: Cambio[] = JSON.parse(fs.readFileSync(ruta, "utf8"));
   console.log(`\nDB: ${dbName}   |   revirtiendo ${cambios.length} contrato(s) desde ${path.basename(ruta)}\n`);
   for (const x of cambios) {
-    const set: any = {};
-    const unset: any = {};
+    const set: Record<string, unknown> = {};
+    const unset: string[] = [];
     for (const campo of ["dias_semana", "dias_por_semana", "dias_rotativos"] as const) {
-      const clave = `contracts.${x.indice}.${campo}`;
-      if (x.antes[campo] === null) unset[clave] = "";
-      else set[clave] = x.antes[campo];
+      if (x.antes[campo] === null) unset.push(campo);
+      else set[campo] = x.antes[campo];
     }
-    await UserProject.updateOne({ _id: x.userProjectId }, { ...(Object.keys(set).length ? { $set: set } : {}), ...(Object.keys(unset).length ? { $unset: unset } : {}) });
+    // Por el servicio de escritura (D4).
+    await actualizarContratos(x.userProjectId, [{ posicion: x.indice, set, unset }]);
   }
   console.log("Listo: los contratos quedaron como antes.\n");
   await mongoose.disconnect();

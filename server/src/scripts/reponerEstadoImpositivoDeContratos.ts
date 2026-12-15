@@ -21,6 +21,7 @@ import { Info } from "../models/Info.js";
 import { ContratoFrame } from "../models/ContratoFrame.js";
 import { Project } from "../models/Project.js";
 import UserProject from "../models/UserProject.js";
+import { actualizarContratos } from "../services/escrituraContratos.js";
 
 const args = process.argv.slice(2);
 const aplicar = args.includes("--aplicar");
@@ -57,11 +58,9 @@ async function main() {
     if (Number(c.estado_id) === Number(destino.data.id)) { console.log(`= ${desc}: ya está en «${destino.name}»`); continue; }
     console.log(`${aplicar ? "→" : "·"} ${desc} ⇒ «${destino.name}» (${destino.data.id})`);
     if (!aplicar) continue;
-    const r = await UserProject.updateOne(
-      { _id: up._id, [`contracts.${idx}.estado_id`]: c.estado_id ?? null },
-      { $set: { [`contracts.${idx}.estado_id`]: destino.data.id, [`contracts.${idx}.nombre_estado_empleado`]: destino.name } },
-    );
-    console.log(r.modifiedCount === 1 ? "   escrito" : "   NO se escribió (el contrato cambió mientras tanto; volver a correr)");
+    // Por el servicio de escritura (D4): por la posición de la referencia, si sigue en el estado que se leyó.
+    const r = await actualizarContratos(up._id, [{ posicion: idx, set: { estado_id: destino.data.id, nombre_estado_empleado: destino.name }, si: { estado_id: c.estado_id ?? null } }]);
+    console.log(r.cambio ? "   escrito" : "   NO se escribió (el contrato cambió mientras tanto; volver a correr)");
   }
   await mongoose.disconnect();
 }
