@@ -24,7 +24,7 @@ import { quitarDelConteo, sumarAlConteo } from "../services/conteoUsuariosTenant
 import { decisionAltaDePersona, pedidoDesdeSolicitud, rechazoAltaArcaConContrato, superposicionesDeAlta, tramiteDelTipo } from "../services/superposicion.js";
 import { avisoSinFechas } from "../compartido/altaVigente.js";
 import { ultimoNoAnulado } from "../utils/anulacionContrato.js";
-import { efectosDeSolicitudEditada, efectosDeSolicitudNueva, prepararSolicitudNueva, rolesPorDefecto } from "../services/solicitudes.js";
+import { efectosDeSolicitudEditada, efectosDeSolicitudNueva, personaDeLaSolicitudNoCoincide, prepararSolicitudNueva, rolesPorDefecto } from "../services/solicitudes.js";
 import { Area } from "../models/Area.js";
 import { Shift } from "../models/Shift.js";
 import { Client } from "../models/Client.js";
@@ -2771,7 +2771,9 @@ router.post("/", requireTenant, authenticateToken, permisoParaCrearUsuario, asyn
             const pedido = pedidoDesdeSolicitud(m);
             // El trámite del TIPO elegido (no el que dice el cliente, que puede venir de un formulario viejo); sin tipo, el del cliente.
             const tramite = (await tramiteDelTipo(m.contratoId)) || m.tipoImpositivo;
-            const rechazo = (await rechazoAltaArcaConContrato(req.tenantObjectId, m.solicitudUserId ? String(m.solicitudUserId) : undefined, tramite, pedido, m.empresaContratoId ? String(m.empresaContratoId) : null)) || (await prepararSolicitudNueva(req.tenantObjectId, req.user.userId, m));
+            const rechazo = (await personaDeLaSolicitudNoCoincide(req.tenantObjectId, m)) ||
+                (await rechazoAltaArcaConContrato(req.tenantObjectId, m.solicitudUserId ? String(m.solicitudUserId) : undefined, tramite, pedido, m.empresaContratoId ? String(m.empresaContratoId) : null)) ||
+                (await prepararSolicitudNueva(req.tenantObjectId, req.user.userId, m));
             if (rechazo) {
                 res.status(400).json({ error: rechazo });
                 return;
@@ -3534,6 +3536,10 @@ router.patch("/:id", requireTenant, authenticateToken, permisoSobreSolicitudProp
             // Mientras siga siendo una solicitud, inactiva: como `metadata` se reemplaza entero, sin esto el
             // `activo: true` por defecto del modelo la volvería a activar al editarla.
             if (data.metadata.isSolicitud === true) {
+                // Que no se guarde con la persona de otra solicitud (bug de Enviados en la app, 15/12/2026).
+                const otraPersona = await personaDeLaSolicitudNoCoincide(req.tenantObjectId, data.metadata);
+                if (otraPersona)
+                    return res.status(400).json({ error: otraPersona });
                 data.metadata.activo = false;
                 // Editada, la foto de superposiciones se vuelve a sacar (sin contarse a sí misma).
                 data.metadata.avisosSuperposicion = await superposicionesDeAlta(req.tenantObjectId, data.metadata.solicitudUserId, pedidoDesdeSolicitud(data.metadata), String(req.params.id));
