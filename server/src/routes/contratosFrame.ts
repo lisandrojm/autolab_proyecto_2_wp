@@ -7,6 +7,7 @@ import { TipoContrato } from "../models/TipoContrato.js";
 import { Company } from "../models/Company.js";
 import { Project } from "../models/Project.js";
 import UserProject from "../models/UserProject.js";
+import { conInactivos } from "../services/vinculosInactivos.js";
 import { fichaDePersona } from "../services/personas.js";
 import { authenticateToken, AuthenticatedRequest } from "../middleware/auth.js";
 import { buildEmployeeDocData } from "../utils/employeeDocData.js";
@@ -170,7 +171,8 @@ export async function generarContratoPdf(opts: { tenantId: string; templateId: s
   if (!user) throw new Error("Empleado no encontrado");
 
   // El vínculo sale de `users_&_projects`, su fuente (D1), y no de la copia que guardaba la ficha.
-  const vinculos: any[] = await UserProject.find({ userId: { $in: [user._id, user.personaId].filter(Boolean) }, projectId }).lean();
+  // También el vínculo inactivo (D3, paso 4): el documento de un contrato de alguien que salió del equipo es su historial.
+  const vinculos: any[] = await conInactivos(UserProject.find({ userId: { $in: [user._id, user.personaId].filter(Boolean) }, projectId })).lean();
   const up = vinculos.find((v) => String(v.userId) === String(user.personaId ?? user._id)) ?? vinculos[0];
   const contracts: any[] = up?.contracts || [];
   let idx = contractIndex;

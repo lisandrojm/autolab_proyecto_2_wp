@@ -77,7 +77,7 @@ async function construir(db: Db) {
     }
   };
   const vistos = new Set<string>();
-  for await (const up of db.collection('users_&_projects').find({}, { projection: { projectId: 1, contracts: 1 } })) {
+  for await (const up of db.collection('users_&_projects').find({}, { projection: { projectId: 1, contracts: 1, inactivoDesde: 1 } })) {
     vistos.add(s(up._id));
     for (const c of up.contracts ?? []) if (!(c?.contratoKey instanceof ObjectId)) sumar('sin clave: no se extrae');
     agregar(contratosDelVinculo(up._id, up as any, archivadosDe.get(s(up._id)) ?? [], tenantDelProyecto, ctx, esObjectId));

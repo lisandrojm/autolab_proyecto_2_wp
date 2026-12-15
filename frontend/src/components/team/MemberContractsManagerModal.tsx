@@ -242,15 +242,17 @@ export const MemberContractsManagerModal: React.FC<Props> = ({ isOpen, onClose, 
                   <>
                     {r.clientName && <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-semibold bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300">{r.clientName}</span>}
                     {r.projectName && <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-semibold bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-300">{r.projectName}</span>}
+                    {r.vinculoInactivo && <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-semibold bg-gray-200 text-gray-700 dark:bg-gray-700 dark:text-gray-200">Salió del equipo</span>}
                   </>
                 }
-                onEdit={() => handleEdit(r)}
-                onDelete={() => handleDelete(r)}
+                // Salió del equipo: el contrato es historial (se descarga, no se edita ni se anula desde acá).
+                onEdit={r.vinculoInactivo ? undefined : () => handleEdit(r)}
+                onDelete={r.vinculoInactivo ? undefined : () => handleDelete(r)}
                 editTitle="Editar contrato (ir al equipo del proyecto)"
                 deleteTitle="Anular este contrato"
                 onDownloadContract={(empresaId) => handleDownloadContract(r, empresaId)}
                 onDownloadRelease={(release, empresaId) => handleDownloadRelease(r, release, empresaId)}
-                onUploadAltaDocumento={(file) => handleUploadAltaDocumento(r, file)}
+                onUploadAltaDocumento={r.vinculoInactivo ? undefined : (file) => handleUploadAltaDocumento(r, file)}
               />
               <div className="flex flex-wrap items-center gap-4">
                 <HistorialContrato userId={userId!} contratoKey={(r.contract as any)?.contratoKey ? String((r.contract as any).contratoKey) : null} />

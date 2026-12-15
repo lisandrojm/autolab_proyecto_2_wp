@@ -499,6 +499,8 @@ export interface EventoAuditoriaContrato {
 export interface ManagedContract {
   /** El vínculo (users_&_projects) al que pertenece el contrato: con él se nombra en las operaciones de ARCA. */
   userProjectId?: string;
+  /** El vínculo está inactivo: la persona salió del equipo y el contrato es historial (no se edita ni se anula desde acá). */
+  vinculoInactivo?: boolean;
   projectId: string;
   projectName: string;
   clientId: string;

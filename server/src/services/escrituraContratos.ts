@@ -36,7 +36,8 @@ import { conInactivos } from "./vinculosInactivos.js";
  *  - `actualizarContratosDeVinculos`: lo mismo en muchos vínculos, de a tandas (renombrar un proyecto o un estado).
  *  - `agregarContratos`: sumar contratos sin cargar el vínculo (la importación de FRAME): les pone la clave
  *    y el estado que falten.
- *  - La anulación (`anulacionContrato.ts`): archivo, lápida o borrado del vínculo, y la colección, juntos.
+ *  - `inactivarVinculo`: sacar a una persona del equipo sin borrar su historia (D3, paso 4).
+ *  - La anulación (`anulacionContrato.ts`): archivo, lápida (y el vínculo inactivo si era el último), y la colección, juntos.
  */
 
 export class ErrorDeContrato extends Error {
@@ -111,13 +112,20 @@ export async function conElVinculoEnLaSesion<T>(vinculo: any, session: ClientSes
   }
 }
 
+/** ¿El vínculo trae un contrato vivo que no tenía al cargarlo? Es el que se agrega cuando la persona vuelve al proyecto. */
+function sumaUnContratoVivo(vinculo: any): boolean {
+  const alCargar = new Set(((vinculo?.$locals?.contratosAlCargar || []) as any[]).map((c) => String(c?.contratoKey ?? "")).filter(Boolean));
+  return ((vinculo?.contracts || []) as any[]).some((c) => c && !esLapida(c) && (!c.contratoKey || !alCargar.has(String(c.contratoKey))));
+}
+
 /**
  * Guarda un vínculo que quien llama ya cargó y cambió: el array, la auditoría y la colección, juntos.
- * Un vínculo inactivo que vuelve a tener un contrato vivo se reactiva (propuesta §3.3: si la persona
- * vuelve al proyecto, es el mismo vínculo; ver `vinculosInactivos.ts`).
+ * Un vínculo inactivo al que se le suma un contrato vivo se reactiva (propuesta §3.3: si la persona
+ * vuelve al proyecto, es el mismo vínculo; ver `vinculosInactivos.ts`). Guardarlo por otra cosa no lo
+ * reactiva: el de alguien a quien se sacó del equipo puede conservar contratos vivos.
  */
 export async function guardarVinculo(vinculo: any, opciones: { session?: ClientSession | null } = {}): Promise<void> {
-  if (vinculo?.inactivoDesde && ((vinculo.contracts || []) as any[]).some((c) => c && !esLapida(c))) {
+  if (vinculo?.inactivoDesde && (vinculo.isNew || sumaUnContratoVivo(vinculo))) {
     vinculo.inactivoDesde = undefined;
     vinculo.inactivoMotivo = undefined;
   }
@@ -332,6 +340,24 @@ export async function agregarContratos(
     const r = await consulta;
     if (r.modifiedCount > 0) await sincronizarContratosDeVinculos([_id], { session });
     return { coincidio: r.matchedCount > 0, cambio: r.modifiedCount > 0 };
+  });
+}
+
+/**
+ * Deja inactivo un vínculo sin tocar sus contratos (D3, paso 4): sacar a una persona del equipo. Sus
+ * contratos, vivos o anulados, quedan en su vínculo y, en la colección, con `vinculoInactivo`: las
+ * lecturas que enumeran dejan de verlos, como cuando el vínculo se borraba. En una transacción, con la
+ * colección. Devuelve si estaba activo.
+ */
+export async function inactivarVinculo(userProjectId: unknown, motivo: string, opciones: { session?: ClientSession | null; desde?: Date } = {}): Promise<boolean> {
+  if (!mongoose.Types.ObjectId.isValid(String(userProjectId))) throw new ErrorDeContrato("Vínculo inválido.", 400);
+  const _id = new mongoose.Types.ObjectId(String(userProjectId));
+  return enTransaccion(opciones.session, async (session) => {
+    const consulta = UserProject.updateOne({ _id, inactivoDesde: null }, { $set: { inactivoDesde: opciones.desde ?? new Date(), inactivoMotivo: motivo } }, { session });
+    consultasDelServicio.add(consulta);
+    const r = await consulta;
+    if (r.modifiedCount > 0) await sincronizarContratosDeVinculos([_id], { session });
+    return r.modifiedCount > 0;
   });
 }
 

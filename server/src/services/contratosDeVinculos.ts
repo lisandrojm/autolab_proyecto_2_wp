@@ -46,7 +46,7 @@ const delArray = (campos: string[]) => sinRepetir(campos).filter((c) => c === "p
 export type CamposDeContrato = string[] | "todos";
 
 /** Lo que agrega la colección y no estaba en el array. */
-const DE_LA_COLECCION = new Set(["_id", "userProjectId", "tenantId", "posicion", "tipoContratoId", "vinculoEliminado", "migracion"]);
+const DE_LA_COLECCION = new Set(["_id", "userProjectId", "tenantId", "posicion", "tipoContratoId", "vinculoInactivo", "vinculoEliminado", "migracion"]);
 
 /** Una lápida como se guardaba en el array: con los valores vacíos que el esquema le pone al guardarla. */
 const lapidaGuardada = (lapida: Record<string, unknown>): Record<string, any> => (UserProject.hydrate({ contracts: [lapida] }, { contracts: 1 }) as any).contracts[0].toObject();

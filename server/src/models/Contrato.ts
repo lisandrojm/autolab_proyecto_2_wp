@@ -1,4 +1,5 @@
 import { Schema, model, Types } from "mongoose";
+import { instalarContratosDeVinculosInactivos } from "../services/vinculosInactivos.js";
 
 /**
  * ═══════════════════════════════════════════════════════════════════════
@@ -29,6 +30,8 @@ export interface IContrato {
   fecha_baja_contrato: string | null;
   solicitudId?: Types.ObjectId;
   vinculoEliminado?: boolean;
+  /** Su vínculo está inactivo (D3, paso 4): fuera de las lecturas que enumeran. Ver `services/vinculosInactivos.ts`. */
+  vinculoInactivo?: boolean;
   [campo: string]: unknown;
 }
 
@@ -43,6 +46,7 @@ const contratoSchema = new Schema<IContrato>(
     fecha_baja_contrato: { type: String, default: null },
     solicitudId: { type: Schema.Types.ObjectId },
     vinculoEliminado: { type: Boolean },
+    vinculoInactivo: { type: Boolean },
   },
   // Ni la colección ni sus índices se crean al arrancar: los crea el migrador. Si la app creara una
   // `contratos` vacía, `services/contratosAlDia.ts` la tomaría por extraída y escribiría documentos sueltos.
@@ -56,5 +60,8 @@ contratoSchema.index({ tenantId: 1, userProjectId: 1, posicion: 1 });
 contratoSchema.index({ tenantId: 1, tipoContratoId: 1 });
 contratoSchema.index({ tenantId: 1, fecha_baja_contrato: 1 });
 contratoSchema.index({ solicitudId: 1 }, { partialFilterExpression: { solicitudId: { $type: "objectId" } } });
+
+// Vínculos inactivos (D3, paso 4): las lecturas que enumeran no ven sus contratos (ver `services/vinculosInactivos.ts`).
+instalarContratosDeVinculosInactivos(contratoSchema);
 
 export const Contrato = model<IContrato>("Contrato", contratoSchema);

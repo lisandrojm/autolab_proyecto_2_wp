@@ -3179,6 +3179,8 @@ router.get("/:id/all-contracts", requireTenant, authenticateToken, requirePermis
         rows.push({
           // El vínculo: lo necesita la operación en ARCA (baja, modificación, anulación) para nombrar el contrato.
           userProjectId: String(up._id),
+          // Salió del equipo (D3, paso 4): el contrato es historial; la pantalla no ofrece editarlo ni anularlo.
+          ...(up.inactivoDesde ? { vinculoInactivo: true } : {}),
           projectId: String(up.projectId),
           projectName,
           clientId,

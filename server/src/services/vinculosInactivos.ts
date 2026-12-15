@@ -18,6 +18,12 @@ import type { Schema } from "mongoose";
  *  - a una consulta que ya habla de `inactivoDesde`;
  *  - a una marcada con `conInactivos`: el historial, y quien busca el vínculo para reactivarlo.
  * Las escrituras no se filtran: apuntan a lo que apuntan.
+ *
+ * LOS CONTRATOS, IGUAL. Un vínculo inactivo puede tener contratos vivos: los de alguien a quien se sacó
+ * del equipo (antes se borraban con el vínculo). En la colección `contratos` llevan `vinculoInactivo`, y
+ * el modelo `Contrato` los deja fuera de las lecturas que enumeran (usos de un catálogo, por vencer,
+ * solapamientos). No los saca de una lectura por `_id` ni por `userProjectId`: ésas ya parten de un
+ * vínculo elegido (el historial lee los contratos de los vínculos inactivos de la persona por ahí).
  */
 
 const marcadas = new WeakSet<object>();
@@ -30,18 +36,30 @@ export function conInactivos<T extends object>(consulta: T): T {
 
 /** El filtro de los vínculos activos, para quien consulta la colección cruda o arma un `$lookup`. */
 export const SOLO_ACTIVOS = Object.freeze({ inactivoDesde: null });
+/** El de los contratos de vínculos activos, en la colección `contratos` (nuevo cada vez: mongoose castea en el lugar). */
+export const soloDeVinculosActivos = () => ({ vinculoInactivo: { $ne: true } });
 
 const LECTURAS = ["find", "findOne", "countDocuments", "distinct"] as const;
-const dejaPasar = (filtro: Record<string, unknown> | undefined) => !!filtro && ("_id" in filtro || "inactivoDesde" in filtro);
 
-/** Engancha el filtro por defecto en `UserProject`. */
-export function instalarVinculosInactivos(schema: Schema): void {
+/** Agrega el filtro a las lecturas del modelo, salvo las marcadas y las que ya nombran alguno de `pasan`. */
+function instalarFiltroPorDefecto(schema: Schema, filtro: () => Record<string, unknown>, pasan: string[]): void {
+  const dejaPasar = (f: Record<string, unknown> | undefined) => !!f && pasan.some((k) => k in f);
   schema.pre(LECTURAS as any, { document: false, query: true }, function (this: any) {
     if (marcadas.has(this) || dejaPasar(this.getFilter())) return;
-    this.where({ ...SOLO_ACTIVOS });
+    this.where(filtro());
   });
   schema.pre("aggregate", function (this: any) {
     if (marcadas.has(this) || dejaPasar(this.pipeline()[0]?.$match)) return;
-    this.pipeline().unshift({ $match: { ...SOLO_ACTIVOS } });
+    this.pipeline().unshift({ $match: filtro() });
   });
+}
+
+/** Engancha el filtro por defecto en `UserProject`. */
+export function instalarVinculosInactivos(schema: Schema): void {
+  instalarFiltroPorDefecto(schema, () => ({ ...SOLO_ACTIVOS }), ["_id", "inactivoDesde"]);
+}
+
+/** Engancha el filtro por defecto en `Contrato` (la colección `contratos`). */
+export function instalarContratosDeVinculosInactivos(schema: Schema): void {
+  instalarFiltroPorDefecto(schema, soloDeVinculosActivos, ["_id", "userProjectId", "vinculoInactivo"]);
 }

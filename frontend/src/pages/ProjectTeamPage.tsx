@@ -3191,7 +3191,8 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
 
   const handleRemoveUser = async (userId: string) => {
     if (!project) return;
-    const result = await sweetAlert.confirm('¿Retirar del equipo?', 'El usuario será retirado del proyecto y se eliminarán sus asignaciones de áreas y turnos.');
+    // Sus contratos no se borran (desde el 15/12/2026): el vínculo queda inactivo y se ven en su historial.
+    const result = await sweetAlert.confirm('¿Retirar del equipo?', 'El usuario será retirado del proyecto y se eliminarán sus asignaciones de áreas y turnos. Sus contratos quedan en su historial.');
     if (!result.isConfirmed) return;
 
     try {

@@ -67,7 +67,7 @@ export async function sincronizarContratosDeVinculos(ids: unknown[], opciones: {
   const session = opciones.session ?? undefined;
   const contextoActual = await ctx();
   const [vinculos, archivados, existentes] = await Promise.all([
-    db().collection("users_&_projects").find({ _id: { $in: unicos } }, { projection: { projectId: 1, contracts: 1 }, session }).toArray(),
+    db().collection("users_&_projects").find({ _id: { $in: unicos } }, { projection: { projectId: 1, contracts: 1, inactivoDesde: 1 }, session }).toArray(),
     db().collection("contratos_anulados").find({ userProjectId: { $in: unicos } }, { session }).toArray(),
     db().collection(COLECCION).find({ userProjectId: { $in: unicos } }, { session }).toArray(),
   ]);

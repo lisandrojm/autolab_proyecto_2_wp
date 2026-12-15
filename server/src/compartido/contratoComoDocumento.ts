@@ -15,6 +15,8 @@ import { tipoDelCatalogo, type PlantillaConTipo, type TipoDelCatalogo } from "./
  *    con la regla de la app (`diaDeContrato`), y `tipoContratoId`: el tipo que resuelve la app, o `null`.
  *  - Un anulado se arma con el contrato entero de `contratos_anulados`, `estadoContrato: "ANULADO"` y
  *    `anulacion`; si su vínculo se borró, `vinculoEliminado: true`.
+ *  - Todos los contratos de un vínculo inactivo (D3, paso 4) llevan `vinculoInactivo: true`: el modelo
+ *    `Contrato` los deja fuera de las lecturas que enumeran, como el de vínculos (`vinculosInactivos.ts`).
  *
  * Puro: recibe el catálogo, las plantillas y la forma de crear un ObjectId (cada uno usa el de su driver).
  */
@@ -82,7 +84,7 @@ export function contratoComoDocumento(c: Documento, base: { clave: ObjectIdLike;
  */
 export function contratosDelVinculo(
   userProjectId: ObjectIdLike,
-  vinculo: { projectId?: unknown; contracts?: Documento[] } | null,
+  vinculo: { projectId?: unknown; contracts?: Documento[]; inactivoDesde?: unknown } | null,
   archivados: Anulado[],
   tenantDelProyecto: (projectId: unknown) => unknown,
   ctx: Contexto,
@@ -104,5 +106,6 @@ export function contratosDelVinculo(
     // Sin lápida: su vínculo se borró al anularlo (o la lápida ya no está).
     docs.set(String(a.contratoKey), contratoComoDocumento(a.contrato ?? {}, { clave: a.contratoKey, tenantId: a.tenantId ?? tenantDelProyecto(a.projectId), userProjectId: a.userProjectId, posicion: a.posicion ?? null }, ctx, a));
   }
+  if (vinculo?.inactivoDesde) for (const d of docs.values()) d.vinculoInactivo = true;
   return docs;
 }

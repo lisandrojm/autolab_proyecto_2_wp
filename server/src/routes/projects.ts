@@ -48,7 +48,7 @@ import { ponerSedeEnArea } from "../services/sedeDeArea.js";
 import { llevarAreasAlContratoQueRige } from "../services/areasDelContratoQueRige.js";
 import { conContratos } from "../services/contratosDeVinculos.js";
 import { vinculosConContratosDesalineables } from "../services/contratosDesalineados.js";
-import { actualizarContratosDeVinculos, cambiarContrato, cambiarContratos, guardarVinculo, refDelContrato, responderErrorDeContrato, type ContratoAEscribir } from "../services/escrituraContratos.js";
+import { actualizarContratosDeVinculos, inactivarVinculo, cambiarContrato, cambiarContratos, guardarVinculo, refDelContrato, responderErrorDeContrato, type ContratoAEscribir } from "../services/escrituraContratos.js";
 
 import { equipoSegunContratos, superponerContratos, turnosPorContrato } from "../services/equipoSegunContratos.js";
 import { FRECUENCIAS_MINUTOS, MAX_INTENTOS_AUTOMATICOS, configDe, proximaDeLaCola, validarConfig, yaPasoLaHora } from "../services/arca/horarioAltasAutomaticas.js";
@@ -68,6 +68,7 @@ import { importePorJornada, sueldosDelContrato } from "../compartido/jornadas.js
 import { CAMPOS_DEL_TIPO_PARA_IMPORTES, jornadasQueFijaElTipo, sueldosConEscala } from "../services/importesDelContrato.js";
 import UserProject from "../models/UserProject.js";
 import { conInactivos } from "../services/vinculosInactivos.js";
+import { olvidarContratosPorVencer } from "../services/contratosPorVencer.js";
 
 import { authenticateToken, AuthenticatedRequest } from "../middleware/auth.js";
 import { requireTenant, TenantRequest } from "../middleware/tenant.js";
@@ -4706,9 +4707,19 @@ router.delete("/projects/:projectId/members/:userId", requireTenant, authenticat
       },
     });
 
-    // 2. Remove the UserProject document (it holds history and creates shift conflicts)
-    // La ficha ya no guarda copias de los vínculos (D1): no hay nada que sacar de ella.
-    await UserProject.deleteMany({ projectId, userId });
+    /*
+      2. EL VÍNCULO QUEDA INACTIVO (15/12/2026, D3 paso 4; lo decidió el usuario). Antes se borraba con
+      todos sus contratos, y con ellos su historia: contratos firmados, altas en ARCA, recibos. Ahora
+      conserva su `_id` y sus contratos, y las lecturas que enumeran no lo ven (`services/vinculosInactivos.ts`):
+      no aparece en el equipo ni genera conflictos de turnos, que era por lo que se borraba. Si la persona
+      vuelve con un contrato nuevo, se reactiva el mismo vínculo. Uno sin ningún contrato no tiene historia:
+      ése se borra como antes. La ficha ya no guarda copias de los vínculos (D1): no hay nada que sacar de ella.
+    */
+    const vinculo: any = await conInactivos(UserProject.findOne({ projectId, userId })).select("_id contracts.contratoKey").lean();
+    if (vinculo && (vinculo.contracts || []).length > 0) await inactivarVinculo(vinculo._id, "Se lo sacó del equipo.");
+    else if (vinculo) await UserProject.deleteOne({ _id: vinculo._id });
+    // Sus contratos salen de «Por vencer», que está cacheada un minuto.
+    olvidarContratosPorVencer();
     if (filaPrevia?.areaShiftAssignments?.length) {
       await registrarCambiosDelEquipo({ tenantId: req.tenantObjectId, projectId, porUserId: req.user?.userId, origen: "quitar-del-equipo", cambios: [{ userId, campo: "areas", antes: JSON.parse(firmaDeAreas(filaPrevia.areaShiftAssignments)), despues: [] }] });
     }
