@@ -1,7 +1,7 @@
 import { Types } from "mongoose";
 import { MovimientoCompensatorio } from "../../models/MovimientoCompensatorio.js";
 import { ConfigCompensatorios } from "../../models/ConfigCompensatorios.js";
-import { resumenDe } from "../../compartido/compensatorios/reglas.js";
+import { lotesConRestante, resumenDe } from "../../compartido/compensatorios/reglas.js";
 import { hoyArgentina } from "../../utils/contratoVigencia.js";
 import { cadenaDeAprobacion } from "../vacaciones/cadenaDeAprobacion.js";
 /**
@@ -38,8 +38,22 @@ export async function movimientosDe(tenantId, userId) {
     return MovimientoCompensatorio.find({ tenantId: oid(tenantId), userId: oid(userId) }).sort({ fechaOrigen: 1, createdAt: 1 }).lean();
 }
 export async function resumenDePersona(tenantId, userId, hoy = hoyArgentina()) {
-    const [movs, config] = await Promise.all([movimientosDe(tenantId, userId), ConfigCompensatorios.getOrCreateDefault(tenantId)]);
-    return { resumen: resumenDe(movs.map(aBase), hoy, config.alertasVencimientoDias), movimientos: movs };
+    const { MovimientoCompensatorio: M } = await import("../../models/MovimientoCompensatorio.js");
+    const [movs, config, detalle] = await Promise.all([
+        movimientosDe(tenantId, userId),
+        ConfigCompensatorios.getOrCreateDefault(tenantId),
+        M.find({ tenantId: oid(tenantId), userId: oid(userId) })
+            .sort({ fechaOrigen: -1, createdAt: -1 })
+            .populate("novedadId", "reportNumber date")
+            .populate("projectId", "name")
+            .populate("solicitudId", "numero")
+            .populate("validadoPor", "firstName lastName")
+            .populate("creadoPor", "firstName lastName")
+            .lean(),
+    ]);
+    const restante = new Map(lotesConRestante(movs.map(aBase)).map((l) => [l._id, l.restante]));
+    const movimientos = detalle.map((m) => ({ ...m, restante: restante.get(String(m._id)) ?? null }));
+    return { resumen: resumenDe(movs.map(aBase), hoy, config.alertasVencimientoDias), movimientos, config: { alertasVencimientoDias: config.alertasVencimientoDias, avisoMinimoDias: config.avisoMinimoDias, maximoContinuoDias: config.maximoContinuoDias, cancelacionHastaDiasAntes: config.cancelacionHastaDiasAntes } };
 }
 /**
  * ¿Puede `quien` ver el banco de `userId`? La propia persona, el admin del módulo, o quien está en su cadena de
@@ -50,4 +64,52 @@ export async function puedeVerPersona(tenantId, quien, userId, esAdmin) {
         return true;
     const cadena = await cadenaDeAprobacion(tenantId, userId);
     return cadena.proyectos.some((p) => [...(p.supervisores || []), ...(p.coordinadores || [])].some((u) => String(u) === String(quien)));
+}
+/**
+ * LA TABLA DEL BANCO: una fila por persona con movimientos, con su resumen. El admin ve a todos; supervisores y
+ * coordinadores, a la gente de los proyectos que tienen a cargo (o de la que validan algo).
+ */
+export async function tablaDelBanco(tenantId, quien, esAdmin, hoy = hoyArgentina()) {
+    const { MovimientoCompensatorio: M } = await import("../../models/MovimientoCompensatorio.js");
+    const { User } = await import("../../models/User.js");
+    const { Project } = await import("../../models/Project.js");
+    const { Client } = await import("../../models/Client.js");
+    const filtro = { tenantId };
+    if (!esAdmin) {
+        const yo = await User.findById(quien).select("metadata.id").lean();
+        const idFrame = Number(yo?.metadata?.id);
+        const mios = await Project.find({ tenantId, $or: [{ "coordinatorAssignments.userId": oid(quien) }, ...(Number.isFinite(idFrame) && idFrame > 0 ? [{ "metadata.responsableId": idFrame }] : [])] }).select("_id").lean();
+        const personas = await M.distinct("userId", { tenantId, $or: [{ projectId: { $in: mios.map((p) => p._id) } }, { validadores: oid(quien) }] });
+        if (!personas.length)
+            return { filas: [], proyectos: [], clientes: [] };
+        filtro.userId = { $in: personas };
+    }
+    const movs = await M.find(filtro).select("userId tipo cantidad estado fechaOrigen vencimiento asignaciones sinCubrir movimientoOrigenId projectId").lean();
+    const porPersona = new Map();
+    for (const m of movs)
+        porPersona.set(String(m.userId), [...(porPersona.get(String(m.userId)) ?? []), m]);
+    const config = await ConfigCompensatorios.getOrCreateDefault(tenantId);
+    const usuarios = await User.find({ _id: { $in: [...porPersona.keys()].map(oid) } }).select("firstName lastName email documento cuit metadata.cuit metadata.documento projectIds").lean();
+    const idsProyecto = new Set();
+    for (const u of usuarios)
+        for (const p of u.projectIds || [])
+            idsProyecto.add(String(p));
+    for (const m of movs)
+        if (m.projectId)
+            idsProyecto.add(String(m.projectId));
+    const proyectos = await Project.find({ _id: { $in: [...idsProyecto].map(oid) } }).select("name clientId").lean();
+    const clientes = await Client.find({ _id: { $in: [...new Set(proyectos.map((p) => String(p.clientId || "")).filter(Boolean))].map(oid) } }).select("name").lean();
+    const filas = usuarios.map((u) => {
+        const deLaPersona = porPersona.get(String(u._id)) ?? [];
+        const ids = new Set([...(u.projectIds || []).map(String), ...deLaPersona.filter((m) => m.projectId).map((m) => String(m.projectId))]);
+        return {
+            userId: String(u._id),
+            persona: [u.firstName, u.lastName].filter(Boolean).join(" ") || u.email,
+            cuil: u.cuit || u.metadata?.cuit || "",
+            proyectoIds: [...ids].filter((id) => proyectos.some((p) => String(p._id) === id)),
+            resumen: resumenDe(deLaPersona.map(aBase), hoy, config.alertasVencimientoDias),
+        };
+    });
+    filas.sort((a, b) => a.persona.localeCompare(b.persona, "es"));
+    return { filas, proyectos: proyectos.map((p) => ({ _id: String(p._id), name: p.name, clientId: p.clientId ? String(p.clientId) : null })), clientes: clientes.map((c) => ({ _id: String(c._id), name: c.name })) };
 }

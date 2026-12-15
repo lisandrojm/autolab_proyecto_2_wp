@@ -18,9 +18,37 @@ export declare function movimientosDe(tenantId: Types.ObjectId | string, userId:
 export declare function resumenDePersona(tenantId: Types.ObjectId | string, userId: Types.ObjectId | string, hoy?: string): Promise<{
     resumen: import("../../compartido/compensatorios/reglas.js").ResumenBanco;
     movimientos: any[];
+    config: {
+        alertasVencimientoDias: number[];
+        avisoMinimoDias: number;
+        maximoContinuoDias: number;
+        cancelacionHastaDiasAntes: number;
+    };
 }>;
 /**
  * ¿Puede `quien` ver el banco de `userId`? La propia persona, el admin del módulo, o quien está en su cadena de
  * aprobación (su supervisor de área/turno o el coordinador del proyecto).
  */
 export declare function puedeVerPersona(tenantId: Types.ObjectId | string, quien: string, userId: string, esAdmin: boolean): Promise<boolean>;
+/**
+ * LA TABLA DEL BANCO: una fila por persona con movimientos, con su resumen. El admin ve a todos; supervisores y
+ * coordinadores, a la gente de los proyectos que tienen a cargo (o de la que validan algo).
+ */
+export declare function tablaDelBanco(tenantId: Types.ObjectId, quien: string, esAdmin: boolean, hoy?: string): Promise<{
+    filas: {
+        userId: string;
+        persona: any;
+        cuil: any;
+        proyectoIds: string[];
+        resumen: import("../../compartido/compensatorios/reglas.js").ResumenBanco;
+    }[];
+    proyectos: {
+        _id: string;
+        name: any;
+        clientId: string;
+    }[];
+    clientes: {
+        _id: string;
+        name: any;
+    }[];
+}>;

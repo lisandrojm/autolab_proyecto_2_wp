@@ -16,7 +16,7 @@ import { importarSaldos, plantillaImportacion } from "../services/compensatorios
 import { tareaDiaria, totalesPorProyecto } from "../services/compensatorios/vencimientos.js";
 import { hoyArgentina } from "../utils/contratoVigencia.js";
 import { MovimientoCompensatorio } from "../models/MovimientoCompensatorio.js";
-import { ErrorCompensatorio, PERMISO_ADMIN_COMPENSATORIOS, PERMISO_CONFIG_COMPENSATORIOS, puedeVerPersona, resumenDePersona } from "../services/compensatorios/banco.js";
+import { ErrorCompensatorio, PERMISO_ADMIN_COMPENSATORIOS, PERMISO_CONFIG_COMPENSATORIOS, puedeVerPersona, resumenDePersona, tablaDelBanco } from "../services/compensatorios/banco.js";
 /**
  * BANCO DE COMPENSATORIOS (15/12/2026) — /api/v1/compensatorios
  *
@@ -78,6 +78,14 @@ router.get("/mi-banco", async (req, res) => {
     }
     catch (e) {
         responderError(res, e, "GET /mi-banco");
+    }
+});
+router.get("/banco", async (req, res) => {
+    try {
+        res.json(await tablaDelBanco(req.tenantObjectId, req.user.userId, await tienePermiso(req, PERMISO_ADMIN_COMPENSATORIOS)));
+    }
+    catch (e) {
+        responderError(res, e, "GET /banco");
     }
 });
 router.get("/personas/:userId", async (req, res) => {
