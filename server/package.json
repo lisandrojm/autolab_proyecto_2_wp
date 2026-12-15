@@ -274,7 +274,7 @@
     "arca:recalcular-antiguedad": "dotenv -e .env.production -- tsx src/scripts/recalcularAntiguedadArca.ts --commit",
     "feriados:precargar:dry": "dotenv -e .env.production -- tsx src/scripts/precargarFeriados.ts",
     "feriados:precargar": "dotenv -e .env.production -- tsx src/scripts/precargarFeriados.ts --aplicar",
-    "test:compensatorios": "tsx --test src/compartido/compensatorios/reglas.test.ts src/compartido/compensatorios/generacion.test.ts",
+    "test:compensatorios": "tsx --test src/compartido/compensatorios/reglas.test.ts src/compartido/compensatorios/generacion.test.ts src/compartido/compensatorios/solicitud.test.ts",
     "test:compensatorios-integracion": "tsx --test src/services/compensatorios/compensatorios.integracion.test.ts"
   },
   "dependencies": {
