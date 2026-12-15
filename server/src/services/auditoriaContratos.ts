@@ -15,7 +15,7 @@
  */
 import { Types } from "mongoose";
 import { contratosAlDia } from "./contratosAlDia.js";
-import type { Schema, Collection } from "mongoose";
+import type { Schema, Collection, ClientSession } from "mongoose";
 import { AuditoriaContrato } from "../models/AuditoriaContrato.js";
 import { contextoActual } from "../utils/contextoAuditoria.js";
 import { camposTocados, diferenciasDeContratos, proyeccionPara, type CamposTocados, type EventoContrato } from "../utils/auditoriaContratos.js";
@@ -23,7 +23,7 @@ import { camposTocados, diferenciasDeContratos, proyeccionPara, type CamposTocad
 const oid = (v: any) => (v && Types.ObjectId.isValid(String(v)) ? new Types.ObjectId(String(v)) : null);
 
 /** Guarda los eventos de varios vínculos, en una sola escritura, con el contexto actual. Nunca tira. */
-export async function registrarEventosDeVarios(lista: { vinculo: { _id: any; projectId?: any; userId?: any }; eventos: EventoContrato[] }[], operacion: string): Promise<void> {
+export async function registrarEventosDeVarios(lista: { vinculo: { _id: any; projectId?: any; userId?: any }; eventos: EventoContrato[] }[], operacion: string, session?: ClientSession | null): Promise<void> {
   const ctx = contextoActual();
   const el = new Date();
   const filas = lista.flatMap(({ vinculo, eventos }) =>
@@ -43,14 +43,15 @@ export async function registrarEventosDeVarios(lista: { vinculo: { _id: any; pro
   );
   if (!filas.length) return;
   try {
-    await AuditoriaContrato.insertMany(filas, { ordered: false });
+    // En la transacción de la escritura, si la hay: si la escritura se deshace, su registro también.
+    await AuditoriaContrato.insertMany(filas, { ordered: false, ...(session ? { session } : {}) });
   } catch (err: any) {
     console.error(`[AUDITORIA] ✖ No se pudo registrar ${filas.length} evento(s) (${operacion}): ${err?.message || err}`);
   }
 }
 
 /** Lo mismo, para un vínculo. */
-export const registrarEventos = (vinculo: { _id: any; projectId?: any; userId?: any }, eventos: EventoContrato[], operacion: string) => registrarEventosDeVarios([{ vinculo, eventos }], operacion);
+export const registrarEventos = (vinculo: { _id: any; projectId?: any; userId?: any }, eventos: EventoContrato[], operacion: string, session?: ClientSession | null) => registrarEventosDeVarios([{ vinculo, eventos }], operacion, session);
 
 /** Antes/después de una escritura que puede tocar contratos de varios vínculos. */
 async function auditarAlrededor<R>(
@@ -116,7 +117,7 @@ export function instalarAuditoriaDeContratos(schema: Schema): void {
     const eventos = this.$locals.auditoriaPendiente;
     this.$locals.auditoriaPendiente = null;
     if (this.$locals.contratosDespues) this.$locals.contratosAlCargar = this.$locals.contratosDespues;
-    if (eventos?.length) await registrarEventos(this, eventos, "save");
+    if (eventos?.length) await registrarEventos(this, eventos, "save", this.$session());
   });
 
   // ---- updates por query.

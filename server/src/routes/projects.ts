@@ -48,6 +48,8 @@ import { ponerSedeEnArea } from "../services/sedeDeArea.js";
 import { llevarAreasAlContratoQueRige } from "../services/areasDelContratoQueRige.js";
 import { conContratos } from "../services/contratosDeVinculos.js";
 import { vinculosConContratosDesalineables } from "../services/contratosDesalineados.js";
+import { cambiarContrato, cambiarContratos, responderErrorDeContrato, type ContratoAEscribir } from "../services/escrituraContratos.js";
+
 import { equipoSegunContratos, superponerContratos, turnosPorContrato } from "../services/equipoSegunContratos.js";
 import { FRECUENCIAS_MINUTOS, MAX_INTENTOS_AUTOMATICOS, configDe, proximaDeLaCola, validarConfig, yaPasoLaHora } from "../services/arca/horarioAltasAutomaticas.js";
 import { Tenant } from "../models/Tenant.js";
@@ -163,6 +165,9 @@ import { registrarAltaDeContrato } from "../services/altaTempranaService.js";
 import { arrancarDescargaConstancias, descargaConstanciasDe, pendientesDeConstancia } from "../services/arca/constanciasAltas.js";
 import { numeroALetras } from "../utils/numeroALetras.js";
 import { cambiosAlAprobar, solicitudSegunElContrato } from "../services/revisionDeSolicitud.js";
+
+/** El contrato de la posición `idx` del vínculo, para el servicio de escritura: por su clave y su posición. */
+const refDelContrato = (up: any, idx: number) => ({ userProjectId: up._id, contratoKey: up.contracts?.[idx]?.contratoKey, posicion: idx });
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -2897,8 +2902,8 @@ router.patch("/projects/:projectId/members/:userId/contracts/:index/empresa-cont
     const quitandoEmpleadora = !empresaContratoId;
     const contratoPrevio = (up.contracts[idx] as any).toObject();
 
-    up.contracts[idx] = {
-      ...contratoPrevio,
+    // Por el servicio de escritura (D4): el array y la colección `contratos`, en una transacción.
+    await cambiarContrato(refDelContrato(up, idx), {
       empresaContratoId: empresaContratoId || null,
       nombre_empresa_contrato: nombreEmpresaContrato,
       ...(quitandoEmpleadora
@@ -2913,9 +2918,7 @@ router.patch("/projects/:projectId/members/:userId/contracts/:index/empresa-cont
             obraSocialBloqueada: false,
           }
         : {}),
-    } as any;
-    up.markModified("contracts");
-    await up.save();
+    });
 
     // Con empleadora recién asignada, la obra social se valida en segundo plano (ver `colaObrasSociales.ts`).
     // El CUIL es de la persona y esta ruta no la tenía cargada: se busca sin frenar la respuesta.
@@ -2934,6 +2937,7 @@ router.patch("/projects/:projectId/members/:userId/contracts/:index/empresa-cont
 
     res.json({ empresaContratoId: empresaContratoId || null, nombre_empresa_contrato: nombreEmpresaContrato, avisoObraSocial, obraSocialLimpiada });
   } catch (error) {
+    if (responderErrorDeContrato(res, error)) return;
     console.error("Update contract empresa-contrato error:", error);
     res.status(500).json({ error: "Internal server error" });
   }
@@ -3054,8 +3058,7 @@ router.patch("/projects/:projectId/members/:userId/contracts/:index/obra-social"
 
     // "No figura" sella la consulta sin fijar obra social: el valor lo sigue poniendo el convenio.
     const sellaConstatacion = noFigura || (obraSocialId !== null && origen === "constatada");
-    up.contracts[idx] = {
-      ...contrato.toObject(),
+    const guardado: any = await cambiarContrato(refDelContrato(up, idx), {
       obraSocialId: noFigura ? null : obraSocialId,
       // Desfijarla borra también el rastro: dejar el origen de un valor que ya no está solo confunde.
       obraSocialOrigen: noFigura || obraSocialId === null ? undefined : origen,
@@ -3065,11 +3068,8 @@ router.patch("/projects/:projectId/members/:userId/contracts/:index/obra-social"
       // Fijo solo si la respuesta vino de ARCA. "Cargar a mano" sigue siendo editable: no es lo que
       // dice el organismo, y bloquear una excepción cargada a mano dejaría clavado un dato sin fuente.
       obraSocialBloqueada: sellaConstatacion && constatadaEn === "arca",
-    } as any;
-    up.markModified("contracts");
-    await up.save();
+    });
 
-    const guardado = up.contracts[idx] as any;
     res.json({
       obraSocialId: guardado.obraSocialId ?? null,
       obraSocialOrigen: guardado.obraSocialOrigen || "",
@@ -3079,6 +3079,7 @@ router.patch("/projects/:projectId/members/:userId/contracts/:index/obra-social"
       obraSocialBloqueada: !!guardado.obraSocialBloqueada,
     });
   } catch (error) {
+    if (responderErrorDeContrato(res, error)) return;
     console.error("Update contract obra-social error:", error);
     res.status(500).json({ error: "Internal server error" });
   }
@@ -3137,37 +3138,40 @@ router.post("/projects/obras-sociales/quitar-lote", requireTenant, authenticateT
         continue;
       }
 
-      let toco = false;
+      // Los de esta persona en este proyecto van juntos por el servicio de escritura (D4).
+      const aEscribir: ContratoAEscribir[] = [];
+      const deEste: any[] = [];
       for (const it of items) {
         const idx = resolverIndiceContrato(up, it.contratoId);
         if (idx < 0) {
           fallidos.push({ ...it, motivo: "Contrato no encontrado." });
           continue;
         }
-        const contrato = (up.contracts[idx] as any).toObject ? (up.contracts[idx] as any).toObject() : up.contracts[idx];
-        up.contracts[idx] = {
-          ...contrato,
-          obraSocialId: null,
-          // Se borra también el rastro: dejar el origen y la fecha de un valor que ya no está solo
-          // confunde. Es lo mismo que hace el PATCH de a uno al desfijarla.
-          obraSocialOrigen: undefined,
-          obraSocialConstatadaEn: undefined,
-          obraSocialConstatadaEl: null,
-          obraSocialNoFigura: false,
-          obraSocialBloqueada: false,
-        } as any;
-        quitados.push(it);
-        toco = true;
+        aEscribir.push({
+          ...refDelContrato(up, idx),
+          cambios: {
+            obraSocialId: null,
+            // Se borra también el rastro: dejar el origen y la fecha de un valor que ya no está solo
+            // confunde. Es lo mismo que hace el PATCH de a uno al desfijarla.
+            obraSocialOrigen: undefined,
+            obraSocialConstatadaEn: undefined,
+            obraSocialConstatadaEl: null,
+            obraSocialNoFigura: false,
+            obraSocialBloqueada: false,
+          },
+        });
+        deEste.push(it);
       }
 
-      if (toco) {
-        up.markModified("contracts");
-        await up.save();
+      if (aEscribir.length) {
+        await cambiarContratos(up._id, aEscribir);
+        quitados.push(...deEste);
       }
     }
 
     res.json({ quitados: quitados.length, fallidos });
   } catch (error) {
+    if (responderErrorDeContrato(res, error)) return;
     console.error("Quitar lote obras sociales error:", error);
     res.status(500).json({ error: "Internal server error" });
   }
@@ -4318,16 +4322,14 @@ router.patch("/projects/:projectId/members/:userId/contracts/:index/sucursal-arc
     }
 
     const cambioDeSucursal = String(contrato.sucursalArcaId || "") !== sucursalArcaId;
-    up.contracts[idx] = {
-      ...contrato.toObject(),
+    await cambiarContrato(refDelContrato(up, idx), {
       sucursalArcaId: sucursalArcaId || null,
       actividadArca: cambioDeSucursal ? "" : contrato.actividadArca || "",
-    } as any;
-    up.markModified("contracts");
-    await up.save();
+    });
 
     res.json({ sucursalArcaId: sucursalArcaId || null, actividadArca: cambioDeSucursal ? "" : contrato.actividadArca || "" });
   } catch (error) {
+    if (responderErrorDeContrato(res, error)) return;
     console.error("Update contract sucursal-arca error:", error);
     res.status(500).json({ error: "Internal server error" });
   }
@@ -4405,12 +4407,11 @@ router.patch("/projects/:projectId/members/:userId/contracts/:index/actividad-ar
       }
     }
 
-    up.contracts[idx] = { ...contrato.toObject(), actividadArca } as any;
-    up.markModified("contracts");
-    await up.save();
+    await cambiarContrato(refDelContrato(up, idx), { actividadArca });
 
     res.json({ actividadArca });
   } catch (error) {
+    if (responderErrorDeContrato(res, error)) return;
     console.error("Update contract actividad-arca error:", error);
     res.status(500).json({ error: "Internal server error" });
   }
@@ -4444,12 +4445,10 @@ router.patch("/projects/:projectId/members/:userId/contracts/:index/puesto-desem
       res.status(400).json({ error: puesto.error });
       return;
     }
-    const contrato = up.contracts[idx] as any;
-    up.contracts[idx] = { ...contrato.toObject(), puestoDesempenado: puesto.valor || "" } as any;
-    up.markModified("contracts");
-    await up.save();
+    await cambiarContrato(refDelContrato(up, idx), { puestoDesempenado: puesto.valor || "" });
     res.json({ puestoDesempenado: puesto.valor || "" });
   } catch (error) {
+    if (responderErrorDeContrato(res, error)) return;
     console.error("Update contract puesto-desempenado error:", error);
     res.status(500).json({ error: "Internal server error" });
   }
@@ -4518,12 +4517,9 @@ router.patch("/projects/:projectId/members/:userId/contracts/:index/categoria-sa
       migración todavía no corrió en esa base — que es la misma regla que usa la lectura.
     */
     if (limpiar) {
-      const contrato = up.contracts[idx] as any;
       // Los sueldos derivados vuelven a 0 con ella: son de la escala de ESA categoría, y dejarlos
       // sería mostrar el sueldo de un encuadre que ya no está.
-      up.contracts[idx] = { ...contrato.toObject(), categoria_sat_id: null, nombre_categoria_sat: "", sueldo_neto: 0, sueldo_bruto: 0, sueldo_diario_neto: 0, diferencia_diaria_neto: 0 } as any;
-      up.markModified("contracts");
-      await up.save();
+      await cambiarContrato(refDelContrato(up, idx), { categoria_sat_id: null, nombre_categoria_sat: "", sueldo_neto: 0, sueldo_bruto: 0, sueldo_diario_neto: 0, diferencia_diaria_neto: 0 });
       res.json({ categoria_sat_id: null, nombre_categoria_sat: "", sueldo_neto: 0, sueldo_bruto: 0, sueldo_diario_neto: 0, diferencia_diaria_neto: 0 });
       return;
     }
@@ -4568,18 +4564,16 @@ router.patch("/projects/:projectId/members/:userId/contracts/:index/categoria-sa
     const sueldos = await sueldosConEscala({ ...contrato.toObject(), categoria_sat_id: categoriaSatId }, tipoDelContrato);
     const { sueldo_neto, sueldo_bruto, sueldo_diario_neto, diferencia_diaria_neto } = sueldos;
 
-    up.contracts[idx] = {
-      ...contrato.toObject(),
+    await cambiarContrato(refDelContrato(up, idx), {
       ...camposDeValoracion,
       categoria_sat_id: categoriaSatId,
       nombre_categoria_sat: cat.name || "",
       ...sueldos,
-    } as any;
-    up.markModified("contracts");
-    await up.save();
+    });
 
     res.json({ categoria_sat_id: categoriaSatId, nombre_categoria_sat: cat.name || "", sueldo_neto, sueldo_bruto, sueldo_diario_neto, diferencia_diaria_neto, sueldo_mano: sueldos.sueldo_mano, sueldo_mano_texto: sueldos.sueldo_mano_texto });
   } catch (error) {
+    if (responderErrorDeContrato(res, error)) return;
     console.error("Update contract categoria-sat error:", error);
     res.status(500).json({ error: "Internal server error" });
   }
@@ -4614,16 +4608,14 @@ router.patch("/projects/:projectId/members/:userId/contracts/:index/empresa-rele
       nombreEmpresaRelease = (empresa as any).razonSocial || "";
     }
 
-    up.contracts[idx] = {
-      ...(up.contracts[idx] as any).toObject(),
+    await cambiarContrato(refDelContrato(up, idx), {
       empresaReleaseId: empresaReleaseId || null,
       nombre_empresa_release: nombreEmpresaRelease,
-    } as any;
-    up.markModified("contracts");
-    await up.save();
+    });
 
     res.json({ empresaReleaseId: empresaReleaseId || null, nombre_empresa_release: nombreEmpresaRelease });
   } catch (error) {
+    if (responderErrorDeContrato(res, error)) return;
     console.error("Update contract empresa-release error:", error);
     res.status(500).json({ error: "Internal server error" });
   }

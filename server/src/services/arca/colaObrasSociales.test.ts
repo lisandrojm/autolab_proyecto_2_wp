@@ -225,7 +225,8 @@ describe("el gancho de las rutas", () => {
     const alta = rutas.indexOf("await userProject.save();");
     assert.ok(alta > 0 && rutas.indexOf("encolarSiCorresponde(", alta) > alta && rutas.indexOf("encolarSiCorresponde(", alta) - alta < 1500, "assign-member encola tras guardar");
     const patch = rutas.indexOf('router.patch("/projects/:projectId/members/:userId/contracts/:index/empresa-contrato"');
-    const guarda = rutas.indexOf("await up.save();", patch);
+    // Guarda el servicio de escritura de contratos (D4): encola después de que vuelve.
+    const guarda = rutas.indexOf("await cambiarContrato(", patch);
     assert.ok(patch > 0 && guarda > patch && rutas.indexOf("encolarSiCorresponde(", guarda) > guarda && rutas.indexOf("encolarSiCorresponde(", guarda) - guarda < 1500, "empresa-contrato encola tras guardar");
   });
 });

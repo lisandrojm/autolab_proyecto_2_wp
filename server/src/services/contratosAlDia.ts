@@ -118,7 +118,8 @@ export function instalarContratosAlDia(schema: Schema): void {
     this.$locals.contratosASincronizar = this.isNew || this.isModified("contracts") || this.isModified("projectId");
   });
   schema.post("save", async function (this: any) {
-    if (this.$locals.contratosASincronizar) await contratosAlDia([this._id], this.$session());
+    // El servicio de escritura (`escrituraContratos.ts`) sincroniza él mismo, y un error suyo deshace todo.
+    if (this.$locals.contratosASincronizar && !this.$locals.contratosLosEscribeElServicio) await contratosAlDia([this._id], this.$session());
   });
   schema.post("insertMany", async function (docs: any[]) {
     await contratosAlDia((docs ?? []).map((d) => d._id), null);
