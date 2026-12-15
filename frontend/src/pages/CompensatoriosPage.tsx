@@ -564,6 +564,8 @@ export const ConfigCompensatoriosSeccion: React.FC = () => {
       .catch((e) => sweetAlert.error("No se pudo cargar", errorDe(e)));
   }, []);
   if (!c) return <LoadingSpinner message="Cargando datos..." />;
+  // El año del campo fecha: el que viene (lo generado este año vence el año próximo).
+  const anioEjemplo = new Date().getFullYear() + 1;
   const num = (k: keyof ConfigCompensatorios) => (e: React.ChangeEvent<HTMLInputElement>) => setC({ ...c, [k]: Number(e.target.value) });
   const guardar = async () => {
     setGuardando(true);
@@ -579,11 +581,21 @@ export const ConfigCompensatoriosSeccion: React.FC = () => {
   return (
     // Una sola columna a la izquierda (15/12/2026, pedido del usuario), con el mismo espacio entre campos.
     <div className="max-w-xl flex flex-col items-start gap-6">
-      <Campo titulo="Vencen el (día / mes) del año siguiente" ayuda="CCT 634/11: 31/03 del año siguiente a generarlo.">
-        <div className="flex gap-2">
-          <input type="number" min={1} max={31} value={c.vencimiento.dia} onChange={(e) => setC({ ...c, vencimiento: { ...c.vencimiento, dia: Number(e.target.value) } })} className="input-field w-24" />
-          <input type="number" min={1} max={12} value={c.vencimiento.mes} onChange={(e) => setC({ ...c, vencimiento: { ...c.vencimiento, mes: Number(e.target.value) } })} className="input-field w-24" />
-        </div>
+      {/* Campo fecha (15/12/2026, pedido del usuario). Se guarda sólo día y mes: el año es siempre el siguiente al día trabajado. */}
+      <Campo
+        titulo="Vencimiento"
+        ayuda={`Se usan el día y el mes: vencen en esa fecha del año siguiente al día trabajado. Ej.: trabajado el 08/12/${anioEjemplo - 1}, vence el ${String(c.vencimiento.dia).padStart(2, "0")}/${String(c.vencimiento.mes).padStart(2, "0")}/${anioEjemplo}. CCT 634/11: 31/03.`}
+      >
+        <input
+          type="date"
+          required
+          value={`${anioEjemplo}-${String(c.vencimiento.mes).padStart(2, "0")}-${String(Math.min(c.vencimiento.dia, new Date(Date.UTC(anioEjemplo, c.vencimiento.mes, 0)).getUTCDate())).padStart(2, "0")}`}
+          onChange={(e) => {
+            const [, mes, dia] = e.target.value.split("-").map(Number);
+            if (mes && dia) setC({ ...c, vencimiento: { dia, mes } });
+          }}
+          className="input-field w-48"
+        />
       </Campo>
       <Campo titulo="Aviso mínimo (días)" ayuda="Con cuánta anticipación se pide.">
         <input type="number" min={0} value={c.avisoMinimoDias} onChange={num("avisoMinimoDias")} className="input-field w-28" />
