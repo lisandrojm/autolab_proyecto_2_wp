@@ -15,6 +15,7 @@ const configSchema = new Schema({
     alertasVencimientoDias: { type: [Number], default: () => [60, 30] },
     cancelacionHastaDiasAntes: { type: Number, default: 1, min: 0 },
     secuenciaSolicitudes: { type: Number, default: 0, min: 0 },
+    ultimoResumenMensual: { type: String, default: null },
 }, { timestamps: true, collection: "compensatorios_config" });
 configSchema.statics.getOrCreateDefault = async function (tenantId) {
     const tid = new Types.ObjectId(String(tenantId));

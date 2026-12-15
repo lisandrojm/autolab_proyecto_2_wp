@@ -24,6 +24,7 @@ const movimientoSchema = new Schema({
     creadoPor: { type: Schema.Types.ObjectId, ref: "User", default: null },
     validadores: { type: [{ type: Schema.Types.ObjectId, ref: "User" }], default: undefined },
     aRevisar: { type: String, default: null },
+    alertas: { type: [Number], default: undefined },
     importacionId: { type: String, default: null },
 }, { timestamps: true, collection: "compensatorios_movimientos" });
 movimientoSchema.index({ tenantId: 1, userId: 1, fechaOrigen: 1 });

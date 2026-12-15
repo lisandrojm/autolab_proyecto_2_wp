@@ -4,6 +4,7 @@ import { enContexto } from "./utils/contextoAuditoria.js";
 import { initTransicionEstadoScheduler } from "./services/transicionEstadoContratos.js";
 import { initAutomatizacionesContratacionScheduler } from "./services/automatizacionesContratacion/cronService.js";
 import { initCambioTurnoScheduler } from "./services/cambioTurnoCronService.js";
+import { initCompensatoriosScheduler } from "./services/compensatorios/vencimientos.js";
 import "./config/env.js";
 import { env } from "./config/env.js";
 import express from "express";
@@ -545,6 +546,7 @@ connectDB()
         // Cambios de turno aprobados: se aplican cuando llega la fecha y se revierten los temporales vencidos (una vez por día).
         try {
             enContexto({ origen: "sistema", detalle: "tarea initCambioTurnoScheduler" }, () => initCambioTurnoScheduler());
+            enContexto({ origen: "sistema", detalle: "tarea initCompensatoriosScheduler" }, () => initCompensatoriosScheduler());
         }
         catch (error) {
             console.error("❌ Failed to initialize cambio-turno scheduler:", error);

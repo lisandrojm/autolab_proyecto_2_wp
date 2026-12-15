@@ -21,6 +21,8 @@ export interface IConfigCompensatorios extends Document {
     /** El colaborador puede cancelar su solicitud aprobada hasta N días antes del primer día (0 = hasta el día anterior). */
     cancelacionHastaDiasAntes: number;
     secuenciaSolicitudes: number;
+    /** El último mes («AAAA-MM») en que se mandó el resumen mensual al admin. */
+    ultimoResumenMensual?: string | null;
     createdAt: Date;
     updatedAt: Date;
 }

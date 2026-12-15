@@ -160,3 +160,54 @@ describe("Banco de Compensatorios: solicitud → aprobación → parte", { skip:
         assert.equal((await resumenDePersona(tid, carla)).resumen.saldo, 2);
     });
 });
+describe("Banco de Compensatorios: vencimiento, avisos e importación", { skip: !URI ? "sin MONGO_PRUEBA_URI" : !esLocal ? "MONGO_PRUEBA_URI no es localhost: no se corre" : false }, () => {
+    const tid = new Types.ObjectId();
+    const dani = new Types.ObjectId();
+    before(async () => {
+        if (mongoose.connection.readyState !== 1)
+            await mongoose.connect(URI, { dbName: `prueba_compensatorios_venc_${Date.now()}` });
+        const { User } = await import("../../models/User.js");
+        await User.collection.insertOne({ _id: dani, tenantId: tid, firstName: "Dani", lastName: "Prueba", email: "dani@example.com", cuit: "20123456786", roles: [] });
+    });
+    after(async () => {
+        await mongoose.connection.dropDatabase();
+        await mongoose.disconnect();
+    });
+    it("vence lo restante, una sola vez", async () => {
+        const { tareaDiaria } = await import("./vencimientos.js");
+        await altaManual(tid, { userId: String(dani), cantidad: 1, fecha: "2025-06-01", comentario: "Viejo" }, String(dani)); // vence 2026-03-31
+        const r = await tareaDiaria(tid, "2026-04-01");
+        assert.equal(r.vencidos, 1);
+        assert.equal((await resumenDePersona(tid, dani, "2026-04-01")).resumen.vencidos, 1);
+        assert.equal((await tareaDiaria(tid, "2026-04-02")).vencidos, 0);
+    });
+    it("avisa a los 60 y a los 30 días, sin repetir", async () => {
+        const { tareaDiaria } = await import("./vencimientos.js");
+        const { Notification } = await import("../../models/Notification.js");
+        await altaManual(tid, { userId: String(dani), cantidad: 1, fecha: "2026-06-01", comentario: "Nuevo" }, String(dani)); // vence 2027-03-31
+        await tareaDiaria(tid, "2027-01-30"); // faltan 60
+        await tareaDiaria(tid, "2027-01-31");
+        await tareaDiaria(tid, "2027-03-01"); // faltan 30
+        const avisos = await Notification.countDocuments({ tenantId: tid, userId: dani, type: "compensatorio_por_vencer" });
+        assert.equal(avisos, 2);
+    });
+    it("importa en seco, después de verdad, y no duplica el mismo archivo", async () => {
+        const xlsx = (await import("xlsx")).default;
+        const { importarSaldos } = await import("./importacion.js");
+        const hoja = xlsx.utils.aoa_to_sheet([
+            ["CUIL", "DNI", "Email", "Apellido y nombre", "Días", "Fecha", "Comentario"],
+            ["20-12345678-6", "", "", "", 3, "01/12/2026", "Planilla"],
+            ["", "", "nadie@example.com", "", 1, "", ""],
+        ]);
+        const libro = xlsx.utils.book_new();
+        xlsx.utils.book_append_sheet(libro, hoja, "H");
+        const archivo = xlsx.write(libro, { type: "buffer", bookType: "xlsx" });
+        const seco = await importarSaldos(tid, archivo, { enSeco: true, actorId: String(dani) });
+        assert.deepEqual([seco.validas, seco.conError, seco.dias], [1, 1, 3]);
+        assert.equal(seco.filas[0].vencimiento, "2027-03-31");
+        await importarSaldos(tid, archivo, { enSeco: false, actorId: String(dani) });
+        const otra = await importarSaldos(tid, archivo, { enSeco: false, actorId: String(dani) });
+        assert.equal(otra.yaImportadas, 1);
+        assert.equal((await MovimientoCompensatorio.countDocuments({ tenantId: tid, importacionId: seco.importacionId })), 1);
+    });
+});

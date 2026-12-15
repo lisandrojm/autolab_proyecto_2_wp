@@ -1,4 +1,5 @@
 import { Router } from "express";
+import multer from "multer";
 import { z } from "zod";
 import { Types } from "mongoose";
 import { authenticateToken } from "../middleware/auth.js";
@@ -11,6 +12,9 @@ import { anularMovimiento } from "../services/compensatorios/ledger.js";
 import { aprobadosDelDia, aprobarComoAdmin, aprobarEtapa, cancelar, crearSolicitud, listarSolicitudes, rechazar, revisar } from "../services/compensatorios/solicitudes.js";
 import { puedeAprobarEtapa } from "../compartido/vacaciones/etapaDeAprobacion.js";
 import { SolicitudCompensatorio } from "../models/SolicitudCompensatorio.js";
+import { importarSaldos, plantillaImportacion } from "../services/compensatorios/importacion.js";
+import { tareaDiaria, totalesPorProyecto } from "../services/compensatorios/vencimientos.js";
+import { hoyArgentina } from "../utils/contratoVigencia.js";
 import { MovimientoCompensatorio } from "../models/MovimientoCompensatorio.js";
 import { ErrorCompensatorio, PERMISO_ADMIN_COMPENSATORIOS, PERMISO_CONFIG_COMPENSATORIOS, puedeVerPersona, resumenDePersona } from "../services/compensatorios/banco.js";
 /**
@@ -249,6 +253,39 @@ router.get("/aprobados-del-dia", async (req, res) => {
     }
     catch (e) {
         responderError(res, e, "GET /aprobados-del-dia");
+    }
+});
+// ─── importación inicial, totales y tarea diaria a mano ────────────────────
+const subida = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
+router.get("/importar/plantilla", requirePermission(PERMISO_ADMIN_COMPENSATORIOS), (_req, res) => {
+    res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    res.setHeader("Content-Disposition", 'attachment; filename="plantilla-compensatorios.xlsx"');
+    res.send(plantillaImportacion());
+});
+router.post("/importar", requirePermission(PERMISO_ADMIN_COMPENSATORIOS), subida.single("archivo"), async (req, res) => {
+    try {
+        if (!req.file)
+            throw new ErrorCompensatorio("Falta el archivo");
+        res.json(await importarSaldos(req.tenantObjectId, req.file.buffer, { enSeco: req.query.enSeco !== "false", actorId: req.user.userId }));
+    }
+    catch (e) {
+        responderError(res, e, "POST /importar");
+    }
+});
+router.get("/totales-por-proyecto", requirePermission(PERMISO_ADMIN_COMPENSATORIOS), async (req, res) => {
+    try {
+        res.json(await totalesPorProyecto(req.tenantObjectId, hoyArgentina()));
+    }
+    catch (e) {
+        responderError(res, e, "GET /totales-por-proyecto");
+    }
+});
+router.post("/tarea-diaria", requirePermission(PERMISO_ADMIN_COMPENSATORIOS), async (req, res) => {
+    try {
+        res.json(await tareaDiaria(req.tenantObjectId));
+    }
+    catch (e) {
+        responderError(res, e, "POST /tarea-diaria");
     }
 });
 export const compensatoriosRoutes = router;
