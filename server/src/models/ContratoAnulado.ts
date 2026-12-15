@@ -6,8 +6,9 @@ import { instalarContratosAlDiaEnAnulados } from "../services/contratosAlDia.js"
  *
  * En `users_&_projects` queda sólo la lápida (su clave y la marca), para que no se corran las posiciones
  * de los demás. Lo que el contrato era vive acá, tal cual estaba al anularlo, con quién lo anuló, cuándo
- * y por qué. Si al anularlo no quedaba ningún contrato de verdad en el vínculo, el vínculo se borró como
- * antes (`vinculoEliminado`): el contrato no se pierde igual.
+ * y por qué. Si al anularlo no quedaba ningún contrato de verdad en el vínculo, el vínculo queda inactivo
+ * (`vinculoInactivado`, desde el 15/12/2026; ver `services/vinculosInactivos.ts`). Antes se borraba
+ * (`vinculoEliminado`): el contrato no se pierde igual.
  */
 export interface IContratoAnulado extends Document {
   tenantId: Types.ObjectId | null;
@@ -27,6 +28,10 @@ export interface IContratoAnulado extends Document {
   origen: "panel" | "borrar_solicitud" | "delete_deprecado" | "script";
   /** No quedaba ningún contrato de verdad: el vínculo con el proyecto se borró (como hacía el borrado físico). */
   vinculoEliminado: boolean;
+  /** No quedaba ningún contrato de verdad: el vínculo quedó inactivo (D3, paso 4). Reemplaza al borrado. */
+  vinculoInactivado: boolean;
+  /** El vínculo se había borrado y `herramientas-bd/recuperar-vinculos.mts` lo recuperó inactivo, con su `_id`. */
+  vinculoRecuperadoEl?: Date;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -46,6 +51,8 @@ const contratoAnuladoSchema = new Schema<IContratoAnulado>(
     motivo: { type: String, default: "" },
     origen: { type: String, enum: ["panel", "borrar_solicitud", "delete_deprecado", "script"], required: true },
     vinculoEliminado: { type: Boolean, default: false },
+    vinculoInactivado: { type: Boolean, default: false },
+    vinculoRecuperadoEl: { type: Date },
   },
   { timestamps: true, collection: "contratos_anulados", minimize: false },
 );

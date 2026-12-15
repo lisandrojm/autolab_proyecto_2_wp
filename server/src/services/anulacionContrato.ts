@@ -2,7 +2,7 @@ import { Types, type ClientSession } from "mongoose";
 import { ContratoAnulado } from "../models/ContratoAnulado.js";
 import { User } from "../models/User.js";
 import { esLapida, lapidaDe, quedanContratosSiSeAnula } from "../utils/anulacionContrato.js";
-import { eliminarVinculo } from "./contratoDeSolicitud.js";
+import { sacarDelEquipo } from "./contratoDeSolicitud.js";
 import { referenciasDeContrato, type ReferenciasDeContrato } from "./referenciasContrato.js";
 import { conElVinculoEnLaSesion, enTransaccionUnica } from "./escrituraContratos.js";
 import { sincronizarContratosDeVinculos } from "./contratosAlDia.js";
@@ -15,9 +15,11 @@ import { sincronizarContratosDeVinculos } from "./contratosAlDia.js";
   algo falla, no queda nada: ni un archivo de un contrato que sigue vivo, ni una lápida sin archivo. El
   índice único por `contratoKey` impide archivar dos veces el mismo contrato.
 
-  Si no queda ningún contrato de verdad en el vínculo, se borra el vínculo entero, como hacía el borrado
-  físico (el equipo, la coordinación y la ficha dejan de mostrar a la persona en ese proyecto). El
-  contrato queda igual en el archivo, con `vinculoEliminado`.
+  Si no queda ningún contrato de verdad en el vínculo, la persona sale del equipo (su configuración y su
+  coordinación) y el vínculo queda INACTIVO con su lápida, en vez de borrarse (D3, paso 4; ver
+  `vinculosInactivos.ts`): conserva su `_id`, así lo que apunta a él lo sigue encontrando, y si la
+  persona vuelve al proyecto se reactiva. El archivo lo dice con `vinculoInactivado`. Hasta el
+  15/12/2026 el vínculo se borraba (`vinculoEliminado`).
 */
 
 export interface QuienAnula {
@@ -36,7 +38,7 @@ export async function anularContrato(
     transaccion?: <T>(session: ClientSession | null | undefined, fn: (session: ClientSession | null) => Promise<T>) => Promise<T>;
     sincronizar?: (ids: unknown[], session: ClientSession | null) => Promise<unknown>;
   } = {},
-): Promise<{ contratoKey: string; vinculoEliminado: boolean }> {
+): Promise<{ contratoKey: string; vinculoEliminado: boolean; vinculoInactivado: boolean }> {
   const { up, idx } = o;
   const contratos: any[] = up.contracts || [];
   if (!Number.isInteger(idx) || idx < 0 || idx >= contratos.length) throw new AnulacionInvalida("Contrato no encontrado");
@@ -63,7 +65,7 @@ export async function anularContrato(
   const contratoKey = contrato.contratoKey ? new Types.ObjectId(String(contrato.contratoKey)) : new Types.ObjectId();
   const anuladoEl = new Date();
   const por = o.por && Types.ObjectId.isValid(String(o.por)) ? new Types.ObjectId(String(o.por)) : null;
-  const vinculoEliminado = !quedanContratosSiSeAnula(contratos, idx);
+  const vinculoInactivado = !quedanContratosSiSeAnula(contratos, idx);
   // Quién, con nombre: el token sólo trae el id, y el archivo tiene que poder leerse sin cruzar tablas.
   let porNombre = o.porNombre || "";
   if (!porNombre && por) {
@@ -90,21 +92,23 @@ export async function anularContrato(
             anuladoPorNombre: porNombre,
             motivo,
             origen: o.origen,
-            vinculoEliminado,
+            vinculoInactivado,
           },
         ],
         session ? { session } : {},
       );
-      if (vinculoEliminado) {
-        await eliminarVinculo(up, session);
-      } else {
-        up.contracts[idx] = lapidaDe(contrato, contratoKey, { el: anuladoEl, por, porNombre, motivo });
-        up.markModified("contracts");
-        await up.save(session ? { session } : {});
+      up.contracts[idx] = lapidaDe(contrato, contratoKey, { el: anuladoEl, por, porNombre, motivo });
+      up.markModified("contracts");
+      if (vinculoInactivado) {
+        up.inactivoDesde = anuladoEl;
+        up.inactivoMotivo = "Se anuló su último contrato.";
       }
+      await up.save(session ? { session } : {});
+      if (vinculoInactivado) await sacarDelEquipo(up.projectId, up.userId, session);
       await sincronizar([up._id], session);
     }),
   );
-  console.log(`[anular-contrato] ${up._id}#${idx} (clave ${contratoKey}) anulado por ${porNombre || o.por || "?"} desde ${o.origen}${vinculoEliminado ? "; era el último: se borró el vínculo" : ""}. Motivo: ${motivo}`);
-  return { contratoKey: String(contratoKey), vinculoEliminado };
+  console.log(`[anular-contrato] ${up._id}#${idx} (clave ${contratoKey}) anulado por ${porNombre || o.por || "?"} desde ${o.origen}${vinculoInactivado ? "; era el último: el vínculo quedó inactivo" : ""}. Motivo: ${motivo}`);
+  // `vinculoEliminado` queda en la respuesta por compatibilidad: ya no se borra ninguno.
+  return { contratoKey: String(contratoKey), vinculoEliminado: false, vinculoInactivado };
 }

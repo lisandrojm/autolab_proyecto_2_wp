@@ -129,14 +129,26 @@ describe("anularContrato", () => {
     assert.equal(String(archivados[0].contratoKey), r.contratoKey);
   });
 
-  it("si era el último contrato de verdad, se va el vínculo (como el borrado de antes) y el contrato queda archivado", async () => {
+  it("si era el último contrato de verdad, el vínculo queda inactivo con su lápida (D3, paso 4) y la persona sale del equipo", async () => {
     const up = vinculo([{ estadoContrato: "ANULADO", contratoKey: K() }, frame("2025-07-29")]);
     const r = await anularContrato({ up, idx: 1, motivo: "x", origen: "borrar_solicitud" });
-    assert.equal(r.vinculoEliminado, true);
-    assert.ok(up.borrado);
+    assert.equal(r.vinculoInactivado, true);
+    assert.equal(r.vinculoEliminado, false);
+    assert.ok(!up.borrado, "el vínculo ya no se borra");
+    assert.equal(up.contracts[1].estadoContrato, "ANULADO", "queda la lápida en su posición");
+    assert.ok(up.inactivoDesde instanceof Date, "el vínculo queda inactivo");
     // La ficha ya no guarda copias de los vínculos (D1): sólo se limpia la configuración del equipo.
     assert.deepEqual(pulls.sort(), ["project"]);
-    assert.equal(archivados[0].vinculoEliminado, true);
+    assert.equal(archivados[0].vinculoInactivado, true);
+    assert.ok(!archivados[0].vinculoEliminado);
+  });
+
+  it("si quedan contratos de verdad, el vínculo sigue activo y la persona sigue en el equipo", async () => {
+    const up = vinculo([frame("2023-06-01"), frame("2025-07-29")]);
+    const r = await anularContrato({ up, idx: 0, motivo: "x", origen: "panel" });
+    assert.equal(r.vinculoInactivado, false);
+    assert.equal(up.inactivoDesde, undefined);
+    assert.deepEqual(pulls, []);
   });
 
   it("si la lápida no se puede guardar, la transacción se deshace entera: no queda un «anulado» que sigue vivo", async () => {

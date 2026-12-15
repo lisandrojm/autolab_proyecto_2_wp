@@ -4,6 +4,7 @@ import { consultasDelServicio, sincronizarContratosDeVinculos } from "./contrato
 import { esLapida } from "../utils/anulacionContrato.js";
 import { conClaveNueva } from "../utils/identidadContrato.js";
 import { conEstadoCalculado } from "./estadoContratoAlGuardar.js";
+import { conInactivos } from "./vinculosInactivos.js";
 
 /**
  * ═══════════════════════════════════════════════════════════════════════
@@ -110,8 +111,16 @@ export async function conElVinculoEnLaSesion<T>(vinculo: any, session: ClientSes
   }
 }
 
-/** Guarda un vínculo que quien llama ya cargó y cambió: el array, la auditoría y la colección, juntos. */
+/**
+ * Guarda un vínculo que quien llama ya cargó y cambió: el array, la auditoría y la colección, juntos.
+ * Un vínculo inactivo que vuelve a tener un contrato vivo se reactiva (propuesta §3.3: si la persona
+ * vuelve al proyecto, es el mismo vínculo; ver `vinculosInactivos.ts`).
+ */
 export async function guardarVinculo(vinculo: any, opciones: { session?: ClientSession | null } = {}): Promise<void> {
+  if (vinculo?.inactivoDesde && ((vinculo.contracts || []) as any[]).some((c) => c && !esLapida(c))) {
+    vinculo.inactivoDesde = undefined;
+    vinculo.inactivoMotivo = undefined;
+  }
   await enTransaccionUnica(opciones.session, (session) =>
     conElVinculoEnLaSesion(vinculo, session, async () => {
       await vinculo.save({ session });
@@ -272,7 +281,8 @@ export async function actualizarContratosDeVinculos(
   const $set = { ...(cambios.vinculo || {}), ...Object.fromEntries(enContratos.map(([k, v]) => [`contracts.$[c].${k}`, v])) };
   if (!Object.keys($set).length) return { vinculos: 0, cambiados: 0 };
   const arrayFilters = enContratos.length ? [filtroDeArray({ estadoContrato: { $ne: "ANULADO" }, ...(cambios.si || {}) }, "c")] : undefined;
-  const ids = ((await UserProject.find(filtroVinculos).select("_id").sort({ _id: 1 }).session(opciones.session ?? null).lean()) as any[]).map((d) => d._id);
+  // Con los inactivos: un renombre también les llega (sus lápidas no se tocan igual).
+  const ids = ((await conInactivos(UserProject.find(filtroVinculos)).select("_id").sort({ _id: 1 }).session(opciones.session ?? null).lean()) as any[]).map((d) => d._id);
   const tanda = opciones.tanda ?? 200;
   let vinculos = 0;
   let cambiados = 0;
@@ -310,7 +320,11 @@ export async function agregarContratos(
   const conClave = contratos.map((c) => (c.contratoKey ? c : conClaveNueva([c])[0]));
   const update: Record<string, unknown> = {};
   if (Object.keys(opciones.vinculo || {}).length) update.$set = opciones.vinculo;
-  if (contratos.length) update.$push = { contracts: { $each: await conEstadoCalculado(conClave) } };
+  if (contratos.length) {
+    update.$push = { contracts: { $each: await conEstadoCalculado(conClave) } };
+    // Un contrato vivo reactiva el vínculo, si estaba inactivo (ver `guardarVinculo`).
+    update.$unset = { inactivoDesde: "", inactivoMotivo: "" };
+  }
   if (!Object.keys(update).length) return { coincidio: false, cambio: false };
   return enTransaccion(opciones.session, async (session) => {
     const consulta = UserProject.updateOne({ _id }, update, { session });

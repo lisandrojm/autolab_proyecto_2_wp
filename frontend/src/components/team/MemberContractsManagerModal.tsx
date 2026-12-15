@@ -56,7 +56,7 @@ const TarjetaAnulado: React.FC<{ r: ManagedContract; userId: string }> = ({ r, u
       </p>
       <p className="mt-1 text-xs text-gray-600 dark:text-gray-400">
         Anulado {a.el ? `el ${new Date(a.el).toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" })}` : ""} por {a.porNombre || "—"}
-        {a.vinculoEliminado ? " · era su último contrato en el proyecto: salió del equipo" : ""}
+        {a.vinculoEliminado || a.vinculoInactivo ? " · era su último contrato en el proyecto: salió del equipo" : ""}
       </p>
       <HistorialContrato userId={userId} contratoKey={(r.contract as any)?.contratoKey ? String((r.contract as any).contratoKey) : null} />
     </div>

@@ -475,6 +475,8 @@ export interface ContratoAnuladoFila {
   motivo: string;
   origen: string;
   vinculoEliminado: boolean;
+  /** Era el último contrato: el vínculo quedó inactivo y la persona salió del equipo (desde el 15/12/2026). */
+  vinculoInactivo?: boolean;
   contrato: { nombre_contrato: string; fecha_alta_contrato: string; fecha_baja_contrato: string; nombre_empresa_contrato: string; nombre_estado_empleado: string };
 }
 
@@ -507,7 +509,8 @@ export interface ManagedContract {
   contract: Contract;
   /**
    * Contrato ANULADO (etapa 2b): `contract` es la lápida y esto es lo que era, quién lo anuló, cuándo y
-   * por qué. `vinculoEliminado`: era el último contrato y la persona salió del equipo (no hay lápida).
+   * por qué. Si era el último contrato, la persona salió del equipo: `vinculoInactivo` (el vínculo quedó
+   * inactivo, con su lápida) o, hasta el 15/12/2026, `vinculoEliminado` (el vínculo se borró: no hay lápida).
    */
   anulado?: {
     el: string | null;
@@ -515,6 +518,7 @@ export interface ManagedContract {
     motivo: string;
     origen: string;
     vinculoEliminado: boolean;
+    vinculoInactivo?: boolean;
     contrato: { nombre_contrato?: string; fecha_alta_contrato?: string; fecha_baja_contrato?: string; nombre_empresa_contrato?: string; nombre_estado_empleado?: string };
   };
 }

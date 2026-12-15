@@ -67,6 +67,7 @@ import { buscarCategoriaCompatPorLegacyId } from "../utils/categoriaCompat.js";
 import { importePorJornada, sueldosDelContrato } from "../compartido/jornadas.js";
 import { CAMPOS_DEL_TIPO_PARA_IMPORTES, jornadasQueFijaElTipo, sueldosConEscala } from "../services/importesDelContrato.js";
 import UserProject from "../models/UserProject.js";
+import { conInactivos } from "../services/vinculosInactivos.js";
 
 import { authenticateToken, AuthenticatedRequest } from "../middleware/auth.js";
 import { requireTenant, TenantRequest } from "../middleware/tenant.js";
@@ -2391,12 +2392,15 @@ router.post("/projects/:projectId/assign-member", requireTenant, authenticateTok
     
     // Lo que cambie del equipo (área/turno, rol), para el historial (`registrarCambiosDelEquipo`).
     const cambiosDelEquipo: CambioDelEquipo[] = [];
-    let userProject = await UserProject.findOne({
-      $or: [
-        { projectId, userId },
-        ...(extProjId && extEmpId ? [{ externalProjectId: extProjId, externalEmployeeId: extEmpId }] : []),
-      ],
-    });
+    // Con los inactivos: si la persona vuelve al proyecto, es el mismo vínculo y se reactiva al guardar (ver `vinculosInactivos.ts`).
+    let userProject = await conInactivos(
+      UserProject.findOne({
+        $or: [
+          { projectId, userId },
+          ...(extProjId && extEmpId ? [{ externalProjectId: extProjId, externalEmployeeId: extEmpId }] : []),
+        ],
+      }),
+    );
 
     if (!userProject) {
       if (tieneRol(rolFrameName)) cambiosDelEquipo.push({ userId: user._id, campo: "rol", antes: "", despues: rolFrameName });
@@ -2645,9 +2649,11 @@ router.post("/projects/:projectId/assign-member", requireTenant, authenticateTok
         */
         const extP = Number(contract?.proyecto_id) > 0 ? Number(contract.proyecto_id) : null;
         const extE = Number(contract?.empleado_id) > 0 ? Number(contract.empleado_id) : null;
-        const existing = await UserProject.findOne({
-          $or: [{ projectId, userId }, ...(extP && extE ? [{ externalProjectId: extP, externalEmployeeId: extE }] : [])],
-        });
+        const existing = await conInactivos(
+          UserProject.findOne({
+            $or: [{ projectId, userId }, ...(extP && extE ? [{ externalProjectId: extP, externalEmployeeId: extE }] : [])],
+          }),
+        );
         
         if (existing) {
           // Update the existing document's internal IDs to match

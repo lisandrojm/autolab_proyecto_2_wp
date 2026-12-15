@@ -22,14 +22,21 @@ export async function quitarContrato(up: any, idx: number): Promise<void> {
 
 /**
  * La persona ya no tiene contratos en el proyecto: se borra el vínculo y sus referencias (equipo,
- * coordinación, ficha), como si nunca hubiera estado. Lo usan el borrado físico (deprecado) y la
- * anulación del último contrato de verdad (`services/anulacionContrato.ts`).
+ * coordinación, ficha), como si nunca hubiera estado. Lo usa sólo el borrado físico (deprecado), que
+ * deja el vínculo vacío. La anulación del último contrato ya no borra: deja el vínculo inactivo
+ * (`services/anulacionContrato.ts`, `services/vinculosInactivos.ts`).
  */
 export async function eliminarVinculo(up: any, session?: ClientSession | null): Promise<void> {
-  const projectId = up.projectId;
-  const userId = up.userId;
   await up.deleteOne(session ? { session } : undefined);
-  // La ficha y `assignedUsers` ya no guardan copias de los vínculos (D1): sólo queda la configuración del equipo.
+  await sacarDelEquipo(up.projectId, up.userId, session);
+}
+
+/**
+ * La persona deja de estar en el equipo del proyecto: su fila de la configuración y su coordinación. Lo
+ * usan el borrado del vínculo y su inactivación (la anulación del último contrato). La ficha y
+ * `assignedUsers` ya no guardan copias de los vínculos (D1).
+ */
+export async function sacarDelEquipo(projectId: unknown, userId: unknown, session?: ClientSession | null): Promise<void> {
   await Project.findByIdAndUpdate(projectId, { $pull: { teamConfig: { userId }, coordinatorAssignments: { userId } } }, session ? { session } : undefined);
 }
 

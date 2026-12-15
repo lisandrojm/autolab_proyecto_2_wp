@@ -14,6 +14,7 @@
  * Si registrar falla, la escritura ya ocurrió: se avisa fuerte en el log y no se rompe la operación.
  */
 import { Types } from "mongoose";
+import { conInactivos } from "./vinculosInactivos.js";
 import { contratosAlDia } from "./contratosAlDia.js";
 import type { Schema, Collection, ClientSession } from "mongoose";
 import { AuditoriaContrato } from "../models/AuditoriaContrato.js";
@@ -128,7 +129,8 @@ export function instalarAuditoriaDeContratos(schema: Schema): void {
   */
   const sesionDe = (q: any) => q.getOptions?.()?.session ?? null;
   const leerConModelo = (modelo: any, sort?: any, session?: any) => (filtro: any, proy: Record<string, 1>, uno: boolean) => {
-    let q = modelo.find(filtro).select(proy).lean();
+    // Con los vínculos inactivos: la escritura también los toca (ver `vinculosInactivos.ts`).
+    let q = conInactivos(modelo.find(filtro)).select(proy).lean();
     if (session) q = q.session(session);
     if (uno) q = q.sort(sort || {}).limit(1);
     return q.exec();

@@ -3,6 +3,7 @@ import { clavesAPoner } from "../utils/identidadContrato.js";
 import { instalarAuditoriaDeContratos } from "../services/auditoriaContratos.js";
 import { instalarContratosAlDia } from "../services/contratosAlDia.js";
 import { instalarEstadoAlGuardar } from "../services/estadoContratoAlGuardar.js";
+import { instalarVinculosInactivos } from "../services/vinculosInactivos.js";
 import { camposDeContratoEnLapida } from "../utils/anulacionContrato.js";
 
 /**
@@ -529,6 +530,10 @@ export interface IUserProject extends Document {
   nombre_rol_frame: string;
   contracts: IContract[];
   areaId?: Types.ObjectId;
+  /** Vínculo inactivo (D3, paso 4): desde cuándo no tiene contratos vivos. Sin el campo, activo. Ver `services/vinculosInactivos.ts`. */
+  inactivoDesde?: Date | null;
+  /** Por qué quedó inactivo (la anulación de su último contrato, o la recuperación de un vínculo borrado). */
+  inactivoMotivo?: string;
 }
 
 const contractSchema = new Schema<IContract>(
@@ -759,6 +764,8 @@ const userProjectSchema = new Schema<IUserProject>(
     nombre_rol_frame: { type: String }, // User requested convenience field
     contracts: [contractSchema],
     areaId: { type: Schema.Types.ObjectId, ref: "Area" },
+    inactivoDesde: { type: Date },
+    inactivoMotivo: { type: String },
   },
   {
     timestamps: true,
@@ -844,6 +851,8 @@ instalarAuditoriaDeContratos(userProjectSchema);
 instalarContratosAlDia(userProjectSchema);
 // Estado del contrato (etapa 3): se calcula al guardar si falta o si cambiaron sus fechas o su tipo.
 instalarEstadoAlGuardar(userProjectSchema);
+// Vínculos inactivos (D3, paso 4): las lecturas que enumeran vínculos ven sólo los activos (ver `services/vinculosInactivos.ts`).
+instalarVinculosInactivos(userProjectSchema);
 
 const UserProject = model<IUserProject>("UserProject", userProjectSchema);
 

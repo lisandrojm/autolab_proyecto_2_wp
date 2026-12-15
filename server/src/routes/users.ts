@@ -16,6 +16,7 @@ import { Info } from "../models/Info.js";
 import { RoleFrame } from "../models/RoleFrame.js";
 import UserProject from "../models/UserProject.js"; // This registers the model
 import { guardarVinculo } from "../services/escrituraContratos.js";
+import { conInactivos } from "../services/vinculosInactivos.js";
 import { RenovacionContrato } from "../models/RenovacionContrato.js";
 import { borrarContratoDeSolicitud, buscarContratoDeSolicitud, datosDeSolicitud } from "../services/contratoDeSolicitud.js";
 import { Notification } from "../models/Notification.js";
@@ -3108,6 +3109,7 @@ router.get("/:id/contratos-anulados", requireTenant, authenticateToken, requireP
         motivo: f.motivo || "",
         origen: f.origen,
         vinculoEliminado: !!f.vinculoEliminado,
+        vinculoInactivo: !!f.vinculoInactivado,
         contrato: {
           nombre_contrato: f.contrato?.nombre_contrato || "",
           fecha_alta_contrato: f.contrato?.fecha_alta_contrato || "",
@@ -3132,8 +3134,9 @@ router.get("/:id/all-contracts", requireTenant, authenticateToken, requirePermis
       res.status(404).json({ error: "User not found" });
       return;
     }
-    // Los vínculos con sus contratos enteros, de la colección `contratos` (D3), en el orden del array.
-    const ups: any[] = await conContratos(await UserProject.find({ userId }).select("-contracts").lean(), "todos");
+    // Los vínculos con sus contratos enteros, de la colección `contratos` (D3), en el orden del array. Es
+    // historial: también los inactivos (D3, paso 4), con la lápida de su último contrato.
+    const ups: any[] = await conContratos(await conInactivos(UserProject.find({ userId })).select("-contracts").lean(), "todos");
     // Los anulados que se llevaron el vínculo (etapa 2b) ya no tienen UserProject: su proyecto entra por acá,
     // si no, no salen en ninguna lista (20/11/2026: «Esta persona no tiene contratos» después de anular el último).
     const todasLasAnuladas: any[] = await ContratoAnulado.find({ userId: new Types.ObjectId(String(userId)) }).lean();
@@ -3204,6 +3207,8 @@ router.get("/:id/all-contracts", requireTenant, authenticateToken, requirePermis
       motivo: a.motivo || "",
       origen: a.origen,
       vinculoEliminado: !!a.vinculoEliminado,
+      // Era el último contrato: el vínculo quedó inactivo y la persona salió del equipo (desde el 15/12/2026).
+      vinculoInactivo: !!a.vinculoInactivado,
       contrato: {
         nombre_contrato: a.contrato?.nombre_contrato || "",
         fecha_alta_contrato: a.contrato?.fecha_alta_contrato || "",
@@ -3215,7 +3220,7 @@ router.get("/:id/all-contracts", requireTenant, authenticateToken, requirePermis
     for (const r of rows) {
       if (!r._clave) continue;
       const a = porClave.get(r._clave);
-      r.anulado = a ? resumenAnulacion(a) : { el: null, porNombre: "", motivo: "", origen: "", vinculoEliminado: false, contrato: {} };
+      r.anulado = a ? resumenAnulacion(a) : { el: null, porNombre: "", motivo: "", origen: "", vinculoEliminado: false, vinculoInactivo: false, contrato: {} };
       delete r._clave;
     }
     for (const a of anuladas.filter((x) => x.vinculoEliminado)) {
@@ -4039,12 +4044,14 @@ router.put("/:id/approve-solicitud", requireTenant, authenticateToken, requirePe
       }
 
       // Check if a UserProject already exists for this combination
-      let userProject = await UserProject.findOne({
-        projectId: new Types.ObjectId(projId.toString()),
-        userId: new Types.ObjectId(userId),
-        externalEmployeeId: 0,
-        externalProjectId: 0,
-      });
+      let userProject = await conInactivos(
+        UserProject.findOne({
+          projectId: new Types.ObjectId(projId.toString()),
+          userId: new Types.ObjectId(userId),
+          externalEmployeeId: 0,
+          externalProjectId: 0,
+        }),
+      );
 
       if (!userProject) {
         userProject = new UserProject({

@@ -1,6 +1,7 @@
 import axios, { AxiosInstance } from "axios";
 import { User, IUserMetadata } from "../models/User.js";
 import UserProject from "../models/UserProject.js";
+import { conInactivos } from "./vinculosInactivos.js";
 import mongoose, { Types } from "mongoose";
 import { ImportHistory } from "../models/ImportHistory.js";
 import { Project } from "../models/Project.js";
@@ -510,7 +511,8 @@ export class ExternalApiService {
                                         externalEmployeeId: emp.id,
                                     };
 
-                                    let savedProj = await UserProject.findOne(query);
+                                    // Con los inactivos: un vínculo cuyos contratos se anularon sigue siendo el de esta persona y proyecto.
+                                    let savedProj = await conInactivos(UserProject.findOne(query));
 
                                     if (!savedProj) {
                                         // ── New UserProject: insert with all contracts ──

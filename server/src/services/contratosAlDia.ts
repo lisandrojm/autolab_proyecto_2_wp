@@ -1,4 +1,5 @@
 import mongoose, { type ClientSession, type Schema } from "mongoose";
+import { conInactivos } from "./vinculosInactivos.js";
 import { contratosDelVinculo, type Anulado, type Contexto } from "../compartido/contratoComoDocumento.js";
 
 /**
@@ -132,7 +133,8 @@ export function instalarContratosAlDia(schema: Schema): void {
   });
   schema.pre(ESCRITURAS as any, { document: false, query: true }, async function (this: any) {
     if (consultasDelServicio.has(this) || !tocaContratos(this.getUpdate())) return;
-    const ids = (await this.model.find(this.getFilter()).select("_id").session(sesionDe(this)).lean()).map((d: any) => d._id);
+    // Con los inactivos: la escritura también los toca (ver `vinculosInactivos.ts`).
+    const ids = (await conInactivos(this.model.find(this.getFilter())).select("_id").session(sesionDe(this)).lean()).map((d: any) => d._id);
     pendientes.set(this, ids);
   });
   schema.post(ESCRITURAS as any, { document: false, query: true }, async function (this: any, resultado: any) {
@@ -143,7 +145,7 @@ export function instalarContratosAlDia(schema: Schema): void {
     await contratosAlDia(ids, sesionDe(this));
   });
   schema.pre(BORRADOS as any, { document: false, query: true }, async function (this: any) {
-    pendientes.set(this, (await this.model.find(this.getFilter()).select("_id").session(sesionDe(this)).lean()).map((d: any) => d._id));
+    pendientes.set(this, (await conInactivos(this.model.find(this.getFilter())).select("_id").session(sesionDe(this)).lean()).map((d: any) => d._id));
   });
   schema.post(BORRADOS as any, { document: false, query: true }, async function (this: any) {
     const ids = pendientes.get(this);

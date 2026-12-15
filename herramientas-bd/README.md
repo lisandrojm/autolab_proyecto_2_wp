@@ -24,6 +24,7 @@ La conexión va **siempre por variable de entorno**: ningún script tiene creden
 | `proponer-tipos-contratos.mts` | Propone el tipo del catálogo para los contratos que no lo tienen, por nombre, sufijo del cliente, proyecto y familia, con la evidencia de cada grupo. Informa los contratos duplicados (mismo vínculo y fechas). `SALIDA` guarda la propuesta contrato por contrato (fuera de Git). | No |
 | `aplicar-tipos-contratos.mts` | Aplica las resoluciones aprobadas de `resoluciones/tipos-contratos.json`: escribe `contrato_id` en los contratos vivos sin tipo con ese nombre y proyecto, con respaldo y auditoría. `--deshacer <respaldo>` lo revierte. | Sólo con `--aplicar` |
 | `extraer-contratos.mts` | Arma `contratos` (un documento por contrato, `_id` = `contratoKey`) desde `users_&_projects.contracts[]` y `contratos_anulados`, con fechas normalizadas y `tipoContratoId`. Se puede volver a correr: sincroniza. Corre con `tsx` porque usa el resolutor de tipos del servidor. | Sólo con `--aplicar` |
+| `recuperar-vinculos.mts` | Recupera como inactivos, con su `_id`, los vínculos que se borraron al anular su último contrato (D3, paso 4). Deja para revisión manual los de persona o proyecto que ya no existen, de otro tenant, con otro vínculo para la misma persona y proyecto, o con huecos en las posiciones. Se puede volver a correr. Corre con `tsx`. | Sólo con `--aplicar` |
 | `migrar-tipos-contratos.mts` | Renombra el catálogo `contratos` a `tipos_contratos` (mismos `_id` e índices) para liberar `contratos` (D3). Informa cuántas referencias al catálogo resuelven. Usa `renombrar-coleccion.mts`, igual que el de partes. | Sólo con `--aplicar` |
 | `migrar-partes-novedades.mts` | Renombra `requests` a `partes_novedades` (mismos `_id` e índices). Si el código viejo volvió a crear `requests`, mueve esos partes. Informa si autor y asistencia resuelven en `usuarios` y `personas`. | Sólo con `--aplicar` |
 | `inicializar-contadores.mts` | Deja los contadores de pedidos y partes de cada tenant (`contadores`) en el mayor número existente e informa formatos raros y repetidos. | Sólo con `--aplicar` |
@@ -159,4 +160,11 @@ Para extraer los contratos (D3), simular y aplicar. Mientras la app siga leyendo
 ```bash
 DB=weprodu_propuesta ../server/node_modules/.bin/tsx extraer-contratos.mts
 DB=weprodu_propuesta ../server/node_modules/.bin/tsx extraer-contratos.mts --aplicar
+```
+
+Para recuperar los vínculos borrados (D3, paso 4), simular, revisar los casos para revisión manual y aplicar DESPUÉS de desplegar el código que filtra los vínculos inactivos (`server/src/services/vinculosInactivos.ts`). Aplicado antes, el código anterior los vería como vínculos activos: esas personas volverían a aparecer en sus equipos, sin contratos vivos. Con el código nuevo, anular el último contrato ya deja el vínculo inactivo en vez de borrarlo, así que no aparecen vínculos borrados nuevos.
+
+```bash
+DB=weprodu_propuesta ../server/node_modules/.bin/tsx recuperar-vinculos.mts
+DB=weprodu_propuesta ../server/node_modules/.bin/tsx recuperar-vinculos.mts --aplicar
 ```
