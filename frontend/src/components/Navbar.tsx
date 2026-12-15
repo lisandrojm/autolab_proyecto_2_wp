@@ -384,6 +384,13 @@ export const MobileNavbar: React.FC = () => {
     a esa campaña»). Se leen con permiso de vacaciones y se releen al pasar por Campañas (una nueva aparece sola).
     Sin permiso el server contesta 403 y el grupo queda sólo con «Todas las campañas».
   */
+  // Campañas se pliega (15/12/2026, pedido del usuario); arranca abierta y se acuerda en este navegador.
+  const [campaniasAbiertas, setCampaniasAbiertas] = useState(() => localStorage.getItem('menu:campanias-plegadas') !== '1');
+  const alternarCampanias = () =>
+    setCampaniasAbiertas((v) => {
+      localStorage.setItem('menu:campanias-plegadas', v ? '1' : '0');
+      return !v;
+    });
   const [campaniasDelMenu, setCampaniasDelMenu] = useState<{ _id: string; nombre: string; anio: number; estado: string; createdAt: string }[]>([]);
   const enCampanias = location.pathname === RUTA_CAMPANIAS;
   useEffect(() => {
@@ -870,8 +877,10 @@ export const MobileNavbar: React.FC = () => {
       item.path !== RUTA_CAMPANIAS
         ? [item]
         : [
-            { ...item, label: 'Campañas', title: 'Todas las campañas: crear una nueva o abrir una' },
-            ...campaniasDelMenu.map((c) => ({ ...item, subItem: true, path: `${RUTA_CAMPANIAS}?campaniaId=${c._id}`, label: nombreCortoDeCampania(c.nombre), title: `${c.nombre} · ${c.estado === 'lanzada' ? 'lanzada' : c.estado === 'cerrada' ? 'cerrada' : 'borrador'}` })),
+            // «Campañas» es el rótulo del submenú (15/12/2026, pedido del usuario): abajo, «Listado» y cada campaña.
+            { path: '#vacaciones-campanias', encabezado: true, icon: item.icon, label: 'Campañas', abierto: campaniasAbiertas, onAlternar: alternarCampanias },
+            ...(!campaniasAbiertas ? [] : [{ ...item, subItem: true, label: 'Listado', title: 'Todas las campañas: crear una nueva o abrir una' }]),
+            ...(!campaniasAbiertas ? [] : campaniasDelMenu).map((c) => ({ ...item, subItem: true, path: `${RUTA_CAMPANIAS}?campaniaId=${c._id}`, label: nombreCortoDeCampania(c.nombre), title: `${c.nombre} · ${c.estado === 'lanzada' ? 'lanzada' : c.estado === 'cerrada' ? 'cerrada' : 'borrador'}` })),
           ],
     );
     const vacacionesGeneralGroup = { path: '#vacaciones-general', groupKey: 'vacacionesGeneral', icon: faUmbrellaBeach, label: 'Vacaciones', scope: 'global' as const, children: vacacionesGeneralChildren, accionable: true, pendientes: accionableDe('vacacion') || undefined };
@@ -1195,6 +1204,21 @@ export const MobileNavbar: React.FC = () => {
               <span className="font-medium truncate">{item.label}</span>
             </div>
             {SHOW_MENU_COUNTS && item.count !== undefined && <span className={`ml-2 flex-shrink-0 inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold ${item.count > 0 ? 'bg-slate-500/20 text-slate-500 dark:bg-white/20 dark:text-white' : 'bg-red-500/20 text-red-700 dark:bg-red-500/20 dark:text-red-400'}`}>{item.count}</span>}
+          </button>
+        );
+      }
+
+      // Rótulo de un submenú siempre abierto (Vacaciones › Campañas): no navega, sólo agrupa lo que va debajo.
+      if (item.encabezado) {
+        return (
+          <button key={item.path} type="button" onClick={item.onAlternar} aria-expanded={!!item.abierto} className="w-full flex items-center justify-between px-2 py-2 rounded border border-transparent text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700/50 transition-all select-none">
+            <span className="flex items-center space-x-3 lg:space-x-2 min-w-0">
+              <span className="h-8 w-8 flex items-center justify-center shrink-0 text-gray-500 dark:text-gray-400">
+                <FontAwesomeIcon icon={item.icon} className="h-4 w-4" />
+              </span>
+              <span className="font-medium truncate">{item.label}</span>
+            </span>
+            <FontAwesomeIcon icon={item.abierto ? faChevronDown : faChevronRight} className="ml-2 h-3 w-3 shrink-0" />
           </button>
         );
       }
