@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faEnvelope, faPhone, faBriefcase, faCalendar, faSignOutAlt, faClock, faUser, faMapMarkerAlt, faUniversity, faPenToSquare , faArrowLeft } from '@fortawesome/free-solid-svg-icons';
+import { faEnvelope, faPhone, faBriefcase, faCalendar, faSignOutAlt, faUser, faMapMarkerAlt, faUniversity, faPenToSquare , faArrowLeft } from '@fortawesome/free-solid-svg-icons';
 import { useAuthStore } from '../../../../stores/authStore';
 import { sweetAlert } from '../utils/sweetAlert';
 import { salirDeLaApp } from '../utils/salirDeLaApp';
@@ -120,42 +120,6 @@ export default function Profile({ onChangePersonalData, onBack }: { onChangePers
   const roleColor = cargaNovedadesEnApp ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300 border border-amber-200 dark:border-amber-800' : 'text-green-600 dark:text-green-400 bg-green-50 dark:bg-green-900/20';
 
 
-  // 2. Calculate Seniority
-  const calculateTotalSeniority = () => {
-    // Si la persona está en ARCA, manda esa cuenta: los días trabajados según Simplificación
-    // Registral, sin contar dos veces los solapados (la suma de contratos de abajo sí los duplica).
-    if (profile?.antiguedadArca) return { totalDays: profile.antiguedadArca.diasTrabajados, text: profile.antiguedadArca.texto, arca: true };
-    if (!profile?.metadata?.projects) return { totalDays: 0, text: '0 días' };
-
-    const totalDays = (profile.metadata.projects || []).reduce(
-      (acc: number, p: any) =>
-        acc +
-        (p.contracts || []).reduce((cAcc: number, c: any) => {
-          // Un contrato anulado no suma antigüedad, y su lápida no tiene fechas (etapa 2b).
-          if (c?.estadoContrato === "ANULADO" || !fechaDeCalendario(c.fecha_alta_contrato)) return cAcc;
-          // Días de calendario, no instantes (ver `fechaDeCalendario`).
-          const start = fechaDeCalendario(c.fecha_alta_contrato) || new Date(c.fecha_alta_contrato);
-          const end = fechaDeCalendario(c.fecha_baja_contrato) || new Date();
-          return cAcc + Math.max(0, Math.ceil((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)) + 1);
-        }, 0),
-      0,
-    );
-
-    if (totalDays === 0) return { totalDays: 0, text: '0 días' };
-
-    const years = Math.floor(totalDays / 365);
-    const months = Math.floor((totalDays % 365) / 30);
-    const days = totalDays % 30;
-
-    const parts = [];
-    if (years > 0) parts.push(`${years} ${years === 1 ? 'año' : 'años'}`);
-    if (months > 0) parts.push(`${months} ${months === 1 ? 'mes' : 'meses'}`);
-    if (days > 0) parts.push(`${days} ${days === 1 ? 'día' : 'días'}`);
-
-    return { totalDays, text: parts.join(', ') };
-  };
-
-  const seniority = calculateTotalSeniority();
 
   const handleLogout = () => void salirDeLaApp();
 
@@ -187,17 +151,8 @@ export default function Profile({ onChangePersonalData, onBack }: { onChangePers
         </button>
       </div>
 
-      {/* Stats Section - Compact Grid */}
-      <div className="grid grid-cols-2 gap-3">
-        <div className="bg-white dark:bg-slate-900/70 rounded-2xl p-4 shadow-sm border border-slate-100 dark:border-slate-800 flex items-center gap-3">
-          <div className="w-8 h-8 rounded-lg bg-amber-50 dark:bg-amber-900/20 flex items-center justify-center text-amber-500">
-            <FontAwesomeIcon icon={faClock} size="sm" />
-          </div>
-          <div>
-            <p className="text-sm font-black text-slate-900 dark:text-slate-100 leading-tight">{seniority.text || '0 días'}</p>
-            <p className="text-[9px] text-slate-400 uppercase font-black tracking-tighter">Antigüedad{(seniority as any).arca ? ' · según ARCA' : ''}</p>
-          </div>
-        </div>
+      {/* Stats Section. La antigüedad no se muestra (15/12/2026, pedido del usuario): sólo los días de vacaciones. */}
+      <div className="grid grid-cols-1 gap-3">
         <div className="bg-white dark:bg-slate-900/70 rounded-2xl p-4 shadow-sm border border-slate-100 dark:border-slate-800 flex items-center gap-3">
           <div className="w-8 h-8 rounded-lg bg-blue-50 dark:bg-blue-900/20 flex items-center justify-center text-blue-500">
             <FontAwesomeIcon icon={faBriefcase} size="sm" />
