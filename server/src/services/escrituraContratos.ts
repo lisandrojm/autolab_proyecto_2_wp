@@ -21,6 +21,14 @@ import { esLapida } from "../utils/anulacionContrato.js";
  * lo lea nadie, este servicio pasa a escribir sólo la colección, y quien lo usa no cambia.
  *
  * Con `session`, se suma a la transacción de quien llama; sin ella, abre la suya.
+ *
+ * Tres formas de usarlo:
+ *  - `cambiarContrato` / `cambiarContratos`: cambiar campos de contratos que ya existen. Carga el vínculo
+ *    adentro de la transacción, así que se puede reintentar.
+ *  - `guardarVinculo`: guardar un vínculo que quien llama ya cargó y cambió, cuando el cambio no es de
+ *    campos sueltos: el asistente reemplaza el contrato entero, lo agrega o crea el vínculo con su primer
+ *    contrato. Va sin reintentos (ver `enTransaccionUnica`).
+ *  - La anulación (`anulacionContrato.ts`): archivo, lápida o borrado del vínculo, y la colección, juntos.
  */
 
 export class ErrorDeContrato extends Error {
@@ -56,6 +64,53 @@ export async function enTransaccion<T>(session: ClientSession | null | undefined
   } finally {
     await propia.endSession();
   }
+}
+
+/**
+ * Una transacción SIN reintentos, para escribir un documento que quien llama ya cargó y cambió: si se
+ * reintentara, Mongoose lo encontraría ya «guardado» y no escribiría nada. Ante una falla pasajera, el
+ * error llega a quien llama y no queda nada escrito.
+ */
+export async function enTransaccionUnica<T>(session: ClientSession | null | undefined, fn: (session: ClientSession) => Promise<T>): Promise<T> {
+  if (session) return fn(session);
+  const propia = await mongoose.startSession();
+  try {
+    propia.startTransaction();
+    const resultado = await fn(propia);
+    await propia.commitTransaction();
+    return resultado;
+  } catch (e) {
+    if (propia.inTransaction()) await propia.abortTransaction().catch(() => {});
+    throw e;
+  } finally {
+    await propia.endSession();
+  }
+}
+
+/**
+ * Corre `fn` con el documento en la sesión y marcado como escrito por el servicio (los ganchos del modelo
+ * usan esa sesión y no sincronizan por su cuenta). Lo deja como estaba al terminar.
+ */
+export async function conElVinculoEnLaSesion<T>(vinculo: any, session: ClientSession | null, fn: () => Promise<T>): Promise<T> {
+  const anterior = typeof vinculo?.$session === "function" ? vinculo.$session() : null;
+  if (session && typeof vinculo?.$session === "function") vinculo.$session(session);
+  if (vinculo?.$locals) vinculo.$locals.contratosLosEscribeElServicio = true;
+  try {
+    return await fn();
+  } finally {
+    if (vinculo?.$locals) vinculo.$locals.contratosLosEscribeElServicio = false;
+    if (typeof vinculo?.$session === "function") vinculo.$session(anterior ?? null);
+  }
+}
+
+/** Guarda un vínculo que quien llama ya cargó y cambió: el array, la auditoría y la colección, juntos. */
+export async function guardarVinculo(vinculo: any, opciones: { session?: ClientSession | null } = {}): Promise<void> {
+  await enTransaccionUnica(opciones.session, (session) =>
+    conElVinculoEnLaSesion(vinculo, session, async () => {
+      await vinculo.save({ session });
+      await sincronizarContratosDeVinculos([vinculo._id], { session });
+    }),
+  );
 }
 
 /** La posición del contrato en el array. -1 si no está; error si la clave y la posición no coinciden. */

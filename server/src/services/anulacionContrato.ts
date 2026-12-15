@@ -1,15 +1,18 @@
-import { Types } from "mongoose";
+import { Types, type ClientSession } from "mongoose";
 import { ContratoAnulado } from "../models/ContratoAnulado.js";
 import { User } from "../models/User.js";
 import { esLapida, lapidaDe, quedanContratosSiSeAnula } from "../utils/anulacionContrato.js";
 import { eliminarVinculo } from "./contratoDeSolicitud.js";
 import { referenciasDeContrato, type ReferenciasDeContrato } from "./referenciasContrato.js";
+import { conElVinculoEnLaSesion, enTransaccionUnica } from "./escrituraContratos.js";
+import { sincronizarContratosDeVinculos } from "./contratosAlDia.js";
 
 /*
   ANULAR UN CONTRATO (etapa 2b, 18/11/2026). Reemplaza al borrado físico: ver `utils/anulacionContrato.ts`.
 
-  Orden: primero el ARCHIVO (el contrato entero en `contratos_anulados`), después la lápida. Si la lápida
-  no se puede guardar, se borra el archivo: no queda un contrato «anulado» que en realidad sigue vivo. El
+  Todo en UNA transacción (servicio de escritura, D4): el ARCHIVO (el contrato entero en
+  `contratos_anulados`), la lápida o el borrado del vínculo, la auditoría y la colección `contratos`. Si
+  algo falla, no queda nada: ni un archivo de un contrato que sigue vivo, ni una lápida sin archivo. El
   índice único por `contratoKey` impide archivar dos veces el mismo contrato.
 
   Si no queda ningún contrato de verdad en el vínculo, se borra el vínculo entero, como hacía el borrado
@@ -26,9 +29,13 @@ export interface QuienAnula {
 export class AnulacionInvalida extends Error {}
 
 export async function anularContrato(
-  o: QuienAnula & { up: any; idx: number; motivo: string; origen: "panel" | "borrar_solicitud" | "delete_deprecado" | "script" },
+  o: QuienAnula & { up: any; idx: number; motivo: string; origen: "panel" | "borrar_solicitud" | "delete_deprecado" | "script"; session?: ClientSession | null },
   /** Inyectable para probar sin base. */
-  deps: { referencias?: (upId: any, idx: number) => Promise<Pick<ReferenciasDeContrato, "totalBloqueantes" | "textoBloqueantes">> } = {},
+  deps: {
+    referencias?: (upId: any, idx: number) => Promise<Pick<ReferenciasDeContrato, "totalBloqueantes" | "textoBloqueantes">>;
+    transaccion?: <T>(session: ClientSession | null | undefined, fn: (session: ClientSession | null) => Promise<T>) => Promise<T>;
+    sincronizar?: (ids: unknown[], session: ClientSession | null) => Promise<unknown>;
+  } = {},
 ): Promise<{ contratoKey: string; vinculoEliminado: boolean }> {
   const { up, idx } = o;
   const contratos: any[] = up.contracts || [];
@@ -64,34 +71,40 @@ export async function anularContrato(
     porNombre = u ? u.metadata?.fullName || `${u.firstName || ""} ${u.lastName || ""}`.trim() || u.email || "" : "";
   }
 
-  const archivo = await ContratoAnulado.create({
-    tenantId: o.tenantId && Types.ObjectId.isValid(String(o.tenantId)) ? new Types.ObjectId(String(o.tenantId)) : null,
-    userProjectId: up._id,
-    userId: up.userId,
-    projectId: up.projectId,
-    contratoKey,
-    posicion: idx,
-    contrato: { ...contrato, contratoKey },
-    anuladoEl,
-    anuladoPor: por,
-    anuladoPorNombre: porNombre,
-    motivo,
-    origen: o.origen,
-    vinculoEliminado,
-  });
-
-  try {
-    if (vinculoEliminado) {
-      await eliminarVinculo(up);
-    } else {
-      up.contracts[idx] = lapidaDe(contrato, contratoKey, { el: anuladoEl, por, porNombre, motivo });
-      up.markModified("contracts");
-      await up.save();
-    }
-  } catch (e) {
-    await ContratoAnulado.deleteOne({ _id: archivo._id }).catch(() => {});
-    throw e;
-  }
+  const transaccion = deps.transaccion ?? enTransaccionUnica;
+  const sincronizar = deps.sincronizar ?? ((ids: unknown[], session: ClientSession | null) => sincronizarContratosDeVinculos(ids, { session }));
+  await transaccion(o.session ?? null, (session) =>
+    conElVinculoEnLaSesion(up, session, async () => {
+      await ContratoAnulado.create(
+        [
+          {
+            tenantId: o.tenantId && Types.ObjectId.isValid(String(o.tenantId)) ? new Types.ObjectId(String(o.tenantId)) : null,
+            userProjectId: up._id,
+            userId: up.userId,
+            projectId: up.projectId,
+            contratoKey,
+            posicion: idx,
+            contrato: { ...contrato, contratoKey },
+            anuladoEl,
+            anuladoPor: por,
+            anuladoPorNombre: porNombre,
+            motivo,
+            origen: o.origen,
+            vinculoEliminado,
+          },
+        ],
+        session ? { session } : {},
+      );
+      if (vinculoEliminado) {
+        await eliminarVinculo(up, session);
+      } else {
+        up.contracts[idx] = lapidaDe(contrato, contratoKey, { el: anuladoEl, por, porNombre, motivo });
+        up.markModified("contracts");
+        await up.save(session ? { session } : {});
+      }
+      await sincronizar([up._id], session);
+    }),
+  );
   console.log(`[anular-contrato] ${up._id}#${idx} (clave ${contratoKey}) anulado por ${porNombre || o.por || "?"} desde ${o.origen}${vinculoEliminado ? "; era el último: se borró el vínculo" : ""}. Motivo: ${motivo}`);
   return { contratoKey: String(contratoKey), vinculoEliminado };
 }

@@ -48,7 +48,7 @@ import { ponerSedeEnArea } from "../services/sedeDeArea.js";
 import { llevarAreasAlContratoQueRige } from "../services/areasDelContratoQueRige.js";
 import { conContratos } from "../services/contratosDeVinculos.js";
 import { vinculosConContratosDesalineables } from "../services/contratosDesalineados.js";
-import { cambiarContrato, cambiarContratos, responderErrorDeContrato, type ContratoAEscribir } from "../services/escrituraContratos.js";
+import { cambiarContrato, cambiarContratos, guardarVinculo, responderErrorDeContrato, type ContratoAEscribir } from "../services/escrituraContratos.js";
 
 import { equipoSegunContratos, superponerContratos, turnosPorContrato } from "../services/equipoSegunContratos.js";
 import { FRECUENCIAS_MINUTOS, MAX_INTENTOS_AUTOMATICOS, configDe, proximaDeLaCola, validarConfig, yaPasoLaHora } from "../services/arca/horarioAltasAutomaticas.js";
@@ -2498,7 +2498,8 @@ router.post("/projects/:projectId/assign-member", requireTenant, authenticateTok
       }
     }
 
-    await userProject.save();
+    // Por el servicio de escritura (D4): el array, la auditoría y la colección `contratos`, en una transacción.
+    await guardarVinculo(userProject);
 
     /*
       La obra social se valida contra ARCA EN SEGUNDO PLANO, ahora que el contrato existe (ver
@@ -2653,7 +2654,7 @@ router.post("/projects/:projectId/assign-member", requireTenant, authenticateTok
           // Update the existing document's internal IDs to match
           existing.projectId = new Types.ObjectId(projectId);
           existing.userId = new Types.ObjectId(userId);
-          await existing.save();
+          await guardarVinculo(existing);
           return res.json({ message: "Member updated successfully (resolved conflict)", userProject: existing });
         }
       } catch (retryError: any) {

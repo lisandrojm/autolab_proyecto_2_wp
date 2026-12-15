@@ -222,7 +222,8 @@ describe("el gancho de las rutas", () => {
 
   it("las dos rutas que crean un contrato o le asignan empleadora encolan DESPUÉS de guardar", () => {
     const rutas = readFileSync(resolve(AQUI, "../../routes/projects.ts"), "utf8");
-    const alta = rutas.indexOf("await userProject.save();");
+    // El asistente guarda por el servicio de escritura de contratos (D4).
+    const alta = rutas.indexOf("await guardarVinculo(userProject);");
     assert.ok(alta > 0 && rutas.indexOf("encolarSiCorresponde(", alta) > alta && rutas.indexOf("encolarSiCorresponde(", alta) - alta < 1500, "assign-member encola tras guardar");
     const patch = rutas.indexOf('router.patch("/projects/:projectId/members/:userId/contracts/:index/empresa-contrato"');
     // Guarda el servicio de escritura de contratos (D4): encola después de que vuelve.

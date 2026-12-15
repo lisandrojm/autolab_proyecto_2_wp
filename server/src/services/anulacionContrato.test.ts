@@ -13,7 +13,23 @@ import { User } from "../models/User.js";
 import { anularContrato as anularReal, AnulacionInvalida } from "./anulacionContrato.js";
 // Sin base: por defecto no hay referencias; un test las pone.
 let refsDePrueba = { totalBloqueantes: 0, textoBloqueantes: "" };
-const anularContrato = (o: any) => anularReal(o, { referencias: async () => refsDePrueba });
+/*
+  La transacción, de mentira: corre lo de adentro sin sesión y anota si terminó bien o se deshizo (en la
+  base, deshacerla es lo que saca el archivo, la lápida y la auditoría juntos). La colección `contratos`
+  se sincroniza adentro de la transacción; acá no hay base para sincronizar.
+*/
+let transacciones: Array<"confirmada" | "deshecha"> = [];
+const transaccionDePrueba = async (_s: unknown, fn: (s: null) => Promise<unknown>) => {
+  try {
+    const r = await fn(null);
+    transacciones.push("confirmada");
+    return r;
+  } catch (e) {
+    transacciones.push("deshecha");
+    throw e;
+  }
+};
+const anularContrato = (o: any) => anularReal(o, { referencias: async () => refsDePrueba, transaccion: transaccionDePrueba as any, sincronizar: async () => {} });
 import { esLapida, lapidaDe, quedanContratosSiSeAnula, ultimoNoAnulado } from "../utils/anulacionContrato.js";
 import { buildContractKey, findNewContracts } from "../utils/additiveSync.js";
 import { resolverIndiceContrato } from "../utils/identidadContrato.js";
@@ -31,7 +47,12 @@ beforeEach(() => {
   archivados = [];
   borradosDelArchivo = [];
   pulls = [];
-  (ContratoAnulado as any).create = async (d: any) => { const doc = { ...d, _id: K() }; archivados.push(doc); return doc; };
+  transacciones = [];
+  (ContratoAnulado as any).create = async (d: any) => {
+    const docs = (Array.isArray(d) ? d : [d]).map((x: any) => ({ ...x, _id: K() }));
+    archivados.push(...docs);
+    return Array.isArray(d) ? docs : docs[0];
+  };
   (ContratoAnulado as any).deleteOne = async (f: any) => { borradosDelArchivo.push(f); return { deletedCount: 1 }; };
   (Project as any).findByIdAndUpdate = async () => { pulls.push("project"); return null; };
   (User as any).findByIdAndUpdate = async () => { pulls.push("user"); return null; };
@@ -98,6 +119,7 @@ describe("anularContrato", () => {
     assert.equal(archivados[0].anuladoPorNombre, "ADMIN PRUEBA");
     assert.equal(archivados[0].posicion, 1);
     assert.ok(up.guardado);
+    assert.deepEqual(transacciones, ["confirmada"], "el archivo y la lápida van en una sola transacción");
   });
 
   it("un contrato todavía sin clave (antes del backfill) recibe una, la misma en la lápida y en el archivo", async () => {
@@ -112,14 +134,16 @@ describe("anularContrato", () => {
     const r = await anularContrato({ up, idx: 1, motivo: "x", origen: "borrar_solicitud" });
     assert.equal(r.vinculoEliminado, true);
     assert.ok(up.borrado);
-    assert.deepEqual(pulls.sort(), ["project", "user"]);
+    // La ficha ya no guarda copias de los vínculos (D1): sólo se limpia la configuración del equipo.
+    assert.deepEqual(pulls.sort(), ["project"]);
     assert.equal(archivados[0].vinculoEliminado, true);
   });
 
-  it("si la lápida no se puede guardar, se borra el archivo: no queda un «anulado» que sigue vivo", async () => {
+  it("si la lápida no se puede guardar, la transacción se deshace entera: no queda un «anulado» que sigue vivo", async () => {
     const up = vinculo([frame("2023-06-01"), frame("2025-07-29")], { saveFalla: true });
     await assert.rejects(anularContrato({ up, idx: 0, motivo: "x", origen: "panel" }), /se cayó la base/);
-    assert.equal(borradosDelArchivo.length, 1);
+    assert.deepEqual(transacciones, ["deshecha"], "el archivo se escribió en la misma transacción que se deshace");
+    assert.equal(borradosDelArchivo.length, 0, "ya no hace falta borrarlo a mano");
   });
 
   it("no anula dos veces, ni sin motivo, ni una posición que no existe", async () => {

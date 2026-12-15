@@ -1,4 +1,4 @@
-import { Types } from "mongoose";
+import { Types, type ClientSession } from "mongoose";
 import { Project } from "../models/Project.js";
 import UserProject from "../models/UserProject.js";
 import { fechaISO } from "../utils/contratoVigencia.js";
@@ -25,12 +25,12 @@ export async function quitarContrato(up: any, idx: number): Promise<void> {
  * coordinación, ficha), como si nunca hubiera estado. Lo usan el borrado físico (deprecado) y la
  * anulación del último contrato de verdad (`services/anulacionContrato.ts`).
  */
-export async function eliminarVinculo(up: any): Promise<void> {
+export async function eliminarVinculo(up: any, session?: ClientSession | null): Promise<void> {
   const projectId = up.projectId;
   const userId = up.userId;
-  await up.deleteOne();
+  await up.deleteOne(session ? { session } : undefined);
   // La ficha y `assignedUsers` ya no guardan copias de los vínculos (D1): sólo queda la configuración del equipo.
-  await Project.findByIdAndUpdate(projectId, { $pull: { teamConfig: { userId }, coordinatorAssignments: { userId } } });
+  await Project.findByIdAndUpdate(projectId, { $pull: { teamConfig: { userId }, coordinatorAssignments: { userId } } }, session ? { session } : undefined);
 }
 
 /** "YYYY-MM-DD" de lo que venga: la solicitud guarda texto, pero un Date no debe romper la comparación. */

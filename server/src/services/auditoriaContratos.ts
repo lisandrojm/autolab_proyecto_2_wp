@@ -121,8 +121,15 @@ export function instalarAuditoriaDeContratos(schema: Schema): void {
   });
 
   // ---- updates por query.
-  const leerConModelo = (modelo: any, sort?: any) => (filtro: any, proy: Record<string, 1>, uno: boolean) => {
+  /*
+    El antes y el después se leen en la sesión de la operación, si la tiene: adentro de una transacción
+    (el servicio de escritura, D4), lo escrito todavía no se ve desde afuera, y un vínculo borrado
+    parecería seguir ahí. El evento también se registra en esa sesión.
+  */
+  const sesionDe = (q: any) => q.getOptions?.()?.session ?? null;
+  const leerConModelo = (modelo: any, sort?: any, session?: any) => (filtro: any, proy: Record<string, 1>, uno: boolean) => {
     let q = modelo.find(filtro).select(proy).lean();
+    if (session) q = q.session(session);
     if (uno) q = q.sort(sort || {}).limit(1);
     return q.exec();
   };
@@ -132,14 +139,14 @@ export function instalarAuditoriaDeContratos(schema: Schema): void {
     if (!t.toca) return;
     const proy = proyeccionPara(t);
     const filtro = this.getFilter();
-    const antes = await leerConModelo(this.model, this.getOptions()?.sort)(filtro, proy, this.op !== "updateMany");
+    const antes = await leerConModelo(this.model, this.getOptions()?.sort, sesionDe(this))(filtro, proy, this.op !== "updateMany");
     pendientes.set(this, { antes, proy, t, filtro });
   });
   schema.post(operaciones as any, { document: false, query: true }, async function (this: any) {
     const p = pendientes.get(this);
     if (!p) return;
     pendientes.delete(this);
-    const leer = leerConModelo(this.model);
+    const leer = leerConModelo(this.model, undefined, sesionDe(this));
     const ids = p.antes.map((d) => d._id);
     const despues = ids.length ? await leer({ _id: { $in: ids } }, p.proy, false) : this.getOptions()?.upsert ? await leer(p.filtro, p.proy, true) : [];
     const porId = new Map(despues.map((d: any) => [String(d._id), d]));
@@ -149,23 +156,23 @@ export function instalarAuditoriaDeContratos(schema: Schema): void {
       return { vinculo: a, eventos: diferenciasDeContratos(a.contracts || [], d ? d.contracts || [] : [], { campos }) };
     });
     if (!ids.length) for (const d of despues as any[]) lista.push({ vinculo: d, eventos: diferenciasDeContratos([], d.contracts || [], { campos }) });
-    await registrarEventosDeVarios(lista, this.op);
+    await registrarEventosDeVarios(lista, this.op, sesionDe(this));
   });
 
   // ---- borrados del vínculo: todos sus contratos quedan quitados.
   const borrados = ["deleteOne", "deleteMany", "findOneAndDelete"] as const;
   const proyBorrado = proyeccionPara({ toca: true, todo: false, campos: [] });
   schema.pre(borrados as any, { document: false, query: true }, async function (this: any) {
-    const antes = await leerConModelo(this.model, this.getOptions()?.sort)(this.getFilter(), proyBorrado, this.op !== "deleteMany");
+    const antes = await leerConModelo(this.model, this.getOptions()?.sort, sesionDe(this))(this.getFilter(), proyBorrado, this.op !== "deleteMany");
     if (antes.length) pendientes.set(this, { antes, proy: proyBorrado, t: { toca: true, todo: false, campos: [] }, filtro: this.getFilter() });
   });
   schema.post(borrados as any, { document: false, query: true }, async function (this: any) {
     const p = pendientes.get(this);
     if (!p) return;
     pendientes.delete(this);
-    const quedan = new Set((await leerConModelo(this.model)({ _id: { $in: p.antes.map((d) => d._id) } }, { _id: 1 } as any, false)).map((d: any) => String(d._id)));
+    const quedan = new Set((await leerConModelo(this.model, undefined, sesionDe(this))({ _id: { $in: p.antes.map((d) => d._id) } }, { _id: 1 } as any, false)).map((d: any) => String(d._id)));
     const lista = p.antes.filter((a) => !quedan.has(String(a._id))).map((a) => ({ vinculo: a, eventos: diferenciasDeContratos(a.contracts || [], null, { motivoQuitado: "vínculo eliminado" }) }));
-    await registrarEventosDeVarios(lista, this.op);
+    await registrarEventosDeVarios(lista, this.op, sesionDe(this));
   });
 }
 
