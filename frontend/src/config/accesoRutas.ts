@@ -4,6 +4,7 @@ import { BANDEJAS, RUTA_CONTRATACION, RUTA_VIEJA_CONTRATOS } from "./bandejasCon
 import { RUTAS_REGLAS_VACACIONES } from "./seccionesReglasVacaciones";
 import { RUTAS_VACACIONES } from "./seccionesVacaciones";
 import { PASOS_CON_PANTALLA_PROPIA, PASOS_FLUJO_FIRMA, PERMISO_FLUJO, RUTA_TODOS_LOS_PEDIDOS } from "./flujoFirma";
+import { SECCIONES_COMPENSATORIOS } from "./seccionesCompensatorios";
 
 /**
  * ═══════════════════════════════════════════════════════════════════════
@@ -126,6 +127,8 @@ export const REGLAS_RUTAS: ReglaRuta[] = [
   { path: "/bancos", permisos: ["config_bancos:view"] },
   // Tipos de entidad (14/12/2026): era una pestaña de Entidades Financieras; mismo permiso.
   { path: "/tipos-entidad", permisos: ["config_bancos:view"] },
+  // Banco de Compensatorios (15/12/2026): cada sección con su permiso.
+  ...SECCIONES_COMPENSATORIOS.map((sec) => ({ path: sec.ruta, permisos: [sec.permiso] })),
   { path: "/obras-sociales", permisos: ["config_obras_sociales:view"] },
   { path: "/convenios", permisos: ["config_convenios:view"] },
   { path: "/sindicatos", permisos: ["config_sindicatos:view", "config_convenios:view"] },

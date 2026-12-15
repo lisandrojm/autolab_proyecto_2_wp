@@ -6,7 +6,7 @@ import { EmpresaSelector } from './EmpresaSelector';
 import { EmpresaContextMenu } from './EmpresaContextMenu';
 import { Link, useLocation } from 'react-router-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faBolt, faPaperPlane, faXmark, faBars, faRightFromBracket, faUsers, faUserGear, faBuilding, faArrowUpRightFromSquare, faCalendar, faCog, faUser, faUserShield, faChevronDown, faChevronRight, faFileText, faShoppingCart, faFilePdf, faUsersGear, faLayerGroup, faUmbrellaBeach, faUserTag, faBriefcase, faFileContract, faClock, faListCheck, faBuildingColumns, faEarthAmericas, faBriefcaseMedical, faPiggyBank, faIdCard, faRocket, faLandmark, faPlug, faLocationDot, faSitemap, faIndustry, faShieldHeart, faTag, faPeopleGroup, faStar, faDatabase, faUserPlus, faFileSignature, faToggleOn, faRankingStar, faCalendarXmark, faFileArrowDown, faMoneyBillTransfer, faHouseLaptop } from '@fortawesome/free-solid-svg-icons';
+import { faBolt, faPaperPlane, faXmark, faBars, faRightFromBracket, faUsers, faUserGear, faBuilding, faArrowUpRightFromSquare, faCalendar, faCog, faUser, faUserShield, faChevronDown, faChevronRight, faFileText, faShoppingCart, faFilePdf, faUsersGear, faLayerGroup, faUmbrellaBeach, faUserTag, faBriefcase, faFileContract, faClock, faListCheck, faBuildingColumns, faEarthAmericas, faBriefcaseMedical, faPiggyBank, faIdCard, faRocket, faLandmark, faPlug, faLocationDot, faSitemap, faIndustry, faShieldHeart, faTag, faPeopleGroup, faStar, faDatabase, faUserPlus, faFileSignature, faToggleOn, faRankingStar, faCalendarXmark, faFileArrowDown, faMoneyBillTransfer, faHouseLaptop, faScaleBalanced } from '@fortawesome/free-solid-svg-icons';
 import { usePermisoInactivo } from '../stores/permisosInactivosStore';
 import { usePuedeAbrir } from '../hooks/usePuedeAbrir';
 import { faDropbox } from '@fortawesome/free-brands-svg-icons';
@@ -23,6 +23,8 @@ import { RUTAS_VACACIONES, SECCIONES_VACACIONES, RUTA_CAMPANIAS, nombreCortoDeCa
 import { campaniasVacacionesAPI } from '../api/campaniasVacaciones';
 import { pasosDeFlujo, PERMISO_FLUJO, RUTA_TODAS_LAS_VACACIONES, RUTA_TODOS_LOS_PEDIDOS, TODOS_DEL_FLUJO, type EntidadFlujo } from '../config/flujoFirma';
 import { useFlujoFirmaStore } from '../stores/flujoFirmaStore';
+import { SECCIONES_COMPENSATORIOS } from '../config/seccionesCompensatorios';
+import { compensatoriosAPI } from '../api/compensatorios';
 import { ITEMS_DE_TODOS, RUTAS_DE_TODOS, numeroDeItem, useNumerosDeTodos } from './contratos/PestanasContratos';
 
 interface AdminCounts {
@@ -433,6 +435,17 @@ export const MobileNavbar: React.FC = () => {
     if (user && (hasPermission('admin_vacations:view') || hasPermission('admin_orders:view'))) useFlujoFirmaStore.getState().cargar();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sesion, location.pathname]);
+  // Banco de Compensatorios (15/12/2026): lo que espera validación y las solicitudes que me tocan resolver.
+  const [numerosCompensatorios, setNumerosCompensatorios] = useState<{ validacion?: number; solicitudes?: number }>({});
+  useEffect(() => {
+    if (!user || !hasPermission('admin_compensatorios:view')) return;
+    const contar = () =>
+      Promise.all([compensatoriosAPI.contarPorValidar().catch(() => undefined), compensatoriosAPI.contarSolicitudes().catch(() => undefined)]).then(([validacion, solicitudes]) => setNumerosCompensatorios({ validacion, solicitudes }));
+    contar();
+    window.addEventListener('compensatorios:contadores', contar);
+    return () => window.removeEventListener('compensatorios:contadores', contar);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sesion, location.pathname]);
 
   useEffect(() => {
     const fetchAdminCounts = async () => {
@@ -586,6 +599,12 @@ export const MobileNavbar: React.FC = () => {
           base.push({ permiso: PERMISO_FLUJO[entidad], path: p.ruta, icon: entidad === 'pedido' ? faShoppingCart : faUmbrellaBeach, label: p.label, scope: 'global', paso: p.numero, accionable: p.accionable, title: `${p.label}: ${p.descripcion}`, pendientes: typeof n === 'number' ? n : undefined });
         }
       }
+      // Banco de Compensatorios (15/12/2026): cada sección es un ítem; «Configuración» va en Configuración como «Compensatorios».
+      for (const sec of SECCIONES_COMPENSATORIOS) {
+        if (!puedeAbrir(sec.ruta)) continue;
+        const n = sec.clave === 'validacion' ? numerosCompensatorios.validacion : sec.clave === 'solicitudes' ? numerosCompensatorios.solicitudes : undefined;
+        base.push({ permiso: sec.permiso, path: sec.ruta, icon: faScaleBalanced, label: sec.clave === 'config' ? 'Compensatorios' : sec.label, scope: 'global', accionable: n !== undefined, pendientes: typeof n === 'number' ? n : undefined });
+      }
       // «Pedidos | Todos»: la lista completa, arriba del flujo (12/12/2026). La de vacaciones es una de sus secciones.
       if (puedeAbrir(RUTA_TODOS_LOS_PEDIDOS)) base.push({ permiso: PERMISO_FLUJO.pedido, path: RUTA_TODOS_LOS_PEDIDOS, icon: faShoppingCart, label: TODOS_DEL_FLUJO.pedido.label, scope: 'global', title: `${TODOS_DEL_FLUJO.pedido.label}: ${TODOS_DEL_FLUJO.pedido.descripcion}` });
       // Las secciones de Vacaciones: cada una es un ítem del grupo «Vacaciones» (ver VACACIONES_GENERAL_PATHS).
@@ -704,7 +723,7 @@ export const MobileNavbar: React.FC = () => {
     }
 
     return base;
-  }, [puedeAbrir, adminCounts, user?.tenantSlug, contadores, numerosFlujo]);
+  }, [puedeAbrir, adminCounts, user?.tenantSlug, contadores, numerosFlujo, numerosCompensatorios]);
 
   const handleMenuClick = () => {};
 
@@ -857,6 +876,8 @@ export const MobileNavbar: React.FC = () => {
     );
     const vacacionesGeneralGroup = { path: '#vacaciones-general', groupKey: 'vacacionesGeneral', icon: faUmbrellaBeach, label: 'Vacaciones', scope: 'global' as const, children: vacacionesGeneralChildren, accionable: true, pendientes: accionableDe('vacacion') || undefined };
     const pedidosGeneralChildren = conBloques(PEDIDOS_BLOQUES, 'pedidos');
+    const compensatoriosChildren = SECCIONES_COMPENSATORIOS.filter((sec) => sec.clave !== 'config').map((sec) => adminItems.find((item) => item.path === sec.ruta)).filter(Boolean) as typeof adminItems;
+    const compensatoriosGroup = { path: '#compensatorios', groupKey: 'compensatorios', icon: faScaleBalanced, label: 'Compensatorios', scope: 'global' as const, children: compensatoriosChildren, accionable: true, pendientes: (numerosCompensatorios.validacion || 0) + (numerosCompensatorios.solicitudes || 0) || undefined };
     const pedidosGeneralGroup = { path: '#pedidos-general', groupKey: 'pedidosGeneral', icon: faShoppingCart, label: 'Pedidos', scope: 'global' as const, children: pedidosGeneralChildren, accionable: true, pendientes: accionableDe('pedido') || undefined };
     /*
       ADMIN GENERAL EN DOS BLOQUES, EN ESTE ORDEN (13/12/2026, pedido del usuario), no alfabético:
@@ -869,13 +890,14 @@ export const MobileNavbar: React.FC = () => {
       if (ruta === '#pedidos') return pedidosGeneralChildren.length > 0 ? pedidosGeneralGroup : null;
       if (ruta === '#contratacion') return contratacionChildren.length > 0 ? contratacionGroup : null;
       if (ruta === '#vacaciones') return vacacionesGeneralChildren.length > 0 ? vacacionesGeneralGroup : null;
+      if (ruta === '#compensatorios') return compensatoriosChildren.length > 0 ? compensatoriosGroup : null;
       if (ruta === '#usuarios') return usuariosGeneralChildren.length > 0 ? usuariosGeneralGroup : null;
       return generalSueltos.includes(ruta) ? adminItems.find((item) => item.path === ruta) ?? null : null;
     };
     const BLOQUES_GENERAL: { titulo: string; rutas: string[] }[] = isSuperAdminTenant
       ? [{ titulo: '', rutas: ['/tenants'] }]
       : [
-          { titulo: 'Operación', rutas: ['/requests', '#pedidos', '#contratacion', '#vacaciones'] },
+          { titulo: 'Operación', rutas: ['/requests', '#pedidos', '#contratacion', '#vacaciones', '#compensatorios'] },
           { titulo: 'Datos', rutas: ['/clients', '/centros-costo', '/admin/projects', '#usuarios', '/valoraciones'] },
         ];
     const generalAdminItems = BLOQUES_GENERAL.flatMap((bloque) => {
@@ -887,7 +909,7 @@ export const MobileNavbar: React.FC = () => {
     // Ojo: los paths de los grupos (Plantillas, ARCA, Documentos, Usuarios) NO van acá: se sacan
     // del listado plano para meterlos adentro de su subgrupo, y dejarlos también acá los duplicaría.
     // «/clients» y «/centros-costo» ya NO están acá: se mudaron a Admin GENERAL (ver `BLOQUES_GENERAL`).
-    const configPaths = ['/requests/config', '/order-types', '/holidays', '/formas-de-pago', '/bancos', '/tipos-entidad', '/sindicatos', '/calificaciones-config', '/paises-residencia', '/contratos', '/releases-tipos', '/admin/sedes'];
+    const configPaths = ['/compensatorios/config', '/requests/config', '/order-types', '/holidays', '/formas-de-pago', '/bancos', '/tipos-entidad', '/sindicatos', '/calificaciones-config', '/paises-residencia', '/contratos', '/releases-tipos', '/admin/sedes'];
     // "Mi Perfil" está en los DOS lados a propósito: como atajo en la barra de arriba (junto al
     // usuario) y acá, para quien lo busca recorriendo el menú. Entra en el orden alfabético.
     const profileItem = { path: '/mi-perfil', icon: faIdCard, label: 'Mi Perfil', scope: 'global' as const, permiso: 'config_profile:view' };
@@ -1007,7 +1029,7 @@ export const MobileNavbar: React.FC = () => {
       para que una pantalla nueva no desaparezca del menú sin que nada avise.
     */
     const BLOQUES_CONFIG: { titulo: string; rutas: string[]; alfabetico?: boolean }[] = [
-      { titulo: 'Operación', rutas: ['/requests/config', '/order-types', '/contratos', '#vacaciones-reglas'] },
+      { titulo: 'Operación', rutas: ['/requests/config', '/order-types', '/contratos', '#vacaciones-reglas', '/compensatorios/config'] },
       { titulo: 'Organización', rutas: ['#empresas', '/admin/sedes', '#usuarios-config', '/mi-perfil'], alfabetico: true },
       { titulo: 'Catálogos', rutas: ['/calificaciones-config', '/bancos', '/tipos-entidad', '/holidays', '/formas-de-pago', '/paises-residencia', '/sindicatos'], alfabetico: true },
       { titulo: 'Sistema', rutas: ['#arca', '#automatizaciones', '#ddbb', '#documentos', '/users/import-wp', '#plantillas', '/releases-tipos'], alfabetico: true },

@@ -97,7 +97,7 @@ export const DetallePersonaModal: React.FC<{ userId: string; persona: string; on
                     <div className="font-medium text-gray-900 dark:text-gray-100">{ETIQUETA_TIPO[m.tipo]}</div>
                     {m.feriado && <div className="text-xs text-gray-500">{m.feriado.nombre}</div>}
                     {m.novedadId?._id && (
-                      <Link to={`/requests?reportId=${m.novedadId._id}`} className="text-xs text-blue-600 hover:underline dark:text-blue-400">
+                      <Link to={`/requests?report=${m.novedadId._id}`} className="text-xs text-blue-600 hover:underline dark:text-blue-400">
                         Parte {m.novedadId.reportNumber || ""}
                       </Link>
                     )}
@@ -106,7 +106,7 @@ export const DetallePersonaModal: React.FC<{ userId: string; persona: string; on
                   <td className={`px-3 py-2 text-right font-semibold ${m.cantidad > 0 ? "text-emerald-600 dark:text-emerald-400" : "text-red-600 dark:text-red-400"}`}>{m.cantidad > 0 ? `+${m.cantidad}` : m.cantidad}</td>
                   <td className="px-3 py-2 text-right">{m.cantidad > 0 && m.restante != null ? m.restante : ""}</td>
                   <td className="px-3 py-2 whitespace-nowrap">{m.vencimiento ? fechaDM(m.vencimiento) : ""}</td>
-                  <td className="px-3 py-2 whitespace-nowrap">{ETIQUETA_ESTADO[m.estado]}</td>
+                  <td className="px-3 py-2 whitespace-nowrap">{m.cantidad < 0 && m.estado !== "CANCELLED" ? "Descontado" : ETIQUETA_ESTADO[m.estado]}</td>
                   <td className="px-3 py-2 text-xs text-gray-600 dark:text-gray-300">
                     {m.comentario && <div>{m.comentario}</div>}
                     {!!m.sinCubrir && <div className="text-red-600">Sin saldo: {m.sinCubrir} día(s)</div>}

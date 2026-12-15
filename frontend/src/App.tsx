@@ -80,6 +80,8 @@ import { HolidaysPage } from "./pages/HolidaysPage";
 import { ArcaCategoriasPage } from "./pages/ArcaCategoriasPage";
 import { BancosPage } from "./pages/BancosPage";
 import { TiposEntidadPage } from "./pages/TiposEntidadPage";
+import { CompensatoriosPage } from "./pages/CompensatoriosPage";
+import { SECCIONES_COMPENSATORIOS } from "./config/seccionesCompensatorios";
 import { ObrasSocialesPage } from "./pages/ObrasSocialesPage";
 import { SindicatosPage } from "./pages/SindicatosPage";
 import { CalificacionesConfigPage } from "./pages/CalificacionesConfigPage";
@@ -773,6 +775,18 @@ function App() {
                   </ProtectedRoute>
                 }
               />
+              {/* Banco de Compensatorios (15/12/2026): una ruta por sección, misma pantalla. */}
+              {SECCIONES_COMPENSATORIOS.map((sec) => (
+                <Route
+                  key={sec.ruta}
+                  path={sec.ruta}
+                  element={
+                    <ProtectedRoute>
+                      <CompensatoriosPage />
+                    </ProtectedRoute>
+                  }
+                />
+              ))}
               <Route
                 path="/tipos-entidad"
                 element={
