@@ -7,7 +7,7 @@ import { MovimientoCompensatorio } from "../../models/MovimientoCompensatorio.js
 import { ConfigCompensatorios } from "../../models/ConfigCompensatorios.js";
 import { SolicitudCompensatorio } from "../../models/SolicitudCompensatorio.js";
 import { vencimientoDe } from "../../compartido/compensatorios/reglas.js";
-import { personasDelParte, queGenera } from "../../compartido/compensatorios/generacion.js";
+import { personasDelParte, queGenera, rotacionDe, semanaDe } from "../../compartido/compensatorios/generacion.js";
 import { esContratoAnulado, fechaISO } from "../../utils/contratoVigencia.js";
 import { oid } from "./banco.js";
 import { anularMovimiento, registrarSalida, saldarDeudas } from "./ledger.js";
@@ -25,7 +25,7 @@ async function contratosDelDia(projectId, userIds, fecha) {
     if (!projectId || !userIds.length)
         return porPersona;
     const ups = await UserProject.find({ projectId, userId: { $in: userIds.map(oid) } })
-        .select("userId contracts.fecha_alta_contrato contracts.fecha_baja_contrato contracts.dias_semana contracts.dias_rotativos contracts.fechas_trabajadas contracts.estadoContrato contracts.anulado contracts.anuladoEl")
+        .select("userId contracts.fecha_alta_contrato contracts.fecha_baja_contrato contracts.dias_semana contracts.dias_por_semana contracts.dias_rotativos contracts.fechas_trabajadas contracts.estadoContrato contracts.anulado contracts.anuladoEl")
         .lean();
     for (const up of ups) {
         const lista = porPersona.get(str(up.userId)) ?? [];
@@ -36,11 +36,50 @@ async function contratosDelDia(projectId, userIds, fecha) {
             const baja = fechaISO(c.fecha_baja_contrato);
             if (!alta || alta > fecha || (baja && baja < fecha))
                 continue;
-            lista.push({ diasSemana: (c.dias_semana || []).map(Number), rotativo: !!c.dias_rotativos, fechasTrabajadas: c.fechas_trabajadas || [] });
+            lista.push({ diasSemana: (c.dias_semana || []).map(Number), diasPorSemana: c.dias_por_semana ?? null, rotativo: !!c.dias_rotativos, fechasTrabajadas: c.fechas_trabajadas || [] });
         }
         porPersona.set(str(up.userId), lista);
     }
     return porPersona;
+}
+/**
+ * ROTATIVOS: las fechas de la semana (lunes a domingo) de `fecha` en que cada persona figura trabajando en algún parte
+ * del proyecto, sin los días de enroque / cambio de turno. Sólo para quienes tienen una rotación calculable.
+ */
+async function diasTrabajadosEnLaSemana(tenantId, projectId, fecha, userIds) {
+    const porPersona = new Map();
+    if (!projectId || !userIds.length)
+        return porPersona;
+    const [lunes, domingo] = semanaDe(fecha);
+    const partes = await Request.find({ tenantId, projectId, date: { $gte: lunes, $lte: domingo } }).select("date attendance.employeeId attendance.status attendance.absenceReason attendance.replacementId").lean();
+    const quienes = new Set(userIds);
+    for (const p of partes) {
+        for (const [userId, { enroque }] of personasDelParte(p.attendance).trabajaron) {
+            if (!quienes.has(userId) || enroque)
+                continue;
+            porPersona.set(userId, [...(porPersona.get(userId) ?? []), str(p.date).slice(0, 10)]);
+        }
+    }
+    return porPersona;
+}
+/**
+ * Un parte cambia el franco de los OTROS días de esa semana de un rotativo (el sexto día depende de los otros cinco):
+ * al guardar o borrar uno se vuelven a revisar los demás partes del proyecto de esa semana. Sólo si el proyecto
+ * tiene algún contrato rotativo y la configuración genera por franco.
+ */
+export async function resincronizarSemana(tenantId, projectId, fecha, salvoId, actorId) {
+    if (!projectId || !fecha)
+        return 0;
+    const config = await ConfigCompensatorios.getOrCreateDefault(tenantId);
+    if (!config.generaPorFranco)
+        return 0;
+    if (!(await UserProject.exists({ projectId: oid(str(projectId)), "contracts.dias_rotativos": true })))
+        return 0;
+    const [lunes, domingo] = semanaDe(fecha);
+    const partes = await Request.find({ tenantId, projectId: oid(str(projectId)), date: { $gte: lunes, $lte: domingo }, _id: { $ne: oid(str(salvoId)) } }).select("_id").lean();
+    for (const p of partes)
+        await sincronizarNovedad(tenantId, p._id, { actorId });
+    return partes.length;
 }
 /** Quien carga el parte (supervisor de esa gente) y el coordinador del proyecto: los que validan lo generado. */
 async function validadoresDe(tenantId, nov) {
@@ -86,10 +125,12 @@ export async function sincronizarNovedad(tenantId, novedadId, opciones = {}) {
     const { trabajaron, tomaron } = personasDelParte(nov.attendance);
     const feriado = await feriadoDelDia(tid, fecha);
     const contratos = config.generaPorFranco ? await contratosDelDia(nov.projectId ?? null, [...trabajaron.keys()], fecha) : new Map();
+    // Rotativos (15/12/2026): qué días de la semana figura trabajando en los partes del proyecto (sin enroques).
+    const trabajadosEnLaSemana = await diasTrabajadosEnLaSemana(tid, nov.projectId ?? null, fecha, [...contratos].filter(([, cs]) => rotacionDe(cs)).map(([u]) => u));
     // ── lo generado ──
     const deseado = new Map();
     for (const [userId, { enroque }] of trabajaron) {
-        const g = queGenera(fecha, feriado, contratos.get(userId) ?? [], enroque, config);
+        const g = queGenera(fecha, feriado, contratos.get(userId) ?? [], enroque, config, trabajadosEnLaSemana.get(userId) ?? []);
         if (g)
             deseado.set(userId, g);
     }
@@ -168,9 +209,18 @@ export async function sincronizarNovedad(tenantId, novedadId, opciones = {}) {
             await saldarDeudas(tid, userId);
     return acciones;
 }
-/** Para los handlers de Novedades: nunca hace fallar el parte. */
-export function sincronizarNovedadSinFallar(tenantId, novedadId, actorId) {
+/**
+ * Para los handlers de Novedades: nunca hace fallar el parte. Después revisa los otros partes de la semana (rotativos).
+ * `parte`: fecha y proyecto del parte, para cuando se borró y ya no se puede leer.
+ */
+export function sincronizarNovedadSinFallar(tenantId, novedadId, actorId, parte) {
     if (!tenantId || !novedadId)
         return;
-    sincronizarNovedad(tenantId, novedadId, { actorId }).catch((e) => console.error("[COMPENSATORIOS] sincronizar novedad", String(novedadId), e));
+    const tid = oid(str(tenantId));
+    sincronizarNovedad(tid, novedadId, { actorId })
+        .then(async () => {
+        const p = parte ?? (await Request.findOne({ _id: oid(str(novedadId)), tenantId: tid }).select("date projectId").lean());
+        await resincronizarSemana(tid, p?.projectId, str(p?.date).slice(0, 10), novedadId, actorId);
+    })
+        .catch((e) => console.error("[COMPENSATORIOS] sincronizar novedad", String(novedadId), e));
 }

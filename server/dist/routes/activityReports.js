@@ -838,7 +838,7 @@ router.delete("/:id", async (req, res) => {
             res.status(404).json({ error: "Reporte no encontrado o no autorizado" });
             return;
         }
-        sincronizarNovedadSinFallar(req.tenantObjectId, report._id, userId);
+        sincronizarNovedadSinFallar(req.tenantObjectId, report._id, userId, { date: report.date, projectId: report.projectId });
         res.json({ message: "Reporte eliminado correctamente" });
     }
     catch (error) {

@@ -17,9 +17,21 @@ export interface AccionNovedad {
     detalle: string;
 }
 export declare function feriadoDelDia(tenantId: Types.ObjectId, fecha: string): Promise<FeriadoDelDia | null>;
+/**
+ * Un parte cambia el franco de los OTROS días de esa semana de un rotativo (el sexto día depende de los otros cinco):
+ * al guardar o borrar uno se vuelven a revisar los demás partes del proyecto de esa semana. Sólo si el proyecto
+ * tiene algún contrato rotativo y la configuración genera por franco.
+ */
+export declare function resincronizarSemana(tenantId: Types.ObjectId, projectId: unknown, fecha: string, salvoId: unknown, actorId?: string | null): Promise<number>;
 export declare function sincronizarNovedad(tenantId: Types.ObjectId | string, novedadId: Types.ObjectId | string, opciones?: {
     enSeco?: boolean;
     actorId?: string | null;
 }): Promise<AccionNovedad[]>;
-/** Para los handlers de Novedades: nunca hace fallar el parte. */
-export declare function sincronizarNovedadSinFallar(tenantId: unknown, novedadId: unknown, actorId?: string | null): void;
+/**
+ * Para los handlers de Novedades: nunca hace fallar el parte. Después revisa los otros partes de la semana (rotativos).
+ * `parte`: fecha y proyecto del parte, para cuando se borró y ya no se puede leer.
+ */
+export declare function sincronizarNovedadSinFallar(tenantId: unknown, novedadId: unknown, actorId?: string | null, parte?: {
+    date?: unknown;
+    projectId?: unknown;
+} | null): void;

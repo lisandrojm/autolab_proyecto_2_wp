@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { esFranco, personasDelParte, queGenera } from "./generacion.js";
+import { esFranco, esFrancoRotativo, personasDelParte, queGenera, semanaDe } from "./generacion.js";
 const config = { tiposDeFeriadoQueGeneran: ["Nacional", "Feriado Puente", "No laborable", "Convencional"], generaPorFranco: true, diasPorFeriado: 1, diasPorFranco: 1 };
 const fijoLunAVie = { diasSemana: [1, 2, 3, 4, 5], rotativo: false, fechasTrabajadas: [] };
 describe("compensatorios: quién trabajó y quién tomó según el parte", () => {
@@ -53,5 +53,36 @@ describe("compensatorios: qué genera", () => {
     });
     it("sin franco en la configuración", () => {
         assert.equal(queGenera("2026-12-12", null, [fijoLunAVie], false, { ...config, generaPorFranco: false }), null);
+    });
+});
+describe("compensatorios: franco de un rotativo (por cantidad semanal)", () => {
+    // 5 días por semana, rotando de lunes a sábado. La semana del 07/12/2026 (lunes) al 13/12 (domingo).
+    const rot5 = { diasSemana: [1, 2, 3, 4, 5, 6], diasPorSemana: 5, rotativo: true, fechasTrabajadas: [] };
+    const semana = ["2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11", "2026-12-12"];
+    it("la semana va de lunes a domingo", () => {
+        assert.deepEqual(semanaDe("2026-12-13"), ["2026-12-07", "2026-12-13"]);
+        assert.deepEqual(semanaDe("2026-12-07"), ["2026-12-07", "2026-12-13"]);
+    });
+    it("hasta sus días por semana no hay franco; el sexto (el último) sí", () => {
+        assert.equal(esFrancoRotativo("2026-12-11", [rot5], semana), false);
+        assert.equal(esFrancoRotativo("2026-12-12", [rot5], semana), true);
+        assert.equal(esFrancoRotativo("2026-12-12", [rot5], semana.slice(1)), false);
+    });
+    it("un día fuera de la rotación es franco siempre y no cuenta para el tope", () => {
+        assert.equal(esFrancoRotativo("2026-12-13", [rot5], ["2026-12-07", "2026-12-13"]), true);
+        assert.equal(esFrancoRotativo("2026-12-11", [rot5], [...semana.slice(1, 5), "2026-12-13"]), false);
+    });
+    it("lo de otra semana no cuenta", () => {
+        assert.equal(esFrancoRotativo("2026-12-07", [rot5], ["2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05"]), false);
+    });
+    it("sin días por semana, por días sueltos o mezclado con un fijo: no se calcula", () => {
+        assert.equal(esFrancoRotativo("2026-12-12", [{ ...rot5, diasPorSemana: null }], semana), false);
+        assert.equal(esFrancoRotativo("2026-12-12", [{ ...rot5, fechasTrabajadas: ["2026-12-12"] }], semana), false);
+        assert.equal(esFrancoRotativo("2026-12-12", [rot5, fijoLunAVie], semana), false);
+    });
+    it("queGenera: el sexto día genera franco; con enroque, no", () => {
+        assert.equal(queGenera("2026-12-12", null, [rot5], false, config, semana)?.tipo, "REST_DAY_WORKED");
+        assert.equal(queGenera("2026-12-12", null, [rot5], true, config, semana), null);
+        assert.equal(queGenera("2026-12-11", null, [rot5], false, config, semana), null);
     });
 });
