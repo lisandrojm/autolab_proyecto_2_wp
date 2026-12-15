@@ -8,6 +8,7 @@ import { requireTenant, TenantRequest } from "../middleware/tenant.js";
 import { requirePermission } from "../middleware/permissions.js";
 import { toObjectIdOrNull } from "../utils/mongoIds.js";
 import { createFuzzySearchRegex } from "../utils/searchHelpers.js";
+import { TIPOS_DE_FERIADO, esTipoDeFeriado } from "../compartido/tiposDeFeriado.js";
 
 const router = Router();
 const upload = multer({ storage: multer.memoryStorage() });
@@ -15,7 +16,7 @@ const upload = multer({ storage: multer.memoryStorage() });
 const createHolidaySchema = z.object({
   name: z.string().min(1).max(100),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "El formato debe ser AAAA-MM-DD"),
-  type: z.enum(["Nacional", "Provincial", "Feriado Puente", "Otro"]).default("Nacional"),
+  type: z.enum(TIPOS_DE_FERIADO).default("Nacional"),
   description: z.string().optional(),
 });
 
@@ -305,9 +306,7 @@ router.post("/import", requireTenant, authenticateToken, requirePermission("conf
       parsedHolidays.push({
         date: normalizedDate,
         name: String(rawName).trim(),
-        type: ["Nacional", "Provincial", "Feriado Puente", "Otro"].includes(String(rawType).trim()) 
-          ? String(rawType).trim() 
-          : "Nacional",
+        type: esTipoDeFeriado(rawType) ? String(rawType).trim() : "Nacional",
         description: rawDesc ? String(rawDesc).trim() : undefined,
       });
     }

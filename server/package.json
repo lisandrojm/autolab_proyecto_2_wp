@@ -271,7 +271,10 @@
     "arca:situaciones-baja:dry": "dotenv -e .env.production -- tsx src/scripts/sembrarSituacionesBajaArca.ts",
     "arca:situaciones-baja": "dotenv -e .env.production -- tsx src/scripts/sembrarSituacionesBajaArca.ts --commit",
     "arca:recalcular-antiguedad:dry": "dotenv -e .env.production -- tsx src/scripts/recalcularAntiguedadArca.ts",
-    "arca:recalcular-antiguedad": "dotenv -e .env.production -- tsx src/scripts/recalcularAntiguedadArca.ts --commit"
+    "arca:recalcular-antiguedad": "dotenv -e .env.production -- tsx src/scripts/recalcularAntiguedadArca.ts --commit",
+    "feriados:precargar:dry": "dotenv -e .env.production -- tsx src/scripts/precargarFeriados.ts",
+    "feriados:precargar": "dotenv -e .env.production -- tsx src/scripts/precargarFeriados.ts --aplicar",
+    "test:compensatorios": "tsx --test src/compartido/compensatorios/reglas.test.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.901.0",

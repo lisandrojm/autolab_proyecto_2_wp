@@ -44,6 +44,7 @@ const ADMIN_PERMISSIONS = [
   'admin_hiring_templates:view', // Plantillas de equipo (generales)
   'admin_orders:view', // Pedidos
   'admin_vacations:view', // Vacaciones
+  'admin_compensatorios:view', // Banco de Compensatorios
   'admin_activity_logs:view', // Novedades
   'admin_hr_documents:view', // Documentos RRHH
 
@@ -58,6 +59,7 @@ const ADMIN_PERMISSIONS = [
   'config_orders:view', // Pedidos
   'config_shifts:view', // Turnos
   'config_vacations:view', // Vacaciones
+  'config_compensatorios:view', // Compensatorios
   'config_activity_logs:view', // Novedades
   'config_pdf_templates:view', // Plantillas | Pedidos | Vacaciones
   'config_releases:view', // Releases

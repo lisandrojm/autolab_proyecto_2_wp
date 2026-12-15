@@ -132,6 +132,7 @@ import { RequestConfigRoutes } from "./routes/requestConfig.js";
 import { RequestRoutes } from "./routes/activityReports.js";
 import { shiftRoutes } from "./routes/shifts.js";
 import { holidayRoutes } from "./routes/holidays.js";
+import { compensatoriosRoutes } from "./routes/compensatorios.js";
 
 import { userProjectRoutes } from "./routes/userProjects.js";
 import { dropboxRoutes } from "./routes/dropbox.js";
@@ -386,6 +387,8 @@ app.use("/api/v1/request-config", RequestConfigRoutes);
 app.use("/api/v1/activity-reports", RequestRoutes);
 app.use("/api/v1/shifts", shiftRoutes);
 app.use("/api/v1/holidays", holidayRoutes);
+// Banco de Compensatorios (15/12/2026): ver routes/compensatorios.ts.
+app.use("/api/v1/compensatorios", compensatoriosRoutes);
 
 app.use("/api/v1/user-projects", userProjectRoutes);
 // ANTES que el router autenticado, y sobre el mismo prefijo: el webhook lo llama Dropbox, sin JWT ni

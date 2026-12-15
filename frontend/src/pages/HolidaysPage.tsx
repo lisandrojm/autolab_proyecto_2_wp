@@ -13,6 +13,7 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faCalendar, faEdit, faTrash, faPlus, faFileExcel, faDownload, faUpload, faTable, faGrip, faArrowLeft } from '@fortawesome/free-solid-svg-icons';
 import { useNavigate } from 'react-router-dom';
 import { TablaConEncabezadoFijo } from '../components/ui/TablaConEncabezadoFijo';
+import { TIPOS_DE_FERIADO } from '@compartido/tiposDeFeriado';
 
 interface HolidayFormData {
   date: string;
@@ -329,10 +330,11 @@ export const HolidaysPage: React.FC = () => {
               <label className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Tipo:</label>
               <select value={selectedType} onChange={(e) => setSelectedType(e.target.value)} className="px-3 py-1.5 rounded border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 text-sm text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-blue-500/50">
                 <option value="all">Todos los Tipos</option>
-                <option value="Nacional">Nacional</option>
-                <option value="Provincial">Provincial</option>
-                <option value="Feriado Puente">Feriado Puente</option>
-                <option value="Otro">Otro</option>
+                {TIPOS_DE_FERIADO.map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
               </select>
             </div>
           </div>
@@ -375,10 +377,11 @@ export const HolidaysPage: React.FC = () => {
               <div>
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Tipo</label>
                 <select value={formData.type} onChange={(e) => setFormData((prev) => ({ ...prev, type: e.target.value }))} className="input-field">
-                  <option value="Nacional">Nacional</option>
-                  <option value="Provincial">Provincial</option>
-                  <option value="Feriado Puente">Feriado Puente</option>
-                  <option value="Otro">Otro</option>
+                  {TIPOS_DE_FERIADO.map((t) => (
+                    <option key={t} value={t}>
+                      {t}
+                    </option>
+                  ))}
                 </select>
               </div>
 
@@ -498,7 +501,7 @@ export const HolidaysPage: React.FC = () => {
                           <span className="text-sm font-semibold text-gray-900 dark:text-gray-100">{holiday.name}</span>
                         </td>
                         <td className="px-6 py-4 whitespace-nowrap">
-                          <span className={`inline-flex items-center rounded-md px-2 py-1 text-xs font-semibold ${holiday.type === 'Nacional' ? 'bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-300' : holiday.type === 'Feriado Puente' ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300' : holiday.type === 'Provincial' ? 'bg-purple-100 text-purple-800 dark:bg-purple-900/30 dark:text-purple-300' : 'bg-gray-100 text-gray-800 dark:bg-gray-700/50 dark:text-gray-300'}`}>{holiday.type || 'Nacional'}</span>
+                          <span className={`inline-flex items-center rounded-md px-2 py-1 text-xs font-semibold ${holiday.type === 'Nacional' ? 'bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-300' : holiday.type === 'Feriado Puente' ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300' : holiday.type === 'Provincial' ? 'bg-purple-100 text-purple-800 dark:bg-purple-900/30 dark:text-purple-300' : holiday.type === 'Convencional' ? 'bg-teal-100 text-teal-800 dark:bg-teal-900/30 dark:text-teal-300' : holiday.type === 'No laborable' ? 'bg-orange-100 text-orange-800 dark:bg-orange-900/30 dark:text-orange-300' : 'bg-gray-100 text-gray-800 dark:bg-gray-700/50 dark:text-gray-300'}`}>{holiday.type || 'Nacional'}</span>
                         </td>
                         <td className="px-6 py-4">
                           <span className="text-sm text-gray-600 dark:text-gray-400 line-clamp-1">{holiday.description || '—'}</span>
