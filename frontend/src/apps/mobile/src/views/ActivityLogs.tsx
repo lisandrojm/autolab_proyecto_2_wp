@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, useRef, useCallback } from "react";
+import { compensatoriosAPI } from "../../../../api/compensatorios";
 import { format, startOfMonth, endOfMonth, startOfWeek, endOfWeek, eachDayOfInterval, addMonths, subMonths, isSameMonth, isSameDay, parseISO, isFuture, isToday, isBefore, isAfter, getDate, startOfDay, subDays } from "date-fns";
 import { es } from "date-fns/locale";
 import { activityLogTypesAPI, RequestConfig } from "../../../../api/requestConfig";
@@ -1022,6 +1023,26 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
   const [replacementSearchTerm, setReplacementSearchTerm] = useState("");
 
   const [replacementTargetEmpId, setReplacementTargetEmpId] = useState<string | null>(null); // For wizard mode, null for fast entry mode
+  /**
+   * COMPENSATORIOS APROBADOS DEL DÍA (15/12/2026): quién tiene aprobado un compensatorio ese día en el
+   * proyecto. Al arrancar un parte nuevo esas personas aparecen ausentes con el motivo «Compensatorios»
+   * (se precarga, no se guarda solo: el supervisor lo ve y lo puede cambiar).
+   */
+  const [aprobadosCompensatorio, setAprobadosCompensatorio] = useState<string[]>([]);
+  useEffect(() => {
+    let vivo = true;
+    if (!selectedProjectId) {
+      setAprobadosCompensatorio([]);
+      return;
+    }
+    compensatoriosAPI
+      .aprobadosDelDia(reportDate, selectedProjectId)
+      .then((ids) => vivo && setAprobadosCompensatorio(ids.map(String)))
+      .catch(() => vivo && setAprobadosCompensatorio([]));
+    return () => {
+      vivo = false;
+    };
+  }, [reportDate, selectedProjectId]);
 
   const [logTypes, setLogTypes] = useState<RequestConfig[]>([]);
   const [employees, setEmployees] = useState<EmployeeOption[]>([]);
@@ -2361,6 +2382,7 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
     // Initialize data
     // If we have entries (Editing mode or previous draft), use them to populate
     const initData: Record<string, WizardEntry> = {};
+    const tipoCompensatorio = selectedReportId ? undefined : logTypes.find((t) => /compensatori/i.test(t.name || ""));
 
     projectEmployees.forEach((emp) => {
       // Find existing entry
@@ -2394,6 +2416,8 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
         // If hasActivity is false, implies EVERYONE Present (if we are in editing mode of a 'No News' report? No, hasActivity=false means no entries)
         // If we are editing a report that had entries, users NOT in entries are Present.
         initData[emp.id] = {};
+        // Compensatorio aprobado para ese día: arranca ausente con ese motivo (sólo en un parte nuevo).
+        if (tipoCompensatorio && aprobadosCompensatorio.includes(idReal(emp.id))) initData[emp.id] = { status: "absent", typeId: tipoCompensatorio._id };
       }
     });
 

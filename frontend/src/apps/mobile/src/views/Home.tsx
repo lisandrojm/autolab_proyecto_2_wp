@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { compensatoriosAPI } from "../../../../api/compensatorios";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 /*
   Cada tarjeta lleva EL ÍCONO DE SU SECCIÓN, el mismo que muestra su encabezado al entrar. Es lo que
@@ -114,10 +115,12 @@ export default function Home({ onNavigate }: HomeProps) {
   const [paraAprobar, setParaAprobar] = useState(0);
   const contarParaAprobar = useCallback(() => {
     if (!(user?.permissions || []).includes(MOBILE_APPROVALS)) return;
-    vacationsAPI
-      .contarParaAprobar()
-      .then(setParaAprobar)
-      .catch(() => undefined);
+    // + compensatorios (15/12/2026): pedidos que esperan mi aprobación y días por validar.
+    Promise.all([
+      vacationsAPI.contarParaAprobar().catch(() => 0),
+      compensatoriosAPI.contarSolicitudes().catch(() => 0),
+      compensatoriosAPI.contarPorValidar().catch(() => 0),
+    ]).then((n) => setParaAprobar(n.reduce((a, b) => a + b, 0)));
   }, [user]);
   useEffect(() => {
     contarParaAprobar();

@@ -5,6 +5,7 @@ import { useAuthStore } from '../../../../stores/authStore';
 import { sweetAlert } from '../utils/sweetAlert';
 import { salirDeLaApp } from '../utils/salirDeLaApp';
 import { useProfile } from '../hooks/useProfile';
+import CompensatoriosEmpleado from '../components/CompensatoriosEmpleado';
 import { format } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { infoAPI, InfoItem } from '../../../../api/info';
@@ -207,6 +208,9 @@ export default function Profile({ onChangePersonalData, onBack }: { onChangePers
           </div>
         </div>
       </div>
+
+      {/* BANCO DE COMPENSATORIOS (15/12/2026): saldo, vencimientos y pedidos. Acá lo ve todo el mundo; la tarjeta «Vacaciones» del inicio sólo aparece con campaña. */}
+      <CompensatoriosEmpleado />
 
       {/* History & Contact - More compact */}
       <div className="bg-white dark:bg-slate-900/70 rounded-2xl p-4 shadow-sm space-y-3 border border-slate-100 dark:border-slate-800">

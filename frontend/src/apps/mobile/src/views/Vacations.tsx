@@ -34,6 +34,7 @@ import { es } from 'date-fns/locale';
 import { StatusBadge } from '../../../../components/ui/StatusBadge';
 import { mapVacationStatusToStatusTypeForMobile, mapVacationSignatureStateToStatusType, isVacationInFinalState } from '../../../../utils/statusHelpers';
 import VacationDetailModal from '../components/VacationDetailModal';
+import CompensatoriosEmpleado from '../components/CompensatoriosEmpleado';
 import { VacationRequest } from '../../../../api/vacations';
 import { InfoModal } from '../../../../components/ui/InfoModal';
 import { calculateLCTVacationDays, calculateLCTDaysFromSeniority } from '../../../../utils/vacationLCT';
@@ -781,6 +782,9 @@ export default function Vacations({ onNavigate }: VacationsProps) {
             </div>
           </div>
         )}
+
+        {/* BANCO DE COMPENSATORIOS (15/12/2026): saldo, vencimientos y pedidos; se oculta si el server no lo devuelve. */}
+        <CompensatoriosEmpleado />
 
         {/* REQUESTS LIST (SIN CAMBIOS) */}
         <div>

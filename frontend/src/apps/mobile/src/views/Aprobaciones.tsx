@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faBellConcierge, faBriefcase, faCartShopping, faCalendarAlt, faCheck, faEye, faCircleCheck, faCircleXmark, faClock, faClockRotateLeft, faHourglassHalf, faMagnifyingGlass, faUmbrellaBeach, faUserCheck, faXmark } from "@fortawesome/free-solid-svg-icons";
+import { faBellConcierge, faBriefcase, faCartShopping, faCalendarAlt, faCheck, faEye, faCircleCheck, faCircleXmark, faClock, faClockRotateLeft, faHourglassHalf, faMagnifyingGlass, faScaleBalanced, faListCheck, faUmbrellaBeach, faUserCheck, faXmark } from "@fortawesome/free-solid-svg-icons";
 import { LoadingSpinner } from "../../../../components/ui/LoadingSpinner";
 import { vacationsAPI, type ItemDeAprobacion, type ItemDeHistorial } from "../../../../api/vacations";
 import { fechaCorta } from "@compartido/planVacaciones/fechas";
@@ -10,6 +10,8 @@ import DetalleAprobacionModal from "../components/DetalleAprobacionModal";
 import { useRefrescoEnFoco } from "../hooks/useRefrescoEnFoco";
 import { sweetAlert } from "../utils/sweetAlert";
 import { ViewType } from "../types";
+import { compensatoriosAPI } from "../../../../api/compensatorios";
+import { PedidosDeCompensatorios, DiasPorValidar } from "../components/AprobacionesCompensatorios";
 
 /**
  * ═══════════════════════════════════════════════════════════════════════
@@ -29,11 +31,14 @@ import { ViewType } from "../types";
  * devuelve la bandeja.
  */
 
-type Seccion = "vacaciones" | "pedidos";
+type Seccion = "vacaciones" | "compensatorios" | "pedidos";
+type ParteCompensatorios = "pedidos" | "validar";
 type ParteVacaciones = "para_aprobar" | "esperando" | "historial";
 
 const INFO = {
-  menu: "Lo que la gente de tu equipo pide y espera tu aprobación, separado en Vacaciones y Pedidos. El número de cada tarjeta es cuántas cosas esperan tu respuesta.\n\nLos pedidos todavía no pasan por acá: la tarjeta queda apagada hasta que se sumen.",
+  menu: "Lo que la gente de tu equipo pide y espera tu aprobación, separado en Vacaciones, Compensatorios y Pedidos. El número de cada tarjeta es cuántas cosas esperan tu respuesta.\n\nLos pedidos todavía no pasan por acá: la tarjeta queda apagada hasta que se sumen.",
+  compensatorios:
+    "Los compensatorios se aprueban en orden: primero el supervisor del área y turno, después el coordinador del proyecto, y con eso quedan aprobados. Si la persona es supervisor, lo aprueba sólo el coordinador.\n\n«Días por validar» son los días que ganó la gente por trabajar un feriado o un franco, según el parte: confirmá que se trabajó para que sumen al saldo.",
   vacaciones:
     "Las vacaciones suben por la jerarquía del proyecto: primero las aprueba el supervisor del área y turno, después el coordinador del proyecto y al final el administrador. Si en el proyecto no hay supervisor o coordinador, ese paso se saltea.\n\n«Para aprobar» es lo que espera tu respuesta. «Esperando al supervisor» (sólo coordinadores) es lo que el supervisor todavía no aprobó: podés pedirle que lo revise.\n\n«Historial» es lo que ya aprobaste o rechazaste, como supervisor o como coordinador, y en qué quedó cada solicitud.",
 };
@@ -73,6 +78,9 @@ export default function Aprobaciones({ onNavigate, soloVacaciones = false, volve
   */
   const [seccion, setSeccion] = useState<Seccion | "menu">(soloVacaciones ? "vacaciones" : "menu");
   const [parte, setParte] = useState<ParteVacaciones | "menu">("menu");
+  // COMPENSATORIOS (15/12/2026): pedidos para aprobar y días por validar, con sus contadores.
+  const [parteComp, setParteComp] = useState<ParteCompensatorios | "menu">("menu");
+  const [contComp, setContComp] = useState({ pedidos: 0, validar: 0 });
   // Buscador por nombre (10/12/2026): filtra la lista que se está viendo; sin tildes ni mayúsculas.
   const [busqueda, setBusqueda] = useState("");
   const normalizar = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
@@ -102,6 +110,9 @@ export default function Aprobaciones({ onNavigate, soloVacaciones = false, volve
         setError(null);
       })
       .catch((e) => setError(e?.response?.data?.error || "No se pudieron cargar las aprobaciones."));
+    Promise.all([compensatoriosAPI.contarSolicitudes(), compensatoriosAPI.contarPorValidar()])
+      .then(([pedidos, validar]) => setContComp({ pedidos, validar }))
+      .catch(() => {});
   }, []);
   useEffect(() => {
     cargar();
@@ -385,6 +396,12 @@ export default function Aprobaciones({ onNavigate, soloVacaciones = false, volve
       icon: faUmbrellaBeach,
       contador: paraAprobar.length,
     },
+    {
+      id: "compensatorios",
+      label: "Compensatorios",
+      icon: faScaleBalanced,
+      contador: contComp.pedidos + contComp.validar,
+    },
     { id: "pedidos", label: "Pedidos", icon: faCartShopping, disabled: true },
   ];
 
@@ -399,11 +416,41 @@ export default function Aprobaciones({ onNavigate, soloVacaciones = false, volve
             onElegir={(id) => {
               setSeccion(id);
               setParte("menu");
+              setParteComp("menu");
             }}
           />
         </div>
       </div>
     );
+
+  if (seccion === "compensatorios") {
+    const opcionesComp: OpcionDeMenu<ParteCompensatorios>[] = [
+      { id: "pedidos", label: "Pedidos para aprobar", icon: faUserCheck, contador: contComp.pedidos },
+      { id: "validar", label: "Días por validar", icon: faListCheck, contador: contComp.validar },
+    ];
+    const actual = opcionesComp.find((o) => o.id === parteComp);
+    const refrescar = () => cargar();
+    return (
+      <div className="flex-1 pb-24">
+        <SectionHeader
+          icon={actual?.icon ?? faScaleBalanced}
+          titulo={actual?.label ?? "Aprobaciones · Compensatorios"}
+          onBack={() => (actual ? setParteComp("menu") : setSeccion("menu"))}
+          info={INFO.compensatorios}
+        />
+        <div className="space-y-3 px-4 pt-4">
+          {!actual ? (
+            <MenuDeTarjetas opciones={opcionesComp} onElegir={setParteComp} />
+          ) : (
+            <>
+              {buscador}
+              {parteComp === "pedidos" ? <PedidosDeCompensatorios coincide={coincide} onCambio={refrescar} /> : <DiasPorValidar coincide={coincide} onCambio={refrescar} />}
+            </>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   const opcionActiva = opciones.find((o) => o.id === activa);
   const enLista = conMenu && !enMenu;
