@@ -544,9 +544,15 @@ export default function CalendarioVacaciones({ modo, setModo, desde, hasta, onCa
           </div>
           {/* La referencia del punto rojo, sólo si este mes tiene algún feriado. */}
           {diasDelMes.some((d) => isSameMonth(d, viewDate) && feriadosSet.has(format(d, 'yyyy-MM-dd'))) && (
+            /* Sólo «Feriado» (15/12/2026, pedido del usuario): qué pasa si cae en el día de inicio va en la ⓘ. */
             <p className="mt-2 flex items-center justify-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
               <span className="h-1.5 w-1.5 rounded-full bg-red-500" />
-              Feriado{textoFeriado ? ': si cae en el día de inicio, se empieza el día hábil siguiente' : ''}
+              Feriado
+              {textoFeriado && (
+                <button type="button" onClick={() => void Swal.fire({ icon: 'info', title: 'Feriado', text: textoFeriado, ...SWAL_INFO })} aria-label="Qué pasa si el día de inicio es feriado" className="flex h-5 w-5 items-center justify-center rounded-full text-slate-400 active:bg-slate-200 dark:active:bg-slate-700">
+                  <FontAwesomeIcon icon={faCircleInfo} className="h-3 w-3" />
+                </button>
+              )}
             </p>
           )}
         </div>
