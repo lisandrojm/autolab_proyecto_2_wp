@@ -1,0 +1,176 @@
+import { Request } from "../../models/Request.js";
+import { Holiday } from "../../models/Holiday.js";
+import { Project } from "../../models/Project.js";
+import { User } from "../../models/User.js";
+import UserProject from "../../models/UserProject.js";
+import { MovimientoCompensatorio } from "../../models/MovimientoCompensatorio.js";
+import { ConfigCompensatorios } from "../../models/ConfigCompensatorios.js";
+import { SolicitudCompensatorio } from "../../models/SolicitudCompensatorio.js";
+import { vencimientoDe } from "../../compartido/compensatorios/reglas.js";
+import { personasDelParte, queGenera } from "../../compartido/compensatorios/generacion.js";
+import { esContratoAnulado, fechaISO } from "../../utils/contratoVigencia.js";
+import { oid } from "./banco.js";
+import { anularMovimiento, registrarSalida, saldarDeudas } from "./ledger.js";
+const str = (v) => (v == null ? "" : String(v));
+export async function feriadoDelDia(tenantId, fecha) {
+    const filas = await Holiday.find({ tenantId, date: { $gte: new Date(`${fecha}T00:00:00Z`), $lte: new Date(`${fecha}T23:59:59Z`) } })
+        .select("name type date")
+        .lean();
+    const h = filas.find((f) => new Date(f.date).toISOString().slice(0, 10) === fecha) ?? filas[0];
+    return h ? { nombre: h.name, tipo: h.type || "Nacional" } : null;
+}
+/** Los contratos de cada persona en el proyecto que cubren la fecha (no anulados), como los quiere `esFranco`. */
+async function contratosDelDia(projectId, userIds, fecha) {
+    const porPersona = new Map();
+    if (!projectId || !userIds.length)
+        return porPersona;
+    const ups = await UserProject.find({ projectId, userId: { $in: userIds.map(oid) } })
+        .select("userId contracts.fecha_alta_contrato contracts.fecha_baja_contrato contracts.dias_semana contracts.dias_rotativos contracts.fechas_trabajadas contracts.estadoContrato contracts.anulado contracts.anuladoEl")
+        .lean();
+    for (const up of ups) {
+        const lista = porPersona.get(str(up.userId)) ?? [];
+        for (const c of (up.contracts || [])) {
+            if (esContratoAnulado(c))
+                continue;
+            const alta = fechaISO(c.fecha_alta_contrato);
+            const baja = fechaISO(c.fecha_baja_contrato);
+            if (!alta || alta > fecha || (baja && baja < fecha))
+                continue;
+            lista.push({ diasSemana: (c.dias_semana || []).map(Number), rotativo: !!c.dias_rotativos, fechasTrabajadas: c.fechas_trabajadas || [] });
+        }
+        porPersona.set(str(up.userId), lista);
+    }
+    return porPersona;
+}
+/** Quien carga el parte (supervisor de esa gente) y el coordinador del proyecto: los que validan lo generado. */
+async function validadoresDe(tenantId, nov) {
+    const ids = new Set([str(nov.userId)].filter(Boolean));
+    if (nov.projectId) {
+        const p = await Project.findById(nov.projectId).select("metadata.responsableId").lean();
+        const idFrame = Number(p?.metadata?.responsableId);
+        if (Number.isFinite(idFrame) && idFrame > 0) {
+            const u = await User.findOne({ tenantId, "metadata.id": idFrame }).select("_id").lean();
+            if (u)
+                ids.add(str(u._id));
+        }
+    }
+    return [...ids].map(oid);
+}
+export async function sincronizarNovedad(tenantId, novedadId, opciones = {}) {
+    const tid = oid(tenantId);
+    const nid = oid(novedadId);
+    const acciones = [];
+    const enSeco = !!opciones.enSeco;
+    const [nov, existentes] = await Promise.all([Request.findOne({ _id: nid, tenantId: tid }).lean(), MovimientoCompensatorio.find({ tenantId: tid, novedadId: nid }).lean()]);
+    const genExistente = new Map(existentes.filter((m) => str(m.claveOrigen).endsWith(":gen")).map((m) => [str(m.userId), m]));
+    const consumoExistente = new Map(existentes.filter((m) => str(m.claveOrigen).endsWith(":consumo")).map((m) => [str(m.userId), m]));
+    // El parte se borró: se anula todo lo que había generado.
+    if (!nov) {
+        for (const [userId, m] of genExistente)
+            if (m.estado !== "CANCELLED") {
+                acciones.push({ accion: "anular_generado", userId, detalle: "Se borró el parte" });
+                if (!enSeco)
+                    await anularMovimiento(m, "Se borró el parte", opciones.actorId);
+            }
+        for (const [userId, m] of consumoExistente)
+            if (m.estado !== "CANCELLED") {
+                acciones.push({ accion: "anular_descuento", userId, detalle: "Se borró el parte" });
+                if (!enSeco)
+                    await anularMovimiento(m, "Se borró el parte", opciones.actorId);
+            }
+        return acciones;
+    }
+    const fecha = str(nov.date).slice(0, 10);
+    const numero = nov.reportNumber || "parte";
+    const config = await ConfigCompensatorios.getOrCreateDefault(tid);
+    const { trabajaron, tomaron } = personasDelParte(nov.attendance);
+    const feriado = await feriadoDelDia(tid, fecha);
+    const contratos = config.generaPorFranco ? await contratosDelDia(nov.projectId ?? null, [...trabajaron.keys()], fecha) : new Map();
+    // ── lo generado ──
+    const deseado = new Map();
+    for (const [userId, { enroque }] of trabajaron) {
+        const g = queGenera(fecha, feriado, contratos.get(userId) ?? [], enroque, config);
+        if (g)
+            deseado.set(userId, g);
+    }
+    const validadores = deseado.size ? await validadoresDe(tid, nov) : [];
+    const filaDe = (userId) => (nov.attendance || []).find((f) => str(f.employeeId) === userId || str(f.replacementId) === userId);
+    for (const [userId, g] of deseado) {
+        const m = genExistente.get(userId);
+        const datos = { tipo: g.tipo, cantidad: g.cantidad, feriado: g.feriado, fechaOrigen: fecha, vencimiento: vencimientoDe(fecha, config.vencimiento), projectId: nov.projectId ?? null, validadores };
+        if (!m) {
+            acciones.push({ accion: "generar", userId, detalle: `${g.feriado ? g.feriado.nombre : "Franco"} trabajado (${numero})` });
+            if (!enSeco)
+                await MovimientoCompensatorio.updateOne({ tenantId: tid, claveOrigen: `nov:${nid}:${userId}:gen` }, { $setOnInsert: { ...datos, tenantId: tid, userId: oid(userId), estado: "PENDING_VALIDATION", novedadId: nid, attendanceId: filaDe(userId)?._id ?? null, creadoPor: opciones.actorId ? oid(opciones.actorId) : null } }, { upsert: true });
+        }
+        else if (m.estado === "CANCELLED") {
+            acciones.push({ accion: "reactivar", userId, detalle: `El parte ${numero} vuelve a decir que trabajó` });
+            if (!enSeco)
+                await MovimientoCompensatorio.updateOne({ _id: m._id }, { $set: { ...datos, estado: "PENDING_VALIDATION", anulacion: null, aRevisar: null, validadoPor: null, validadoEn: null } });
+        }
+        else if (m.estado === "PENDING_VALIDATION" && (m.tipo !== g.tipo || m.cantidad !== g.cantidad)) {
+            acciones.push({ accion: "actualizar", userId, detalle: `Cambió el motivo (${numero})` });
+            if (!enSeco)
+                await MovimientoCompensatorio.updateOne({ _id: m._id }, { $set: datos });
+        }
+        else if (m.aRevisar) {
+            if (!enSeco)
+                await MovimientoCompensatorio.updateOne({ _id: m._id }, { $set: { aRevisar: null } });
+        }
+    }
+    for (const [userId, m] of genExistente) {
+        if (deseado.has(userId) || m.estado === "CANCELLED")
+            continue;
+        acciones.push({ accion: "anular_generado", userId, detalle: `El parte ${numero} ya no dice que trabajó ese día` });
+        if (!enSeco)
+            await anularMovimiento(m, `El parte ${numero} ya no dice que trabajó ese día`, opciones.actorId);
+    }
+    // ── lo tomado ──
+    const conSolicitud = new Map();
+    const involucrados = [...new Set([...tomaron, ...trabajaron.keys()])];
+    if (involucrados.length) {
+        const deSolicitud = await MovimientoCompensatorio.find({ tenantId: tid, userId: { $in: involucrados.map(oid) }, tipo: "CONSUMPTION", fechaOrigen: fecha, solicitudId: { $ne: null }, estado: { $ne: "CANCELLED" } }).lean();
+        for (const m of deSolicitud)
+            conSolicitud.set(str(m.userId), [...(conSolicitud.get(str(m.userId)) ?? []), m]);
+    }
+    for (const userId of tomaron) {
+        if (conSolicitud.has(userId))
+            continue; // ya lo descontó la solicitud aprobada
+        const m = consumoExistente.get(userId);
+        if (m && m.estado !== "CANCELLED")
+            continue;
+        acciones.push({ accion: "descontar", userId, detalle: `Ausente por compensatorio en el parte ${numero}` });
+        if (!enSeco)
+            await registrarSalida({ tenantId: tid, userId, tipo: "CONSUMPTION", dias: 1, fecha, claveOrigen: `nov:${nid}:${userId}:consumo`, novedadId: nid, attendanceId: filaDe(userId)?._id, projectId: nov.projectId, creadoPor: opciones.actorId, comentario: `Parte ${numero}` });
+    }
+    for (const [userId, m] of consumoExistente) {
+        if (m.estado === "CANCELLED")
+            continue;
+        if (tomaron.has(userId) && !conSolicitud.has(userId))
+            continue;
+        const motivo = conSolicitud.has(userId) ? "Lo cubre una solicitud aprobada" : `El parte ${numero} ya no lo marca ausente por compensatorio`;
+        acciones.push({ accion: "anular_descuento", userId, detalle: motivo });
+        if (!enSeco)
+            await anularMovimiento(m, motivo, opciones.actorId);
+    }
+    // ── una solicitud aprobada y el parte dice que trabajó: se revierte ese día ──
+    for (const userId of trabajaron.keys()) {
+        for (const m of conSolicitud.get(userId) ?? []) {
+            acciones.push({ accion: "revertir_solicitud", userId, detalle: `El parte ${numero} lo marca trabajando el ${fecha.split("-").reverse().join("/")}` });
+            if (enSeco)
+                continue;
+            await anularMovimiento(m, `El parte ${numero} lo marca trabajando ese día`, opciones.actorId);
+            await SolicitudCompensatorio.updateOne({ _id: m.solicitudId }, { $addToSet: { avisos: `El ${fecha.split("-").reverse().join("/")} figura trabajando en el parte ${numero}: ese día se devolvió al banco.` } });
+        }
+    }
+    if (!enSeco)
+        for (const userId of deseado.keys())
+            await saldarDeudas(tid, userId);
+    return acciones;
+}
+/** Para los handlers de Novedades: nunca hace fallar el parte. */
+export function sincronizarNovedadSinFallar(tenantId, novedadId, actorId) {
+    if (!tenantId || !novedadId)
+        return;
+    sincronizarNovedad(tenantId, novedadId, { actorId }).catch((e) => console.error("[COMPENSATORIOS] sincronizar novedad", String(novedadId), e));
+}

@@ -46,6 +46,10 @@ export interface IMovimientoCompensatorio extends Document {
         motivo: string;
     } | null;
     creadoPor?: Types.ObjectId | null;
+    /** Quiénes pueden validar lo generado por un parte: quien lo cargó (el supervisor de esa gente) y el coordinador del proyecto. El admin, siempre. */
+    validadores?: Types.ObjectId[];
+    /** Algo que una persona tiene que mirar (p. ej. el parte ya no lo marca trabajando pero el día ya se usó). */
+    aRevisar?: string | null;
     importacionId?: string | null;
     createdAt: Date;
     updatedAt: Date;
