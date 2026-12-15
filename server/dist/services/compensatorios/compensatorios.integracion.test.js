@@ -101,3 +101,62 @@ describe("Banco de Compensatorios: desde los partes", { skip: !URI ? "sin MONGO_
         assert.equal(r.hechos, 0);
     });
 });
+describe("Banco de Compensatorios: solicitud → aprobación → parte", { skip: !URI ? "sin MONGO_PRUEBA_URI" : !esLocal ? "MONGO_PRUEBA_URI no es localhost: no se corre" : false }, () => {
+    const tid = new Types.ObjectId();
+    const proyecto = new Types.ObjectId();
+    const coordinador = new Types.ObjectId();
+    const carla = new Types.ObjectId();
+    let solicitudes;
+    const sumar = (d) => new Date(Date.now() + d * 86400_000).toISOString().slice(0, 10);
+    before(async () => {
+        solicitudes = await import("./solicitudes.js");
+        if (mongoose.connection.readyState !== 1)
+            await mongoose.connect(URI, { dbName: `prueba_compensatorios_sol_${Date.now()}` });
+        const { User } = await import("../../models/User.js");
+        const { Project } = await import("../../models/Project.js");
+        const { Tenant } = await import("../../models/Tenant.js");
+        await Tenant.collection.insertOne({ _id: tid, slug: "prueba", name: "Prueba" });
+        await User.collection.insertMany([
+            { _id: coordinador, tenantId: tid, firstName: "Coordi", lastName: "Prueba", email: "coordi@example.com", roles: [], metadata: { id: 9001 } },
+            { _id: carla, tenantId: tid, firstName: "Carla", lastName: "Prueba", email: "carla@example.com", roles: [], projectIds: [proyecto], metadata: { id: 9002 } },
+        ]);
+        await Project.collection.insertOne({ _id: proyecto, tenantId: tid, name: "Proyecto Prueba", status: "active", metadata: { responsableId: 9001 }, teamConfig: [], coordinatorAssignments: [] });
+        await UserProject.collection.insertOne({ projectId: proyecto, userId: carla, contracts: [{ fecha_alta_contrato: "2026-01-01", fecha_baja_contrato: "2027-12-31", estadoContrato: "VIGENTE", dias_semana: [1, 2, 3, 4, 5] }] });
+        await altaManual(tid, { userId: String(carla), cantidad: 2, fecha: "2026-12-01", comentario: "Saldo inicial" }, String(coordinador));
+    });
+    after(async () => {
+        await mongoose.connection.dropDatabase();
+        await mongoose.disconnect();
+    });
+    it("valida aviso y saldo antes de crear", async () => {
+        await assert.rejects(solicitudes.crearSolicitud(tid, String(carla), { fechas: [sumar(2)] }, String(carla)), /aviso/);
+        await assert.rejects(solicitudes.crearSolicitud(tid, String(carla), { fechas: [sumar(20), sumar(21), sumar(22)] }, String(carla)), /alcanzan/);
+    });
+    it("la aprueba el coordinador, descuenta y marca el parte; si el parte la marca trabajando, se revierte", async () => {
+        const dia = sumar(20);
+        const parteId = (await Request.collection.insertOne({ tenantId: tid, userId: coordinador, projectId: proyecto, date: dia, reportNumber: `PRU-REG-SOL-${dia}`, attendance: [{ _id: new Types.ObjectId(), employeeId: carla, status: "present" }] })).insertedId;
+        const s = await solicitudes.crearSolicitud(tid, String(carla), { fechas: [dia] }, String(carla));
+        assert.equal(solicitudes.pasoDe(s), "coordinador");
+        await assert.rejects(solicitudes.aprobarEtapa(tid, String(s._id), String(new Types.ObjectId())), /no espera/);
+        const ok = await solicitudes.aprobarEtapa(tid, String(s._id), String(coordinador));
+        assert.equal(ok.estado, "approved");
+        assert.equal((await resumenDePersona(tid, carla)).resumen.saldo, 1);
+        const parte = await Request.collection.findOne({ _id: parteId });
+        assert.deepEqual([parte.attendance[0].status, parte.attendance[0].absenceReason], ["absent", "Compensatorios"]);
+        // No descuenta dos veces por el parte.
+        assert.equal((await MovimientoCompensatorio.find({ tenantId: tid, userId: carla, tipo: "CONSUMPTION", estado: { $ne: "CANCELLED" } }).lean()).length, 1);
+        assert.deepEqual(await solicitudes.aprobadosDelDia(tid, dia, String(proyecto)), [String(carla)]);
+        await Request.collection.updateOne({ _id: parteId }, { $set: { "attendance.0.status": "present", "attendance.0.absenceReason": "" } });
+        await sincronizarNovedad(tid, parteId);
+        assert.equal((await resumenDePersona(tid, carla)).resumen.saldo, 2);
+        const conAviso = await (await import("../../models/SolicitudCompensatorio.js")).SolicitudCompensatorio.findById(s._id).lean();
+        assert.match(conAviso.avisos.join(" "), /trabajando/);
+    });
+    it("cancelar una aprobada devuelve los días", async () => {
+        const s = await solicitudes.crearSolicitud(tid, String(carla), { fechas: [sumar(30)] }, String(carla));
+        await solicitudes.aprobarEtapa(tid, String(s._id), String(coordinador));
+        assert.equal((await resumenDePersona(tid, carla)).resumen.saldo, 1);
+        await solicitudes.cancelar(tid, String(s._id), String(carla), false);
+        assert.equal((await resumenDePersona(tid, carla)).resumen.saldo, 2);
+    });
+});

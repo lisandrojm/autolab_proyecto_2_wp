@@ -8,6 +8,9 @@ import { ConfigCompensatorios } from "../models/ConfigCompensatorios.js";
 import { TIPOS_DE_FERIADO } from "../compartido/tiposDeFeriado.js";
 import { altaManual, bandejaDeValidacion, contarPorValidar, reprocesarPartes, validarEnLote } from "../services/compensatorios/validacion.js";
 import { anularMovimiento } from "../services/compensatorios/ledger.js";
+import { aprobadosDelDia, aprobarComoAdmin, aprobarEtapa, cancelar, crearSolicitud, listarSolicitudes, rechazar, revisar } from "../services/compensatorios/solicitudes.js";
+import { puedeAprobarEtapa } from "../compartido/vacaciones/etapaDeAprobacion.js";
+import { SolicitudCompensatorio } from "../models/SolicitudCompensatorio.js";
 import { MovimientoCompensatorio } from "../models/MovimientoCompensatorio.js";
 import { ErrorCompensatorio, PERMISO_ADMIN_COMPENSATORIOS, PERMISO_CONFIG_COMPENSATORIOS, puedeVerPersona, resumenDePersona } from "../services/compensatorios/banco.js";
 /**
@@ -158,6 +161,94 @@ router.post("/reprocesar", requirePermission(PERMISO_ADMIN_COMPENSATORIOS), asyn
     }
     catch (e) {
         responderError(res, e, "POST /reprocesar");
+    }
+});
+// ─── solicitudes ──────────────────────────────────────────────────────────
+const fechasSchema = z.array(fechaIso).min(1).max(60);
+router.post("/solicitudes/revisar", async (req, res) => {
+    try {
+        const { fechas } = z.object({ fechas: fechasSchema }).parse(req.body);
+        res.json(await revisar(req.tenantObjectId, req.user.userId, fechas));
+    }
+    catch (e) {
+        responderError(res, e, "POST /solicitudes/revisar");
+    }
+});
+router.post("/solicitudes", async (req, res) => {
+    try {
+        const datos = z.object({ fechas: fechasSchema, comentario: z.string().max(1000).optional() }).parse(req.body);
+        res.status(201).json(await crearSolicitud(req.tenantObjectId, req.user.userId, datos, req.user.userId));
+    }
+    catch (e) {
+        responderError(res, e, "POST /solicitudes");
+    }
+});
+router.get("/solicitudes", async (req, res) => {
+    try {
+        const esAdmin = await esAdminDe(req);
+        const userId = typeof req.query.userId === "string" && Types.ObjectId.isValid(req.query.userId) ? req.query.userId : undefined;
+        if (userId && !(await puedeVerPersona(req.tenantObjectId, req.user.userId, userId, esAdmin)))
+            throw new ErrorCompensatorio("No tenés acceso a esta persona", 403);
+        const estado = typeof req.query.estado === "string" && req.query.estado ? req.query.estado : undefined;
+        res.json(await listarSolicitudes(req.tenantObjectId, { quien: req.user.userId, esAdmin, estado, userId, soloMias: req.query.mias === "1" }));
+    }
+    catch (e) {
+        responderError(res, e, "GET /solicitudes");
+    }
+});
+router.get("/solicitudes/contar", async (req, res) => {
+    try {
+        const esAdmin = await esAdminDe(req);
+        const lista = await listarSolicitudes(req.tenantObjectId, { quien: req.user.userId, esAdmin, estado: "pending" });
+        res.json({ total: lista.filter((s) => s.puedoResolver).length });
+    }
+    catch (e) {
+        responderError(res, e, "GET /solicitudes/contar");
+    }
+});
+router.put("/solicitudes/:id/aprobar", async (req, res) => {
+    try {
+        const s = await SolicitudCompensatorio.findOne({ _id: req.params.id, tenantId: req.tenantObjectId }).lean();
+        if (!s)
+            throw new ErrorCompensatorio("No existe la solicitud", 404);
+        const quien = req.user.userId;
+        if (puedeAprobarEtapa({ status: s.estado, cadena: s.cadena, aprobaciones: s.aprobaciones }, quien))
+            res.json(await aprobarEtapa(req.tenantObjectId, req.params.id, quien));
+        else if (await esAdminDe(req))
+            res.json(await aprobarComoAdmin(req.tenantObjectId, req.params.id, quien));
+        else
+            throw new ErrorCompensatorio("Esta solicitud no espera tu aprobación.", 403);
+    }
+    catch (e) {
+        responderError(res, e, "PUT /solicitudes/:id/aprobar");
+    }
+});
+router.put("/solicitudes/:id/rechazar", async (req, res) => {
+    try {
+        const { motivo } = z.object({ motivo: z.string().min(1).max(500) }).parse(req.body);
+        res.json(await rechazar(req.tenantObjectId, req.params.id, req.user.userId, await esAdminDe(req), motivo));
+    }
+    catch (e) {
+        responderError(res, e, "PUT /solicitudes/:id/rechazar");
+    }
+});
+router.put("/solicitudes/:id/cancelar", async (req, res) => {
+    try {
+        const { motivo } = z.object({ motivo: z.string().max(500).optional() }).parse(req.body ?? {});
+        res.json(await cancelar(req.tenantObjectId, req.params.id, req.user.userId, await esAdminDe(req), motivo));
+    }
+    catch (e) {
+        responderError(res, e, "PUT /solicitudes/:id/cancelar");
+    }
+});
+/** La app, al cargar el parte: quiénes tienen compensatorio aprobado ese día (se precargan ausentes). */
+router.get("/aprobados-del-dia", async (req, res) => {
+    try {
+        const fecha = fechaIso.parse(req.query.fecha);
+        res.json({ userIds: await aprobadosDelDia(req.tenantObjectId, fecha, typeof req.query.projectId === "string" ? req.query.projectId : null) });
+    }
+    catch (e) {
+        responderError(res, e, "GET /aprobados-del-dia");
     }
 });
 export const compensatoriosRoutes = router;
