@@ -3,6 +3,7 @@ import { Link, useLocation } from "react-router-dom";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faCheck, faDownload, faEye, faRotate, faScaleBalanced, faUpload, faXmark } from "@fortawesome/free-solid-svg-icons";
 import { PageLayout } from "../components/ui/PageLayout";
+import { ComoSeGeneran } from "../components/compensatorios/ComoSeGeneran";
 import { LoadingSpinner } from "../components/ui/LoadingSpinner";
 import { TablaConEncabezadoFijo } from "../components/ui/TablaConEncabezadoFijo";
 import { sweetAlert } from "../utils/sweetAlert";
@@ -656,8 +657,14 @@ export const CompensatoriosPage: React.FC = () => {
   const { hasPermission } = useAuthStore();
   const esAdmin = hasPermission("admin_compensatorios:view");
   const def = SECCIONES_COMPENSATORIOS.find((s) => s.clave === seccion)!;
+  const [verInfo, setVerInfo] = useState(false);
   return (
-    <PageLayout title={`Compensatorios | ${def.label}`} faIcon={{ icon: faScaleBalanced }}>
+    <PageLayout
+      title={`Compensatorios | ${def.label}`}
+      faIcon={{ icon: faScaleBalanced }}
+      // Cómo se generan ante un feriado o un franco (15/12/2026, pedido del usuario): en todas las secciones.
+      infoModal={{ isOpen: verInfo, onOpen: () => setVerInfo(true), onClose: () => setVerInfo(false), title: "Cómo se generan los compensatorios", size: "lg", content: <ComoSeGeneran /> }}
+    >
       {seccion === "banco" && <Banco esAdmin={esAdmin} />}
       {seccion === "validacion" && <PorValidarSeccion />}
       {seccion === "solicitudes" && <SolicitudesSeccion esAdmin={esAdmin} />}
