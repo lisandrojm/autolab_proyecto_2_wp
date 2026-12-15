@@ -128,6 +128,7 @@ import { NOVEDAD_SOLICITUD_APROBADA, nombreDePersona, notificar } from "../servi
 import { esContratoVigente, fechaISO, getContratoActivo, hoyArgentina } from "../utils/contratoVigencia.js";
 import { ArcaSituacionBaja } from "../models/ArcaSituacionBaja.js";
 import { motivoDeBajaParaGuardar } from "../compartido/arca/motivoBaja.js";
+import { nombreParaComparar, nombresCoinciden } from "../compartido/nombresCoinciden.js";
 import { rechazoAltaArcaConContrato } from "../services/superposicion.js";
 import { filaDelEquipoTrasGuardar, firmaDeAreas, rolDelEquipoTrasGuardar, tieneRol } from "../compartido/configDelEquipo.js";
 import { cambiosDeAreas, fotoDeAreas, registrarCambiosDelEquipo, type CambioDelEquipo } from "../services/historialEquipo.js";
@@ -2558,6 +2559,22 @@ router.post("/projects/:projectId/assign-member", requireTenant, authenticateTok
       ESTE contrato y no otro de la misma persona (ver `borrarContratoDeSolicitud`). No se toma del
       cliente: lo pone la aprobación, y al editar el contrato se arrastra del anterior (más abajo).
     */
+    /*
+      LA SOLICITUD TIENE QUE SER DE ESTA PERSONA (15/12/2026). Un bug de la app guardó solicitudes con el
+      nombre de una persona y el `solicitudUserId` de otra; al aprobarlas, el contrato se escribió en la
+      ficha equivocada (13 casos en noviembre). Si la solicitud es otro documento, tiene que apuntar a
+      quien recibe el contrato y llevar su nombre.
+    */
+    if (idSolicitud && idSolicitud !== String(userId)) {
+      const sol: any = await User.findOne({ _id: idSolicitud, tenantId: req.tenantObjectId }).select("firstName lastName metadata.fullName metadata.solicitudUserId").lean();
+      const apuntaA = String(sol?.metadata?.solicitudUserId || "");
+      if (sol && ((apuntaA && apuntaA !== String(userId)) || !nombresCoinciden(nombreParaComparar(sol), nombreParaComparar(user)))) {
+        return res.status(409).json({
+          code: "SOLICITUD_DE_OTRA_PERSONA",
+          error: `La solicitud es de «${nombreParaComparar(sol)}» y el contrato iría a ${nombreParaComparar(user)}. Corregí la persona de la solicitud antes de aprobarla.`,
+        });
+      }
+    }
     delete (enrichedContract as any).solicitudId;
     if (idSolicitud) (enrichedContract as any).solicitudId = new Types.ObjectId(idSolicitud);
 

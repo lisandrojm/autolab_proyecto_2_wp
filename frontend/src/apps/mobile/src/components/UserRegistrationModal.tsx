@@ -752,9 +752,24 @@ export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ is
     return users?.[0] || null;
   };
 
+  /*
+    LA PERSONA ES LA DE ESTA SOLICITUD, NO LA QUE QUEDÓ DE LA ANTERIOR (15/12/2026).
+
+    Al editar solicitudes seguidas desde «Enviados», el efecto de arriba sólo limpia la persona en un alta
+    nueva, y acá se salteaba si ya había una elegida: la segunda solicitud se guardaba con el nombre propio
+    y el `solicitudUserId` de la primera, y al aprobarla el contrato iba a la ficha de otra persona (13
+    solicitudes de noviembre). Ahora, si la elegida no es la de la solicitud, se suelta y se trae la suya.
+    El server además rechaza un nombre que no coincide con la persona (`personaDeLaSolicitudNoCoincide`).
+  */
   useEffect(() => {
+    if (!isOpen || !editingUser) return;
     const id = (editingUser?.metadata as any)?.solicitudUserId;
-    if (!isOpen || !id || selectedUser) return;
+    if (!id) {
+      setSelectedUser(null);
+      return;
+    }
+    if (selectedUser && String(selectedUser._id) === String(id)) return;
+    setSelectedUser(null);
     let vigente = true;
     void traerPersonaPorId(String(id))
       .then((persona) => { if (vigente && persona) setSelectedUser(persona); })
@@ -1572,6 +1587,8 @@ export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ is
   const inicialAplicado = useRef<string | null>(null);
   useEffect(() => {
     if (!isOpen) inicialAplicado.current = null;
+    // Cerrado, no queda ninguna persona elegida para la próxima apertura (ver arriba, 15/12/2026).
+    if (!isOpen) setSelectedUser(null);
   }, [isOpen]);
   useEffect(() => {
     if (!isOpen || !inicial || editingUser || renovacion || !catalogosCargados) return;

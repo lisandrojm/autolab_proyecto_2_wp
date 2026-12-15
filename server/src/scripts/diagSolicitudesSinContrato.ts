@@ -18,6 +18,7 @@
 import mongoose from "mongoose";
 import { env } from "../config/env.js";
 import { fechaISO } from "../utils/contratoVigencia.js";
+import { nombreParaComparar, nombresCoinciden } from "../compartido/nombresCoinciden.js";
 
 const db = () => mongoose.connection.db!;
 const { ObjectId } = mongoose.Types;
@@ -67,13 +68,19 @@ async function main() {
             ...(cuits.length ? [{ "metadata.cuit": { $in: cuits.flatMap((c) => [c, `${c.slice(0, 2)}-${c.slice(2, 10)}-${c.slice(10)}`]) } }] : []),
             ...(personaIds.length ? [{ "metadata.solicitudUserId": { $in: personaIds } }, { _id: { $in: personaIds } }] : []),
             ...(personas.length ? [{ email: { $in: personas.map((p) => p.email).filter(Boolean) } }] : []),
+            /*
+              POR EL NOMBRE: las solicitudes de la app no guardan CUIT, y una puede apuntar a OTRA persona
+              (bug de Enviados, 15/12/2026). Se traen por el apellido y se filtran con la regla compartida.
+            */
+            ...personas.filter((p) => p.lastName).map((p) => ({ "metadata.fullName": { $regex: String(p.lastName).trim().split(/\s+/)[0].replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), $options: "i" } })),
           ],
         },
       ],
     })
     .project({ password: 0 })
     .sort({ createdAt: 1 })
-    .toArray();
+    .toArray()
+    .then((xs) => xs.filter((x) => personaIds.some((id) => String(id) === String(x.metadata?.solicitudUserId) || String(id) === String(x._id)) || personas.some((p) => nombresCoinciden(nombreParaComparar(x), nombreParaComparar(p)))));
 
   const proyectos = new Map((await db().collection("projects").find({}).project({ name: 1, externalId: 1 }).toArray()).map((p: any) => [s(p._id), p]));
   const nombreProyecto = (id: any) => proyectos.get(s(id))?.name || `? (${s(id)})`;
@@ -102,9 +109,10 @@ async function main() {
   for (const sol of solicitudes) {
     const m = sol.metadata || {};
     console.log(`\n  ▸ ${sol._id} · ${sol.firstName || ""} ${sol.lastName || ""} · estado ${m.solicitudStatus || "—"} · isSolicitud ${!!m.isSolicitud}`);
+    if (m.solicitudUserId && !personaIds.some((id) => s(id) === s(m.solicitudUserId))) console.log(`    ⚠ APUNTA A OTRA PERSONA: ${await nombreDe(m.solicitudUserId)} (${s(m.solicitudUserId)}) → al aprobarla, el contrato fue a esa ficha`);
     console.log(`    creada ${cuando(sol.createdAt)} por ${await nombreDe(m.solicitudCreadaPor)} · actualizada ${cuando(sol.updatedAt)} · solicitudUserId ${s(m.solicitudUserId) || "—"}`);
     console.log(`    proyecto(s) pedidos: ${(m.projectIds || []).map(nombreProyecto).join(", ") || "—"}`);
-    console.log(`    contrato pedido: ${m.nombre_contrato || "—"} · ${dia(m.fecha_alta_contrato)} → ${dia(m.fecha_baja_contrato)} · ${m.hora_inicio || "?"}–${m.hora_fin || "?"} · área ${s(m.areaId) || "—"} · turno ${s(m.shiftId) || "—"}`);
+    console.log(`    contrato pedido: ${m.nombre_contrato || "—"} · ${dia(m.startDate ?? m.fecha_alta_contrato)} → ${dia(m.dueDate ?? m.fecha_baja_contrato)} · ${m.schedule || `${m.hora_inicio || "?"}–${m.hora_fin || "?"}`} · área/turno ${corto(m.areaShiftAssignments)}`);
     console.log(`    empresa(s): ${corto(m.contratoEmpresas ?? m.empresaContratoId ?? m.empresa)} · reemplazo legajo ${s(m.empleado_id_reemplezado) || "—"} · reemplaza a ${s(m.replacedUserId) || "—"}`);
     if (m.solicitudRevision) {
       const r = m.solicitudRevision;
@@ -188,7 +196,7 @@ async function main() {
     const anul = anulados.filter((a) => s(a.contrato?.solicitudId) === id);
     const nombran = eventos.filter((e) => JSON.stringify(e.cambios || []).includes(id));
     const m = sol.metadata || {};
-    console.log(`\n  ▸ ${id} · ${m.nombre_contrato || "—"} ${dia(m.fecha_alta_contrato)} → ${dia(m.fecha_baja_contrato)} · aprobada ${cuando(m.solicitudRevision?.el)}`);
+    console.log(`\n  ▸ ${id} · ${m.nombre_contrato || "—"} ${dia(m.startDate ?? m.fecha_alta_contrato)} → ${dia(m.dueDate ?? m.fecha_baja_contrato)} · aprobada ${cuando(m.solicitudRevision?.el)}`);
     console.log(`    contrato vivo: ${vivo.length ? `SÍ (${vivo.map(({ up, i }) => `${up._id} #${i} ${nombreProyecto(up.projectId)}`).join(", ")})` : "NO"}`);
     console.log(`    lápida: ${lapidas.length ? `SÍ (${lapidas.map(({ up, i }) => `${up._id} #${i}`).join(", ")})` : "NO"} · anulado: ${anul.length ? `SÍ (${anul.map((a) => cuando(a.anuladoEl)).join(", ")})` : "NO"}`);
     console.log(`    eventos de auditoría que la nombran: ${nombran.length}${nombran.map((e) => `\n      ${cuando(e.el)} ${e.tipo} ${e.operacion} vínculo ${e.userProjectId} · ${e.detalle || ""}`).join("")}`);

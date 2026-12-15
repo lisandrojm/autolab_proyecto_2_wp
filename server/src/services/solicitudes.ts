@@ -9,6 +9,7 @@ import { olvidarContratosPorVencer } from "./contratosPorVencer.js";
 import { guardarSolicitudEnDropbox } from "./espejoDropboxSolicitudes.js";
 import { NOVEDAD_SOLICITUD, nombreDePersona, notificar, responsablesDeProyectos } from "./novedadesNotificaciones.js";
 import { pedidoDesdeSolicitud, superposicionesDeAlta } from "./superposicion.js";
+import { nombreParaComparar, nombresCoinciden } from "../compartido/nombresCoinciden.js";
 
 /*
   CREAR UNA SOLICITUD DE CONTRATACIÓN: lo que hace el server además de guardar el documento.
@@ -50,6 +51,23 @@ export async function prepararSolicitudNueva(tenantId: Types.ObjectId, creadorId
   */
   metadata.avisosSuperposicion = await superposicionesDeAlta(tenantId, metadata.solicitudUserId, pedidoDesdeSolicitud(metadata));
   return null;
+}
+
+/**
+ * EL NOMBRE DE LA SOLICITUD TIENE QUE SER EL DE LA PERSONA A LA QUE APUNTA (15/12/2026).
+ *
+ * Al aprobar, el contrato va a la ficha de `solicitudUserId`, pero todas las pantallas muestran el nombre.
+ * Si no coinciden, el contrato termina en otra persona sin que nadie lo vea (13 casos en noviembre, ver
+ * `compartido/nombresCoinciden.ts`). Devuelve el motivo del rechazo, o `null`.
+ */
+export async function personaDeLaSolicitudNoCoincide(tenantId: Types.ObjectId, metadata: any): Promise<string | null> {
+  const id = metadata?.solicitudUserId;
+  if (!id || !Types.ObjectId.isValid(String(id))) return null;
+  const persona: any = await User.findOne({ _id: id, tenantId }).select("firstName lastName metadata.fullName").lean();
+  if (!persona) return "La persona elegida en la solicitud no existe.";
+  const enLaSolicitud = String(metadata?.fullName || "").trim();
+  if (nombresCoinciden(enLaSolicitud, nombreParaComparar(persona))) return null;
+  return `La solicitud dice «${enLaSolicitud}» pero está vinculada a ${nombreParaComparar(persona)}. Volvé a elegir la persona antes de guardar.`;
 }
 
 /** El rol por defecto del tenant, que es con el que nace un alta que no pide otro. */
