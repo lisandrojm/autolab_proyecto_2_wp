@@ -1,5 +1,6 @@
 import { Types } from "mongoose";
 import UserProject from "../../models/UserProject.js";
+import { contratosComoArray, vinculosConContrato } from "../contratosDeVinculos.js";
 import { Project } from "../../models/Project.js";
 import { User } from "../../models/User.js";
 import { Client } from "../../models/Client.js";
@@ -205,10 +206,9 @@ export async function candidatosDeAlta(
     if (!Types.ObjectId.isValid(opts.soloContrato.userProjectId)) return [];
     match._id = new Types.ObjectId(opts.soloContrato.userProjectId);
   } else {
-    // Que tenga algún contrato del sistema; el filtro fino va abajo, contrato por contrato. Con
-    // $elemMatch y no con «contracts.solicitudId: {$ne: null}»: sobre un array, $ne exige que NINGÚN
-    // contrato sea nulo, y quien tiene uno importado sin solicitud quedaba afuera.
-    match.$or = [{ contracts: { $elemMatch: { solicitudId: { $exists: true, $ne: null } } } }, { "contracts.origen": "agregar_miembro" }];
+    // Que tenga algún contrato del sistema (en la colección `contratos`, D3); el filtro fino va abajo,
+    // contrato por contrato.
+    match._id = { $in: await vinculosConContrato({ $or: [{ solicitudId: { $exists: true, $ne: null } }, { origen: "agregar_miembro" }] }) };
   }
   /*
     FILTRADO Y PROYECTADO EN MONGO. Traía todos los contratos ENTEROS de cada persona del tenant y
@@ -243,6 +243,9 @@ export async function candidatosDeAlta(
       };
   const filas: any[] = await UserProject.aggregate([
     { $match: match },
+    { $project: { userId: 1, projectId: 1 } },
+    // Los contratos, de la colección `contratos` (D3), en el orden del array: el índice es su posición.
+    ...contratosComoArray(CAMPOS),
     {
       $project: {
         userId: 1,

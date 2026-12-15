@@ -1,6 +1,7 @@
 import { Company } from "../../models/Company.js";
 import { User } from "../../models/User.js";
 import UserProject from "../../models/UserProject.js";
+import { conContratos } from "../contratosDeVinculos.js";
 import { abrirSesionArca, credencialesDe } from "./navegador.js";
 import { aplicarNombreDeArca, Renombre } from "./nombreArca.js";
 import { NOMBRE_CORRIDA, quienTiene, soltarCandado, tomarCandado } from "./candadoArca.js";
@@ -80,9 +81,13 @@ export async function nombresPorPantalla(opts: { tenantId: string; tenantObjectI
   if (porCuil.size === 0) return vacio();
 
   // La empleadora de cada persona sale de su contrato: la pantalla de ARCA trabaja por CUIT de empleador.
-  const ups: any[] = await UserProject.find({ userId: { $in: [...porCuil.values()].map((u) => u._id) } })
-    .select("userId contracts.empresaContratoId contracts.estadoContrato")
-    .lean();
+  // Los contratos, de la colección `contratos` (D3), en el orden del array.
+  const ups: any[] = await conContratos(
+    await UserProject.find({ userId: { $in: [...porCuil.values()].map((u) => u._id) } })
+      .select("userId")
+      .lean(),
+    ["empresaContratoId", "estadoContrato"],
+  );
   const empresaDeUsuario = new Map<string, string>();
   for (const up of ups) {
     for (const c of up.contracts || []) {

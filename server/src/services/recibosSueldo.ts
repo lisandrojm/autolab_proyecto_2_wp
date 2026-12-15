@@ -8,6 +8,7 @@ import { LoteRecibosSueldo, type ILoteRecibosSueldo, type IReciboDelLote } from 
 import { fichaDePersona, fichasDelTenant } from "./personas.js";
 import { datosDeCuentas } from "./cuentas.js";
 import UserProject from "../models/UserProject.js";
+import { conContratos } from "./contratosDeVinculos.js";
 import { Project } from "../models/Project.js";
 import { Tenant } from "../models/Tenant.js";
 import { DocumentoGenerado } from "../models/DocumentoGenerado.js";
@@ -102,7 +103,8 @@ const fechaCorta = (iso: string) => (/^\d{4}-\d{2}-\d{2}/.test(iso) ? `${iso.sli
   de costo del nombre de la sábana elige el proyecto, y el desempate es por fecha ISO y vigencia real.
 */
 async function personaYContrato(tenantId: Types.ObjectId, userId: Types.ObjectId, sabana: SabanaDelRecibo): Promise<ContratoDelRecibo> {
-  const vinculos: any[] = await UserProject.find({ userId }).lean();
+  // Los vínculos con sus contratos enteros, de la colección `contratos` (D3), en el orden del array.
+  const vinculos: any[] = await conContratos(await UserProject.find({ userId }).select("-contracts").lean(), "todos");
   const cc = sabana.centroDeCosto;
   const conCentro: VinculoDelRecibo[] = [];
   for (const up of vinculos) {

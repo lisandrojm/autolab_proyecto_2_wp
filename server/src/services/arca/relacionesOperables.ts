@@ -20,6 +20,7 @@
  */
 import { Types } from "mongoose";
 import UserProject from "../../models/UserProject.js";
+import { contratosComoArray } from "../contratosDeVinculos.js";
 import { fichasDelTenant } from "../personas.js";
 import { Company } from "../../models/Company.js";
 import { RelacionLaboralArca } from "../../models/RelacionLaboralArca.js";
@@ -213,6 +214,9 @@ export async function relacionesOperables(tenantId: Types.ObjectId | string, fil
   const ups: any[] = ids.length
     ? await UserProject.aggregate([
         { $match: { userId: { $in: ids } } },
+        { $project: { userId: 1, nombre_proyecto: 1 } },
+        // Los contratos, de la colección `contratos` (D3), en el orden del array: `i` es su posición.
+        ...contratosComoArray(["contratoKey", "estadoContrato", "fecha_alta_contrato", "fecha_baja_contrato", "empresaContratoId", "nombre_contrato", "tipo_contrato_id", "contrato_id", "motivoBajaArca", "fechaTelegramaBaja", "altaArcaPresentada", "bajaArcaPresentada", "modificacionArcaPresentada", "anulacionArcaPresentada"]),
         { $project: { userId: 1, nombre_proyecto: 1, cs: { $map: { input: { $range: [0, { $size: { $ifNull: ["$contracts", []] } }] }, as: "i", in: { i: "$$i", c: { $arrayElemAt: ["$contracts", "$$i"] } } } } } },
         { $project: { userId: 1, nombre_proyecto: 1, cs: { $filter: { input: "$cs", as: "p", cond: { $in: [fechaISOExpr("$$p.c.fecha_alta_contrato"), inicios] } } } } },
         { $match: { "cs.0": { $exists: true } } },

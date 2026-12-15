@@ -2,6 +2,7 @@ import { Types } from "mongoose";
 import { Project } from "../../models/Project.js";
 import { fichasDePersonas as datosDePersonas, fichasDelTenant } from "../personas.js";
 import UserProject from "../../models/UserProject.js";
+import { contratosComoArray, vinculosConContrato } from "../contratosDeVinculos.js";
 import { Tenant } from "../../models/Tenant.js";
 import { yaConstatadaEnArca } from "../obrasSocialesLoteService.js";
 import { quienTiene, CandadoArcaOcupado } from "./candadoArca.js";
@@ -96,7 +97,10 @@ export async function contratosSinValidar(tenantObjectId: Types.ObjectId, diasAt
     ],
   };
   const filas: any[] = await UserProject.aggregate([
-    { $match: { projectId: { $in: proyectos.map((p: any) => p._id) }, contracts: { $elemMatch: { fecha_carga: { $gte: desde }, empresaContratoId: { $exists: true, $ne: null } } } } },
+    { $match: { projectId: { $in: proyectos.map((p: any) => p._id) }, _id: { $in: await vinculosConContrato({ fecha_carga: { $gte: desde }, empresaContratoId: { $exists: true, $ne: null } }) } } },
+    { $project: { userId: 1, projectId: 1 } },
+    // Los contratos, de la colección `contratos` (D3), en el orden del array.
+    ...contratosComoArray(["fecha_carga", "empresaContratoId", "categoria_sat_id", "solicitudId", "origen", "nombre_contrato", "estadoContrato", "fecha_alta_contrato", "fecha_baja_contrato", "nombre_estado_empleado", "obraSocialId", "obraSocialNoFigura", "obraSocialConstatadaEn", "obraSocialBloqueada"]),
     {
       $project: {
         userId: 1,
@@ -175,6 +179,9 @@ export async function fichasDePersonas(tenantObjectId: Types.ObjectId, cuils: st
   const nombreProyecto = new Map(proyectos.map((p: any) => [String(p._id), String(p.name || "")]));
   const filas: any[] = await UserProject.aggregate([
     { $match: { userId: { $in: [...porUserId.keys()].map((id) => new Types.ObjectId(id)) }, projectId: { $in: proyectos.map((p: any) => p._id) } } },
+    { $project: { userId: 1, projectId: 1 } },
+    // Los contratos, de la colección `contratos` (D3), en el orden del array.
+    ...contratosComoArray(["empresaContratoId", "nombre_contrato", "estadoContrato", "fecha_alta_contrato", "fecha_baja_contrato", "nombre_estado_empleado", "obraSocialId", "obraSocialNoFigura"]),
     {
       $project: {
         userId: 1,

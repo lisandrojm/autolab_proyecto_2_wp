@@ -842,7 +842,7 @@ Si la copia histórica ya está restaurada, usarla y registrar qué datos e índ
   - **Cómo se usa.** Mientras la app siga leyendo el array, el array es la fuente. El migrador se puede volver a correr y sincroniza: agrega lo nuevo, reemplaza lo que cambió y saca lo que ya no está. Crea índices por vínculo y posición, por tipo, por fecha de baja y por solicitud. Está aplicado en `weprodu_propuesta_20261210`.
   - **Qué sigue.** Pasar el código del array a la colección. Hoy leen o escriben el array 146 archivos del servidor (501 líneas, 22 escrituras directas) y 20 del frontend, que reciben los contratos en las respuestas. El orden es el de D1 y D8:
     1. `contratos` al día mientras la app escribe el array (hecho, ver abajo);
-    2. los lectores, de a grupos, comparando contra el código anterior (hechas «el contrato que rige», vacaciones, novedades y pedidos, las respuestas que mandan contratos al frontend y las lecturas de proyectos; ver abajo);
+    2. los lectores, de a grupos, comparando contra el código anterior (hechas «el contrato que rige», vacaciones, novedades y pedidos, las respuestas que mandan contratos al frontend, las lecturas de proyectos y las de ARCA y recibos; ver abajo);
     3. los escritores, con un servicio único de escritura (D4);
     4. la recuperación de los vínculos borrados como vínculos inactivos;
     5. dejar de escribir el array.
@@ -948,6 +948,29 @@ Si la copia histórica ya está restaurada, usarla y registrar qué datos e índ
     - los contratos por vencer de cada cuenta en dos días, con ventanas de 7, 30 y 60 días, por vencer y vencidos (1.476 casos, 265 filas).
   - **Tiempo.** Los contratos por vencer de la cuenta con más filas tardan 36 ms en lugar de 42. Los desalineados del proyecto de 1.281 vínculos, 18 ms en lugar de 3. Son medianas en la réplica local.
   - **Pruebas existentes.** Pasan 300 de 302; fallan las mismas dos que fallaban antes.
+- **Lecturas de ARCA y recibos (15/12/2026, D3).** Lo demás de ARCA, la firma digital y el envío de recibos cargan el vínculo para escribirlo, y quedan para la etapa de los escritores.
+  - **Qué pasó.**
+    - Constancias pendientes ([`constanciasAltas.ts`](../server/src/services/arca/constanciasAltas.ts)), las de una empleadora y las de todas.
+    - Altas presentadas ([`altasVigentes.ts`](../server/src/services/arca/altasVigentes.ts)).
+    - Candidatos de alta temprana ([`presentacionAutomatica.ts`](../server/src/services/arca/presentacionAutomatica.ts)).
+    - Validación del lote de altas y su prechequeo de vigencia ([`validarLoteAltas.ts`](../server/src/services/arca/validarLoteAltas.ts)), con los contratos enteros.
+    - Barrido de obras sociales ([`barridoObrasSociales.ts`](../server/src/services/arca/barridoObrasSociales.ts)) y relaciones operables ([`relacionesOperables.ts`](../server/src/services/arca/relacionesOperables.ts)).
+    - Nombres por pantalla ([`nombresPorPantalla.ts`](../server/src/services/arca/nombresPorPantalla.ts)) y el historial de altas (`GET /contratos/altas-arca/historial`).
+    - El contrato al que va cada recibo de sueldo (`personaYContrato` en [`recibosSueldo.ts`](../server/src/services/recibosSueldo.ts)).
+  - **Cómo se reemplaza un `$elemMatch`.** Varias consultas elegían los vínculos con un `$elemMatch` sobre el array y después recorrían todos sus contratos por posición. Ahora `vinculosConContrato` ([`contratosDeVinculos.ts`](../server/src/services/contratosDeVinculos.ts)) da los vínculos con algún contrato que cumple el filtro en la colección, sin los anulados (en el array eran lápidas sin esos campos), y la consulta sigue igual.
+  - **Un cambio de orden.** Las constancias pendientes y las altas presentadas salen ahora ordenadas por vínculo. Antes salían en el orden en que la base encontraba los vínculos, que dependía del índice elegido. El contenido es el mismo. La pantalla de descargas muestra la lista en ese orden, y la descarga elige qué pedir con su propia cola.
+  - **Comparación con el código anterior.** Sobre `weprodu_propuesta_20261210` coincidieron:
+    - las constancias pendientes de los dos tenants, de todas y de cada empleadora (1.185 filas), comparadas sin mirar el orden;
+    - las altas presentadas de todas las personas, sin y con el cruce con ARCA (3.930 filas), también sin mirar el orden;
+    - los candidatos de alta en cuatro ventanas, y 57 contratos pedidos de a uno;
+    - la validación del lote con los candidatos presentables, en los dos modos, con y sin forzar, y su prechequeo;
+    - los contratos sin validar del barrido en tres ventanas (en la copia no hubo ninguno) y las fichas de sus 1.996 personas;
+    - las relaciones operables vivas y las de 150 personas;
+    - el contrato del recibo de cada persona en dos días (3.546 casos);
+    - lo que leen el historial de altas y los nombres por pantalla, de los 2.190 vínculos.
+  - **Tiempo.** Algunas lecturas tardan unos 50 ms más: las constancias pendientes 131 ms en lugar de 77, los candidatos de alta 206 en lugar de 143, las altas presentadas de todas las personas 84 en lugar de 36. Las relaciones operables, 58 en lugar de 77. Son medianas en la réplica local.
+  - **Pruebas existentes.** Pasan 724 de 726 (se sumaron las de ARCA y recibos); fallan las mismas dos de antes.
+  - **Para los escritores: los nombres de archivo.** `fechaCompacta` (`utils/employeeDocData.ts`) sólo acepta una fecha «AAAA-MM-DD» exacta. Con una fecha del array guardada con hora devuelve vacío, y el nombre del documento lleva «-» en lugar de la fecha. Leídas de la colección, esas fechas ya son «AAAA-MM-DD», así que los documentos de esos contratos (firma, recibos) van a salir con la fecha en el nombre. Antes de pasar esos generadores hay que revisar si algo busca un documento ya generado por su nombre.
 - **Entorno del ensayo.** Durante las pruebas, Mongo se detuvo por superar el límite de 1.024 archivos abiertos del contenedor. Se recuperó desde su último punto de control y las colecciones de la etapa validaron sin errores. El contenedor `weprodu-propuesta-mongo` se recreó con los mismos volúmenes y un límite de 65.536 archivos. El anterior quedó detenido como `weprodu-propuesta-mongo-anterior`.
 - **Seguridad en paralelo.** Gestionar con quien administra Atlas la rotación de la credencial versionada (S1), verificar qué conexiones la usan y pasar los scripts a configuración externa.
 - **Cierre de cada etapa.** Registrar tiempo, conteos por tenant y excepciones. Verificar que las referencias conservadas resuelvan al mismo tenant o queden en un listado de excepciones históricas revisadas, y que la etapa no genere huérfanos nuevos. Repetir sobre la misma copia para verificar la idempotencia y desde el respaldo inicial para verificar la reproducibilidad y la reversión.

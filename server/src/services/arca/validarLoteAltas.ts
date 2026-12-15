@@ -3,6 +3,7 @@ import { RoleFrame } from "../../models/RoleFrame.js";
 import { resolverPuesto } from "../../compartido/puestosDesempenados.js";
 import { actividadesDeSucursalParaEmpresa, codigoDeSucursalParaEmpresa } from "../../compartido/sucursalesDeEmpresa.js";
 import UserProject from "../../models/UserProject.js";
+import { conContratos } from "../contratosDeVinculos.js";
 import { Project } from "../../models/Project.js";
 import { fichasDePersonas } from "../personas.js";
 import { Company } from "../../models/Company.js";
@@ -107,9 +108,13 @@ export async function validarLoteAltas(o: { tenantObjectId: any; modo: ModoAltas
   // ── Contratos, con el tenant comprobado por el proyecto ─────────────────────────────────────────
   const ids = items.map((i) => i.userProjectId);
   if (ids.some((id) => !Types.ObjectId.isValid(id)) || items.some((i) => !Number.isInteger(i.contractIndex) || i.contractIndex < 0)) throw new LoteAltasError("Hay contratos mal identificados en el lote.");
-  const ups: any[] = await UserProject.find({ _id: { $in: ids } })
-    .select("projectId userId contracts")
-    .lean();
+  // Los contratos enteros, de la colección `contratos` (D3), en el orden del array: `contractIndex` es su posición.
+  const ups: any[] = await conContratos(
+    await UserProject.find({ _id: { $in: ids } })
+      .select("projectId userId")
+      .lean(),
+    "todos",
+  );
   const upPorId = new Map(ups.map((u) => [String(u._id), u]));
   const proyectosDelTenant = new Set(
     (
@@ -304,9 +309,12 @@ export async function bloqueadasPorVigencia(tenantObjectId: any, empresaId: stri
   const empresa: any = await Company.findById(empresaId).select("cuit").lean();
   const empresaCuit = digitos(empresa?.cuit);
   if (empresaCuit.length !== 11) return [];
-  const ups: any[] = await UserProject.find({ _id: { $in: [...new Set(validos.map((i) => i.userProjectId))] } })
-    .select("projectId userId contracts.fecha_alta_contrato contracts.fecha_baja_contrato contracts.estadoContrato")
-    .lean();
+  const ups: any[] = await conContratos(
+    await UserProject.find({ _id: { $in: [...new Set(validos.map((i) => i.userProjectId))] } })
+      .select("projectId userId")
+      .lean(),
+    ["fecha_alta_contrato", "fecha_baja_contrato", "estadoContrato"],
+  );
   const upPorId = new Map(ups.map((u) => [String(u._id), u]));
   const proyectos = new Set(
     ((await Project.find({ _id: { $in: ups.map((u) => u.projectId) }, tenantId: tenantObjectId }).select("_id").lean()) as any[]).map((p) => String(p._id)),

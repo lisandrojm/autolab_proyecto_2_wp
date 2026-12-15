@@ -1,5 +1,6 @@
 import { Types } from "mongoose";
 import UserProject from "../../models/UserProject.js";
+import { contratosComoArray, vinculosConContrato } from "../contratosDeVinculos.js";
 import { User } from "../../models/User.js";
 import { Company } from "../../models/Company.js";
 import { RelacionLaboralArca } from "../../models/RelacionLaboralArca.js";
@@ -44,7 +45,18 @@ export async function altasPresentadasDe(proyectosDelTenant: Array<string | Type
   const ids = [...new Set(userIds)].filter((id) => Types.ObjectId.isValid(id)).map((id) => new Types.ObjectId(id));
   if (ids.length === 0 || proyectosDelTenant.length === 0) return [];
   const filas: any[] = await UserProject.aggregate([
-    { $match: { userId: { $in: ids }, projectId: { $in: proyectosDelTenant.map((p) => new Types.ObjectId(String(p))) }, "contracts.altaArcaPresentada.resultado": { $in: ["presentada", "indeterminado", "presentando"] } } },
+    {
+      $match: {
+        userId: { $in: ids },
+        projectId: { $in: proyectosDelTenant.map((p) => new Types.ObjectId(String(p))) },
+        _id: { $in: await vinculosConContrato({ "altaArcaPresentada.resultado": { $in: ["presentada", "indeterminado", "presentando"] } }) },
+      },
+    },
+    { $project: { userId: 1 } },
+    { $sort: { _id: 1 } },
+    // Los contratos, de la colección `contratos` (D3), en el orden del array: el índice es su posición.
+    // El filtro por resultado va abajo, contrato por contrato. Los vínculos van por `_id`.
+    ...contratosComoArray(["altaArcaPresentada", "empresaContratoId", "fecha_alta_contrato", "fecha_baja_contrato"]),
     {
       $project: {
         userId: 1,

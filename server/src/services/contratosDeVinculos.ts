@@ -122,3 +122,13 @@ export async function conContratos<T extends { _id: unknown; contracts?: unknown
   for (const v of vinculos) v.contracts = porVinculo.get(String(v._id)) ?? [];
   return vinculos;
 }
+
+/**
+ * Los vínculos con algún contrato que cumple `filtro` (sobre la colección), para acotar una consulta de
+ * vínculos como lo hacía un `$elemMatch` sobre el array. Los anulados no cuentan: en el array eran
+ * lápidas, sin los campos que se filtran. No sirve para un filtro que una lápida cumpliría con sus
+ * valores vacíos (por ejemplo, `obraSocialId: null`).
+ */
+export async function vinculosConContrato(filtro: Record<string, unknown>): Promise<Types.ObjectId[]> {
+  return (await Contrato.distinct("userProjectId", { $and: [filtro, { estadoContrato: { $ne: "ANULADO" } }] })) as Types.ObjectId[];
+}

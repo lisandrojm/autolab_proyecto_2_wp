@@ -2,6 +2,7 @@ import { Types } from "mongoose";
 import { pathToFileURL } from "node:url";
 import fs from "fs";
 import UserProject from "../../models/UserProject.js";
+import { conContratos, vinculosConContrato } from "../contratosDeVinculos.js";
 import { Project } from "../../models/Project.js";
 import { User } from "../../models/User.js";
 import { fichasDePersonas } from "../personas.js";
@@ -84,6 +85,9 @@ export interface Pendiente {
 
 const bajaDe = (c: any) => (/^\d{4}-\d{2}-\d{2}/.test(String(c?.fecha_baja_contrato || "")) ? String(c.fecha_baja_contrato).slice(0, 10) : "");
 
+/** Lo que se lee de cada contrato para saber si le falta la constancia (de la colección `contratos`, D3). */
+const CAMPOS_DE_CONSTANCIA = ["empresaContratoId", "altaArcaPresentada", "altaConstancia", "fecha_alta_contrato", "fecha_baja_contrato", "estadoContrato"];
+
 /** Una por tenant, en memoria, como las demás corridas de ARCA. */
 const descargas = new Map<string, DescargaConstancias>();
 export const descargaConstanciasDe = (tenantId: string): DescargaConstancias | undefined => descargas.get(tenantId);
@@ -95,17 +99,20 @@ const pausa = () => new Promise<void>((r) => setTimeout(r, 1500 + Math.floor(Mat
 export async function pendientesDeConstancia(tenantObjectId: any, empresaId: string): Promise<Pendiente[]> {
   if (!Types.ObjectId.isValid(empresaId)) return [];
   const proyectos = await Project.find({ tenantId: tenantObjectId }).select("_id").lean();
-  const ups: any[] = await UserProject.find({
-    projectId: { $in: proyectos.map((p: any) => p._id) },
-    contracts: {
-      $elemMatch: {
-        empresaContratoId: { $in: [new Types.ObjectId(empresaId), empresaId] },
-        "altaArcaPresentada.resultado": "presentada",
-      },
-    },
-  })
-    .select("userId contracts.empresaContratoId contracts.altaArcaPresentada contracts.altaConstancia contracts.fecha_alta_contrato contracts.fecha_baja_contrato contracts.estadoContrato")
-    .lean();
+  /*
+    Los contratos, de la colección `contratos` (D3), en el orden del array: `contractIndex` es su posición.
+    Los vínculos van por `_id` (antes salían en el orden en que la base los encontraba).
+  */
+  const ups: any[] = await conContratos(
+    await UserProject.find({
+      projectId: { $in: proyectos.map((p: any) => p._id) },
+      _id: { $in: await vinculosConContrato({ empresaContratoId: { $in: [new Types.ObjectId(empresaId), empresaId] }, "altaArcaPresentada.resultado": "presentada" }) },
+    })
+      .select("userId")
+      .sort({ _id: 1 })
+      .lean(),
+    CAMPOS_DE_CONSTANCIA,
+  );
   const usuarios: any[] = [...(await fichasDePersonas(ups.map((u) => u.userId), { tenantId: tenantObjectId })).values()];
   const porId = new Map(usuarios.map((u) => [String(u._id), u]));
   const out: Pendiente[] = [];
@@ -138,12 +145,13 @@ export async function pendientesDeConstanciaTodas(tenantObjectId: any): Promise<
   // UNA consulta para todas las empleadoras: por empresa del catálogo eran N recorridas de users_&_projects y la pantalla tardaba.
   const [empresas, proyectos] = await Promise.all([Company.find({}).select("razonSocial cuit").lean(), Project.find({ tenantId: tenantObjectId }).select("_id").lean()]);
   const empresaPorId = new Map((empresas as any[]).filter((e) => digitos(e.cuit).length === 11).map((e) => [String(e._id), String(e.razonSocial || "")]));
-  const ups: any[] = await UserProject.find({
-    projectId: { $in: proyectos.map((p: any) => p._id) },
-    contracts: { $elemMatch: { "altaArcaPresentada.resultado": "presentada" } },
-  })
-    .select("userId contracts.empresaContratoId contracts.altaArcaPresentada contracts.altaConstancia contracts.fecha_alta_contrato contracts.fecha_baja_contrato contracts.estadoContrato")
-    .lean();
+  const ups: any[] = await conContratos(
+    await UserProject.find({ projectId: { $in: proyectos.map((p: any) => p._id) }, _id: { $in: await vinculosConContrato({ "altaArcaPresentada.resultado": "presentada" }) } })
+      .select("userId")
+      .sort({ _id: 1 })
+      .lean(),
+    CAMPOS_DE_CONSTANCIA,
+  );
   const usuarios: any[] = [...(await fichasDePersonas(ups.map((u) => u.userId), { tenantId: tenantObjectId })).values()];
   const porId = new Map(usuarios.map((u) => [String(u._id), u]));
   const out: Array<Pendiente & { empresaRazonSocial: string }> = [];

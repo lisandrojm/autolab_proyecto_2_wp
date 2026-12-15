@@ -3876,7 +3876,8 @@ router.get("/contratos/altas-arca/historial", requireTenant, authenticateToken, 
       Se piden solo esos dos campos; el orden de `contracts` se conserva, así el índice sigue valiendo.
     */
     const idsUp = [...new Set(logs.flatMap((l) => (l.contratos || []).map((c: any) => String(c.userProjectId || ""))).filter((id) => Types.ObjectId.isValid(id)))];
-    const ups: any[] = idsUp.length > 0 ? await UserProject.find({ _id: { $in: idsUp } }).select("contracts.altaConstancia contracts.altaEnviadaAFirmarEl contracts.altaArcaPresentada contracts.fecha_alta_contrato contracts.fecha_baja_contrato contracts.estadoContrato").lean() : [];
+    // De la colección `contratos` (D3), en el orden del array.
+    const ups: any[] = idsUp.length > 0 ? await conContratos(await UserProject.find({ _id: { $in: idsUp } }).select("_id").lean(), ["altaConstancia", "altaEnviadaAFirmarEl", "altaArcaPresentada", "fecha_alta_contrato", "fecha_baja_contrato", "estadoContrato"]) : [];
     const upPorId = new Map(ups.map((u) => [String(u._id), u]));
     /*
       «PRESENTADA DESPUÉS» (pedido del 18/10/2026). Una fila rechazada de una corrida vieja queda rechazada
