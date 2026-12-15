@@ -3,6 +3,7 @@ import { User } from "../models/User.js";
 import { datosDeCuentas } from "./cuentas.js";
 import { Role } from "../models/Role.js";
 import UserProject from "../models/UserProject.js";
+import { conContratos } from "./contratosDeVinculos.js";
 import { fechaISO } from "../utils/contratoVigencia.js";
 import { RenovacionContrato } from "../models/RenovacionContrato.js";
 import { claveEnPosicion } from "../utils/identidadContrato.js";
@@ -92,7 +93,9 @@ export async function efectosDeSolicitudNueva(tenantId: Types.ObjectId, creadorI
   const renovacionDe: any = user.metadata?.esRenovacion ? user.metadata?.renovacionDe : null;
   if (renovacionDe?.userProjectId && renovacionDe?.fechaBajaContrato) {
     try {
-      const up: any = await UserProject.findById(renovacionDe.userProjectId).select("userId projectId contracts.fecha_baja_contrato contracts.estadoContrato contracts.contratoKey").lean();
+      const vinculo: any = await UserProject.findById(renovacionDe.userProjectId).select("userId projectId").lean();
+      // Sus contratos, de la colección `contratos` (D3).
+      const up: any = vinculo ? (await conContratos([vinculo], ["fecha_baja_contrato", "estadoContrato", "contratoKey"]))[0] : null;
       if (up) {
         const quien: any = (await datosDeCuentas([creadorId])).get(String(creadorId)) ?? null;
         /*

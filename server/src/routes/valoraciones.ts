@@ -2,7 +2,7 @@ import { Router, Response, NextFunction } from "express";
 import { Valoracion } from "../models/Valoracion.js";
 import { Project } from "../models/Project.js";
 import { RoleFrame } from "../models/RoleFrame.js";
-import UserProject from "../models/UserProject.js";
+import { vinculosConContrato } from "../services/contratosDeVinculos.js";
 import { createSimpleCatalogRouter } from "./_simpleCatalogRouter.js";
 import { authenticateToken, AuthenticatedRequest } from "../middleware/auth.js";
 import { requireTenant, TenantRequest } from "../middleware/tenant.js";
@@ -166,7 +166,8 @@ const bloquearBorradoEnUso = async (req: Req, res: Response, next: NextFunction)
     const [proyectos, roles, contratos] = await Promise.all([
       Project.find({ tenantId: req.tenantObjectId, valoracionId: id }).select("name").limit(50).lean(),
       RoleFrame.find({ $or: [{ "data.categoriasSat.valoracionId": id }, { "data.categoriasSat.valoracionIds": id }] }).select("name").limit(50).lean(),
-      UserProject.countDocuments({ "contracts.valoracion_id": id }),
+      // Los vínculos con algún contrato de esa valoración, de la colección `contratos` (D3).
+      vinculosConContrato({ valoracion_id: id }).then((l) => l.length),
     ]);
 
     if (proyectos.length === 0 && roles.length === 0 && contratos === 0) return next();

@@ -1,5 +1,6 @@
 import { Types } from "mongoose";
 import UserProject from "../models/UserProject.js";
+import { conContratos } from "./contratosDeVinculos.js";
 import { User } from "../models/User.js";
 import { fichaDePersona } from "./personas.js";
 import { Project } from "../models/Project.js";
@@ -65,9 +66,13 @@ export async function compromisosDePersona(tenantId: Types.ObjectId, userId: str
   */
   const proyectosDelTenant = await Project.find({ tenantId }).distinct("_id");
   const [asignaciones, pendientes] = await Promise.all([
+    // Los contratos, de la colección `contratos` (D3), en el orden del array.
     UserProject.find({ userId: uid, projectId: { $in: proyectosDelTenant } })
-      .select("projectId nombre_proyecto contracts.empresaContratoId contracts.fecha_alta_contrato contracts.fecha_baja_contrato contracts.dias_semana contracts.dias_rotativos contracts.fechas_trabajadas contracts.hora_inicio contracts.hora_fin contracts.shiftId contracts.areaShiftAssignments contracts.nombre_turno contracts.nombre_contrato contracts.tipo_contrato_id contracts.contrato_id contracts.estadoContrato")
-      .lean() as Promise<any[]>,
+      .select("projectId nombre_proyecto")
+      .lean()
+      .then((vinculos: any[]) =>
+        conContratos(vinculos, ["empresaContratoId", "fecha_alta_contrato", "fecha_baja_contrato", "dias_semana", "dias_rotativos", "fechas_trabajadas", "hora_inicio", "hora_fin", "shiftId", "areaShiftAssignments", "nombre_turno", "nombre_contrato", "tipo_contrato_id", "contrato_id", "estadoContrato"]),
+      ) as Promise<any[]>,
     User.find({
       tenantId,
       "metadata.isSolicitud": true,

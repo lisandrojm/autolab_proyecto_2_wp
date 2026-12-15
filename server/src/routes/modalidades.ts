@@ -1,6 +1,6 @@
 import { Router, Response, NextFunction } from "express";
 import { Modalidad } from "../models/Modalidad.js";
-import UserProject from "../models/UserProject.js";
+import { vinculosConContrato } from "../services/contratosDeVinculos.js";
 import { createSimpleCatalogRouter } from "./_simpleCatalogRouter.js";
 import { AuthenticatedRequest } from "../middleware/auth.js";
 import { authenticateToken } from "../middleware/auth.js";
@@ -69,7 +69,8 @@ const bloquearBorradoEnUso = async (req: Req, res: Response, next: NextFunction)
   try {
     const existe: any = await Modalidad.findOne({ _id: req.params.id, tenantId: req.tenantObjectId }).select("name").lean();
     if (!existe) return next();
-    const contratos = await UserProject.countDocuments({ "contracts.modalidadId": existe._id });
+    // Los vínculos con algún contrato de esa modalidad, de la colección `contratos` (D3).
+    const contratos = (await vinculosConContrato({ modalidadId: existe._id })).length;
     if (contratos === 0) return next();
     return res.status(409).json({ error: `«${existe.name}» está en ${contratos} contrato(s). No se puede borrar: desactivala (Estado → Inactiva) y deja de ofrecerse en los contratos nuevos.`, contratos });
   } catch (error) {

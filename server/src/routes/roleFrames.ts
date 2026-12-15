@@ -6,7 +6,7 @@ import mongoose from "mongoose";
 import { RoleFrame } from "../models/RoleFrame.js";
 import { Valoracion } from "../models/Valoracion.js";
 import { Categoria } from "../models/Categoria.js";
-import UserProject from "../models/UserProject.js";
+import { Contrato } from "../models/Contrato.js";
 import { auditarFunciones } from "../utils/auditoriaFuncionesFrame.js";
 import { listarCategoriasCompat, resolverCategoriasCompatPorId } from "../utils/categoriaCompat.js";
 import { authenticateToken, AuthenticatedRequest } from "../middleware/auth.js";
@@ -135,7 +135,11 @@ router.get("/rotas", requireTenant, authenticateToken, async (_req: Authenticate
     const [roles, categorias, ups] = await Promise.all([
       RoleFrame.find().lean(),
       Categoria.find().select("legacyId nombre convenio codigoArca isActive").lean(),
-      UserProject.find().select("contracts.rol_frame_id contracts.estadoContrato").lean(),
+      // Los contratos de la colección `contratos` (D3), como un solo vínculo: sólo se cuentan. Sin los
+      // anulados, que en el array eran lápidas sin función.
+      Contrato.find({ estadoContrato: { $ne: "ANULADO" } }, { _id: 0, rol_frame_id: 1 })
+        .lean()
+        .then((contratos) => [{ contracts: contratos }]),
     ]);
 
     // A cuántos contratos alcanza cada función: es lo que dice si urge o si puede esperar.

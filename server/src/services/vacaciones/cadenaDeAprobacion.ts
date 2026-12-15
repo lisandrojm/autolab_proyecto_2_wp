@@ -2,6 +2,7 @@ import { Types } from "mongoose";
 import { claveAreaTurno, clavesDelMiembro, sedePrincipalDe } from "../../compartido/areaTurno.js";
 import type { CadenaDeAprobacion, ProyectoDeLaCadena } from "../../compartido/vacaciones/etapaDeAprobacion.js";
 import UserProject from "../../models/UserProject.js";
+import { conContratos } from "../contratosDeVinculos.js";
 import { Project } from "../../models/Project.js";
 import { proyectosDePersonas } from "../vinculos.js";
 import { esContratoVigente, hoyArgentina } from "../../utils/contratoVigencia.js";
@@ -29,7 +30,8 @@ export async function cadenaDeAprobacion(tenantId: Types.ObjectId | string, user
   */
   const misProyectos = (await proyectosDePersonas([yo])).get(String(yo)) ?? [];
   if (misProyectos.length === 0) return { proyectos: [], calculadaAt: new Date() };
-  const asignaciones: any[] = await UserProject.find({ projectId: { $in: misProyectos }, userId: new Types.ObjectId(yo) }).select("projectId contracts").lean();
+  // Los contratos enteros, de la colección `contratos` (D3).
+  const asignaciones: any[] = await conContratos(await UserProject.find({ projectId: { $in: misProyectos }, userId: new Types.ObjectId(yo) }).select("projectId").lean(), "todos");
   // Los proyectos donde tiene algún contrato vigente, con TODOS sus contratos ahí (`filaSegunContratos` elige).
   const vigentesPorProyecto = new Map<string, any[]>();
   for (const up of asignaciones) {

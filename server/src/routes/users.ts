@@ -62,6 +62,7 @@ import { createUserSchema, normalizarRolesFrame } from "../validators/usuarioSch
 import { createFuzzySearchRegex } from "../utils/searchHelpers.js";
 import { esContratoVigente, fechaISO, getContratoActivo, hoyArgentina } from "../utils/contratoVigencia.js";
 import { contratosQueRigenDeLasPersonas, contratosQueRigenDelProyecto, fechaISOExpr } from "../utils/contratosQueRigen.js";
+import { conContratos, contratosComoArray, distinctEnContratos, vinculosConContrato } from "../services/contratosDeVinculos.js";
 import { momentoDeCarga } from "../utils/archivoDeContrato.js";
 import { claveEstado } from "../utils/estadoClave.js";
 import { contarBandejasDeLaBase, noPoseeCuit } from "../utils/contadoresContratacion.js";
@@ -452,7 +453,8 @@ router.get("/", requireTenant, authenticateToken, requireAnyPermission("admin_us
         .filter(Boolean);
       if (nombres.length > 0) {
         const [porProyecto, propios] = await Promise.all([
-          UserProject.find({ $or: [{ nombre_rol_frame: { $in: nombres } }, { "contracts.nombre_rol_frame": { $in: nombres } }] }).distinct("userId"),
+          // El rol del vínculo, o el de alguno de sus contratos (de la colección `contratos`, D3).
+          UserProject.find({ $or: [{ nombre_rol_frame: { $in: nombres } }, { _id: { $in: await vinculosConContrato({ nombre_rol_frame: { $in: nombres } }) } }] }).distinct("userId"),
           RoleFrame.find({ name: { $in: nombres } }).distinct("_id"),
         ]);
         andConditions.push({ $or: [{ _id: { $in: porProyecto } }, { "metadata.roles_frame": { $in: propios } }] });
@@ -811,6 +813,8 @@ router.get("/", requireTenant, authenticateToken, requireAnyPermission("admin_us
       teamTable && idsPagina.length > 0
         ? (UserProject.aggregate([
             { $match: { userId: { $in: idsPagina } } },
+            { $project: { userId: 1 } },
+            ...contratosComoArray(["estadoContrato", "cantidad_jornadas_laborales"]),
             { $unwind: { path: "$contracts", preserveNullAndEmptyArrays: false } },
             { $match: { "contracts.estadoContrato": { $ne: "ANULADO" } } },
             { $group: { _id: "$userId", jornadas: { $sum: { $ifNull: ["$contracts.cantidad_jornadas_laborales", 0] } }, contratos: { $sum: 1 } } },
@@ -829,7 +833,8 @@ router.get("/", requireTenant, authenticateToken, requireAnyPermission("admin_us
     */
     const rigeCompleto = new Map<string, any>();
     if (conContrato && idsPagina.length > 0) {
-      const vinculos: any[] = await UserProject.find({ userId: { $in: idsPagina } }).select("userId nombre_proyecto contracts").lean();
+      // Los contratos enteros, de la colección `contratos` (D3).
+      const vinculos: any[] = await conContratos(await UserProject.find({ userId: { $in: idsPagina } }).select("userId nombre_proyecto").lean(), "todos");
       const porUsuario = new Map<string, any[]>();
       for (const v of vinculos) {
         const lista = porUsuario.get(String(v.userId)) || [];
@@ -866,9 +871,12 @@ router.get("/", requireTenant, authenticateToken, requireAnyPermission("admin_us
     if (teamTable && contratoQueRige) {
       const sinOrigen = idsPagina.filter((id: any) => { const r = contratoQueRige.get(String(id)); return r && !r.origenContrato; });
       if (sinOrigen.length > 0) {
-        const vinculos: any[] = await UserProject.find({ userId: { $in: sinOrigen }, projectId: { $ne: new Types.ObjectId(String(req.query.projectId)) } })
-          .select("userId nombre_proyecto contracts.fecha_alta_contrato contracts.nombre_contrato contracts.fecha_carga contracts.estadoContrato")
-          .lean();
+        const vinculos: any[] = await conContratos(
+          await UserProject.find({ userId: { $in: sinOrigen }, projectId: { $ne: new Types.ObjectId(String(req.query.projectId)) } })
+            .select("userId nombre_proyecto")
+            .lean(),
+          ["fecha_alta_contrato", "nombre_contrato", "fecha_carga", "estadoContrato"],
+        );
         for (const v of vinculos) {
           const rige = contratoQueRige.get(String(v.userId));
           if (!rige || rige.origenContrato) continue;
@@ -1279,19 +1287,32 @@ router.get("/contracts-overview", requireTenant, authenticateToken, requirePermi
       : [];
     let nombresCrudosBandeja: string[] | null = null;
     if (estadosPedidos.length > 0) {
-      const nombres: unknown[] = await UserProject.distinct("contracts.nombre_estado_empleado", { projectId: { $in: projectIds } });
+      const nombres: unknown[] = await distinctEnContratos("nombre_estado_empleado", { projectId: { $in: projectIds } });
       nombresCrudosBandeja = nombres.map((n) => String(n ?? "")).filter((n) => estadosPedidos.includes(estadoCanonico(n)));
     }
     const membershipsRaw: any[] = await UserProject.aggregate([
       {
         $match: {
           projectId: { $in: projectIds },
-          ...(nombresCrudosBandeja ? { "contracts.nombre_estado_empleado": { $in: nombresCrudosBandeja } } : {}),
-          // El padrón sin estados barrería todos los vínculos: los que sólo tienen contratos importados no viajan.
-          // Con $elemMatch: sobre un array, «solicitudId: {$ne: null}» exigiría que NINGÚN contrato sea nulo.
-          ...(todosLosContratos && soloDelSistema ? { $or: [{ contracts: { $elemMatch: { solicitudId: { $exists: true, $ne: null } } } }, { "contracts.origen": "agregar_miembro" }] } : {}),
+          /*
+            Los vínculos con algún contrato en esos estados y, para el padrón sin estados, con algún
+            contrato del sistema (los que sólo tienen contratos importados no viajan). Se buscan en la
+            colección `contratos` (D3).
+          */
+          ...(nombresCrudosBandeja || (todosLosContratos && soloDelSistema)
+            ? {
+                _id: {
+                  $in: await vinculosConContrato({
+                    ...(nombresCrudosBandeja ? { nombre_estado_empleado: { $in: nombresCrudosBandeja } } : {}),
+                    ...(todosLosContratos && soloDelSistema ? { $or: [{ solicitudId: { $exists: true, $ne: null } }, { origen: "agregar_miembro" }] } : {}),
+                  }),
+                },
+              }
+            : {}),
         },
       },
+      { $project: { projectId: 1, userId: 1, nombre_rol_frame: 1 } },
+      ...contratosComoArray(["fecha_alta_contrato", "fecha_baja_contrato", "fecha_carga", "estadoContrato", "nombre_contrato", "solicitudId", "origen", "nombre_estado_empleado", "reemplazo", "empresaContratoId"]),
       {
         $project: {
           p: "$projectId",
@@ -1596,6 +1617,8 @@ router.get("/contracts-overview", requireTenant, authenticateToken, requirePermi
 
       const docs: any[] = await UserProject.aggregate([
         { $match: { _id: { $in: ids } } },
+        { $project: { _id: 1 } },
+        ...contratosComoArray(CAMPOS_FILA_CONTRATO),
         {
           $project: {
             c: { $arrayElemAt: [{ $ifNull: ["$contracts", []] }, indiceDelContrato] },
@@ -1620,6 +1643,8 @@ router.get("/contracts-overview", requireTenant, authenticateToken, requirePermi
         const soloBandeja = nombresCrudosBandeja ? { $filter: { input: enumerados, as: "p", cond: { $in: ["$$p.c.nombre_estado_empleado", nombresCrudosBandeja] } } } : enumerados;
         const extras: any[] = await UserProject.aggregate([
           { $match: { _id: { $in: idsExtra } } },
+          { $project: { _id: 1 } },
+          ...contratosComoArray(CAMPOS_FILA_CONTRATO),
           { $project: { cs: soloBandeja } },
           { $project: { cs: { $map: { input: "$cs", as: "p", in: { i: "$$p.i", c: Object.fromEntries(CAMPOS_FILA_CONTRATO.map((k) => [k, `$$p.c.${k}`])) } } } } },
         ]);
@@ -1688,6 +1713,8 @@ router.get("/contracts-overview", requireTenant, authenticateToken, requirePermi
         try {
           const previos: any[] = await UserProject.aggregate([
             { $match: { userId: { $in: [...new Set(consultasUltimo.map((q) => q.userId))].map((id) => new Types.ObjectId(id)) } } },
+            { $project: { userId: 1, nombre_proyecto: 1 } },
+            ...contratosComoArray(["fecha_alta_contrato", "fecha_baja_contrato", "nombre_contrato"]),
             { $unwind: { path: "$contracts", includeArrayIndex: "i" } },
             // sin-estado: busca el contrato ANTERIOR por fecha; no decide vigencia.
             { $project: { _id: 0, up: "$_id", i: 1, u: "$userId", alta: fechaISOExpr("$contracts.fecha_alta_contrato"), baja: fechaISOExpr("$contracts.fecha_baja_contrato"), nombre: "$contracts.nombre_contrato", proyecto: "$nombre_proyecto" } },
@@ -2007,14 +2034,17 @@ router.get("/contratacion/contadores", requireTenant, authenticateToken, require
     }
     const claves = new Set([...estados.map((e) => claveEstado(String(e?.name || ""))), ...(estadoEnvio ? [claveEstado(estadoEnvio)] : [])].filter(Boolean));
     // Mongo compara texto crudo: primero los nombres que existen, y de ésos los que caen en lo pedido.
-    const nombres: unknown[] = await UserProject.distinct("contracts.nombre_estado_empleado", { projectId: { $in: projectIds } });
+    const nombres: unknown[] = await distinctEnContratos("nombre_estado_empleado", { projectId: { $in: projectIds } });
     const crudos = nombres.map((n) => String(n ?? "")).filter((n) => claves.has(claveEstado(n)));
     if (crudos.length === 0) {
       res.json(vacio);
       return;
     }
     const filas: any[] = await UserProject.aggregate([
-      { $match: { projectId: { $in: projectIds }, "contracts.nombre_estado_empleado": { $in: crudos } } },
+      { $match: { projectId: { $in: projectIds }, _id: { $in: await vinculosConContrato({ nombre_estado_empleado: { $in: crudos } }) } } },
+      { $project: { userId: 1 } },
+      // Los contratos, de la colección `contratos` (D3), en el orden del array.
+      ...contratosComoArray(["estadoContrato", "fecha_alta_contrato", "fecha_baja_contrato", "fecha_carga", "nombre_estado_empleado", "solicitudId", "origen", "firmaEnviadaAt"]),
       {
         $project: {
           u: "$userId",
@@ -2183,12 +2213,16 @@ router.get("/solicitudes-overview", requireTenant, authenticateToken, requirePer
     const obraSocialPorSolicitud = new Map<string, any>();
     if (idsAprobadas.length > 0) {
       const projectIds = [...new Set(docs.flatMap((u: any) => (u.metadata?.projectIds || []).map((p: any) => String(p?._id || p))).filter((id: string) => Types.ObjectId.isValid(id)))];
-      const ups = await UserProject.find({
-        ...(projectIds.length ? { projectId: { $in: projectIds.map((id) => new Types.ObjectId(id)) } } : {}),
-        "contracts.solicitudId": { $in: idsAprobadas },
-      })
-        .select("projectId userId contracts._id contracts.solicitudId contracts.empresaContratoId contracts.nombre_empresa_contrato contracts.categoria_sat_id contracts.obraSocialId contracts.obraSocialOrigen contracts.obraSocialNoFigura contracts.obraSocialConstatadaEl contracts.estadoContrato")
-        .lean();
+      // Los contratos, de la colección `contratos` (D3).
+      const ups = await conContratos(
+        await UserProject.find({
+          ...(projectIds.length ? { projectId: { $in: projectIds.map((id) => new Types.ObjectId(id)) } } : {}),
+          _id: { $in: await vinculosConContrato({ solicitudId: { $in: idsAprobadas } }) },
+        })
+          .select("projectId userId")
+          .lean(),
+        ["solicitudId", "empresaContratoId", "nombre_empresa_contrato", "categoria_sat_id", "obraSocialId", "obraSocialOrigen", "obraSocialNoFigura", "obraSocialConstatadaEl", "estadoContrato"],
+      );
       const pedidas = new Set(idsAprobadas.map(String));
       const contratos: any[] = ups.flatMap((up: any) => (up.contracts || []).filter((c: any) => pedidas.has(String(c.solicitudId || ""))));
 
@@ -2295,7 +2329,7 @@ router.get("/solicitudes-overview", requireTenant, authenticateToken, requirePer
     const personasIds = [...new Set([...personaDe.values()].filter((id) => Types.ObjectId.isValid(id)))].map((id) => new Types.ObjectId(id));
     const contratosDe = new Map<string, Array<{ c: any; proyecto: string }>>();
     if (personasIds.length > 0) {
-      const vinculos: any[] = await UserProject.find({ userId: { $in: personasIds } }).select("userId nombre_proyecto contracts.fecha_alta_contrato contracts.fecha_baja_contrato contracts.nombre_contrato contracts.fecha_carga contracts.solicitudId contracts.estadoContrato").lean();
+      const vinculos: any[] = await conContratos(await UserProject.find({ userId: { $in: personasIds } }).select("userId nombre_proyecto").lean(), ["fecha_alta_contrato", "fecha_baja_contrato", "nombre_contrato", "fecha_carga", "solicitudId", "estadoContrato"]);
       for (const v of vinculos) {
         const lista = contratosDe.get(String(v.userId)) || [];
         for (const c of v.contracts || []) if (fechaISO(c?.fecha_alta_contrato)) lista.push({ c, proyecto: String(v.nombre_proyecto || "") });
@@ -2533,7 +2567,8 @@ router.post("/contrato-en-fechas", requireTenant, authenticateToken, requireAnyP
     // Editar Miembro: el contrato que se edita (proyecto + índice; sin índice, el último no anulado) no se frena consigo mismo.
     let excluido: { userProjectId: string; contractIndex: number } | null = null;
     if (excluir?.projectId && Types.ObjectId.isValid(String(excluir.projectId)) && userId && Types.ObjectId.isValid(String(userId))) {
-      const up: any = await UserProject.findOne({ userId: new Types.ObjectId(String(userId)), projectId: new Types.ObjectId(String(excluir.projectId)) }).select("contracts.estadoContrato").lean();
+      const vinculo: any = await UserProject.findOne({ userId: new Types.ObjectId(String(userId)), projectId: new Types.ObjectId(String(excluir.projectId)) }).select("_id").lean();
+      const up: any = vinculo ? (await conContratos([vinculo], ["estadoContrato"]))[0] : null;
       const indice = excluir.contractIndex !== undefined && excluir.contractIndex !== null && excluir.contractIndex !== "" ? Number(excluir.contractIndex) : ultimoNoAnulado(up?.contracts || []);
       if (up && Number.isInteger(indice) && indice >= 0) excluido = { userProjectId: String(up._id), contractIndex: indice };
     }
@@ -2924,7 +2959,9 @@ router.get("/:id/contracts", requireTenant, authenticateToken, requirePermission
       return;
     }
 
-    const vinculo: any = await UserProject.findOne({ userId: id, projectId }).select("contracts nombre_rol_frame").lean();
+    // Los contratos enteros, de la colección `contratos` (D3): el modal los edita y los manda de vuelta.
+    const encontrado: any = await UserProject.findOne({ userId: id, projectId }).select("nombre_rol_frame").lean();
+    const vinculo: any = encontrado ? (await conContratos([encontrado], "todos"))[0] : null;
     res.json({ contracts: vinculo?.contracts || [], nombre_rol_frame: vinculo?.nombre_rol_frame || "" });
   } catch (error) {
     console.error("Get user contracts error:", error);
@@ -2944,7 +2981,7 @@ router.get("/:id/contrato-que-rige", requireTenant, authenticateToken, requireAn
       res.status(404).json({ error: "Persona no encontrada." });
       return;
     }
-    const vinculos: any[] = await UserProject.find({ userId: id }).select("projectId nombre_proyecto contracts.fecha_alta_contrato contracts.fecha_baja_contrato contracts.fecha_carga contracts.nombre_contrato contracts.tipo_contrato_id contracts.estadoContrato").lean();
+    const vinculos: any[] = await conContratos(await UserProject.find({ userId: id }).select("projectId nombre_proyecto").lean(), ["fecha_alta_contrato", "fecha_baja_contrato", "fecha_carga", "nombre_contrato", "tipo_contrato_id", "estadoContrato"]);
     const contratos = vinculos.flatMap((v) => (v.contracts || []).map((c: any) => ({ ...c, proyecto: String(v.nombre_proyecto || ""), proyectoId: v.projectId })));
     const c = getContratoActivo(contratos);
     const proyecto: any = c?.proyectoId ? await Project.findById(c.proyectoId).select("metadata.centroCostoId metadata.centroCostoEmpresaTangoId").lean() : null;
@@ -3094,7 +3131,8 @@ router.get("/:id/all-contracts", requireTenant, authenticateToken, requirePermis
       res.status(404).json({ error: "User not found" });
       return;
     }
-    const ups = await UserProject.find({ userId }).lean();
+    // Los vínculos con sus contratos enteros, de la colección `contratos` (D3), en el orden del array.
+    const ups: any[] = await conContratos(await UserProject.find({ userId }).select("-contracts").lean(), "todos");
     // Los anulados que se llevaron el vínculo (etapa 2b) ya no tienen UserProject: su proyecto entra por acá,
     // si no, no salen en ninguna lista (20/11/2026: «Esta persona no tiene contratos» después de anular el último).
     const todasLasAnuladas: any[] = await ContratoAnulado.find({ userId: new Types.ObjectId(String(userId)) }).lean();
@@ -4244,8 +4282,13 @@ router.get("/import/last-added-details", requireTenant, authenticateToken, requi
       .select("_id email name firstName lastName metadata.documento");
 
     const userIds = users.map((u) => u._id);
-    const relations = await UserProject.find({ userId: { $in: userIds } })
-      .select("userId nombre_proyecto nombre_rol_frame contracts");
+    // Los contratos, de la colección `contratos` (D3).
+    const relations: any[] = await conContratos(
+      await UserProject.find({ userId: { $in: userIds } })
+        .select("userId nombre_proyecto nombre_rol_frame")
+        .lean(),
+      ["estadoContrato", "nombre_contrato", "nombre_rol_frame", "fecha_alta_contrato", "fecha_baja_contrato"],
+    );
 
     // Agrupar relaciones por usuario
     const relByUser = new Map<string, any[]>();

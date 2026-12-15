@@ -4,6 +4,7 @@ import { fichaDePersona, fichasDePersonas } from "../personas.js";
 import { UserProfile } from "../../models/UserProfile.js";
 import { Project } from "../../models/Project.js";
 import UserProject from "../../models/UserProject.js";
+import { conContratos } from "../contratosDeVinculos.js";
 import { Area } from "../../models/Area.js";
 import { Shift } from "../../models/Shift.js";
 import { RoleFrame } from "../../models/RoleFrame.js";
@@ -64,8 +65,9 @@ export async function detalleParaAprobar(o: { tenantId: any; tenantObjectId: Typ
     fichaDePersona(persona),
     UserProfile.findOne({ tenantId: o.tenantObjectId, userId: oid(persona) }).select("profilePhotoUrl").lean(),
     idsProyecto.length ? Project.find({ _id: { $in: idsProyecto }, tenantId: o.tenantObjectId }).select("name teamConfig areasConfig metadata.sedeIds metadata.sedeId").lean() : [],
-    idsProyecto.length ? UserProject.find({ projectId: { $in: idsProyecto }, userId: oid(persona) }).select("projectId contracts").lean() : [],
-    idsProyecto.length && idsSolapadas.length ? UserProject.find({ projectId: { $in: idsProyecto }, userId: { $in: idsSolapadas.map(oid) } }).select("projectId userId contracts").lean() : [],
+    // Los contratos enteros, de la colección `contratos` (D3).
+    idsProyecto.length ? UserProject.find({ projectId: { $in: idsProyecto }, userId: oid(persona) }).select("projectId").lean().then((l: any[]) => conContratos(l, "todos")) : [],
+    idsProyecto.length && idsSolapadas.length ? UserProject.find({ projectId: { $in: idsProyecto }, userId: { $in: idsSolapadas.map(oid) } }).select("projectId userId").lean().then((l: any[]) => conContratos(l, "todos")) : [],
     Vacation.find({ tenantId: o.tenantObjectId, userId: oid(persona), _id: { $ne: v._id }, startDate: { $gte: new Date(`${anio}-01-01T00:00:00.000Z`), $lt: new Date(`${anio + 1}-01-01T00:00:00.000Z`) } })
       .select("vacationNumber startDate endDate daysRequested status origen")
       .sort({ startDate: 1 })

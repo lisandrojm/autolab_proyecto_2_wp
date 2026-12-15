@@ -5,6 +5,7 @@ import { Area } from "../models/Area.js";
 import { User } from "../models/User.js";
 import { Project } from "../models/Project.js";
 import UserProject from "../models/UserProject.js";
+import { vinculosConContrato } from "../services/contratosDeVinculos.js";
 import { authenticateToken, AuthenticatedRequest } from "../middleware/auth.js";
 import { requireTenant, TenantRequest } from "../middleware/tenant.js";
 import { requirePermission } from "../middleware/permissions.js";
@@ -273,8 +274,8 @@ router.delete("/:id", requireTenant, authenticateToken, requirePermission("admin
       UserProject.countDocuments({
         $or: [
           { areaId: areaId },
-          { "contracts.areaId": areaId },
-          { "contracts.areaShiftAssignments.areaId": areaId }
+          // Los contratos, de la colección `contratos` (D3).
+          { _id: { $in: await vinculosConContrato({ $or: [{ areaId: areaId }, { "areaShiftAssignments.areaId": areaId }] }) } },
         ]
         // tenantId doesn't exist on UserProject, but it's linked to users who are in tenants. 
         // For simplicity we check global as areaId is unique enough, but better to filter by projectId if possible.

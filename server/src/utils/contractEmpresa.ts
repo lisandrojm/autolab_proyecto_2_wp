@@ -1,4 +1,5 @@
 import UserProject from "../models/UserProject.js";
+import { conContratos } from "../services/contratosDeVinculos.js";
 import { Project } from "../models/Project.js";
 import { Company } from "../models/Company.js";
 
@@ -61,7 +62,8 @@ export async function resolveContractEmpresa(userId: string, empresaIdOverride?:
   const empty: ContractEmpresaResolution = { empresa: null, contractEmpresaId: "", projectEmpresas: [], projectId: "" };
   if (!userId) return empty;
 
-  const ups: any[] = await UserProject.find({ userId }).lean();
+  // Los vínculos con sus contratos enteros, de la colección `contratos` (D3).
+  const ups: any[] = await conContratos(await UserProject.find({ userId }).select("-contracts").lean(), "todos");
   let best: { contract: any; projectId: any } | null = null;
   let fallback: { contract: any; projectId: any } | null = null;
 

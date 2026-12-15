@@ -35,6 +35,13 @@ const DE_LA_LAPIDA = new Set(["contratoKey", "estadoContrato", "posicion"]);
 
 const sinRepetir = (campos: string[]) => [...new Set(campos)];
 
+/**
+ * Los campos pedidos que un elemento del array podía tener. Lo que agrega la colección (`_id`, que es
+ * la clave, `userProjectId`…) no estaba en el array y no se devuelve aunque se pida; `posicion` sí, a
+ * propósito. Ejemplo: las filas de Contratos piden `_id` y en el array nunca existió.
+ */
+const delArray = (campos: string[]) => sinRepetir(campos).filter((c) => c === "posicion" || !DE_LA_COLECCION.has(c));
+
 /** Los campos pedidos, o `"todos"`: el contrato entero, como estaba en el array. */
 export type CamposDeContrato = string[] | "todos";
 
@@ -64,7 +71,7 @@ function enteroComoEnElArray(doc: Record<string, any>): Record<string, unknown> 
  * 130 ms contra 30 (medido en la réplica local, 11/12/2026).
  */
 export function contratosComoArray(campos: string[]): PipelineStage[] {
-  const pedidos = sinRepetir(campos);
+  const pedidos = delArray(campos);
   const valor = (campo: string) => (campo === "contratoKey" ? "$$c._id" : `$$c.${campo}`);
   const objeto = (lista: string[]) => (lista.length ? Object.fromEntries(lista.map((c) => [c, valor(c)])) : { $literal: {} });
   return [
@@ -105,7 +112,7 @@ export async function contratosPorVinculo(vinculoIds: unknown[], campos: CamposD
     for (const d of docs) resultado.get(String(d.userProjectId))?.push(enteroComoEnElArray(d));
     return resultado;
   }
-  const pedidos = sinRepetir(campos);
+  const pedidos = delArray(campos);
   const proyeccion: Record<string, 1> = { userProjectId: 1, posicion: 1, estadoContrato: 1 };
   for (const c of pedidos) if (c !== "contratoKey") proyeccion[c] = 1;
   const docs: any[] = await Contrato.find(filtro, proyeccion).sort({ userProjectId: 1, posicion: 1 }).lean();
@@ -131,4 +138,14 @@ export async function conContratos<T extends { _id: unknown; contracts?: unknown
  */
 export async function vinculosConContrato(filtro: Record<string, unknown>): Promise<Types.ObjectId[]> {
   return (await Contrato.distinct("userProjectId", { $and: [filtro, { estadoContrato: { $ne: "ANULADO" } }] })) as Types.ObjectId[];
+}
+
+/**
+ * Los valores distintos de un campo en los contratos de los vínculos que cumplen `filtroVinculos`, como
+ * `UserProject.distinct("contracts.<campo>", filtroVinculos)` sobre el array. Sin los anulados: en el
+ * array eran lápidas, sin el campo.
+ */
+export async function distinctEnContratos(campo: string, filtroVinculos: Record<string, unknown>): Promise<unknown[]> {
+  const vinculos = await UserProject.find(filtroVinculos).distinct("_id");
+  return Contrato.distinct(campo, { userProjectId: { $in: vinculos }, estadoContrato: { $ne: "ANULADO" } });
 }

@@ -1,5 +1,6 @@
 import { Types } from "mongoose";
 import UserProject from "../models/UserProject.js";
+import { conContratos } from "./contratosDeVinculos.js";
 import { claveEnPosicion } from "../utils/identidadContrato.js";
 
 /*
@@ -11,7 +12,8 @@ export async function clavesDeContratos(pares: Array<{ userProjectId: unknown; c
   const ids = [...new Set(pares.map((p) => String(p.userProjectId || "")).filter((s) => Types.ObjectId.isValid(s)))];
   const out = new Map<string, Types.ObjectId | null>();
   if (!ids.length) return out;
-  const ups: any[] = await UserProject.find({ _id: { $in: ids.map((s) => new Types.ObjectId(s)) } }).select("contracts.contratoKey").lean();
+  // De la colección `contratos` (D3), en el orden del array.
+  const ups: any[] = await conContratos(await UserProject.find({ _id: { $in: ids.map((s) => new Types.ObjectId(s)) } }).select("_id").lean(), ["contratoKey"]);
   const porId = new Map(ups.map((u) => [String(u._id), u.contracts || []]));
   for (const p of pares) out.set(`${String(p.userProjectId)}:${p.contractIndex}`, claveEnPosicion(porId.get(String(p.userProjectId)), p.contractIndex));
   return out;

@@ -13,6 +13,7 @@ import { User } from "../models/User.js";
 import { fichaDePersona, fichasDePersonas } from "../services/personas.js";
 import { datosDeCuentas } from "../services/cuentas.js";
 import UserProject from "../models/UserProject.js";
+import { conContratos } from "../services/contratosDeVinculos.js";
 import { Info } from "../models/Info.js";
 import { AfipLog } from "../models/AfipLog.js";
 import { ArcaObrasSocialesLog } from "../models/ArcaObrasSocialesLog.js";
@@ -462,7 +463,9 @@ router.get("/constancia-link", async (req: AuthenticatedRequest & TenantRequest,
       res.status(404).json({ error: "Contrato no encontrado." });
       return;
     }
-    const up = await UserProject.findOne({ projectId, userId }).lean();
+    // De la colección `contratos` (D3), en el orden del array: `idx` es la posición.
+    const vinculo = await UserProject.findOne({ projectId, userId }).select("_id").lean();
+    const up = vinculo ? (await conContratos([vinculo], ["constanciaAfipDropboxPath"]))[0] : null;
     const path = (up as any)?.contracts?.[idx]?.constanciaAfipDropboxPath;
     if (!path) {
       res.status(404).json({ error: "Este contrato todavía no tiene una constancia archivada en Dropbox." });

@@ -2,6 +2,8 @@ import { Router, Response } from "express";
 import { escalaDeCategoria } from "../utils/escalaCategoria.js";
 import { RoleFrame } from "../models/RoleFrame.js";
 import UserProject from "../models/UserProject.js";
+import { Contrato } from "../models/Contrato.js";
+import { conContratos } from "../services/contratosDeVinculos.js";
 import { CategoriaSat } from "../models/CategoriaSat.js";
 import { auditarPunteros } from "../utils/auditoriaPunterosCategoria.js";
 import { escalasVencidas, vencidasPorConvenio } from "../utils/auditoriaEscalas.js";
@@ -75,7 +77,14 @@ const nombresDeConvenio = async (): Promise<Map<string, string>> => {
  * baja o hay que arreglarla: "Actor" no se borra, la usan 143 contratos.
  */
 const contratosPorLegacyId = async (): Promise<Map<number, number>> => {
-  const filas = await UserProject.aggregate([{ $unwind: "$contracts" }, { $group: { _id: "$contracts.categoria_sat_id", total: { $sum: 1 } } }]);
+  /*
+    De la colección `contratos` (D3), sin los de vínculos borrados (no estaban en el array). Un anulado
+    cuenta sin categoría, como su lápida en el array.
+  */
+  const filas = await Contrato.aggregate([
+    { $match: { vinculoEliminado: { $ne: true } } },
+    { $group: { _id: { $cond: [{ $eq: ["$estadoContrato", "ANULADO"] }, null, "$categoria_sat_id"] }, total: { $sum: 1 } } },
+  ]);
   const uso = new Map<number, number>();
   for (const f of filas as any[]) {
     const id = Number(f._id);
@@ -215,7 +224,11 @@ router.get("/contratos-huerfanos", authenticateToken, async (_req: Authenticated
     const [cats, viejas, ups, roles] = await Promise.all([
       Categoria.find().select("legacyId nombre").lean(),
       CategoriaSat.find().select("data.id data.nombre").lean(),
-      UserProject.find().select("userId nombre_proyecto contracts.categoria_sat_id contracts.nombre_categoria_sat contracts.rol_frame_id contracts.estadoContrato").lean(),
+      // Los contratos, de la colección `contratos` (D3), en el orden del array.
+      UserProject.find()
+        .select("userId nombre_proyecto")
+        .lean()
+        .then((vinculos: any[]) => conContratos(vinculos, ["categoria_sat_id", "nombre_categoria_sat", "rol_frame_id", "estadoContrato"])),
       RoleFrame.find().select("name data.rol.id").lean(),
     ]);
     const nombrePorRolId = new Map<number, string>((roles as any[]).filter((r) => r.data?.rol?.id != null).map((r) => [Number(r.data.rol.id), String(r.name)]));

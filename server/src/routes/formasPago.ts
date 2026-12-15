@@ -2,7 +2,7 @@ import { Router, Response, NextFunction } from "express";
 import { Types } from "mongoose";
 import { FormaPago } from "../models/FormaPago.js";
 import { TipoContrato } from "../models/TipoContrato.js";
-import UserProject from "../models/UserProject.js";
+import { Contrato } from "../models/Contrato.js";
 import { createSimpleCatalogRouter } from "./_simpleCatalogRouter.js";
 import { authenticateToken, AuthenticatedRequest } from "../middleware/auth.js";
 import { codigoDesdeNombre, conflictoDeUnicidad, errorDeCampos, motivoParaNoBorrar, normalizarCodigo, ordenarFormas, type FormaPagoLike } from "../compartido/formasPago.js";
@@ -21,7 +21,8 @@ const router = Router();
 export async function usoDeFormaPago(id: Types.ObjectId | string): Promise<{ contratos: number; tipos: number }> {
   const _id = new Types.ObjectId(String(id));
   const [porContratos, tipos] = await Promise.all([
-    UserProject.aggregate([{ $match: { "contracts.forma_pago_id": _id } }, { $unwind: "$contracts" }, { $match: { "contracts.forma_pago_id": _id } }, { $count: "n" }]),
+    // De la colección `contratos` (D3), sin los anulados (en el array eran lápidas sin forma de pago).
+    Contrato.countDocuments({ forma_pago_id: _id, estadoContrato: { $ne: "ANULADO" } }).then((n) => [{ n }]),
     TipoContrato.countDocuments({ $or: [{ "data.formasPagoIds": _id }, { "data.formaPagoDefaultId": _id }] }),
   ]);
   return { contratos: Number(porContratos[0]?.n) || 0, tipos };

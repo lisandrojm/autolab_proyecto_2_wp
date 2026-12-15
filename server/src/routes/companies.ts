@@ -2,7 +2,7 @@ import { Router, Response } from "express";
 import { z } from "zod";
 import { Company } from "../models/Company.js";
 import { Types } from "mongoose";
-import UserProject from "../models/UserProject.js";
+import { Contrato } from "../models/Contrato.js";
 import { Convenio } from "../models/Convenio.js";
 import { ObraSocial } from "../models/ObraSocial.js";
 import { ArcaTipoServicio } from "../models/ArcaTipoServicio.js";
@@ -406,10 +406,10 @@ router.get("/:id/obras-sociales-en-uso", authenticateToken, async (req: Authenti
     const empresa = await Company.findById(req.params.id).select("convenioIds").lean();
     if (!empresa) return res.status(404).json({ error: "Empresa no encontrada" });
 
-    const filas = await UserProject.aggregate([
-      { $unwind: "$contracts" },
-      { $match: { "contracts.empresaContratoId": new Types.ObjectId(req.params.id), "contracts.obraSocialId": { $ne: null } } },
-      { $group: { _id: "$contracts.obraSocialId", total: { $sum: 1 } } },
+    // De la colección `contratos` (D3), sin los anulados (en el array eran lápidas, sin empleadora).
+    const filas = await Contrato.aggregate([
+      { $match: { empresaContratoId: new Types.ObjectId(req.params.id), obraSocialId: { $ne: null }, estadoContrato: { $ne: "ANULADO" } } },
+      { $group: { _id: "$obraSocialId", total: { $sum: 1 } } },
     ]);
 
     const contratos: Record<string, number> = {};

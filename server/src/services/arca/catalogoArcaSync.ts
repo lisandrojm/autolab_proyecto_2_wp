@@ -2,7 +2,7 @@ import { Types } from "mongoose";
 import { ArcaCatalogo, ArcaCatalogoLectura } from "../../models/ArcaCatalogo.js";
 import { Categoria } from "../../models/Categoria.js";
 import { Company } from "../../models/Company.js";
-import UserProject from "../../models/UserProject.js";
+import { Contrato } from "../../models/Contrato.js";
 import { calcularDiff, FilaCatalogo, hashTabla } from "../../compartido/catalogoArca.js";
 import { abrirSesionArca, credencialesDe, guardarSesion } from "./navegador.js";
 import { MOTOR_CATALOGOS } from "./motor.js";
@@ -57,7 +57,8 @@ export function normalizarLeidas(leidas: FilaCatalogo[], espejo: Array<FilaCatal
 
 /** Contratos por `legacyId` de categoría. */
 async function usoPorLegacy(): Promise<Map<number, number>> {
-  const r: any[] = await UserProject.aggregate([{ $unwind: "$contracts" }, { $match: { "contracts.categoria_sat_id": { $ne: null } } }, { $group: { _id: "$contracts.categoria_sat_id", n: { $sum: 1 } } }]);
+  // De la colección `contratos` (D3), sin los anulados (en el array eran lápidas sin categoría).
+  const r: any[] = await Contrato.aggregate([{ $match: { categoria_sat_id: { $ne: null }, estadoContrato: { $ne: "ANULADO" } } }, { $group: { _id: "$categoria_sat_id", n: { $sum: 1 } } }]);
   return new Map(r.map((x) => [Number(x._id), x.n]));
 }
 
