@@ -541,6 +541,18 @@ const ImportarSeccion: React.FC = () => {
 
 // ─── Configuración ────────────────────────────────────────────────────────
 
+/**
+ * Un campo de la configuración: título arriba, el control y la ayuda abajo, todo alineado a la izquierda.
+ * Afuera del componente: definido adentro, cada tecla lo volvía a montar y el input perdía el foco.
+ */
+const Campo: React.FC<{ titulo: string; ayuda?: React.ReactNode; children: React.ReactNode }> = ({ titulo, ayuda, children }) => (
+  <div className="flex flex-col items-start gap-1.5">
+    <span className="text-sm font-medium text-gray-700 dark:text-gray-200">{titulo}</span>
+    {children}
+    {ayuda && <span className="text-xs text-gray-500">{ayuda}</span>}
+  </div>
+);
+
 export const ConfigCompensatoriosSeccion: React.FC = () => {
   const [c, setC] = useState<ConfigCompensatorios | null>(null);
   const [guardando, setGuardando] = useState(false);
@@ -563,62 +575,64 @@ export const ConfigCompensatoriosSeccion: React.FC = () => {
       setGuardando(false);
     }
   };
-  const Campo: React.FC<{ titulo: string; ayuda?: string; children: React.ReactNode }> = ({ titulo, ayuda, children }) => (
-    <label className="block space-y-1">
-      <span className="text-sm font-medium text-gray-700 dark:text-gray-200">{titulo}</span>
-      {children}
-      {ayuda && <span className="block text-xs text-gray-500">{ayuda}</span>}
-    </label>
-  );
   return (
-    <div className="max-w-3xl space-y-5">
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Campo titulo="Vencen el (día / mes) del año siguiente" ayuda="CCT 634/11: 31/03 del año siguiente a generarlo.">
-          <div className="flex gap-2">
-            <input type="number" min={1} max={31} value={c.vencimiento.dia} onChange={(e) => setC({ ...c, vencimiento: { ...c.vencimiento, dia: Number(e.target.value) } })} className="input-field w-24" />
-            <input type="number" min={1} max={12} value={c.vencimiento.mes} onChange={(e) => setC({ ...c, vencimiento: { ...c.vencimiento, mes: Number(e.target.value) } })} className="input-field w-24" />
-          </div>
-        </Campo>
-        <Campo titulo="Aviso mínimo (días)" ayuda="Con cuánta anticipación se pide.">
-          <input type="number" min={0} value={c.avisoMinimoDias} onChange={num("avisoMinimoDias")} className="input-field w-28" />
-        </Campo>
-        <Campo titulo="Máximo de días seguidos">
-          <input type="number" min={1} value={c.maximoContinuoDias} onChange={num("maximoContinuoDias")} className="input-field w-28" />
-        </Campo>
-        <Campo titulo="Cancelar una aprobada hasta (días antes)" ayuda="Después, sólo el admin la cancela.">
-          <input type="number" min={0} value={c.cancelacionHastaDiasAntes} onChange={num("cancelacionHastaDiasAntes")} className="input-field w-28" />
-        </Campo>
-        <Campo titulo="Días por feriado trabajado">
-          <input type="number" min={0} step={0.5} value={c.diasPorFeriado} onChange={num("diasPorFeriado")} className="input-field w-28" />
-        </Campo>
-        <Campo titulo="Días por franco trabajado" ayuda="Franco = un día que no está en los días de la semana de su contrato (esquema fijo). Rotativos: a mano.">
-          <div className="flex items-center gap-3">
-            <input type="number" min={0} step={0.5} value={c.diasPorFranco} onChange={num("diasPorFranco")} className="input-field w-28" disabled={!c.generaPorFranco} />
-            <label className="flex items-center gap-1.5 text-sm">
-              <input type="checkbox" checked={c.generaPorFranco} onChange={(e) => setC({ ...c, generaPorFranco: e.target.checked })} />
-              Genera por franco
-            </label>
-          </div>
-        </Campo>
-        <Campo titulo="Avisos de vencimiento (días antes)" ayuda="Separados por coma. A la persona y al coordinador.">
-          <input
-            value={c.alertasVencimientoDias.join(", ")}
-            onChange={(e) =>
-              setC({
-                ...c,
-                alertasVencimientoDias: e.target.value
-                  .split(/[,\s]+/)
-                  .map(Number)
-                  .filter((n) => Number.isFinite(n) && n > 0),
-              })
-            }
-            className="input-field w-40"
-          />
-        </Campo>
-      </div>
-      <div className="space-y-1">
-        <span className="text-sm font-medium text-gray-700 dark:text-gray-200">Tipos de feriado que generan compensatorio</span>
-        <div className="flex flex-wrap gap-3">
+    // Una sola columna a la izquierda (15/12/2026, pedido del usuario), con el mismo espacio entre campos.
+    <div className="max-w-xl flex flex-col items-start gap-6">
+      <Campo titulo="Vencen el (día / mes) del año siguiente" ayuda="CCT 634/11: 31/03 del año siguiente a generarlo.">
+        <div className="flex gap-2">
+          <input type="number" min={1} max={31} value={c.vencimiento.dia} onChange={(e) => setC({ ...c, vencimiento: { ...c.vencimiento, dia: Number(e.target.value) } })} className="input-field w-24" />
+          <input type="number" min={1} max={12} value={c.vencimiento.mes} onChange={(e) => setC({ ...c, vencimiento: { ...c.vencimiento, mes: Number(e.target.value) } })} className="input-field w-24" />
+        </div>
+      </Campo>
+      <Campo titulo="Aviso mínimo (días)" ayuda="Con cuánta anticipación se pide.">
+        <input type="number" min={0} value={c.avisoMinimoDias} onChange={num("avisoMinimoDias")} className="input-field w-28" />
+      </Campo>
+      <Campo titulo="Máximo de días seguidos">
+        <input type="number" min={1} value={c.maximoContinuoDias} onChange={num("maximoContinuoDias")} className="input-field w-28" />
+      </Campo>
+      <Campo titulo="Cancelar una aprobada hasta (días antes)" ayuda="Después, sólo el admin la cancela.">
+        <input type="number" min={0} value={c.cancelacionHastaDiasAntes} onChange={num("cancelacionHastaDiasAntes")} className="input-field w-28" />
+      </Campo>
+      <Campo titulo="Días por feriado trabajado">
+        <input type="number" min={0} step={0.5} value={c.diasPorFeriado} onChange={num("diasPorFeriado")} className="input-field w-28" />
+      </Campo>
+      <Campo titulo="Días por franco trabajado" ayuda="Franco = un día que no está en los días de la semana de su contrato (esquema fijo). Rotativos: a mano.">
+        <div className="flex items-center gap-3">
+          <input type="number" min={0} step={0.5} value={c.diasPorFranco} onChange={num("diasPorFranco")} className="input-field w-28" disabled={!c.generaPorFranco} />
+          <label className="flex items-center gap-1.5 text-sm">
+            <input type="checkbox" checked={c.generaPorFranco} onChange={(e) => setC({ ...c, generaPorFranco: e.target.checked })} />
+            Genera por franco
+          </label>
+        </div>
+      </Campo>
+      <Campo titulo="Avisos de vencimiento (días antes)" ayuda="Separados por coma. A la persona y al coordinador.">
+        <input
+          value={c.alertasVencimientoDias.join(", ")}
+          onChange={(e) =>
+            setC({
+              ...c,
+              alertasVencimientoDias: e.target.value
+                .split(/[,\s]+/)
+                .map(Number)
+                .filter((n) => Number.isFinite(n) && n > 0),
+            })
+          }
+          className="input-field w-40"
+        />
+      </Campo>
+      <Campo
+        titulo="Tipos de feriado que generan compensatorio"
+        ayuda={
+          <>
+            El calendario está en{" "}
+            <Link to="/holidays" className="text-blue-600 hover:underline dark:text-blue-400">
+              Configuración › Feriados
+            </Link>
+            . El 12/08 va como «Convencional».
+          </>
+        }
+      >
+        <div className="flex flex-wrap gap-x-4 gap-y-2">
           {TIPOS_DE_FERIADO.map((t) => (
             <label key={t} className="flex items-center gap-1.5 text-sm">
               <input type="checkbox" checked={c.tiposDeFeriadoQueGeneran.includes(t)} onChange={(e) => setC({ ...c, tiposDeFeriadoQueGeneran: e.target.checked ? [...c.tiposDeFeriadoQueGeneran, t] : c.tiposDeFeriadoQueGeneran.filter((x) => x !== t) })} />
@@ -626,14 +640,7 @@ export const ConfigCompensatoriosSeccion: React.FC = () => {
             </label>
           ))}
         </div>
-        <p className="text-xs text-gray-500">
-          El calendario está en{" "}
-          <Link to="/holidays" className="text-blue-600 hover:underline dark:text-blue-400">
-            Configuración › Feriados
-          </Link>
-          . El 12/08 va como «Convencional».
-        </p>
-      </div>
+      </Campo>
       <button type="button" onClick={guardar} disabled={guardando} className="btn-primary disabled:opacity-50">
         Guardar
       </button>
