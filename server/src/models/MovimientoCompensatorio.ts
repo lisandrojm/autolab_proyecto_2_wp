@@ -41,6 +41,8 @@ export interface IMovimientoCompensatorio extends Document {
   validadores?: Types.ObjectId[];
   /** Algo que una persona tiene que mirar (p. ej. el parte ya no lo marca trabajando pero el día ya se usó). */
   aRevisar?: string | null;
+  /** Umbrales de aviso de vencimiento ya avisados (60, 30): la tarea diaria no los repite. */
+  alertas?: number[];
   importacionId?: string | null;
   createdAt: Date;
   updatedAt: Date;
@@ -71,6 +73,7 @@ const movimientoSchema = new Schema<IMovimientoCompensatorio>(
     creadoPor: { type: Schema.Types.ObjectId, ref: "User", default: null },
     validadores: { type: [{ type: Schema.Types.ObjectId, ref: "User" }], default: undefined },
     aRevisar: { type: String, default: null },
+    alertas: { type: [Number], default: undefined },
     importacionId: { type: String, default: null },
   },
   { timestamps: true, collection: "compensatorios_movimientos" },

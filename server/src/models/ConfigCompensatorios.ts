@@ -19,6 +19,8 @@ export interface IConfigCompensatorios extends Document {
   /** El colaborador puede cancelar su solicitud aprobada hasta N días antes del primer día (0 = hasta el día anterior). */
   cancelacionHastaDiasAntes: number;
   secuenciaSolicitudes: number;
+  /** El último mes («AAAA-MM») en que se mandó el resumen mensual al admin. */
+  ultimoResumenMensual?: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -46,6 +48,7 @@ const configSchema = new Schema<IConfigCompensatorios, IConfigCompensatoriosMode
     alertasVencimientoDias: { type: [Number], default: () => [60, 30] },
     cancelacionHastaDiasAntes: { type: Number, default: 1, min: 0 },
     secuenciaSolicitudes: { type: Number, default: 0, min: 0 },
+    ultimoResumenMensual: { type: String, default: null },
   },
   { timestamps: true, collection: "compensatorios_config" },
 );
