@@ -3,7 +3,7 @@ import UserProject from "../models/UserProject.js";
 import { Project } from "../models/Project.js";
 import { Usuario } from "../models/Usuario.js";
 import { conClientes } from "./accesoClientes.js";
-import { conContratos } from "./contratosDeVinculos.js";
+import { conContratos, type CamposDeContrato } from "./contratosDeVinculos.js";
 
 /**
  * ═══════════════════════════════════════════════════════════════════════
@@ -89,28 +89,41 @@ export async function tieneVinculo(tenantId: unknown, personaId: unknown, projec
  * Los vínculos de cada persona, como objetos planos, con el `select` y el `populate` que se pidan sobre
  * `UserProject`. Reemplaza a poblar `metadata.projects`, la copia de la relación que guardaba la ficha.
  *
- * `contratos` (D3): los campos de cada contrato que hacen falta, leídos de la colección `contratos` y no
- * del array (ver `contratosDeVinculos.ts`). Sin `select`, el vínculo viene entero salvo el array. Con
- * `conEsquema`, el esquema se aplica al vínculo y los contratos llegan como están en la colección. No se
- * combina con un `select` que nombre `contracts`.
+ * `contratos` (D3): los contratos se leen de la colección `contratos` y no del array (ver
+ * `contratosDeVinculos.ts`). Sin `select`, el vínculo viene entero salvo el array. No se combina con un
+ * `select` que nombre `contracts`.
+ *  - Una lista de campos: cada contrato, sólo con esos campos, como están en la colección (también con
+ *    `conEsquema`, que se aplica al vínculo).
+ *  - `"todos"`: cada contrato entero. Con `conEsquema`, el vínculo se arma con sus contratos y pasa entero
+ *    por el modelo, como antes: los contratos llegan con el esquema aplicado y se puede poblar adentro de
+ *    ellos (`contracts.areaId`…).
  */
-export async function vinculosDePersonas(personaIds: unknown[], opciones: { select?: string; populate?: any; conEsquema?: boolean | "toJSON"; projectId?: unknown; contratos?: string[] } = {}): Promise<Map<string, any[]>> {
+export async function vinculosDePersonas(personaIds: unknown[], opciones: { select?: string; populate?: any; conEsquema?: boolean | "toJSON"; projectId?: unknown; contratos?: CamposDeContrato } = {}): Promise<Map<string, any[]>> {
   const ids = [...new Set(personaIds.map(String))].filter((id) => Types.ObjectId.isValid(id)).map(aObjectId);
   const resultado = new Map<string, any[]>(ids.map((id) => [String(id), []]));
   if (!ids.length) return resultado;
   // `projectId`: sólo el vínculo con ese proyecto.
   let consulta: any = UserProject.find({ userId: { $in: ids }, ...(opciones.projectId ? { projectId: aObjectId(opciones.projectId) } : {}) });
   if (opciones.contratos && /(^|\s)-?contracts(\.|\s|$)/.test(opciones.select ?? "")) throw new Error("vinculosDePersonas: `contratos` no se combina con `contracts` en el select");
+  if (opciones.contratos && !(opciones.contratos === "todos" && opciones.conEsquema) && pueblaContratos(opciones.populate)) throw new Error("vinculosDePersonas: poblar dentro de los contratos pide `contratos: \"todos\"` y `conEsquema`");
   if (opciones.select) consulta = consulta.select(`userId ${opciones.select}`);
   else if (opciones.contratos) consulta = consulta.select("-contracts");
-  if (opciones.populate) consulta = consulta.populate(opciones.populate);
-  // `conEsquema`: como un `populate` sobre la ficha, sólo los campos que declara el modelo (sin los
-  // que se escribieron por fuera, como el HTML de los contratos personalizados).
-  // `"toJSON"`: como lo que manda `res.json` de un documento poblado.
-  const vinculos: any[] = opciones.conEsquema
-    ? (await consulta.exec()).map((d: any) => (opciones.conEsquema === "toJSON" ? d.toJSON() : d.toObject()))
-    : await consulta.lean();
-  if (opciones.contratos) await conContratos(vinculos, opciones.contratos);
+  let vinculos: any[];
+  if (opciones.contratos === "todos" && opciones.conEsquema) {
+    const crudos = await conContratos(await consulta.lean(), "todos");
+    // La misma proyección que la consulta, con los contratos: así el modelo completa lo mismo que antes.
+    const proyeccion = opciones.select ? Object.fromEntries(`userId contracts ${opciones.select}`.split(/\s+/).filter(Boolean).map((c) => [c, 1])) : undefined;
+    let docs = crudos.map((v) => UserProject.hydrate(v, proyeccion));
+    if (opciones.populate) docs = await UserProject.populate(docs, opciones.populate);
+    vinculos = docs.map((d: any) => (opciones.conEsquema === "toJSON" ? d.toJSON() : d.toObject()));
+  } else {
+    if (opciones.populate) consulta = consulta.populate(opciones.populate);
+    // `conEsquema`: como un `populate` sobre la ficha, sólo los campos que declara el modelo (sin los
+    // que se escribieron por fuera, como el HTML de los contratos personalizados).
+    // `"toJSON"`: como lo que manda `res.json` de un documento poblado.
+    vinculos = opciones.conEsquema ? (await consulta.exec()).map((d: any) => (opciones.conEsquema === "toJSON" ? d.toJSON() : d.toObject())) : await consulta.lean();
+    if (opciones.contratos) await conContratos(vinculos, opciones.contratos);
+  }
   const pidioUserId = !opciones.select || /(^|\s)userId(\s|$)/.test(opciones.select);
   for (const v of vinculos) {
     resultado.get(String(v.userId))?.push(v);
@@ -119,12 +132,15 @@ export async function vinculosDePersonas(personaIds: unknown[], opciones: { sele
   return resultado;
 }
 
+/** ¿Pide poblar algo adentro de los contratos (`contracts.areaId`…)? */
+const pueblaContratos = (populate: any): boolean => (Array.isArray(populate) ? populate : populate ? [populate] : []).some((p: any) => String(typeof p === "string" ? p : p?.path ?? "").startsWith("contracts"));
+
 /**
  * Pone en `metadata.projects` de cada ficha sus vínculos (ver `vinculosDePersonas`), para que el código
  * que recorría esa lista siga igual mientras pasa a leer la fuente (D1). Sólo para objetos planos
  * (`lean` o `toObject`): sobre un documento de Mongoose, un `save` posterior escribiría la copia.
  */
-export async function conVinculos<T extends { _id: unknown; metadata?: any }>(fichas: T[], opciones: { select?: string; populate?: any; projectId?: unknown; contratos?: string[] } = {}): Promise<T[]> {
+export async function conVinculos<T extends { _id: unknown; metadata?: any }>(fichas: T[], opciones: { select?: string; populate?: any; projectId?: unknown; contratos?: CamposDeContrato } = {}): Promise<T[]> {
   const vinculos = await vinculosDePersonas(fichas.map((f) => f._id), opciones);
   for (const f of fichas) f.metadata = { ...(f.metadata ?? {}), projects: vinculos.get(String(f._id)) ?? [] };
   return fichas;
@@ -140,13 +156,13 @@ export const tieneRolEnVinculos = (vinculos: any[], valores: unknown[]) =>
  * `conProyectos`, también los proyectos de esos vínculos en `projectIds`. Devuelve objetos planos,
  * convertidos igual que lo haría `res.json`.
  */
-export async function conVinculosDeLaPersona(docs: any, opciones: { campo?: string; select?: string; populate?: any; conProyectos?: { select: string; populate?: any }; conClientes?: boolean } = {}): Promise<any> {
+export async function conVinculosDeLaPersona(docs: any, opciones: { campo?: string; select?: string; populate?: any; conProyectos?: { select: string; populate?: any }; conClientes?: boolean; contratos?: CamposDeContrato } = {}): Promise<any> {
   if (!docs) return docs;
   const campo = opciones.campo ?? "userId";
   const lista: any[] = Array.isArray(docs) ? docs : [docs];
   const planos = lista.map((d) => (typeof d?.toJSON === "function" ? d.toJSON() : d));
   const personas = planos.map((d) => d?.[campo]).filter((u) => u && typeof u === "object" && u._id);
-  const vinculos = await vinculosDePersonas(personas.map((p) => p._id), { select: opciones.select, populate: opciones.populate, conEsquema: "toJSON" });
+  const vinculos = await vinculosDePersonas(personas.map((p) => p._id), { select: opciones.select, populate: opciones.populate, conEsquema: "toJSON", contratos: opciones.contratos });
   let proyectos = new Map<string, any>();
   if (opciones.conProyectos) {
     const ids = [...new Set((await vinculosDePersonas(personas.map((p) => p._id), { select: "projectId" })).values())].flat().map((v: any) => String(v.projectId));

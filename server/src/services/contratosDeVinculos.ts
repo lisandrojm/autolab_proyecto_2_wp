@@ -1,5 +1,6 @@
 import { Types, type PipelineStage } from "mongoose";
 import { Contrato } from "../models/Contrato.js";
+import UserProject from "../models/UserProject.js";
 
 /**
  * ═══════════════════════════════════════════════════════════════════════
@@ -13,19 +14,46 @@ import { Contrato } from "../models/Contrato.js";
  * Dos diferencias con el array, las mismas que tiene la colección:
  *  - Las fechas de alta y de baja son «AAAA-MM-DD» o `null` (en el array hay también «…T00:00:00.000Z»
  *    y cadenas vacías). Interpretadas con `fechaISO` o como instante, dan el mismo día.
- *  - En el array, un contrato anulado es una LÁPIDA: sólo `contratoKey`, `estadoContrato: "ANULADO"` y
- *    `anulacion`. En la colección está el contrato entero. Acá se devuelve como lápida (de lo pedido,
- *    sólo `contratoKey`, `estadoContrato` y `posicion`), para que nadie cuente fechas, empresas o roles
- *    de un contrato que no existió. `anulacion` no se ofrece: la de la colección viene del archivo y
- *    no tiene las claves de FRAME que guarda la lápida.
+ *  - En el array, un contrato anulado es una LÁPIDA: `contratoKey`, `estadoContrato: "ANULADO"`,
+ *    `anulacion` y los valores vacíos que el esquema le pone al guardarla. En la colección está el
+ *    contrato entero. Acá se devuelve como lápida, para que nadie cuente fechas, empresas o roles de un
+ *    contrato que no existió. En la lectura por vínculos (`contratosPorVinculo`) es la lápida como se
+ *    guardaba, con sus valores vacíos; en la agregación (`contratosComoArray`), sólo `contratoKey`,
+ *    `estadoContrato` y `posicion`. `anulacion` sólo viene con `"todos"` (ver abajo).
  *
  * `contratoKey` es el `_id` del documento; `posicion`, su lugar en el array.
+ *
+ * Con `"todos"` en lugar de una lista de campos, cada contrato llega ENTERO, como estaba en el array: lo
+ * que guarda la colección menos lo que agrega ella (`userProjectId`, `tenantId`, `posicion`,
+ * `tipoContratoId`). Es lo que hace falta donde el contrato viaja al frontend y puede volver al guardarse.
+ * Un anulado llega como lápida con `anulacion` (cuándo, quién y por qué), sin las claves de FRAME que
+ * guarda la lápida del array (`claveFrame`, `claveIdentidad`), que sólo usaba la importación de FRAME.
  */
 
 /** Lo que conserva un anulado: lo que tiene la lápida del array, más su posición. */
 const DE_LA_LAPIDA = new Set(["contratoKey", "estadoContrato", "posicion"]);
 
 const sinRepetir = (campos: string[]) => [...new Set(campos)];
+
+/** Los campos pedidos, o `"todos"`: el contrato entero, como estaba en el array. */
+export type CamposDeContrato = string[] | "todos";
+
+/** Lo que agrega la colección y no estaba en el array. */
+const DE_LA_COLECCION = new Set(["_id", "userProjectId", "tenantId", "posicion", "tipoContratoId", "vinculoEliminado", "migracion"]);
+
+/** Una lápida como se guardaba en el array: con los valores vacíos que el esquema le pone al guardarla. */
+const lapidaGuardada = (lapida: Record<string, unknown>): Record<string, any> => (UserProject.hydrate({ contracts: [lapida] }, { contracts: 1 }) as any).contracts[0].toObject();
+
+/** Un documento de la colección como estaba entero en el array (ver arriba). */
+function enteroComoEnElArray(doc: Record<string, any>): Record<string, unknown> {
+  if (doc.estadoContrato === "ANULADO") {
+    const a = doc.anulacion ?? {};
+    return lapidaGuardada({ contratoKey: doc._id, estadoContrato: "ANULADO", anulacion: { el: a.el ?? null, por: a.por ?? null, porNombre: a.porNombre ?? "", motivo: a.motivo ?? "" } });
+  }
+  const salida: Record<string, unknown> = { contratoKey: doc._id };
+  for (const [k, v] of Object.entries(doc)) if (!DE_LA_COLECCION.has(k)) salida[k] = v;
+  return salida;
+}
 
 /**
  * Etapas de agregación sobre `users_&_projects` que dejan en `contracts` los contratos del vínculo, desde
@@ -57,33 +85,36 @@ export function contratosComoArray(campos: string[]): PipelineStage[] {
 
 /** Un documento de la colección con la forma de su elemento del array (ver arriba). */
 function comoEnElArray(doc: Record<string, any>, campos: string[]): Record<string, unknown> {
-  const anulado = doc.estadoContrato === "ANULADO";
+  const lapida = doc.estadoContrato === "ANULADO" ? lapidaGuardada({ contratoKey: doc._id, estadoContrato: "ANULADO" }) : null;
   const salida: Record<string, unknown> = {};
   for (const campo of campos) {
-    if (anulado && !DE_LA_LAPIDA.has(campo)) continue;
-    const v = campo === "contratoKey" ? doc._id : doc[campo];
+    const v = campo === "posicion" ? doc.posicion : lapida ? lapida[campo] : campo === "contratoKey" ? doc._id : doc[campo];
     if (v !== undefined) salida[campo] = v;
   }
   return salida;
 }
 
 /** Los contratos de cada vínculo, en el orden del array y con los campos pedidos. Un vínculo sin contratos da `[]`. */
-export async function contratosPorVinculo(vinculoIds: unknown[], campos: string[]): Promise<Map<string, Record<string, unknown>[]>> {
+export async function contratosPorVinculo(vinculoIds: unknown[], campos: CamposDeContrato): Promise<Map<string, Record<string, unknown>[]>> {
   const ids = sinRepetir(vinculoIds.map(String)).filter((id) => Types.ObjectId.isValid(id));
   const resultado = new Map<string, Record<string, unknown>[]>(ids.map((id) => [id, []]));
   if (!ids.length) return resultado;
+  const filtro = { userProjectId: { $in: ids.map((id) => new Types.ObjectId(id)) } };
+  if (campos === "todos") {
+    const docs: any[] = await Contrato.find(filtro).sort({ userProjectId: 1, posicion: 1 }).lean();
+    for (const d of docs) resultado.get(String(d.userProjectId))?.push(enteroComoEnElArray(d));
+    return resultado;
+  }
   const pedidos = sinRepetir(campos);
   const proyeccion: Record<string, 1> = { userProjectId: 1, posicion: 1, estadoContrato: 1 };
   for (const c of pedidos) if (c !== "contratoKey") proyeccion[c] = 1;
-  const docs: any[] = await Contrato.find({ userProjectId: { $in: ids.map((id) => new Types.ObjectId(id)) } }, proyeccion)
-    .sort({ userProjectId: 1, posicion: 1 })
-    .lean();
+  const docs: any[] = await Contrato.find(filtro, proyeccion).sort({ userProjectId: 1, posicion: 1 }).lean();
   for (const d of docs) resultado.get(String(d.userProjectId))?.push(comoEnElArray(d, pedidos));
   return resultado;
 }
 
 /** Pone en `contracts` de cada vínculo (objetos planos con `_id`) sus contratos de la colección. */
-export async function conContratos<T extends { _id: unknown; contracts?: unknown }>(vinculos: T[], campos: string[]): Promise<T[]> {
+export async function conContratos<T extends { _id: unknown; contracts?: unknown }>(vinculos: T[], campos: CamposDeContrato): Promise<T[]> {
   const porVinculo = await contratosPorVinculo(
     vinculos.map((v) => v._id),
     campos,

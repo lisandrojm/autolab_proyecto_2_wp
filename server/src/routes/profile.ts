@@ -7,6 +7,8 @@ import { User } from '../models/User.js';
 import { proyectosDePersonas, vinculosDePersonas } from '../services/vinculos.js';
 
 /** Lo que el perfil muestra de cada vínculo: proyecto y cliente, y áreas y turnos de sus contratos. */
+// Los vínculos del perfil llevan sus contratos enteros, de la colección `contratos` (D3), con el esquema
+// aplicado y poblados por dentro como antes (`contratos: "todos"` con `conEsquema`).
 const POBLADO_DE_VINCULOS = [
   { path: 'projectId', select: 'name status clientId', populate: { path: 'clientId', select: 'name' } },
   { path: 'contracts.areaId', select: 'name' },
@@ -55,7 +57,7 @@ router.get('/', async (req: AuthenticatedRequest & TenantRequest, res) => {
       user = await User.findById(userId)
         .populate({ path: 'metadata.roles_frame', select: 'name', model: RoleFrame });
       // Sus vínculos, de `users_&_projects` (D1), con lo mismo que se poblaba sobre la copia de la ficha.
-      vinculos = user ? (await vinculosDePersonas([user._id], { populate: POBLADO_DE_VINCULOS, conEsquema: true })).get(String(user._id)) ?? [] : [];
+      vinculos = user ? (await vinculosDePersonas([user._id], { populate: POBLADO_DE_VINCULOS, conEsquema: true, contratos: "todos" })).get(String(user._id)) ?? [] : [];
 
       // FILTER: Only show projects that exist and have active contracts
       if (vinculos.length) {
@@ -325,7 +327,7 @@ router.get('/stats', async (req: AuthenticatedRequest & TenantRequest, res) => {
     const User = (await import('../models/User.js')).User;
     const user = await User.findById(userId);
     // Sus vínculos, de `users_&_projects` (D1).
-    const vinculos: any[] = user ? (await vinculosDePersonas([user._id], { populate: POBLADO_DE_VINCULOS, conEsquema: true })).get(String(user._id)) ?? [] : [];
+    const vinculos: any[] = user ? (await vinculosDePersonas([user._id], { populate: POBLADO_DE_VINCULOS, conEsquema: true, contratos: "todos" })).get(String(user._id)) ?? [] : [];
 
     // 2. Get Profile for other stats (daysWorked) if needed
     const profile = await UserProfile.findOne({

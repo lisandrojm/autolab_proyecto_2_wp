@@ -164,8 +164,9 @@ router.get("/users/:id", async (req: AuthenticatedRequest & TenantRequest, res) 
     }
 
     const userObj = user as any;
-    // Sus vínculos, de `users_&_projects` (D1), y los proyectos con los que se relaciona.
-    await conVinculos([userObj], { populate: { path: "projectId", select: "name status" } });
+    // Sus vínculos, de `users_&_projects` (D1), con los contratos enteros de la colección `contratos` (D3),
+    // y los proyectos con los que se relaciona.
+    await conVinculos([userObj], { contratos: "todos", populate: { path: "projectId", select: "name status" } });
     await conProyectosRelacionados([userObj], { select: "name" });
     if (userObj.metadata && Array.isArray(userObj.metadata.projects)) {
       userObj.metadata.projects = userObj.metadata.projects.filter((up: any) => up && up.projectId);

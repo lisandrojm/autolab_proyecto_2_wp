@@ -11,6 +11,13 @@ import { OrderConfig } from "../models/OrderConfig.js";
 import { Notification } from "../models/Notification.js";
 import { User } from "../models/User.js";
 import { conVinculosDeLaPersona, proyectosDePersonas, vinculosDePersonas } from "../services/vinculos.js";
+
+/*
+  La persona de cada pedido viaja con sus vínculos y sus contratos ENTEROS: el frontend los lee en varios
+  lugares (el rol de FRAME del pedido, el sueldo, el tipo de contrato). Salen de la colección `contratos`
+  (D3), con el esquema aplicado como antes.
+*/
+const CONTRATOS_ENTEROS = { contratos: "todos" as const };
 import { Role } from "../models/Role.js";
 import { UserOrderBalance } from "../models/UserOrderBalance.js";
 import { Holiday } from "../models/Holiday.js";
@@ -152,7 +159,7 @@ router.get("/", async (req: AuthenticatedRequest & TenantRequest, res) => {
       .populate("approvedBy", "firstName lastName email")
       .populate("categoryId");
 
-    res.json(await conVinculosDeLaPersona(orders));
+    res.json(await conVinculosDeLaPersona(orders, CONTRATOS_ENTEROS));
   } catch (error: any) {
     console.error("Get orders error:", error);
     res.status(500).json({ error: error.message || "Internal server error" });
@@ -654,7 +661,7 @@ router.get("/:id", async (req: AuthenticatedRequest & TenantRequest, res) => {
       return;
     }
 
-    res.json(await conVinculosDeLaPersona(order));
+    res.json(await conVinculosDeLaPersona(order, CONTRATOS_ENTEROS));
   } catch (error) {
     console.error("Get order error:", error);
     res.status(500).json({ error: "Internal server error" });
@@ -1208,7 +1215,7 @@ router.post("/", uploadOrderImage, async (req: AuthenticatedRequest & TenantRequ
       .populate("approvedBy", "firstName lastName email")
       .populate("categoryId");
 
-    res.status(201).json(await conVinculosDeLaPersona(populatedOrder));
+    res.status(201).json(await conVinculosDeLaPersona(populatedOrder, CONTRATOS_ENTEROS));
   } catch (error: any) {
     if (error instanceof z.ZodError) {
       res.status(400).json({ error: "Invalid data", details: error.errors });
@@ -1291,7 +1298,7 @@ router.put("/:id", uploadOrderImage, async (req: AuthenticatedRequest & TenantRe
       .populate("approvedBy", "firstName lastName email")
       .populate("categoryId");
 
-    res.json(await conVinculosDeLaPersona(populatedOrder));
+    res.json(await conVinculosDeLaPersona(populatedOrder, CONTRATOS_ENTEROS));
   } catch (error) {
     if (error instanceof z.ZodError) {
       res.status(400).json({ error: "Invalid data", details: error.errors });
@@ -1346,7 +1353,7 @@ router.patch("/:id/upload-document", uploadDocument, async (req: AuthenticatedRe
       .populate("approvedBy", "firstName lastName email")
       .populate("categoryId");
 
-    res.json(await conVinculosDeLaPersona(populatedOrder));
+    res.json(await conVinculosDeLaPersona(populatedOrder, CONTRATOS_ENTEROS));
   } catch (error) {
     console.error("Upload document error:", error);
     res.status(500).json({ error: "Internal server error" });

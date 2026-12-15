@@ -543,13 +543,15 @@ router.get("/", requireTenant, authenticateToken, requireAnyPermission("admin_us
     ];
 
     // Los vínculos de cada persona salen de `users_&_projects` (D1), con lo mismo que se poblaba sobre la copia.
-    const opcionesVinculos: { select?: string; populate?: any; projectId?: unknown } = teamTable
+    const opcionesVinculos: { select?: string; populate?: any; projectId?: unknown; contratos?: "todos" } = teamTable
       ? // Sólo el proyecto abierto, y SIN contratos: el que rige llega aparte, ya elegido.
         { projectId: String(req.query.projectId), select: "projectId nombre_rol_frame" }
       : slimProjects
         ? { select: "projectId nombre_rol_frame nombre_proyecto nombre_sede" }
         : {
-            select: "projectId areaId nombre_rol_frame nombre_proyecto contracts",
+            // Los contratos enteros, de la colección `contratos` (D3).
+            select: "projectId areaId nombre_rol_frame nombre_proyecto",
+            contratos: "todos",
             populate: [
               { path: "areaId", select: "name", model: Area },
               // NOTA: no traer teamConfig/coordinatorAssignments aquí: son arrays
@@ -2766,14 +2768,16 @@ const consultarDirectorio = async (tenantObjectId: any, status?: string) => {
     aunque cueste: sin `nombre_contrato` y `tipo_contrato_id`, el filtro «Tipo de contrato» del modal
     de Reportes quedaba siempre vacío.
   */
+  // Los contratos, de la colección `contratos` (D3), con sólo estos campos.
   await conVinculos(users as any[], {
-    select:
-        "projectId areaId nombre_proyecto nombre_rol_frame " +
-        "contracts.fecha_alta_contrato contracts.fecha_baja_contrato contracts.fecha_carga " +
-        "contracts.hora_inicio contracts.hora_fin contracts.areaId contracts.shiftId contracts.areaShiftAssignments " +
-        "contracts.nombre_contrato contracts.tipo_contrato_id contracts.estadoContrato " +
-        // La modalidad (Presencial/Remoto/Híbrido) para el filtro «Modalidad» de Reportes (25/11/2026); vacía = la por defecto.
-        "contracts.nombre_modalidad",
+    select: "projectId areaId nombre_proyecto nombre_rol_frame",
+    contratos: [
+      "fecha_alta_contrato", "fecha_baja_contrato", "fecha_carga",
+      "hora_inicio", "hora_fin", "areaId", "shiftId", "areaShiftAssignments",
+      "nombre_contrato", "tipo_contrato_id", "estadoContrato",
+      // La modalidad (Presencial/Remoto/Híbrido) para el filtro «Modalidad» de Reportes (25/11/2026); vacía = la por defecto.
+      "nombre_modalidad",
+    ],
   });
   await conProyectosRelacionados(users as any[], { select: "name" });
   return users;
@@ -2969,8 +2973,10 @@ router.get("/:id", requireTenant, authenticateToken, requirePermission("admin_us
     }
     // Los clientes de su cuenta, de `usuarios_clientes` (D2).
     await conClientes(user as any);
-    // Sus vínculos, de `users_&_projects` (D1), y los proyectos con los que se relaciona.
+    // Sus vínculos, de `users_&_projects` (D1), con los contratos enteros de la colección `contratos` (D3),
+    // y los proyectos con los que se relaciona.
     await conVinculos([user as any], {
+      contratos: "todos",
       populate: [
         { path: "areaId", select: "name description", model: Area },
         { path: "projectId", select: "name status teamConfig coordinatorAssignments clientId", model: Project },
@@ -4051,7 +4057,7 @@ router.put("/:id/approve-solicitud", requireTenant, authenticateToken, requirePe
 
     // Sus proyectos relacionados en `projectIds` y sus vínculos enteros en `metadata.projects`, de `users_&_projects` (D1).
     const respuesta = await conClientes(await fichaConProyectos(updatedUser));
-    if (respuesta) respuesta.metadata = { ...(respuesta.metadata ?? {}), projects: (await vinculosDePersonas([respuesta._id], { conEsquema: "toJSON" })).get(String(respuesta._id)) ?? [] };
+    if (respuesta) respuesta.metadata = { ...(respuesta.metadata ?? {}), projects: (await vinculosDePersonas([respuesta._id], { conEsquema: "toJSON", contratos: "todos" })).get(String(respuesta._id)) ?? [] };
     res.json(respuesta);
   } catch (error) {
     console.error("Approve solicitud error:", error);
