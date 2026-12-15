@@ -72,8 +72,18 @@ export const ComoSeGeneran: React.FC = () => {
           sin anular).
         </li>
         <li>
-          Es franco cuando el día de la semana de la fecha <b>no está en los «días de la semana» de ninguno</b> de esos contratos. Ejemplo: un contrato de lunes a
-          viernes que trabaja un sábado.
+          <b>Contrato fijo:</b> es franco cuando el día de la semana de la fecha <b>no está en los «días de la semana» de ninguno</b> de esos contratos. Ejemplo: un
+          contrato de lunes a viernes que trabaja un sábado.
+        </li>
+        <li>
+          <b>Contrato rotativo:</b> se cuenta por semana, de lunes a domingo, con los partes del proyecto. Si trabajó más días que sus <b>«días por semana»</b> entre
+          los días de su rotación, los días de más son franco: los últimos de la semana. Ejemplo: 5 días por semana rotando de lunes a sábado, trabaja los 6, el
+          sábado es franco. Trabajar un día que no está en su rotación es franco siempre, y ese día no cuenta para el tope. Los días de enroque o cambio de turno no
+          cuentan.
+        </li>
+        <li>
+          En un rotativo, cargar, editar o borrar un parte de la semana vuelve a revisar los otros días de esa semana. Si se borra el parte del lunes, el sábado deja
+          de ser franco y lo generado se anula.
         </li>
         <li>
           Genera <b>{franco}</b>.
@@ -82,7 +92,8 @@ export const ComoSeGeneran: React.FC = () => {
           <b>No genera por franco</b> (hay que cargarlo a mano) si:
           <ul className="mt-1 list-[circle] space-y-1 pl-5">
             <li>la persona no tiene contrato vigente ese día en ese proyecto;</li>
-            <li>algún contrato es rotativo, es por días sueltos (fechas trabajadas) o no tiene días de la semana cargados, porque no se sabe qué día libra;</li>
+            <li>el contrato es por días sueltos (fechas trabajadas) o no tiene días de la semana cargados;</li>
+            <li>es rotativo pero no tiene cargados los «días por semana», o la persona tiene un contrato fijo y uno rotativo a la vez en el proyecto;</li>
             <li>el motivo de su fila es un enroque, un cambio de turno o un intercambio: ese día trabaja en lugar de otro, no es un franco extra.</li>
           </ul>
         </li>

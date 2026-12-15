@@ -597,7 +597,7 @@ export const ConfigCompensatoriosSeccion: React.FC = () => {
       <Campo titulo="Días por feriado trabajado">
         <input type="number" min={0} step={0.5} value={c.diasPorFeriado} onChange={num("diasPorFeriado")} className="input-field w-28" />
       </Campo>
-      <Campo titulo="Días por franco trabajado" ayuda="Franco = un día que no está en los días de la semana de su contrato (esquema fijo). Rotativos: a mano.">
+      <Campo titulo="Días por franco trabajado" ayuda="Fijo: un día que no está en los días de la semana de su contrato. Rotativo: los días trabajados de más en la semana (lunes a domingo) según sus «días por semana».">
         <div className="flex items-center gap-3">
           <input type="number" min={0} step={0.5} value={c.diasPorFranco} onChange={num("diasPorFranco")} className="input-field w-28" disabled={!c.generaPorFranco} />
           <label className="flex items-center gap-1.5 text-sm">

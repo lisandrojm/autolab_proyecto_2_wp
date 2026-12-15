@@ -10,7 +10,7 @@ import { Request } from "../../models/Request.js";
 import { Holiday } from "../../models/Holiday.js";
 import { MovimientoCompensatorio } from "../../models/MovimientoCompensatorio.js";
 import UserProject from "../../models/UserProject.js";
-import { sincronizarNovedad } from "./desdeNovedades.js";
+import { sincronizarNovedad, resincronizarSemana } from "./desdeNovedades.js";
 import { validarEnLote, altaManual, deLaNovedad } from "./validacion.js";
 import { resumenDePersona } from "./banco.js";
 
@@ -59,6 +59,25 @@ describe("Banco de Compensatorios: desde los partes", { skip: !URI ? "sin MONGO_
     assert.equal(delParte.length, 2);
     assert.ok(delParte.every((x) => x.puedoValidar));
     assert.equal((await deLaNovedad(tid, String(id), String(new Types.ObjectId()), false)).length, 0);
+  });
+
+  it("rotativo por cantidad semanal: el sexto día es franco; borrar un día lo devuelve", async () => {
+    // Carla: 5 días por semana rotando de lunes a sábado. Semana del 14/12/2026 (sin feriados).
+    const carla = new Types.ObjectId();
+    await UserProject.collection.insertOne({ projectId: proyecto, userId: carla, contracts: [{ fecha_alta_contrato: "2026-01-01", fecha_baja_contrato: "2026-12-31", estadoContrato: "VIGENTE", dias_semana: [1, 2, 3, 4, 5, 6], dias_por_semana: 5, dias_rotativos: true }] } as any);
+    const ids: any[] = [];
+    for (const d of ["2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18", "2026-12-19"]) {
+      const id = await parte(d, [{ employeeId: carla, status: "present" }]);
+      ids.push(id);
+      await sincronizarNovedad(tid, id);
+    }
+    const genDeCarla = async () => (await movsDe(carla)).filter((m) => m.estado !== "CANCELLED").map((m) => [m.tipo, m.fechaOrigen]);
+    assert.deepEqual(await genDeCarla(), [["REST_DAY_WORKED", "2026-12-19"]]);
+    // Se borra el parte del lunes: quedan 5 días, el sábado deja de ser franco.
+    await Request.collection.deleteOne({ _id: ids[0] });
+    await sincronizarNovedad(tid, ids[0]);
+    assert.ok((await resincronizarSemana(tid, proyecto, "2026-12-14", ids[0])) >= 5);
+    assert.deepEqual(await genDeCarla(), []);
   });
 
   it("franco: el sábado genera para el fijo, no para el rotativo", async () => {
