@@ -109,6 +109,11 @@ export const activityReportsAPI = {
     return response.data;
   },
 
+  /** Cambia horario, entrada/salida y horas extras de UNA fila del parte (vacío = se borra el campo). */
+  editarFila: async (id: string, filaId: string, cambios: { scheduleInTime?: string; scheduleOutTime?: string; inTime?: string; outTime?: string; overtimeHours?: number; overtimeHours50?: number; overtimeHours100?: number }) => {
+    await axiosClient.patch(`/activity-reports/${id}/asistencia/${filaId}`, cambios);
+  },
+
   /**
    * LOS MISMOS FILTROS DE GESTIONAR EQUIPO, RESUELTOS EN EL SERVER.
    *

@@ -71,7 +71,10 @@ export const tieneHorasExtras = (r: AttendanceRecord) => (r.overtimeHours || 0) 
  */
 export const tieneReemplazo = (r: AttendanceRecord) => !!(r.replacementName || "").trim();
 
-const AttendanceTable: React.FC<{ attendance: AttendanceRecord[] }> = ({ attendance }) => {
+/** Lo que el detalle necesita de una fila para editarla y para decir quién la editó (16/12/2026). */
+type FilaConEdicion = AttendanceRecord & { filaId?: string; editadoPor?: { nombre: string; at: string } | null; overtimeHours50?: number; overtimeHours100?: number };
+
+const AttendanceTable: React.FC<{ attendance: AttendanceRecord[]; onEditar?: (r: FilaConEdicion) => void }> = ({ attendance, onEditar }) => {
   return (
     <TablaConEncabezadoFijo className="rounded border border-gray-200 dark:border-gray-700" tabla="w-full text-sm text-left">
       <thead className="shadow-sm bg-gray-50 dark:bg-gray-800 text-gray-700 dark:text-gray-300 font-semibold outline outline-1 outline-gray-200 dark:outline-gray-700">
@@ -86,10 +89,12 @@ const AttendanceTable: React.FC<{ attendance: AttendanceRecord[] }> = ({ attenda
           <th className="py-3 px-4 text-left">Entrada Exts.</th>
           <th className="py-3 px-4 text-left">Salida Exts.</th>
           <th className="py-3 px-4 text-left">Reemplazo</th>
+          {onEditar && <th className="py-3 px-4 text-center">Editar</th>}
         </tr>
       </thead>
       <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
-        {attendance.map((record) => {
+        {attendance.map((rec) => {
+          const record = rec as FilaConEdicion;
           const isAbsent = record.status !== "present" && record.status !== "late";
           // Check if status implies absence but maybe check absenceReason too?
           // "late" is usually present but late. "present" is present.
@@ -102,6 +107,11 @@ const AttendanceTable: React.FC<{ attendance: AttendanceRecord[] }> = ({ attenda
                   <span>{record.employeeName}</span>
                   {record.absenceReason?.toLowerCase().includes("adicional") && <span className="bg-amber-100 text-amber-800 text-[9px] font-bold px-1.5 py-0.5 rounded dark:bg-amber-900/30 dark:text-amber-400 border border-amber-200 dark:border-amber-800 uppercase tracking-wider">Otros Presentes</span>}
                 </div>
+                {record.editadoPor && (
+                  <div className="mt-0.5 text-[11px] font-normal text-indigo-600 dark:text-indigo-400" title="Editado desde el panel">
+                    Editado por {record.editadoPor.nombre} · {(() => { try { return format(new Date(record.editadoPor.at), "dd/MM/yyyy HH:mm"); } catch { return ""; } })()}
+                  </div>
+                )}
               </td>
               <td className="py-3 px-4 text-center">
                 <span className={`inline-block px-2 py-1 rounded text-xs font-semibold ${!isAbsent ? "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400" : "bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400"}`}>{!isAbsent ? "Sí" : "No"}</span>
@@ -128,11 +138,114 @@ const AttendanceTable: React.FC<{ attendance: AttendanceRecord[] }> = ({ attenda
                   <span className="text-gray-400 dark:text-gray-600">-</span>
                 )}
               </td>
+              {onEditar && (
+                <td className="py-3 px-4 text-center">
+                  {record.filaId ? (
+                    <button type="button" onClick={() => onEditar(record)} className="p-2 rounded text-blue-600 hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-900/30" title="Editar horario y horas extras" aria-label={`Editar ${record.employeeName}`}>
+                      <FontAwesomeIcon icon={faPen} className="h-3.5 w-3.5" />
+                    </button>
+                  ) : (
+                    <span className="text-gray-400">-</span>
+                  )}
+                </td>
+              )}
             </tr>
           );
         })}
       </tbody>
     </TablaConEncabezadoFijo>
+  );
+};
+
+const minutosDe = (h?: string) => {
+  const m = String(h || "").match(/^(\d{1,2}):(\d{2})$/);
+  return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+};
+/** Minutos de un tramo (cruza la medianoche si la salida es menor). */
+const duracion = (desde?: string, hasta?: string) => {
+  const a = minutosDe(desde);
+  const b = minutosDe(hasta);
+  if (a === null || b === null) return null;
+  return b > a ? b - a : b + 24 * 60 - a;
+};
+
+/**
+ * EDITAR UNA FILA DEL PARTE (16/12/2026, pedido del usuario): el horario del turno, la entrada y salida
+ * reales y las horas extras. Las extras se recalculan como en la app (trabajado − horario, repartidas en
+ * 50% / 100% con el glosario y el feriado del día), y se pueden corregir a mano.
+ */
+const EditarFilaModal: React.FC<{ fila: FilaConEdicion | null; parteId: string; fecha: string; onCerrar: () => void; onGuardado: () => void }> = ({ fila, parteId, fecha, onCerrar, onGuardado }) => {
+  const [v, setV] = useState({ scheduleInTime: "", scheduleOutTime: "", inTime: "", outTime: "", h: 0, h50: 0, h100: 0 });
+  const [feriado, setFeriado] = useState(false);
+  const [guardando, setGuardando] = useState(false);
+  useEffect(() => {
+    if (!fila) return;
+    setV({ scheduleInTime: fila.entryTime || "", scheduleOutTime: fila.exitTime || "", inTime: fila.overtimeEntryTime || "", outTime: fila.overtimeExitTime || "", h: fila.overtimeHours || 0, h50: fila.overtimeHours50 || 0, h100: fila.overtimeHours100 || 0 });
+    let vigente = true;
+    void activityReportsAPI.feriadosDelPeriodo(fecha, fecha).then((f) => vigente && setFeriado(f.length > 0)).catch(() => vigente && setFeriado(false));
+    return () => {
+      vigente = false;
+    };
+  }, [fila, fecha]);
+
+  const recalcular = (n: typeof v) => {
+    const trabajado = duracion(n.inTime, n.outTime);
+    if (trabajado === null) return n;
+    const horario = duracion(n.scheduleInTime, n.scheduleOutTime) ?? 0;
+    const h = Number((Math.max(0, trabajado - horario) / 60).toFixed(2));
+    const { h50, h100 } = splitOvertime(fecha, n.inTime, n.outTime, h, overtimeUtils.getGlossary(), n.scheduleInTime || undefined, n.scheduleOutTime || undefined, { feriado });
+    return { ...n, h, h50, h100 };
+  };
+  const cambiarHora = (k: "scheduleInTime" | "scheduleOutTime" | "inTime" | "outTime", valor: string) => setV((p) => recalcular({ ...p, [k]: valor }));
+
+  const guardar = async () => {
+    if (!fila?.filaId) return;
+    setGuardando(true);
+    try {
+      await activityReportsAPI.editarFila(parteId, fila.filaId, { scheduleInTime: v.scheduleInTime, scheduleOutTime: v.scheduleOutTime, inTime: v.inTime, outTime: v.outTime, overtimeHours: Number(v.h) || 0, overtimeHours50: Number(v.h50) || 0, overtimeHours100: Number(v.h100) || 0 });
+      onGuardado();
+      onCerrar();
+    } catch (e: any) {
+      void sweetAlert.error("No se pudo guardar", e?.response?.data?.error || "Probá de nuevo.");
+    } finally {
+      setGuardando(false);
+    }
+  };
+
+  const input = "w-full rounded border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2 text-sm text-gray-900 dark:text-gray-100";
+  const etiqueta = "block text-xs font-semibold text-gray-600 dark:text-gray-400 mb-1";
+  return (
+    <Modal
+      isOpen={!!fila}
+      onClose={onCerrar}
+      zIndex={80}
+      size="md"
+      title={`Editar · ${fila?.employeeName || ""}`}
+      subtitle="Horario, entrada y salida, y horas extras de esta fila del parte."
+      footer={
+        <>
+          <button type="button" onClick={onCerrar} className="px-4 py-2 rounded border border-gray-300 dark:border-gray-600 text-sm text-gray-700 dark:text-gray-300">Cancelar</button>
+          <button type="button" onClick={() => void guardar()} disabled={guardando} className="px-4 py-2 rounded bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 disabled:opacity-50">{guardando ? "Guardando…" : "Guardar"}</button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        <div className="grid grid-cols-2 gap-3">
+          <div><label className={etiqueta}>Entrada (horario)</label><input type="time" className={input} value={v.scheduleInTime} onChange={(e) => cambiarHora("scheduleInTime", e.target.value)} /></div>
+          <div><label className={etiqueta}>Salida (horario)</label><input type="time" className={input} value={v.scheduleOutTime} onChange={(e) => cambiarHora("scheduleOutTime", e.target.value)} /></div>
+          <div><label className={etiqueta}>Entrada Exts.</label><input type="time" className={input} value={v.inTime} onChange={(e) => cambiarHora("inTime", e.target.value)} /></div>
+          <div><label className={etiqueta}>Salida Exts.</label><input type="time" className={input} value={v.outTime} onChange={(e) => cambiarHora("outTime", e.target.value)} /></div>
+        </div>
+        <div className="grid grid-cols-3 gap-3">
+          <div><label className={etiqueta}>Hs. Exts.</label><input type="number" min={0} max={24} step={0.25} className={input} value={v.h} onChange={(e) => setV((p) => ({ ...p, h: Number(e.target.value) }))} /></div>
+          <div><label className={etiqueta}>Hs 50%</label><input type="number" min={0} max={24} step={0.25} className={input} value={v.h50} onChange={(e) => setV((p) => ({ ...p, h50: Number(e.target.value) }))} /></div>
+          <div><label className={etiqueta}>Hs 100%</label><input type="number" min={0} max={24} step={0.25} className={input} value={v.h100} onChange={(e) => setV((p) => ({ ...p, h100: Number(e.target.value) }))} /></div>
+        </div>
+        <p className="text-xs text-gray-500 dark:text-gray-400">
+          Al cambiar un horario las extras se recalculan solas (lo trabajado menos el horario{feriado ? "; feriado: todo al 100%" : ""}). Se pueden corregir a mano antes de guardar. Queda registrado quién lo editó.
+        </p>
+      </div>
+    </Modal>
   );
 };
 
@@ -236,6 +349,8 @@ import { etiquetaCentroCosto, CLASE_BADGE_CENTRO_COSTO } from "../utils/centroCo
 import { TablaConEncabezadoFijo } from "../components/ui/TablaConEncabezadoFijo";
 import { CompensatoriosDelParte } from "../components/compensatorios/CompensatoriosDelParte";
 import { traerTodas, useTodasLasFilas } from "../components/ui/useTodasLasFilas";
+import { useAuthStore } from "../stores/authStore";
+import { overtimeUtils, splitOvertime } from "../utils/overtimeUtils";
 
 /*
   EL ORDEN DE LA TABLA DE NOVEDADES (13/12/2026, pedido del usuario): Proyecto (con su centro de costo al lado, ya
@@ -485,6 +600,13 @@ export const RequestsPage: React.FC = () => {
         attendance: r.attendance
           ? r.attendance.map((att: any, idx: number) => ({
               id: att._id || idx.toString(),
+              filaId: att._id ? String(att._id) : undefined,
+              // La última edición desde el panel de esta fila (por su _id o, si la app la regeneró, por el empleado).
+              editadoPor: (() => {
+                const emp = String(att.employeeId?._id || att.employeeId || "");
+                const ed = [...(r.edicionesPanel || [])].reverse().find((e: any) => String(e.filaId) === String(att._id) || (!!emp && String(e.employeeId || "") === emp));
+                return ed ? { nombre: String(ed.nombre || ""), at: String(ed.at || "") } : null;
+              })(),
               employeeId: att.employeeId?._id || att.employeeId,
               employeeName: att.employeeId ? `${att.employeeId.firstName} ${att.employeeId.lastName}` : "Desconocido",
               areaId: "", // Not in attendance record usually
@@ -648,6 +770,22 @@ export const RequestsPage: React.FC = () => {
   // Help integration
   const HELP_KEY = "activityLogs";
   const helpEntry = getHelp(HELP_KEY);
+
+  const authUser = useAuthStore((st) => st.user);
+  const puedeEditarFilas = ["admin", "superadmin"].includes(String(authUser?.primaryRole || "").toLowerCase()) || (authUser?.roles || []).some((r: any) => ["admin", "superadmin"].includes(String(typeof r === "string" ? r : r?.name || "").toLowerCase()));
+  const [filaEditando, setFilaEditando] = useState<FilaConEdicion | null>(null);
+  /** Después de editar una fila: el detalle se vuelve a pedir (sin cambiar de pestaña) y la lista, también. */
+  const recargarDetalle = async () => {
+    const id = selectedReport?.id;
+    if (!id) return;
+    try {
+      const completo = await activityReportsAPI.getById(id);
+      setSelectedReport((actual) => (actual && actual.id === id ? mapearParte(completo) : actual));
+    } catch (e) {
+      console.error("Error recargando la novedad", e);
+    }
+    void fetchReports(reqPage);
+  };
 
   const handleViewDetail = (report: ActivityReport) => {
     void abrirDetalle(report);
@@ -1137,7 +1275,7 @@ export const RequestsPage: React.FC = () => {
               (mergedAttendance.length > 0 ? (
                 <div className="bg-white dark:bg-gray-800 rounded shadow-sm border border-gray-200 dark:border-gray-700 p-0 overflow-hidden animate-fade-in">
                   <div className="p-4">
-                    <AttendanceTable attendance={mergedAttendance} />
+                    <AttendanceTable attendance={mergedAttendance} onEditar={puedeEditarFilas ? setFilaEditando : undefined} />
                   </div>
                 </div>
               ) : (
@@ -1150,7 +1288,7 @@ export const RequestsPage: React.FC = () => {
                 return additionalRecords.length > 0 ? (
                   <div className="bg-white dark:bg-gray-800 rounded shadow-sm border border-gray-200 dark:border-gray-700 p-0 overflow-hidden animate-fade-in">
                     <div className="p-4">
-                      <AttendanceTable attendance={additionalRecords} />
+                      <AttendanceTable attendance={additionalRecords} onEditar={puedeEditarFilas ? setFilaEditando : undefined} />
                     </div>
                   </div>
                 ) : (
@@ -1187,7 +1325,7 @@ export const RequestsPage: React.FC = () => {
                 return overtimeRecords.length > 0 ? (
                   <div className="bg-white dark:bg-gray-800 rounded shadow-sm border border-gray-200 dark:border-gray-700 p-0 overflow-hidden animate-fade-in">
                     <div className="p-4">
-                      <AttendanceTable attendance={overtimeRecords} />
+                      <AttendanceTable attendance={overtimeRecords} onEditar={puedeEditarFilas ? setFilaEditando : undefined} />
                     </div>
                   </div>
                 ) : (
@@ -1591,6 +1729,7 @@ export const RequestsPage: React.FC = () => {
       >
         <div className="p-4 sm:p-6">{renderDetalleNovedad()}</div>
       </Modal>
+      <EditarFilaModal fila={filaEditando} parteId={selectedReport?.id || ""} fecha={selectedReport?.date || ""} onCerrar={() => setFilaEditando(null)} onGuardado={() => void recargarDetalle()} />
 
       {/* `full` = alto fijo (`h-[96svh]`), igual que el detalle: con `fullscreen` el alto lo definía el
           contenido y el modal cambiaba de tamaño al elegir un coordinador o cambiar de mes. El padding
