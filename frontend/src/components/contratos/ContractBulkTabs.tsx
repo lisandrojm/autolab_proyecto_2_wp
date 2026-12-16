@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { fuzzyMatch } from "../../utils/searchHelpers";
 import { useNavigate } from 'react-router-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faCommentDots, faStethoscope, faFileInvoiceDollar, faFileSignature, faCheck, faTriangleExclamation, faXmark, faFileLines, faGrip, faTable, faUser, faFilePdf, faPaperPlane, faSpinner, faDownload, faCircleInfo, faTrash, faUpload, faBolt, faRotateRight, faPenToSquare, faPlus, faLocationDot } from '@fortawesome/free-solid-svg-icons';
@@ -4588,7 +4589,8 @@ export const ContractBulkContratadosTab: React.FC<{
       if (filterArca && situacionDe.get(r)?.grupo !== filterArca) return false;
       if (filterImpositivo.length > 0 && !filterImpositivo.includes(impositivoDe.get(r)?.name || '')) return false;
       if (!pasaFiltrosDeContrato(r, { usuarios: filterUserStatus, vigencia: filterVigencia, novedades: filterRolMobile, tipoContrato: filterTipoContrato, estadoContrato: filterEstado, reemplazo: filterReemplazo })) return false;
-      if (q && ![r.userName, r.userEmail, r.clientName, r.projectName, r.nombre_contrato, r.cuit].some((v) => String(v || '').toLowerCase().includes(q))) return false;
+      // Las palabras en cualquier orden y repartidas entre los campos, sin acentos (16/12/2026, pedido del usuario): «puelles sofia», «sofia ln+».
+      if (q && !fuzzyMatch([r.userName, r.userEmail, r.clientName, r.projectName, r.nombre_contrato, r.nombre_rol_frame, r.cuit, String(r.cuit || '').replace(/\D/g, '')].filter(Boolean).join(' '), q)) return false;
       return true;
     });
   }, [rows, search, filterVigencia, filterUserStatus, filterRolMobile, filterReemplazo, filterTipoContrato, filterEstado, filterArca, filterFechas, filterProjectIds, situacionDe, filterImpositivo, impositivoDe]);

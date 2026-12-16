@@ -1713,7 +1713,8 @@ router.get("/contracts-overview", requireTenant, authenticateToken, requirePermi
       if (searchRegex) {
         const nombreCompleto = `${user.firstName || ""} ${user.lastName || ""}`.trim();
         const textos = [nombreCompleto, user.email, project.name, m.nombre_rol_frame, contrato.nombre_contrato];
-        if (!textos.some((c) => c && searchRegex.test(String(c)))) continue;
+        // Juntos: así las palabras pueden caer en campos distintos («sofia ln+») y en cualquier orden (16/12/2026).
+        if (!searchRegex.test(textos.filter(Boolean).map(String).join(" "))) continue;
       }
 
       const clientId = project.clientId ? String(project.clientId?._id || project.clientId) : "";
