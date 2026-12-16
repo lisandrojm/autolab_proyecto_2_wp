@@ -189,6 +189,8 @@ const EditarFilaModal: React.FC<{ fila: FilaConEdicion | null; parteId: string; 
   }, [fila, fecha]);
 
   const recalcular = (n: typeof v) => {
+    // Sin entrada ni salida real no hay extras.
+    if (!n.inTime && !n.outTime) return { ...n, h: 0, h50: 0, h100: 0 };
     const trabajado = duracion(n.inTime, n.outTime);
     if (trabajado === null) return n;
     const horario = duracion(n.scheduleInTime, n.scheduleOutTime) ?? 0;
@@ -214,14 +216,22 @@ const EditarFilaModal: React.FC<{ fila: FilaConEdicion | null; parteId: string; 
 
   const input = "w-full rounded border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2 text-sm text-gray-900 dark:text-gray-100";
   const etiqueta = "block text-xs font-semibold text-gray-600 dark:text-gray-400 mb-1";
+  const etiquetaReal = "block text-xs font-bold uppercase tracking-wide text-blue-600 dark:text-blue-400 mb-1";
+  const hhmm = (min: number | null) => (min === null ? "" : `${Math.floor(min / 60)}h${min % 60 ? ` ${min % 60}m` : ""}`);
+  const duracionContrato = duracion(v.scheduleInTime, v.scheduleOutTime);
+  const tiempoRegistrado = duracion(v.inTime, v.outTime);
+  // Corregir a mano el 50% o el 100% mueve el total: es la suma de los dos, como en la app.
+  const cambiarParte = (k: "h50" | "h100", n: number) => setV((p) => {
+    const sig = { ...p, [k]: n };
+    return { ...sig, h: Number(((Number(sig.h50) || 0) + (Number(sig.h100) || 0)).toFixed(2)) };
+  });
   return (
     <Modal
       isOpen={!!fila}
       onClose={onCerrar}
       zIndex={80}
       size="md"
-      title={`Editar · ${fila?.employeeName || ""}`}
-      subtitle="Horario, entrada y salida, y horas extras de esta fila del parte."
+      title={`Configurar Horas Extras · ${fila?.employeeName || ""}`}
       footer={
         <>
           <button type="button" onClick={onCerrar} className="px-4 py-2 rounded border border-gray-300 dark:border-gray-600 text-sm text-gray-700 dark:text-gray-300">Cancelar</button>
@@ -230,20 +240,28 @@ const EditarFilaModal: React.FC<{ fila: FilaConEdicion | null; parteId: string; 
       }
     >
       <div className="space-y-4">
-        <div className="grid grid-cols-2 gap-3">
-          <div><label className={etiqueta}>Entrada (horario)</label><input type="time" className={input} value={v.scheduleInTime} onChange={(e) => cambiarHora("scheduleInTime", e.target.value)} /></div>
-          <div><label className={etiqueta}>Salida (horario)</label><input type="time" className={input} value={v.scheduleOutTime} onChange={(e) => cambiarHora("scheduleOutTime", e.target.value)} /></div>
-          <div><label className={etiqueta}>Entrada Exts.</label><input type="time" className={input} value={v.inTime} onChange={(e) => cambiarHora("inTime", e.target.value)} /></div>
-          <div><label className={etiqueta}>Salida Exts.</label><input type="time" className={input} value={v.outTime} onChange={(e) => cambiarHora("outTime", e.target.value)} /></div>
+        {/* El horario del contrato: contra él se miden las extras. Se puede corregir si el parte lo trajo mal. */}
+        <div className="rounded-lg border border-gray-200 dark:border-gray-700 p-3">
+          <div className="grid grid-cols-2 gap-3">
+            <div><label className={etiqueta}>Entrada contrato</label><input type="time" className={input} value={v.scheduleInTime} onChange={(e) => cambiarHora("scheduleInTime", e.target.value)} /></div>
+            <div><label className={etiqueta}>Salida contrato</label><input type="time" className={input} value={v.scheduleOutTime} onChange={(e) => cambiarHora("scheduleOutTime", e.target.value)} /></div>
+          </div>
+          {duracionContrato !== null && <p className="mt-2 text-center text-xs text-gray-500 dark:text-gray-400">Duración contrato: {hhmm(duracionContrato)}</p>}
         </div>
-        <div className="grid grid-cols-3 gap-3">
-          <div><label className={etiqueta}>Hs. Exts.</label><input type="number" min={0} max={24} step={0.25} className={input} value={v.h} onChange={(e) => setV((p) => ({ ...p, h: Number(e.target.value) }))} /></div>
-          <div><label className={etiqueta}>Hs 50%</label><input type="number" min={0} max={24} step={0.25} className={input} value={v.h50} onChange={(e) => setV((p) => ({ ...p, h50: Number(e.target.value) }))} /></div>
-          <div><label className={etiqueta}>Hs 100%</label><input type="number" min={0} max={24} step={0.25} className={input} value={v.h100} onChange={(e) => setV((p) => ({ ...p, h100: Number(e.target.value) }))} /></div>
+        <div><label className={etiquetaReal}>Horario entrada real</label><input type="time" className={input} value={v.inTime} onChange={(e) => cambiarHora("inTime", e.target.value)} /></div>
+        <div>
+          <label className={etiquetaReal}>Horario salida real</label>
+          <input type="time" className={input} value={v.outTime} onChange={(e) => cambiarHora("outTime", e.target.value)} />
+          {tiempoRegistrado !== null && <p className="mt-1 text-right text-xs font-semibold text-blue-600 dark:text-blue-400">Tiempo registrado: {hhmm(tiempoRegistrado)}</p>}
         </div>
-        <p className="text-xs text-gray-500 dark:text-gray-400">
-          Al cambiar un horario las extras se recalculan solas (lo trabajado menos el horario{feriado ? "; feriado: todo al 100%" : ""}). Se pueden corregir a mano antes de guardar. Queda registrado quién lo editó.
-        </p>
+        <div><label className={etiqueta}>Cantidad de horas extras al 50%</label><input type="number" min={0} max={24} step={0.25} className={input} value={v.h50} onChange={(e) => cambiarParte("h50", Number(e.target.value))} /></div>
+        <div>
+          <label className={etiqueta}>Cantidad de horas extras al 100%</label>
+          <input type="number" min={0} max={24} step={0.25} className={input} value={v.h100} onChange={(e) => cambiarParte("h100", Number(e.target.value))} />
+          <p className="mt-1 text-xs italic text-gray-500 dark:text-gray-400">
+            Se calculan solas con la lógica de horas extras (lo trabajado fuera del horario del contrato, al 50% o al 100% según el glosario{feriado ? "; hoy es feriado: todo al 100%" : ""}). Se pueden ajustar. Total: {v.h} h. Queda registrado quién lo editó.
+          </p>
+        </div>
       </div>
     </Modal>
   );
