@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { esFranco, esFrancoRotativo, francoPorContrato, personasDelParte, queGenera, semanaDe } from "./generacion.js";
+import { esFranco, francoPorContrato, personasDelParte, queGenera } from "./generacion.js";
 const config = { tiposDeFeriadoQueGeneran: ["Nacional", "Feriado Puente", "No laborable", "Convencional"], generaPorFranco: true, diasPorFeriado: 1, diasPorFranco: 1 };
 const fijoLunAVie = { diasSemana: [1, 2, 3, 4, 5], rotativo: false, fechasTrabajadas: [] };
 describe("compensatorios: quién trabajó y quién tomó según el parte", () => {
@@ -55,35 +55,14 @@ describe("compensatorios: qué genera", () => {
         assert.equal(queGenera("2026-12-12", null, [fijoLunAVie], false, { ...config, generaPorFranco: false }), null);
     });
 });
-describe("compensatorios: franco de un rotativo (por cantidad semanal)", () => {
-    // 5 días por semana, rotando de lunes a sábado. La semana del 07/12/2026 (lunes) al 13/12 (domingo).
+describe("compensatorios: rotativos no generan solos (16/12/2026)", () => {
     const rot5 = { diasSemana: [1, 2, 3, 4, 5, 6], diasPorSemana: 5, rotativo: true, fechasTrabajadas: [] };
-    const semana = ["2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11", "2026-12-12"];
-    it("la semana va de lunes a domingo", () => {
-        assert.deepEqual(semanaDe("2026-12-13"), ["2026-12-07", "2026-12-13"]);
-        assert.deepEqual(semanaDe("2026-12-07"), ["2026-12-07", "2026-12-13"]);
+    it("ni el sexto día de la semana ni un día fuera de la rotación", () => {
+        assert.equal(queGenera("2026-12-12", null, [rot5], false, config), null);
+        assert.equal(queGenera("2026-12-13", null, [rot5], false, config), null);
     });
-    it("hasta sus días por semana no hay franco; el sexto (el último) sí", () => {
-        assert.equal(esFrancoRotativo("2026-12-11", [rot5], semana), false);
-        assert.equal(esFrancoRotativo("2026-12-12", [rot5], semana), true);
-        assert.equal(esFrancoRotativo("2026-12-12", [rot5], semana.slice(1)), false);
-    });
-    it("un día fuera de la rotación es franco siempre y no cuenta para el tope", () => {
-        assert.equal(esFrancoRotativo("2026-12-13", [rot5], ["2026-12-07", "2026-12-13"]), true);
-        assert.equal(esFrancoRotativo("2026-12-11", [rot5], [...semana.slice(1, 5), "2026-12-13"]), false);
-    });
-    it("lo de otra semana no cuenta", () => {
-        assert.equal(esFrancoRotativo("2026-12-07", [rot5], ["2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05"]), false);
-    });
-    it("sin días por semana, por días sueltos o mezclado con un fijo: no se calcula", () => {
-        assert.equal(esFrancoRotativo("2026-12-12", [{ ...rot5, diasPorSemana: null }], semana), false);
-        assert.equal(esFrancoRotativo("2026-12-12", [{ ...rot5, fechasTrabajadas: ["2026-12-12"] }], semana), false);
-        assert.equal(esFrancoRotativo("2026-12-12", [rot5, fijoLunAVie], semana), false);
-    });
-    it("queGenera: el sexto día genera franco; con enroque, no", () => {
-        assert.equal(queGenera("2026-12-12", null, [rot5], false, config, semana)?.tipo, "REST_DAY_WORKED");
-        assert.equal(queGenera("2026-12-12", null, [rot5], true, config, semana), null);
-        assert.equal(queGenera("2026-12-11", null, [rot5], false, config, semana), null);
+    it("el feriado sí", () => {
+        assert.equal(queGenera("2026-12-08", { nombre: "X", tipo: "Nacional" }, [rot5], false, config)?.tipo, "HOLIDAY_WORKED");
     });
 });
 describe("compensatorios: contrato de franco (tipo «Es franco trabajado»)", () => {
@@ -91,7 +70,7 @@ describe("compensatorios: contrato de franco (tipo «Es franco trabajado»)", ()
     const franco = { diasSemana: [], rotativo: false, fechasTrabajadas: [], esFrancoTrabajado: true };
     it("un día con contrato de franco es franco aunque esté dentro de la rotación", () => {
         // Miércoles 2026-12-16: el rotativo trabaja todos los días posibles, y sólo lleva 3 en la semana.
-        const g = queGenera("2026-12-16", null, [rotativo5, franco], false, config, ["2026-12-14", "2026-12-15", "2026-12-16"]);
+        const g = queGenera("2026-12-16", null, [rotativo5, franco], false, config);
         assert.equal(g?.tipo, "REST_DAY_WORKED");
     });
     it("por días sueltos, sólo en los días marcados", () => {

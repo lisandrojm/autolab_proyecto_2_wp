@@ -10,7 +10,7 @@ import { Request } from "../../models/Request.js";
 import { Holiday } from "../../models/Holiday.js";
 import { MovimientoCompensatorio } from "../../models/MovimientoCompensatorio.js";
 import UserProject from "../../models/UserProject.js";
-import { sincronizarNovedad, resincronizarSemana, resincronizarPorContratoSinFallar } from "./desdeNovedades.js";
+import { sincronizarNovedad, resincronizarPorContratoSinFallar } from "./desdeNovedades.js";
 import { Contrato } from "../../models/Contrato.js";
 import { validarEnLote, altaManual, deLaNovedad } from "./validacion.js";
 import { resumenDePersona } from "./banco.js";
@@ -56,25 +56,15 @@ describe("Banco de Compensatorios: desde los partes", { skip: !URI ? "sin MONGO_
         assert.ok(delParte.every((x) => x.puedoValidar));
         assert.equal((await deLaNovedad(tid, String(id), String(new Types.ObjectId()), false)).length, 0);
     });
-    it("rotativo por cantidad semanal: el sexto día es franco; borrar un día lo devuelve", async () => {
-        // Carla: 5 días por semana rotando de lunes a sábado. Semana del 14/12/2026 (sin feriados).
+    it("rotativo: trabajar de más en la semana no genera solo (16/12/2026)", async () => {
+        // Carla: 5 días por semana rotando de lunes a sábado; trabaja los 6 de la semana del 14/12/2026.
         const carla = new Types.ObjectId();
         await UserProject.collection.insertOne({ projectId: proyecto, userId: carla, contracts: [{ fecha_alta_contrato: "2026-01-01", fecha_baja_contrato: "2026-12-31", estadoContrato: "VIGENTE", dias_semana: [1, 2, 3, 4, 5, 6], dias_por_semana: 5, dias_rotativos: true }] });
-        const ids = [];
-        for (const d of ["2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18", "2026-12-19"]) {
-            const id = await parte(d, [{ employeeId: carla, status: "present" }]);
-            ids.push(id);
-            await sincronizarNovedad(tid, id);
-        }
-        const genDeCarla = async () => (await movsDe(carla)).filter((m) => m.estado !== "CANCELLED").map((m) => [m.tipo, m.fechaOrigen]);
-        assert.deepEqual(await genDeCarla(), [["REST_DAY_WORKED", "2026-12-19"]]);
-        // Se borra el parte del lunes: quedan 5 días, el sábado deja de ser franco.
-        await Request.collection.deleteOne({ _id: ids[0] });
-        await sincronizarNovedad(tid, ids[0]);
-        assert.ok((await resincronizarSemana(tid, proyecto, "2026-12-14", ids[0])) >= 5);
-        assert.deepEqual(await genDeCarla(), []);
+        for (const d of ["2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18", "2026-12-19"])
+            await sincronizarNovedad(tid, await parte(d, [{ employeeId: carla, status: "present" }]));
+        assert.equal((await movsDe(carla)).length, 0);
     });
-    it("contrato de franco: ese día es franco y no cuenta para el tope semanal del rotativo", async () => {
+    it("contrato de franco: ese día es franco, los otros días de más del rotativo no", async () => {
         // Dani: 5 por semana rotando lunes a sábado; trabaja los 6 días de la semana del 30/11, el miércoles con «Servicios Franco».
         const tipo = await Contrato.collection.insertOne({ name: "Servicios Franco (prueba)", data: { esFrancoTrabajado: true } });
         const dani = new Types.ObjectId();
@@ -89,7 +79,7 @@ describe("Banco de Compensatorios: desde los partes", { skip: !URI ? "sin MONGO_
         for (const d of ["2026-11-30", "2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05"])
             await sincronizarNovedad(tid, await parte(d, [{ employeeId: dani, status: "present" }]));
         const gen = (await movsDe(dani)).filter((m) => m.estado !== "CANCELLED").map((m) => [m.tipo, m.fechaOrigen]);
-        // Uno solo, el del contrato: sin contar el miércoles quedan 5 días, el sábado no es de más.
+        // Uno solo, el del contrato.
         assert.deepEqual(gen, [["REST_DAY_WORKED", "2026-12-02"]]);
     });
     it("contrato de franco aprobado después del parte: aparece solo; anulado, se anula", async () => {
