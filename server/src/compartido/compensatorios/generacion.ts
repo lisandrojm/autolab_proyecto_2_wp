@@ -12,6 +12,11 @@ import { diaDeLaSemana, sumarDias, type TipoMovimiento } from "./reglas.js";
  *     trabajó más días que sus «días por semana» entre los días de su rotación, los de más (los últimos de la
  *     semana) son franco. Trabajar un día FUERA de la rotación es franco siempre (y no cuenta para el tope).
  *     Los días por enroque o cambio de turno no cuentan. Sin «días por semana» o sin días cargados: alta manual.
+ *   · CONTRATO DE FRANCO (16/12/2026, decisión del usuario): con rotativos no se sabe de antemano qué día es
+ *     franco, así que el coordinador lo dice al contratar: un contrato de un TIPO marcado «Es franco
+ *     trabajado» (p. ej. «Servicios Franco», que además paga ese día con sus propios valores). Si ese día
+ *     tiene uno y figura presente, es franco, sin mirar los días de los otros contratos. Esos días no
+ *     cuentan para el tope semanal de los rotativos (si no, el mismo día de más daría dos).
  *   Enroques y cambios de turno NO generan por franco (sí si el día es feriado), pedido del usuario.
  *
  * DESCUENTA (decisión del usuario, 15/12) quien figura ausente con motivo «Compensatorio(s)», haya o no solicitud.
@@ -34,6 +39,8 @@ export interface ContratoDelDia {
   diasPorSemana?: number | null;
   rotativo: boolean;
   fechasTrabajadas: string[];
+  /** El tipo de contrato está marcado «Es franco trabajado» (16/12/2026). */
+  esFrancoTrabajado?: boolean;
 }
 
 export interface ConfigGeneracion {
@@ -82,8 +89,17 @@ export function tipoPorFeriado(tipoFeriado: string): TipoMovimiento {
   return "HOLIDAY_WORKED";
 }
 
+/** Los contratos que dicen cómo trabaja (sin los de franco, que dicen que ese día es franco). */
+const delEsquema = (contratos: ContratoDelDia[]) => contratos.filter((c) => !c.esFrancoTrabajado);
+
+/** ¿Tiene ese día un contrato de un tipo «Es franco trabajado»? Por días sueltos, sólo en los días marcados. */
+export function francoPorContrato(fecha: string, contratos: ContratoDelDia[]): boolean {
+  return contratos.some((c) => c.esFrancoTrabajado && (c.fechasTrabajadas.length === 0 || c.fechasTrabajadas.includes(fecha)));
+}
+
 /** ¿Es franco para esta persona? Sólo con contratos de esquema fijo y días cargados, y ninguno con ese día. */
-export function esFranco(fecha: string, contratos: ContratoDelDia[]): boolean {
+export function esFranco(fecha: string, todos: ContratoDelDia[]): boolean {
+  const contratos = delEsquema(todos);
   if (!contratos.length) return false;
   if (contratos.some((c) => c.rotativo || c.fechasTrabajadas.length > 0 || c.diasSemana.length === 0)) return false;
   const dow = diaDeLaSemana(fecha);
@@ -98,7 +114,8 @@ export function semanaDe(fecha: string): [string, string] {
 }
 
 /** La rotación de una persona, si se puede calcular: todos rotativos, con días cargados y «días por semana». */
-export function rotacionDe(contratos: ContratoDelDia[]): { dias: Set<number>; porSemana: number } | null {
+export function rotacionDe(todos: ContratoDelDia[]): { dias: Set<number>; porSemana: number } | null {
+  const contratos = delEsquema(todos);
   if (!contratos.length) return null;
   if (contratos.some((c) => !c.rotativo || c.fechasTrabajadas.length > 0 || c.diasSemana.length === 0 || !(Number(c.diasPorSemana) > 0))) return null;
   return { dias: new Set(contratos.flatMap((c) => c.diasSemana)), porSemana: Math.max(...contratos.map((c) => Number(c.diasPorSemana))) };
@@ -129,6 +146,6 @@ export interface Generacion {
  */
 export function queGenera(fecha: string, feriado: FeriadoDelDia | null, contratos: ContratoDelDia[], enroque: boolean, config: ConfigGeneracion, trabajadosEnLaSemana: string[] = []): Generacion | null {
   if (feriado && config.tiposDeFeriadoQueGeneran.includes(feriado.tipo) && config.diasPorFeriado > 0) return { tipo: tipoPorFeriado(feriado.tipo), cantidad: config.diasPorFeriado, feriado };
-  if (!enroque && config.generaPorFranco && config.diasPorFranco > 0 && (esFranco(fecha, contratos) || esFrancoRotativo(fecha, contratos, trabajadosEnLaSemana))) return { tipo: "REST_DAY_WORKED", cantidad: config.diasPorFranco, feriado: null };
+  if (!enroque && config.generaPorFranco && config.diasPorFranco > 0 && (francoPorContrato(fecha, contratos) || esFranco(fecha, contratos) || esFrancoRotativo(fecha, contratos, trabajadosEnLaSemana))) return { tipo: "REST_DAY_WORKED", cantidad: config.diasPorFranco, feriado: null };
   return null;
 }

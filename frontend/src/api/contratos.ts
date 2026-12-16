@@ -28,6 +28,8 @@ export interface ContratoInput {
   requiereFirmaAlta?: boolean;
   /** «Valida el CUIT en ARCA antes de Contratos» (sólo con constancia de CUIT). */
   validaCuit?: boolean;
+  /** «Es franco trabajado» (16/12/2026): genera compensatorio por franco si figura presente. */
+  esFrancoTrabajado?: boolean;
   isActive?: boolean;
   afipModalidadContrato?: string;
   afipTipoServicio?: string;

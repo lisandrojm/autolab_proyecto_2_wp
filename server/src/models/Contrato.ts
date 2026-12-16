@@ -71,6 +71,12 @@ export interface IContrato extends Document {
      */
     validaCuit?: boolean;
     /**
+     * «Es franco trabajado» (16/12/2026): un contrato de este tipo dice que ese día la persona trabaja su franco
+     * (p. ej. «Servicios Franco» para los rotativos, donde no se sabe de antemano qué día es franco). Si figura
+     * presente en el parte, genera un compensatorio por franco (ver `compartido/compensatorios/generacion.ts`).
+     */
+    esFrancoTrabajado?: boolean;
+    /**
      * Códigos AFIP para la generación del TXT de Alta masiva. Son específicos del convenio/modalidad,
      * por eso se cargan por Tipo de Contrato. Se guardan como string para conservar ceros a la izquierda.
      */
@@ -136,6 +142,7 @@ const contratoSchema = new Schema<IContrato>(
       requiereFirmaRelease: { type: Boolean, default: true },
       requiereFirmaAlta: { type: Boolean, default: true },
       validaCuit: { type: Boolean, default: true },
+      esFrancoTrabajado: { type: Boolean, default: false },
       afipModalidadContrato: { type: String },
       afipTipoServicio: { type: String },
       afipActividad: { type: String },

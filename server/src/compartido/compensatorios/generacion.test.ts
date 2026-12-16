@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { esFranco, esFrancoRotativo, personasDelParte, queGenera, semanaDe, type ConfigGeneracion } from "./generacion.js";
+import { esFranco, esFrancoRotativo, francoPorContrato, personasDelParte, queGenera, semanaDe, type ConfigGeneracion } from "./generacion.js";
 
 const config: ConfigGeneracion = { tiposDeFeriadoQueGeneran: ["Nacional", "Feriado Puente", "No laborable", "Convencional"], generaPorFranco: true, diasPorFeriado: 1, diasPorFranco: 1 };
 const fijoLunAVie = { diasSemana: [1, 2, 3, 4, 5], rotativo: false, fechasTrabajadas: [] };
@@ -89,5 +89,36 @@ describe("compensatorios: franco de un rotativo (por cantidad semanal)", () => {
     assert.equal(queGenera("2026-12-12", null, [rot5], false, config, semana)?.tipo, "REST_DAY_WORKED");
     assert.equal(queGenera("2026-12-12", null, [rot5], true, config, semana), null);
     assert.equal(queGenera("2026-12-11", null, [rot5], false, config, semana), null);
+  });
+});
+
+describe("compensatorios: contrato de franco (tipo «Es franco trabajado»)", () => {
+  const rotativo5 = { diasSemana: [0, 1, 2, 3, 4, 5, 6], diasPorSemana: 5, rotativo: true, fechasTrabajadas: [] };
+  const franco = { diasSemana: [], rotativo: false, fechasTrabajadas: [], esFrancoTrabajado: true };
+
+  it("un día con contrato de franco es franco aunque esté dentro de la rotación", () => {
+    // Miércoles 2026-12-16: el rotativo trabaja todos los días posibles, y sólo lleva 3 en la semana.
+    const g = queGenera("2026-12-16", null, [rotativo5, franco], false, config, ["2026-12-14", "2026-12-15", "2026-12-16"]);
+    assert.equal(g?.tipo, "REST_DAY_WORKED");
+  });
+
+  it("por días sueltos, sólo en los días marcados", () => {
+    const sueltos = { ...franco, fechasTrabajadas: ["2026-12-20"] };
+    assert.equal(francoPorContrato("2026-12-20", [sueltos]), true);
+    assert.equal(francoPorContrato("2026-12-19", [sueltos]), false);
+  });
+
+  it("el contrato de franco no apaga la regla de los otros contratos", () => {
+    // Fijo lunes a viernes + un contrato de franco que no es de ese día: el sábado sigue siendo franco.
+    assert.equal(esFranco("2026-12-19", [fijoLunAVie, { ...franco, fechasTrabajadas: ["2026-12-20"] }]), true);
+  });
+
+  it("sin contrato de franco, feriado primero y un solo compensatorio por día", () => {
+    const g = queGenera("2026-12-16", { nombre: "X", tipo: "Nacional" }, [rotativo5, franco], false, config);
+    assert.equal(g?.tipo, "HOLIDAY_WORKED");
+  });
+
+  it("enroque no genera por franco, ni con contrato de franco", () => {
+    assert.equal(queGenera("2026-12-16", null, [franco], true, config), null);
   });
 });

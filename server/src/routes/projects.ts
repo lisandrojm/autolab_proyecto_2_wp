@@ -128,6 +128,7 @@ import { NOVEDAD_SOLICITUD_APROBADA, nombreDePersona, notificar } from "../servi
 import { esContratoVigente, fechaISO, getContratoActivo, hoyArgentina } from "../utils/contratoVigencia.js";
 import { ArcaSituacionBaja } from "../models/ArcaSituacionBaja.js";
 import { motivoDeBajaParaGuardar } from "../compartido/arca/motivoBaja.js";
+import { resincronizarPorContratoSinFallar } from "../services/compensatorios/desdeNovedades.js";
 import { nombreParaComparar, nombresCoinciden } from "../compartido/nombresCoinciden.js";
 import { rechazoAltaArcaConContrato } from "../services/superposicion.js";
 import { filaDelEquipoTrasGuardar, firmaDeAreas, rolDelEquipoTrasGuardar, tieneRol } from "../compartido/configDelEquipo.js";
@@ -2695,6 +2696,9 @@ router.post("/projects/:projectId/assign-member", requireTenant, authenticateTok
     }
 
     await userProject.save();
+
+    // Un contrato de franco aprobado después del parte: se revisan los partes de sus días (compensatorios, 16/12/2026).
+    resincronizarPorContratoSinFallar(req.tenantObjectId, project._id, enrichedContract, req.user?.userId);
 
     /*
       La obra social se valida contra ARCA EN SEGUNDO PLANO, ahora que el contrato existe (ver

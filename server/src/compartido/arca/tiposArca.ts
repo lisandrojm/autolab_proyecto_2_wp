@@ -353,6 +353,8 @@ export interface ContratoItem {
     requiereFirmaAlta?: boolean;
     /** «Valida el CUIT en ARCA antes de Contratos» (sólo con constancia de CUIT). Ausente = sí. Ver `estadosFirma.ts`. */
     validaCuit?: boolean;
+    /** «Es franco trabajado» (16/12/2026): genera compensatorio por franco si figura presente. */
+    esFrancoTrabajado?: boolean;
     /** Códigos ARCA para el TXT de Alta masiva (específicos de convenio/modalidad). */
     afipModalidadContrato?: string;
     afipTipoServicio?: string;
