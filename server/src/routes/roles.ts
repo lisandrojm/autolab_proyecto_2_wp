@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { z } from "zod";
 import { Role } from "../models/Role.js";
-import { User } from "../models/User.js";
+import { Usuario } from "../models/Usuario.js";
 import { actualizarCuentas } from "../services/cuentas.js";
 import { authenticateToken, AuthenticatedRequest } from "../middleware/auth.js";
 import { requireTenant, TenantRequest } from "../middleware/tenant.js";
@@ -288,7 +288,7 @@ router.delete("/:id", requireTenant, authenticateToken, requirePermission("admin
     }
 
     // Verificar si el rol está asignado a usuarios
-    const usersWithRole = await User.countDocuments({
+    const usersWithRole = await Usuario.countDocuments({
       roles: roleId,
       tenantId: req.tenantObjectId,
     });

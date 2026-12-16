@@ -1,7 +1,7 @@
 import { Router, Response, NextFunction } from "express";
 import { claveAreaTurno, clavesDelMiembro, sedePrincipalDe } from "../compartido/areaTurno.js";
 import { z } from "zod";
-import { Types } from "mongoose";
+import mongoose, { Types } from "mongoose";
 import { User } from "../models/User.js";
 import { Role } from "../models/Role.js";
 import { Project } from "../models/Project.js";
@@ -26,7 +26,9 @@ import { quitarDelConteo, sumarAlConteo } from "../services/conteoUsuariosTenant
 import { decisionAltaDePersona, pedidoDesdeSolicitud, rechazoAltaArcaConContrato, superposicionesDeAlta, tramiteDelTipo } from "../services/superposicion.js";
 import { avisoSinFechas } from "../compartido/altaVigente.js";
 import { ultimoNoAnulado } from "../utils/anulacionContrato.js";
-import { efectosDeSolicitudEditada, efectosDeSolicitudNueva, prepararSolicitudNueva, rolesPorDefecto } from "../services/solicitudes.js";
+import { cambiosDeSolicitud, crearSolicitud, efectosDeSolicitudEditada, efectosDeSolicitudNueva, ErrorSolicitud, rolesPorDefecto } from "../services/solicitudes.js";
+import { Solicitud } from "../models/Solicitud.js";
+import { actualizarPersona, crearPersonaDesdeFicha, ErrorPersona } from "../services/escrituraPersonas.js";
 import { Area } from "../models/Area.js";
 import { Shift } from "../models/Shift.js";
 import { Client } from "../models/Client.js";
@@ -34,11 +36,11 @@ import { Company } from "../models/Company.js";
 import { ObraSocial } from "../models/ObraSocial.js";
 import { CategoriaSat } from "../models/CategoriaSat.js";
 import { Convenio } from "../models/Convenio.js";
-import bcrypt from "bcryptjs";
 import { Usuario } from "../models/Usuario.js";
+import { Persona } from "../models/Persona.js";
 import { conProyectosRelacionados, conVinculos, fichaConProyectos, personasRelacionadas, vinculosDePersonas } from "../services/vinculos.js";
 import { conClientes, cuentasDeCliente, quitarAccesosDeCuenta } from "../services/accesoClientes.js";
-import { cambiarAcceso, cambiarPassword, crearCuentaDesdeFicha, ErrorDeCuenta, habilitarAcceso, olvidarSesiones } from "../services/cuentas.js";
+import { actualizarCuentas, cambiarAcceso, cambiarPassword, cifrar, correoRegistrado, crearCuentaDesdeFicha, ErrorDeCuenta, habilitarAcceso, normalizarEmail, olvidarSesiones } from "../services/cuentas.js";
 
 // Side-effect imports to be extra sure they are registered
 import "../models/User.js";
@@ -808,14 +810,15 @@ router.get("/", requireTenant, authenticateToken, requireAnyPermission("admin_us
     */
     const [pendientes, contratoQueRige, rigeEnElPicker, filasTotales, estadosFlujo] = await Promise.all([
       idsPagina.length > 0
-        ? (User.find({
-            "metadata.isSolicitud": true,
-            "metadata.solicitudStatus": "pendiente",
-            "metadata.solicitudUserId": { $in: idsPagina },
-          })
-            .select("metadata.solicitudUserId metadata.projectIds metadata.startDate metadata.dueDate metadata.esRenovacion createdAt")
-            .populate({ path: "metadata.projectIds", select: "name", model: Project })
-            .lean() as Promise<any[]>)
+        ? // De la colección `solicitudes` (D5), con la forma de la ficha que espera el resto del listado.
+          Solicitud.find({ tenantId: req.tenantObjectId, estado: "pendiente", personaId: { $in: idsPagina } })
+            .select("personaId projectId contratoPropuesto.startDate contratoPropuesto.dueDate esRenovacion createdAt")
+            .populate({ path: "projectId", select: "name", model: Project })
+            .lean()
+            .then((l: any[]) => l.map((s) => ({
+              _id: s._id, createdAt: s.createdAt,
+              metadata: { solicitudUserId: s.personaId, projectIds: s.projectId ? [s.projectId] : [], startDate: s.contratoPropuesto?.startDate, dueDate: s.contratoPropuesto?.dueDate, esRenovacion: s.esRenovacion },
+            })))
         : Promise.resolve([] as any[]),
       teamTable ? contratosQueRigenDelProyecto(String(req.query.projectId), hoyArgentina(), CAMPOS_CONTRATO_TABLA) : Promise.resolve(null),
       picker && idsPagina.length > 0 ? contratosQueRigenDeLasPersonas(idsPagina, hoyArgentina()) : Promise.resolve(null),
@@ -2448,22 +2451,30 @@ router.post("/:id/roles-frame", requireTenant, authenticateToken, requireAnyPerm
       return;
     }
 
-    const user = await User.findOneAndUpdate({ _id: req.params.id, tenantId: req.tenantObjectId }, { $addToSet: { "metadata.roles_frame": { $each: ids } } }, { new: true })
-      .select("metadata.roles_frame")
-      .populate({ path: "metadata.roles_frame", select: "name", model: RoleFrame })
-      .lean();
-
-    if (!user) {
-      res.status(404).json({ error: "User not found" });
+    // Los oficios son de la persona (D8): se suman a su perfil en el padrón.
+    const persona = await actualizarPersona({ _id: req.params.id, tenantId: req.tenantObjectId }, { $addToSet: { "metadata.roles_frame": { $each: ids } } });
+    const rolesFrame = await RoleFrame.find({ _id: { $in: persona.perfil?.roles_frame ?? [] } }).select("name").lean();
+    const porId = new Map(rolesFrame.map((r) => [String(r._id), r]));
+    res.json({ rolesFrame: (persona.perfil?.roles_frame ?? []).map((id) => porId.get(String(id))).filter(Boolean) });
+  } catch (error) {
+    if (error instanceof ErrorPersona) {
+      res.status(error.status).json({ error: error.status === 404 ? "User not found" : error.message });
       return;
     }
-
-    res.json({ rolesFrame: (user as any).metadata?.roles_frame || [] });
-  } catch (error) {
     console.error("Add roles frame error:", error);
     res.status(500).json({ error: "Internal server error" });
   }
 });
+
+/** ¿Algún rol que no es el de por defecto del tenant? Es operar la plataforma: hace falta cuenta (D8). */
+async function tieneRolesDeOperacion(tenantId: unknown, roles: unknown[]) {
+  const porDefecto = new Set((await Role.find({ tenantId, isDefault: true }).select("_id").lean()).map((r) => String(r._id)));
+  return roles.some((r) => !porDefecto.has(String(r)));
+}
+
+/** La ficha recién escrita, como la devuelve la API: de la vista, con roles y roles empresa poblados. */
+const fichaLeida = (id: unknown) =>
+  User.findById(id).select("-password").populate("roles", "name description permissions").populate({ path: "metadata.roles_frame", select: "name", model: RoleFrame });
 
 /*
   CREAR USUARIO: administración, o una SOLICITUD desde la app.
@@ -2617,20 +2628,30 @@ router.post("/", requireTenant, authenticateToken, permisoParaCrearUsuario, asyn
       const pedido = pedidoDesdeSolicitud(m);
       // El trámite del TIPO elegido (no el que dice el cliente, que puede venir de un formulario viejo); sin tipo, el del cliente.
       const tramite = (await tramiteDelTipo(m.contratoId)) || m.tipoImpositivo;
-      const rechazo = (await rechazoAltaArcaConContrato(req.tenantObjectId!, m.solicitudUserId ? String(m.solicitudUserId) : undefined, tramite, pedido, m.empresaContratoId ? String(m.empresaContratoId) : null)) || (await prepararSolicitudNueva(req.tenantObjectId!, req.user!.userId, m));
+      const rechazo = await rechazoAltaArcaConContrato(req.tenantObjectId!, m.solicitudUserId ? String(m.solicitudUserId) : undefined, tramite, pedido, m.empresaContratoId ? String(m.empresaContratoId) : null);
       if (rechazo) {
         res.status(400).json({ error: rechazo });
         return;
       }
+      // La solicitud va a su colección, sobre una persona del padrón (D5). La valida y la sella
+      // `crearSolicitud` (`services/solicitudes.ts`); no crea persona ni cuenta.
+      let solicitud;
+      try {
+        solicitud = await crearSolicitud(req.tenantObjectId!, req.user!.userId, m);
+      } catch (e) {
+        if (e instanceof ErrorSolicitud) {
+          res.status(e.status).json({ error: e.message });
+          return;
+        }
+        throw e;
+      }
+      await efectosDeSolicitudNueva(req.tenantObjectId!, req.user!.userId, solicitud);
+      res.status(201).json(await conClientes(await fichaConProyectos(await fichaLeida(solicitud._id))));
+      return;
     }
 
-    // Verificar que no existe usuario con el mismo email en el tenant
-    const existingUser = await User.findOne({
-      email: data.email,
-      tenantId: req.tenantObjectId,
-    });
-
-    if (existingUser) {
+    // El correo no puede ser de otra cuenta ni de otra persona del tenant.
+    if (await correoRegistrado(data.email, req.tenantObjectId)) {
       res.status(409).json({ error: "Email already exists in this tenant" });
       return;
     }
@@ -2704,38 +2725,37 @@ router.post("/", requireTenant, authenticateToken, permisoParaCrearUsuario, asyn
       }
     }
 
-    const user = new User({
-      ...data,
-      roles: rolesToAssign,
-      tenantId: req.tenantObjectId,
-    });
-
-    await user.save();
-
     /*
       ¿CUENTA O SÓLO PADRÓN? (D8)
 
-      Un alta con sólo el rol por defecto es una persona del padrón: si después necesita entrar, se le
-      habilita el acceso (POST /users/:id/acceso). Si se le asignan otros roles, es alguien que va a
-      operar la plataforma, y la cuenta se crea con el alta.
+      La persona va siempre al padrón. Un alta con sólo el rol por defecto es eso: si después necesita
+      entrar, se le habilita el acceso (POST /users/:id/acceso). Si se le asignan otros roles, o puede
+      quedar a cargo de un proyecto, es alguien que va a operar la plataforma, y la cuenta se crea con
+      el alta. Las dos cosas y el conteo del tenant van en una transacción.
     */
-    if ((user.metadata as any)?.isSolicitud !== true) {
-      const porDefecto = new Set((await Role.find({ tenantId: req.tenantObjectId, isDefault: true }).select("_id").lean()).map((r) => String(r._id)));
-      if ((user.roles ?? []).some((r) => !porDefecto.has(String(r)))) await crearCuentaDesdeFicha(user._id, { conPersona: true });
+    const roles = toObjectIdArray(rolesToAssign ?? []);
+    const conCuenta = data.isProjectResponsible === true || (await tieneRolesDeOperacion(req.tenantObjectId, roles));
+    const personaId = new Types.ObjectId();
+    try {
+      await mongoose.connection.transaction(async (session) => {
+        await crearPersonaDesdeFicha({ ...data, _id: personaId, tenantId: req.tenantObjectId }, { session });
+        if (conCuenta) {
+          await crearCuentaDesdeFicha({ _id: personaId, tenantId: req.tenantObjectId!, email: data.email, password: data.password, roles }, { session });
+          if (data.isProjectResponsible === true) await actualizarCuentas({ _id: personaId, tenantId: req.tenantObjectId }, { $set: { isProjectResponsible: true } }, { session });
+        }
+        await sumarAlConteo(req.tenantObjectId!, personaId, session);
+      });
+    } catch (e) {
+      if (e instanceof ErrorPersona || e instanceof ErrorDeCuenta) {
+        res.status(e.status).json({ error: e.message });
+        return;
+      }
+      throw e;
     }
+    olvidarSesiones([personaId]);
 
-    // Los efectos de una solicitud nueva (renovación, aviso a quien aprueba): `services/solicitudes.ts`.
-    if ((user.metadata as any)?.isSolicitud === true) await efectosDeSolicitudNueva(req.tenantObjectId!, req.user!.userId, user);
-
-    // Cuenta como usuario del tenant. Una solicitud NO: entra al aprobarse (ver `services/conteoUsuariosTenant.ts`).
-    if ((user.metadata as any)?.isSolicitud !== true) await sumarAlConteo(req.tenantObjectId!, user._id as Types.ObjectId);
-
-    // Devolver usuario sin password y con roles poblados
-    const userResponse = await User.findById(user._id)
-      .select("-password")
-      .populate("roles", "name description permissions")
-      .populate({ path: "metadata.roles_frame", select: "name", model: RoleFrame });
-
+    // Devolver la ficha sin password y con roles poblados.
+    const userResponse = await fichaLeida(personaId);
     // Sus proyectos relacionados en `projectIds`, de los vínculos (D1).
     res.status(201).json(await conClientes(await fichaConProyectos(userResponse)));
   } catch (error) {
@@ -3287,13 +3307,7 @@ router.patch("/:id", requireTenant, authenticateToken, permisoSobreSolicitudProp
 
     // Si se está cambiando el email, verificar unicidad
     if (data.email) {
-      const existingUser = await User.findOne({
-        email: data.email,
-        tenantId: targetTenantId,
-        _id: { $ne: userId },
-      });
-
-      if (existingUser) {
+      if (await correoRegistrado(data.email, targetTenantId, userId)) {
         res.status(409).json({ error: "Email already exists in this tenant" });
         return;
       }
@@ -3463,62 +3477,71 @@ router.patch("/:id", requireTenant, authenticateToken, permisoSobreSolicitudProp
       };
     }
 
-    // Preparar updateData
-    const updateData: any = { $set: {} };
-    const fieldsToUnset: string[] = [];
+    /*
+      QUÉ SE EDITA: UNA SOLICITUD, UNA PERSONA O UNA CUENTA SIN PERSONA (D5, D8).
 
-    // Si hay password, hashear antes de update
-    if (data.password) {
-      const salt = await bcrypt.genSalt(12);
-      data.password = await bcrypt.hash(data.password, salt);
-    }
+      La ficha que se leyó es la de la vista. Cada parte se escribe en su colección: los datos del pedido
+      en `solicitudes`; los de la persona (nombre, CUIT, domicilio, banco, estado) en `personas`; los de
+      acceso (correo, contraseña, roles, responsable) en su cuenta de `usuarios`, si tiene. Desactivar a
+      la persona desde el panel sigue cortando su ingreso, como antes.
+    */
+    const filtro = { _id: currentUser._id, tenantId: targetTenantId };
+    const [esSolicitud, esPersona, cuenta] = await Promise.all([
+      Solicitud.exists(filtro),
+      Persona.exists(filtro),
+      Usuario.findOne({ ...filtro }).select("personaId activo").lean(),
+    ]);
+    const meta = ((data as any).metadata ?? {}) as Record<string, any>;
+    try {
+      if (esSolicitud) {
+        const cambios = cambiosDeSolicitud(meta);
+        if (Object.keys(cambios).length) await Solicitud.updateOne(filtro, { $set: cambios }, { runValidators: true });
+      } else if (esPersona || cuenta) {
+        const deCuenta: Record<string, unknown> = {};
+        if (data.email !== undefined) deCuenta.email = normalizarEmail(data.email);
+        if (data.password) deCuenta.password = await cifrar(data.password);
+        if (data.roles) deCuenta.roles = toObjectIdArray(data.roles);
+        if (data.isProjectResponsible !== undefined) deCuenta.isProjectResponsible = data.isProjectResponsible;
 
-    Object.keys(data).forEach((key) => {
-      const value = data[key];
-
-      if (value === null) {
-        fieldsToUnset.push(key);
-      } else if (value !== undefined) {
-        updateData.$set[key] = value;
+        let activoAntes = cuenta?.activo === true;
+        let activoDespues = activoAntes;
+        if (esPersona) {
+          activoAntes = (currentUser.metadata as any)?.activo === true;
+          const $set: Record<string, unknown> = { metadata: meta };
+          for (const campo of ["firstName", "lastName", "email", "hireDate", "extraVacationDays"] as const) if (data[campo] !== undefined && data[campo] !== null) $set[campo] = data[campo];
+          const persona = await actualizarPersona(filtro, { $set });
+          activoDespues = persona.activo === true;
+          // Un rol que no es el de por defecto, o quedar a cargo de proyectos, es operar la plataforma:
+          // sin cuenta, se le habilita el acceso, como en el alta.
+          if (!cuenta && (data.isProjectResponsible === true || (data.roles && await tieneRolesDeOperacion(targetTenantId, data.roles)))) {
+            await habilitarAcceso({ tenantId: targetTenantId, fichaId: String(currentUser._id), email: data.email, password: req.body?.password });
+          }
+        } else {
+          // Una cuenta sin persona guarda su propio nombre.
+          if (data.firstName !== undefined) deCuenta.firstName = data.firstName;
+          if (data.lastName !== undefined) deCuenta.lastName = data.lastName;
+          if (meta.activo !== undefined) activoDespues = meta.activo === true;
+        }
+        if (Object.keys(deCuenta).length) await actualizarCuentas(filtro, { $set: deCuenta });
+        if (activoAntes !== activoDespues && (cuenta || !esPersona)) await cambiarAcceso(currentUser._id as Types.ObjectId, targetTenantId, activoDespues);
+        else olvidarSesiones([currentUser._id as Types.ObjectId]);
+      } else {
+        res.status(409).json({ error: "Es una ficha histórica: no está en el padrón y no se edita." });
+        return;
       }
-    });
-
-    if (fieldsToUnset.length > 0) {
-      updateData.$unset = {};
-      fieldsToUnset.forEach((field) => {
-        updateData.$unset[field] = "";
-      });
+    } catch (e) {
+      if (e instanceof ErrorPersona || e instanceof ErrorDeCuenta) {
+        res.status(e.status).json({ error: e.message });
+        return;
+      }
+      throw e;
     }
 
-    if (Object.keys(updateData.$set).length === 0) {
-      delete updateData.$set;
-    }
-
-    // Actualizar usuario
-    const user = await User.findOneAndUpdate({ _id: userId, tenantId: targetTenantId }, updateData, { new: true, runValidators: true })
-      .select("-password")
-      .populate("roles", "name description permissions")
-      .populate({ path: "metadata.roles_frame", select: "name", model: RoleFrame });
-
+    const user = await fichaLeida(currentUser._id);
     if (!user) {
       res.status(404).json({ error: "User not found" });
       return;
     }
-
-    /*
-      LA CUENTA SIGUE A LA FICHA EN LO QUE ES DE ACCESO (D8, transición).
-
-      Correo, contraseña, roles, clientes y la marca de responsable se editan acá sobre `users`; si la persona tiene cuenta, el
-      mismo cambio va a `usuarios`, que es lo que lee el ingreso. Desactivar la ficha desde el panel
-      sigue cortando el ingreso, como antes: el estado de acceso de la cuenta acompaña cada cambio de
-      `metadata.activo`.
-    */
-    const deCuenta = Object.fromEntries((["email", "password", "roles", "isProjectResponsible"] as const).filter((campo) => updateData.$set?.[campo] !== undefined).map((campo) => [campo, updateData.$set[campo]]));
-    const activoAntes = (currentUser.metadata as any)?.activo === true;
-    const activoDespues = (user.metadata as any)?.activo === true;
-    if (Object.keys(deCuenta).length) await Usuario.updateOne({ _id: user._id, tenantId: targetTenantId }, { $set: deCuenta });
-    if (activoAntes !== activoDespues) await cambiarAcceso(user._id as Types.ObjectId, targetTenantId, activoDespues);
-    else olvidarSesiones([user._id as Types.ObjectId]);
 
     if ((data as any).metadata?.isSolicitud === true) efectosDeSolicitudEditada(req.tenantObjectId!, user, (currentUser.metadata as any)?.fullName);
 
@@ -3573,8 +3596,12 @@ router.patch("/:id/password", requireTenant, authenticateToken, requirePermissio
       return;
     }
 
-    // La misma contraseña en la ficha y en la cuenta, si la tiene (ver services/cuentas.ts).
-    await cambiarPassword(user._id as Types.ObjectId, user.tenantId, password);
+    // La contraseña es de la cuenta (D8). Sin cuenta, primero se habilita el acceso.
+    const r = await cambiarPassword(user._id as Types.ObjectId, user.tenantId, password);
+    if (!r.matchedCount) {
+      res.status(409).json({ error: "La persona no tiene cuenta. Habilitale el acceso para darle una contraseña." });
+      return;
+    }
 
     res.json({ message: "Password updated successfully" });
   } catch (error) {
@@ -3679,17 +3706,14 @@ router.patch("/:id/confirmar-cuenta-bancaria", requireTenant, authenticateToken,
       return;
     }
 
-    const user = await User.findOneAndUpdate(
-      { _id: userId, tenantId: currentUser.tenantId },
-      { $set: { "metadata.cuentaBancariaConfirmada": true, "metadata.cuentaBancariaConfirmadaAt": new Date() } },
-      { new: true },
-    )
-      .select("-password")
-      .populate("roles", "name description permissions")
-      .populate({ path: "metadata.roles_frame", select: "name", model: RoleFrame });
-
-    res.json(await conClientes(await fichaConProyectos(user)));
+    // Es un dato de la persona: se escribe en el padrón (D8).
+    await actualizarPersona({ _id: currentUser._id, tenantId: currentUser.tenantId }, { $set: { "metadata.cuentaBancariaConfirmada": true, "metadata.cuentaBancariaConfirmadaAt": new Date() } });
+    res.json(await conClientes(await fichaConProyectos(await fichaLeida(currentUser._id))));
   } catch (error) {
+    if (error instanceof ErrorPersona) {
+      res.status(error.status).json({ error: error.message });
+      return;
+    }
     console.error("Confirm bank account error:", error);
     res.status(500).json({ error: "Internal server error" });
   }
@@ -3723,17 +3747,14 @@ router.patch("/:id/confirmar-cambio-cuenta", requireTenant, authenticateToken, r
       return;
     }
 
-    const user = await User.findOneAndUpdate(
-      { _id: userId, tenantId: currentUser.tenantId },
-      { $set: { "metadata.cambioCuentaConfirmada": true, "metadata.cambioCuentaConfirmadaAt": new Date() } },
-      { new: true },
-    )
-      .select("-password")
-      .populate("roles", "name description permissions")
-      .populate({ path: "metadata.roles_frame", select: "name", model: RoleFrame });
-
-    res.json(await conClientes(await fichaConProyectos(user)));
+    // Es un dato de la persona: se escribe en el padrón (D8).
+    await actualizarPersona({ _id: currentUser._id, tenantId: currentUser.tenantId }, { $set: { "metadata.cambioCuentaConfirmada": true, "metadata.cambioCuentaConfirmadaAt": new Date() } });
+    res.json(await conClientes(await fichaConProyectos(await fichaLeida(currentUser._id))));
   } catch (error) {
+    if (error instanceof ErrorPersona) {
+      res.status(error.status).json({ error: error.message });
+      return;
+    }
     console.error("Confirm bank change error:", error);
     res.status(500).json({ error: "Internal server error" });
   }
@@ -3770,19 +3791,21 @@ router.patch("/:id/solicitud-status", requireTenant, authenticateToken, permisoS
       Es opcional del lado del server a propósito: la app cancela sus propias solicitudes sin motivo,
       y el panel se despliega aparte —exigirlo acá rompería los rechazos hasta que el front llegue.
     */
-    const cambio: any = { "metadata.solicitudStatus": status };
+    const cambio: any = { solicitudStatus: status };
     const texto = String(motivo || "").trim();
     if (status === "pendiente") {
-      cambio["metadata.solicitudMotivoRechazo"] = "";
-      cambio["metadata.solicitudRechazadaPor"] = null;
-      cambio["metadata.solicitudRechazadaEl"] = null;
+      cambio.solicitudMotivoRechazo = "";
+      cambio.solicitudRechazadaPor = null;
+      cambio.solicitudRechazadaEl = null;
     } else if (texto) {
-      cambio["metadata.solicitudMotivoRechazo"] = texto.slice(0, 1000);
-      cambio["metadata.solicitudRechazadaPor"] = req.user!.userId;
-      cambio["metadata.solicitudRechazadaEl"] = new Date();
+      cambio.solicitudMotivoRechazo = texto.slice(0, 1000);
+      cambio.solicitudRechazadaPor = req.user!.userId;
+      cambio.solicitudRechazadaEl = new Date();
     }
 
-    const updated = await User.findOneAndUpdate({ _id: req.params.id, tenantId: req.tenantObjectId }, { $set: cambio }, { new: true }).select("-password");
+    // La solicitud vive en su colección (D5): el estado y el historial con sus nombres de ahí.
+    await Solicitud.updateOne({ _id: user._id, tenantId: req.tenantObjectId }, { $set: cambiosDeSolicitud(cambio) });
+    const updated = await fichaLeida(user._id);
 
     /*
       AVISARLE A QUIEN LA PIDIÓ, PASE LO QUE PASE CON SU SOLICITUD.
@@ -3839,13 +3862,8 @@ router.patch("/:id/solicitud-status", requireTenant, authenticateToken, permisoS
   Se borra también el contrato que creó al aprobarse (`borrarContratoDeSolicitud`: por `solicitudId`,
   o por las fechas pedidas en las aprobadas antes de ese campo); los demás contratos de la persona no
   se tocan. Si ese contrato no aparece, la solicitud se borra igual y la respuesta lo dice, para que se
-  lo busque a mano. Después, dos casos, porque al aprobar la solicitud puede haberse convertido en la
-  persona misma:
-    · apunta a otra persona (`solicitudUserId`) y no tiene contratos propios → es sólo el pedido: se
-      borra el documento, igual que una pendiente;
-    · es la persona (no apunta a nadie, o tiene asignaciones propias): borrar el documento sería borrar
-      al empleado con el resto de sus contratos. Se le quitan las marcas de solicitud y nada más: sale
-      de las listas de Solicitudes y sigue siendo el usuario que es.
+  lo busque a mano. La solicitud es sólo el pedido (D5, colección `solicitudes`): la persona sigue en el
+  padrón con el resto de sus contratos.
   Una renovación aprobada que se borra vuelve a dejar el contrato viejo en «Por vencer»: la renovación
   se deshizo, así que hay que volver a decidirla.
 
@@ -3865,7 +3883,7 @@ router.delete("/:id/solicitud", requireTenant, authenticateToken, permisoSobreSo
       return;
     }
     const m = solicitud.metadata || {};
-    if (m.isSolicitud !== true && !m.solicitudStatus) {
+    if (!(await Solicitud.exists({ _id: id, tenantId: req.tenantObjectId }))) {
       res.status(400).json({ error: "Esto no es una solicitud de contratación." });
       return;
     }
@@ -3874,7 +3892,6 @@ router.delete("/:id/solicitud", requireTenant, authenticateToken, permisoSobreSo
     /** El contrato que se borró con la solicitud aprobada (o que no se encontró). Viaja en la respuesta. */
     let contrato: Awaited<ReturnType<typeof borrarContratoDeSolicitud>> | undefined;
     if (m.solicitudStatus === "aprobada") {
-      const apuntaAOtraPersona = !!m.solicitudUserId && String(m.solicitudUserId) !== String(id);
       // El contrato primero: si falla, la solicitud sigue ahí y se puede reintentar.
       try {
         contrato = await borrarContratoDeSolicitud(datosDeSolicitud(solicitud), { tenantId: req.tenantObjectId, por: req.user?.userId });
@@ -3886,22 +3903,7 @@ router.delete("/:id/solicitud", requireTenant, authenticateToken, permisoSobreSo
         }
         throw e;
       }
-      const esLaPersona = !apuntaAOtraPersona || !!(await UserProject.exists({ userId: id }));
-      if (esLaPersona) {
-        await Promise.all([
-          User.updateOne(
-            { _id: id, tenantId: req.tenantObjectId },
-            { $unset: { "metadata.solicitudStatus": "", "metadata.solicitudCreadaPor": "", "metadata.solicitudUserId": "", "metadata.solicitudMotivoRechazo": "", "metadata.solicitudRechazadaPor": "", "metadata.solicitudRechazadaEl": "" } },
-          ),
-          RenovacionContrato.deleteMany({ tenantId: req.tenantObjectId, solicitudId: id }),
-          // Sólo los avisos de la solicitud: el resto de los que apuntan a esta persona siguen valiendo.
-          Notification.deleteMany({ tenantId: req.tenantObjectId, refId: id, type: { $in: [NOVEDAD_SOLICITUD, NOVEDAD_SOLICITUD_APROBADA, NOVEDAD_SOLICITUD_RECHAZADA, NOVEDAD_SOLICITUD_CANCELADA, NOVEDAD_SOLICITUD_REABIERTA] } }),
-        ]);
-        olvidarContratosPorVencer();
-        console.log(`[SOLICITUD] ${req.user!.userId} sacó de la lista la solicitud aprobada de ${nombre} (${id}); contrato ${contrato.borrado ? `borrado (${contrato.proyecto} ${contrato.desde} → ${contrato.hasta || "indeterminado"})` : "no encontrado"}; la persona queda`);
-        res.json({ success: true, contrato });
-        return;
-      }
+      // La solicitud es sólo el pedido (D5): la persona está en el padrón y no se toca.
     }
 
     // Con historia no se borra (D3, paso 4): sus vínculos se borran abajo. Una solicitud no tiene contratos propios.
@@ -3910,7 +3912,7 @@ router.delete("/:id/solicitud", requireTenant, authenticateToken, permisoSobreSo
       res.status(409).json({ error: porQueNoSeBorra("solicitud", enLaHistoria), contratos: enLaHistoria });
       return;
     }
-    await User.deleteOne({ _id: id, tenantId: req.tenantObjectId });
+    await Solicitud.deleteOne({ _id: id, tenantId: req.tenantObjectId });
     await Promise.all([
       // Sólo resta si contaba: una solicitud nunca aprobada no está en el conteo.
       quitarDelConteo(req.tenantObjectId!, id),
@@ -3961,177 +3963,13 @@ router.get("/:id/solicitud/contrato", requireTenant, authenticateToken, requireP
 });
 
 // PUT /users/:id/approve-solicitud - Aprobar solicitud de alta y convertir en miembro del equipo
-router.put("/:id/approve-solicitud", requireTenant, authenticateToken, requirePermission("admin_users:view"), async (req: AuthenticatedRequest & TenantRequest, res) => {
+router.put("/:id/approve-solicitud", requireTenant, authenticateToken, requirePermission("admin_users:view"), async (_req, res) => {
   /*
-    DESACTIVADO (30/10/2026): aprobación vieja, sin llamadas. Armaba un contrato sin área ni turno, con rol
-    vacío, y PISABA los vínculos con proyectos de la persona. Se aprueba con el formulario (assign-member).
+    RETIRADO. Aprobación vieja, desactivada desde el 30/10/2026: armaba un contrato sin área ni turno y
+    convertía la solicitud en la persona, cosa que con las solicitudes en su colección (D5) ya no existe.
+    Se aprueba con el formulario (`POST /projects/:id/assign-member`).
   */
-  if (process.env.HABILITAR_APROBACION_VIEJA !== "1") return res.status(410).json({ error: "Esta forma de aprobar ya no se usa: se aprueba desde el formulario de la solicitud." });
-  try {
-    const userId = req.params.id;
-    const {
-      email,
-      password,
-      sueldo_jornada = 0,
-      sueldo_mano = 0,
-      nombre_contrato = "Tiempo Indeterminado",
-      nombre_sede = "",
-      observaciones = "",
-    } = req.body;
-
-    if (!email || !password) {
-      res.status(400).json({ error: "Email y contraseña son obligatorios." });
-      return;
-    }
-
-    // Find the solicitud user
-    const solicitudUser = await User.findOne({ _id: userId, tenantId: req.tenantObjectId });
-    if (!solicitudUser) {
-      res.status(404).json({ error: "Solicitud no encontrada." });
-      return;
-    }
-
-    if (!solicitudUser.metadata?.isSolicitud) {
-      res.status(400).json({ error: "Este usuario no es una solicitud pendiente." });
-      return;
-    }
-
-    // Check email uniqueness (excluding current user)
-    const existingEmail = await User.findOne({ email, tenantId: req.tenantObjectId, _id: { $ne: userId } });
-    if (existingEmail) {
-      res.status(409).json({ error: "Ya existe un usuario con ese email en este tenant." });
-      return;
-    }
-
-    const meta = solicitudUser.metadata;
-    const projectIds = meta?.projectIds || [];
-    const [horaInicio, horaFin] = (meta?.schedule || " - ").split(" - ").map(s => s.trim());
-
-    // Create UserProject documents + contracts for each requested project
-    for (const projId of projectIds) {
-      // Fetch project name
-      const proj = await Project.findById(projId).lean();
-      const nombreProyecto = proj?.name || "";
-
-      const contractData = {
-        proyecto_id: 0,
-        empleado_id: 0,
-        estado_id: 1,
-        categoria_sat_id: 0,
-        fecha_alta_contrato: meta?.startDate || new Date().toISOString().split("T")[0],
-        fecha_baja_contrato: meta?.dueDate || "",
-        tipo_contrato_id: 0,
-        cantidad_jornadas_laborales: meta?.workdaysCount || 0,
-        // Los días viajan de la solicitud al contrato: si no, aprobarla perdería lo que la persona
-        // acaba de cargar y el contrato quedaría con las jornadas pero sin saber cuáles.
-        dias_por_semana: meta?.diasPorSemana ?? undefined,
-        dias_semana: meta?.diasSemana || [],
-        dias_rotativos: !!meta?.diasRotativos,
-        fechas_trabajadas: Array.isArray(meta?.fechasTrabajadas) && meta.fechasTrabajadas.length ? meta.fechasTrabajadas : undefined,
-        sueldo_jornada,
-        sueldo_mano,
-        sueldo_mano_texto: `$${sueldo_mano}`,
-        reemplazo: meta?.isReplacement || false,
-        empleado_id_reemplezado: null,
-        observaciones,
-        // La sede que se pidió en la solicitud (si la eligió).
-        sede_id: Number(meta?.sedeId) > 0 ? Number(meta!.sedeId) : 0,
-        rol_frame_id: 0,
-        fecha_inicio_participacion: meta?.startDate || null,
-        fecha_fin_participacion: meta?.dueDate || null,
-        hora_inicio: horaInicio || "",
-        hora_fin: horaFin || "",
-        calificacion: null,
-        // Con hora (27/10/2026): «Fecha de creación» en Contratos muestra día y hora, como Solicitudes.
-        fecha_carga: new Date().toISOString(),
-        puede_renovar_contrato: true,
-        nombre_proyecto: nombreProyecto,
-        nombre_estado_empleado: "Activo",
-        nombre_categoria_sat: "",
-        nombre_contrato,
-        // El tipo de contrato pedido: una plantilla puede ser de varios tipos y no alcanza para deducirlo.
-        contrato_id: meta?.contratoId || undefined,
-        nombre_sede,
-        nombre_rol_frame: "",
-      };
-
-      // Resolve rol frame name if we have the id
-      const rfId = meta?.rolesFrameIds?.[0];
-      if (rfId) {
-        try {
-          const rf = await RoleFrame.findById(rfId).lean();
-          if (rf) {
-            contractData.nombre_rol_frame = (rf as any).name || "";
-          }
-        } catch (e) { /* ignore */ }
-      }
-
-      // Check if a UserProject already exists for this combination
-      let userProject = await conInactivos(
-        UserProject.findOne({
-          projectId: new Types.ObjectId(projId.toString()),
-          userId: new Types.ObjectId(userId),
-          externalEmployeeId: 0,
-          externalProjectId: 0,
-        }),
-      );
-
-      if (!userProject) {
-        userProject = new UserProject({
-          projectId: new Types.ObjectId(projId.toString()),
-          userId: new Types.ObjectId(userId),
-          externalProjectId: 0,
-          externalEmployeeId: 0,
-          nombre_proyecto: nombreProyecto,
-          nombre_rol_frame: contractData.nombre_rol_frame,
-          contracts: [contractData],
-        });
-      } else {
-        userProject.contracts.push(contractData as any);
-      }
-      // Por el servicio de escritura (D4): el vínculo, su auditoría y la colección `contratos`, en una transacción.
-      await guardarVinculo(userProject);
-    }
-
-    // Hash the new password
-    const bcryptModule = await import("bcryptjs");
-    const salt = await bcryptModule.default.genSalt(12);
-    const hashedPassword = await bcryptModule.default.hash(password, salt);
-
-    // Update the user: activate, set real email/password. Los proyectos son sus vínculos (D1): la ficha ya no los copia.
-    const updatePayload: any = {
-      email,
-      password: hashedPassword,
-      "metadata.activo": true,
-      "metadata.isSolicitud": false,
-      "metadata.solicitudStatus": "aprobada",
-    };
-
-    // Set firstName/lastName from fullName
-    if (meta?.fullName) {
-      const parts = meta.fullName.split(" ");
-      updatePayload.firstName = parts[0] || "Usuario";
-      updatePayload.lastName = parts.slice(1).join(" ") || "";
-    }
-
-    await User.findByIdAndUpdate(userId, { $set: updatePayload });
-    // La solicitud se convirtió en la persona: recién ahora cuenta como usuario del tenant.
-    await sumarAlConteo(req.tenantObjectId!, userId);
-
-    // Return the updated user
-    const updatedUser = await User.findById(userId)
-      .select("-password")
-      .populate("roles", "name description permissions")
-      .populate({ path: "metadata.roles_frame", select: "name", model: RoleFrame });
-
-    // Sus proyectos relacionados en `projectIds` y sus vínculos enteros en `metadata.projects`, de `users_&_projects` (D1).
-    const respuesta = await conClientes(await fichaConProyectos(updatedUser));
-    if (respuesta) respuesta.metadata = { ...(respuesta.metadata ?? {}), projects: (await vinculosDePersonas([respuesta._id], { conEsquema: "toJSON", contratos: "todos" })).get(String(respuesta._id)) ?? [] };
-    res.json(respuesta);
-  } catch (error) {
-    console.error("Approve solicitud error:", error);
-    res.status(500).json({ error: "Error al aprobar la solicitud." });
-  }
+  res.status(410).json({ error: "Esta forma de aprobar ya no se usa: se aprueba desde el formulario de la solicitud." });
 });
 
 // DELETE /users/:id - Eliminar usuario
@@ -4167,15 +4005,28 @@ router.delete("/:id", requireTenant, authenticateToken, requirePermission("admin
       return;
     }
 
-    const user = await User.findOneAndDelete(query);
-
-    if (!user) {
-      res.status(404).json({ error: "User not found" });
+    /*
+      QUÉ SE BORRA (D5, D8): la solicitud, o la persona con su cuenta, o la cuenta sin persona. Antes era
+      un solo documento de `users`; ahora son los de cada colección con ese `_id`. Una ficha histórica
+      (fuera del padrón) no se borra: guarda referencias viejas.
+    */
+    const filtro = { _id: userToDelete._id, tenantId: userToDelete.tenantId };
+    const [solicitud, persona, cuenta] = await Promise.all([
+      Solicitud.deleteOne(filtro),
+      Persona.deleteOne(filtro),
+      Usuario.deleteOne(filtro),
+    ]);
+    if (!solicitud.deletedCount && !persona.deletedCount && !cuenta.deletedCount) {
+      res.status(409).json({ error: "Es una ficha histórica: no está en el padrón y no se borra." });
       return;
+    }
+    if (cuenta.deletedCount) {
+      await quitarAccesosDeCuenta(userToDelete.tenantId, userToDelete._id);
+      olvidarSesiones([userToDelete._id as Types.ObjectId]);
     }
 
     // Sale del conteo del tenant, si contaba: una solicitud nunca aprobada no estaba.
-    if (user.tenantId) await quitarDelConteo(user.tenantId, user._id as Types.ObjectId);
+    await quitarDelConteo(userToDelete.tenantId, userToDelete._id as Types.ObjectId);
 
     res.json({ message: "User deleted successfully" });
   } catch (error) {

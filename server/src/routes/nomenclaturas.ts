@@ -1,3 +1,4 @@
+import { VISTA_FICHAS } from "../compartido/vistaFichas.js";
 import { Router } from "express";
 import mongoose from "mongoose";
 import { authenticateToken, AuthenticatedRequest } from "../middleware/auth.js";
@@ -83,7 +84,7 @@ async function valoresMasLargos(): Promise<Record<string, string>> {
     col("tipos_contratos", "name"),
     col("contratos-frame", "name"),
     col("companies", "razonSocial"),
-    db ? db.collection("users").find({}).project({ lastName: 1, firstName: 1, email: 1 }).toArray().catch(vacio) : Promise.resolve([]),
+    db ? db.collection(VISTA_FICHAS).find({}).project({ lastName: 1, firstName: 1, email: 1 }).toArray().catch(vacio) : Promise.resolve([]),
     col(CentroCosto.collection.collectionName, "codAuxiliar"),
   ]);
   // La persona se mide como BLOQUE: apellido, nombres y email salen del mismo registro, así que el

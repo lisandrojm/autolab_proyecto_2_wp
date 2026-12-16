@@ -1,7 +1,6 @@
-import { Schema, model, type Document, type HydratedDocument, type MongooseQueryMiddleware, Types, Model } from "mongoose";
-import bcrypt from "bcryptjs";
+import { Schema, model, type Document, type MongooseQueryMiddleware, Types, Model } from "mongoose";
+import { VISTA_FICHAS } from "../compartido/vistaFichas.js";
 import { differenceInYears, differenceInMonths, differenceInDays, endOfYear } from "date-fns";
-import UserProject from "./UserProject.js";
 
 export interface IExternalProject {
   proyecto_id: number;
@@ -326,8 +325,6 @@ export interface IUser extends Document {
    * como permiso de un rol, que era donde estaba antes (`project_responsible:eligible`).
    */
   isProjectResponsible: boolean;
-  comparePassword(candidatePassword: string): Promise<boolean>;
-  closeYear(maxDiasArrastre?: number): Promise<void>;
   name: string; // Keep name for backward compat if needed, or derived
   metadata?: IUserMetadata;
 }
@@ -509,7 +506,11 @@ const userSchema = new Schema<IUser>(
       },
     },
   },
-  { timestamps: true, toJSON: { virtuals: true }, toObject: { virtuals: true } },
+  {
+    timestamps: true, toJSON: { virtuals: true }, toObject: { virtuals: true },
+    // Una vista de sólo lectura (ver el final del archivo): no se crea ni se le arman índices.
+    collection: VISTA_FICHAS, autoCreate: false, autoIndex: false,
+  },
 );
 
 // Virtual: Antigüedad proyectada al 31 de diciembre del año actual
@@ -562,89 +563,34 @@ userSchema.virtual("vacationDays").get(function (this: IUser) {
   };
 });
 
-userSchema.index({ email: 1, tenantId: 1 }, { unique: true });
-userSchema.index({ tenantId: 1, createdAt: -1 });
-// Era `{tenantId, isActive, createdAt}`, pero `isActive` se migró a `metadata.activo` (scripts/migrateIsActive.ts).
-userSchema.index({ tenantId: 1, "metadata.activo": 1, createdAt: -1 });
-// La CUIT se busca en 24 lugares. NO es única todavía: hay personas con dos cuentas (ver documentation/propuesta-mejoras-mongo.md §7.7).
-userSchema.index({ tenantId: 1, "metadata.cuit": 1 });
-userSchema.index({ tenantId: 1, clientIds: 1 });
-userSchema.index({ tenantId: 1, projectIds: 1 });
-// Soporta GET /users/eligible-responsables, que lista los candidatos a responsable de un proyecto.
-userSchema.index({ tenantId: 1, isProjectResponsible: 1 });
-
-userSchema.pre("save", async function (this: IUser, next) {
-  if (!this.isModified("password")) return next();
-  try {
-    const salt = await bcrypt.genSalt(12);
-    this.password = await bcrypt.hash(this.password, salt);
-    next();
-  } catch (error) {
-    next(error as any);
-  }
-});
-
-userSchema.methods.comparePassword = async function (this: IUser, candidatePassword: string): Promise<boolean> {
-  return bcrypt.compare(candidatePassword, this.password);
-};
-
-// Contemplación del Cierre de Año
-userSchema.methods.closeYear = async function (this: IUser, remainingDays: number, maxDiasArrastre = 0) {
-  let newCarryOver = remainingDays;
-
-  // Aplicar límite si existe
-  if (maxDiasArrastre > 0 && newCarryOver > maxDiasArrastre) {
-    newCarryOver = maxDiasArrastre;
-  }
-
-  this.carryOverVacationDays = newCarryOver;
-  await this.save();
-};
-
 /*
-  TRANSICIÓN D8: CADA ESCRITURA EN UNA FICHA SE REFLEJA EN SU PERSONA.
+  ═══════════════════════════════════════════════════════════════════════
+  `User` ES DE SÓLO LECTURA (D8, D5)
+  ═══════════════════════════════════════════════════════════════════════
 
-  Mientras la aplicación siga escribiendo en `users`, `personas` se mantiene al día desde acá (ver
-  `services/personas.ts`). Cubre todas las formas de escribir del modelo: guardar un documento, crear,
-  actualizar y borrar. Las actualizaciones que no tocan datos de la persona (roles, contraseña,
-  solicitudes) no disparan nada. Con una transacción, la persona se escribe en la misma sesión.
-  Cuando todos los escritores pasen a `personas`, esto se borra.
+  La colección `users` se partió en `personas` (el padrón), `usuarios` (las cuentas), `solicitudes` y
+  `fichas_historicas` (las fichas viejas que no entraron al padrón). Este modelo lee la vista
+  `fichas_lectura` (`compartido/vistaFichas.ts`), que las junta con la forma de la ficha de siempre:
+  así siguen andando los lectores y los `populate` con `ref: "User"`.
+
+  No se escribe por acá. Las escrituras van por `services/escrituraPersonas.ts` (personas),
+  `services/cuentas.ts` (cuentas) y `services/solicitudes.ts` (solicitudes). El tipo exportado no
+  tiene los métodos de escritura y los ganchos de abajo cortan lo que se escape (un documento
+  hidratado que se guarda, por ejemplo): Mongo tampoco deja escribir en una vista.
 */
-const sincronizar = async (ids: unknown[], session: unknown) => {
-  if (!ids.length) return;
-  const { sincronizarPersonas } = await import("../services/personas.js");
-  await sincronizarPersonas(ids, { session: (session as any) ?? null });
-};
-const ESCRITURAS_POR_CONSULTA: MongooseQueryMiddleware[] = ["updateOne", "updateMany", "findOneAndUpdate", "replaceOne"];
-const BORRADOS_POR_CONSULTA: MongooseQueryMiddleware[] = ["deleteOne", "deleteMany", "findOneAndDelete"];
+const SOLO_LECTURA = "El modelo User lee la vista fichas_lectura: escribí en personas, usuarios o solicitudes.";
+const ESCRITURAS: MongooseQueryMiddleware[] = [
+  "updateOne", "updateMany", "findOneAndUpdate", "replaceOne", "findOneAndReplace", "deleteOne", "deleteMany", "findOneAndDelete",
+];
+userSchema.pre("save", function (next) { next(new Error(SOLO_LECTURA)); });
+userSchema.pre("insertMany", function (next) { next(new Error(SOLO_LECTURA)); });
+userSchema.pre(ESCRITURAS, function (next) { next(new Error(SOLO_LECTURA)); });
 
-userSchema.post("save", async function (doc: HydratedDocument<IUser>) {
-  await sincronizar([doc._id], doc.$session());
-});
-userSchema.post("insertMany", async function (docs: HydratedDocument<IUser>[]) {
-  await sincronizar((docs ?? []).map((d) => d._id), null);
-});
-userSchema.pre(ESCRITURAS_POR_CONSULTA, async function (this: any) {
-  const { cambioAfectaPersona } = await import("../services/personas.js");
-  if (!cambioAfectaPersona(this.getUpdate())) return;
-  const afectadas = await this.model.find(this.getFilter()).select("_id").session(this.getOptions().session ?? null).lean();
-  this._fichasASincronizar = afectadas.map((d: any) => d._id);
-});
-userSchema.post(ESCRITURAS_POR_CONSULTA, async function (this: any, resultado: any) {
-  const ids = [...(this._fichasASincronizar ?? [])];
-  if (!ids.length) return;
-  if (resultado?.upsertedId) ids.push(resultado.upsertedId);
-  await sincronizar(ids, this.getOptions().session);
-});
-userSchema.pre(BORRADOS_POR_CONSULTA, async function (this: any) {
-  const afectadas = await this.model.find(this.getFilter()).select("_id").session(this.getOptions().session ?? null).lean();
-  this._fichasARetirar = afectadas.map((d: any) => d._id);
-});
-userSchema.post(BORRADOS_POR_CONSULTA, async function (this: any) {
-  const ids = this._fichasARetirar ?? [];
-  if (!ids.length) return;
-  const { retirarPersonas } = await import("../services/personas.js");
-  await retirarPersonas(ids, { session: this.getOptions().session ?? null });
-});
+type MetodosDeEscritura =
+  | "create" | "insertMany" | "insertOne" | "updateOne" | "updateMany" | "replaceOne" | "bulkWrite" | "bulkSave"
+  | "findOneAndUpdate" | "findByIdAndUpdate" | "findOneAndReplace" | "findOneAndDelete" | "findByIdAndDelete"
+  | "deleteOne" | "deleteMany" | "syncIndexes" | "createIndexes" | "ensureIndexes" | "createCollection";
+export type ModeloDeFichas = Omit<Model<IUser>, MetodosDeEscritura>;
 
-export const User: Model<IUser> = model<IUser>("User", userSchema);
+const modelo = model<IUser>("User", userSchema);
+export const User: ModeloDeFichas = modelo;

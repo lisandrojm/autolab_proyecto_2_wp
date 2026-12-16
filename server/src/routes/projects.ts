@@ -167,7 +167,11 @@ import { formasDelTipo, rechazoPorDatosBancarios } from "../compartido/formasPag
 import { registrarAltaDeContrato } from "../services/altaTempranaService.js";
 import { arrancarDescargaConstancias, descargaConstanciasDe, pendientesDeConstancia } from "../services/arca/constanciasAltas.js";
 import { numeroALetras } from "../utils/numeroALetras.js";
-import { cambiosAlAprobar, solicitudSegunElContrato } from "../services/revisionDeSolicitud.js";
+import { cambiosAlAprobar, camposSolicitudSegunElContrato } from "../services/revisionDeSolicitud.js";
+import { Solicitud } from "../models/Solicitud.js";
+import { Persona } from "../models/Persona.js";
+import { fichaDeSolicitud } from "../services/solicitudesDeContratacion.js";
+import { actualizarPersona } from "../services/escrituraPersonas.js";
 
 
 const __filename = fileURLToPath(import.meta.url);
@@ -2064,6 +2068,10 @@ router.post("/projects/:projectId/assign-member", requireTenant, authenticateTok
 
     const user = await User.findOne({ _id: userId, tenantId: req.tenantObjectId });
     if (!user) return res.status(404).json({ error: "User not found" });
+    // El contrato es de una persona del padrón: ni una solicitud ni una cuenta sin persona (D5, D8).
+    if (!(await Persona.exists({ _id: user._id, tenantId: req.tenantObjectId }))) {
+      return res.status(409).json({ error: "El contrato va a una persona del padrón. Si es una solicitud, elegí la persona que propone." });
+    }
 
     // 1. Resolve names for the contract from Info collection and other collections
     const isValidId = (id: any) => id && Types.ObjectId.isValid(id);
@@ -2573,30 +2581,26 @@ router.post("/projects/:projectId/assign-member", requireTenant, authenticateTok
       cambios: cambiosDelEquipo,
     });
 
-    // La ficha ya no guarda los vínculos (`projectIds`, `metadata.projects`): sólo lo de la solicitud (D1).
-    const userUpdate: any = {};
-    // Marcar la solicitud aprobada (`idSolicitud` se resolvió arriba, al armar el contrato).
+    /*
+      LA SOLICITUD Y LA PERSONA SON DOS DOCUMENTOS (D5). La solicitud vive en `solicitudes` y el
+      contrato va a la persona del padrón (`userId`). Quien recibe el contrato queda activa: ya está
+      contratada. El acceso a la plataforma es otra cosa (la cuenta) y no se toca acá.
+    */
     let solicitudAprobada: any = null;
     if (idSolicitud) {
-      // Quien recibe el contrato queda activo: ya está contratado y tiene que poder entrar.
-      userUpdate.$set = { "metadata.activo": true };
-      if (idSolicitud === String(userId)) {
-        userUpdate.$set["metadata.isSolicitud"] = false;
-        userUpdate.$set["metadata.solicitudStatus"] = "aprobada";
-        solicitudAprobada = user;
-      } else {
-        solicitudAprobada = await User.findOneAndUpdate({ _id: idSolicitud, tenantId: req.tenantObjectId }, { $set: { "metadata.isSolicitud": false, "metadata.solicitudStatus": "aprobada" } });
-      }
+      await actualizarPersona({ _id: userId, tenantId: req.tenantObjectId }, { $set: { "metadata.activo": true } });
+      // Devuelve la solicitud previa: su contrato propuesto es lo que se pidió (ver la revisión, abajo).
+      const previa = await Solicitud.findOneAndUpdate({ _id: idSolicitud, tenantId: req.tenantObjectId }, { $set: { estado: "aprobada" } }).lean();
+      solicitudAprobada = previa ? fichaDeSolicitud(previa) : null;
     }
-    if (Object.keys(userUpdate).length) await User.findByIdAndUpdate(userId, userUpdate);
-    // Quien recibe el contrato cuenta como usuario del tenant. Si era la solicitud misma (persona nueva),
-    // entra recién ahora; si ya existía, ya contaba y esto no hace nada (ver `services/conteoUsuariosTenant.ts`).
+    // Quien recibe el contrato cuenta como usuario del tenant; si ya contaba, esto no hace nada
+    // (ver `services/conteoUsuariosTenant.ts`).
     if (idSolicitud) await sumarAlConteo(req.tenantObjectId!, userId);
     // Editar después un contrato que vino de una solicitud también la alinea (al aprobar se hace más abajo).
     const solicitudDelContrato = (enrichedContract as any).solicitudId;
     if (!idSolicitud && solicitudDelContrato) {
-      const alineada = await solicitudSegunElContrato(enrichedContract);
-      if (Object.keys(alineada).length) await User.updateOne({ _id: solicitudDelContrato, tenantId: req.tenantObjectId }, { $set: alineada });
+      const alineada = await camposSolicitudSegunElContrato(enrichedContract);
+      if (Object.keys(alineada).length) await Solicitud.updateOne({ _id: solicitudDelContrato, tenantId: req.tenantObjectId }, { $set: alineada });
     }
 
     /*
@@ -2620,15 +2624,15 @@ router.post("/projects/:projectId/assign-member", requireTenant, authenticateTok
       const cambios = await cambiosAlAprobar(solicitudAprobada.metadata as any, enrichedContract, project);
       const comentario = typeof comentarioRevision === "string" ? comentarioRevision.trim().slice(0, 2000) : "";
       if (cambios.length > 0 || comentario) {
-        const quienAprueba: any = await User.findById(req.user!.userId).select("firstName lastName metadata.fullName").lean();
-        await User.updateOne(
-          { _id: solicitudAprobada._id },
-          { $set: { "metadata.solicitudRevision": { cambios, comentario, porNombre: nombreDePersona(quienAprueba), el: new Date() } } },
+        const quienAprueba = (await datosDeCuentas([req.user!.userId], req.tenantObjectId)).get(String(req.user!.userId));
+        await Solicitud.updateOne(
+          { _id: solicitudAprobada._id, tenantId: req.tenantObjectId },
+          { $set: { "historial.revision": { cambios, comentario, porNombre: nombreDePersona(quienAprueba), el: new Date() } } },
         );
       }
       // Lo pedido ya quedó en la revisión: la solicitud pasa a decir lo que se contrató (ver `solicitudSegunElContrato`).
-      const alineada = await solicitudSegunElContrato(enrichedContract);
-      if (Object.keys(alineada).length) await User.updateOne({ _id: solicitudAprobada._id }, { $set: alineada });
+      const alineada = await camposSolicitudSegunElContrato(enrichedContract);
+      if (Object.keys(alineada).length) await Solicitud.updateOne({ _id: solicitudAprobada._id, tenantId: req.tenantObjectId }, { $set: alineada });
 
       /*
         AVISARLE A QUIEN PIDIÓ EL ALTA.

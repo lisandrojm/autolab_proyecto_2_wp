@@ -3,7 +3,7 @@ import { Vacation } from "../../models/Vacation.js";
 import { VacationConfig, type IEmbeddedOverlap } from "../../models/VacationConfig.js";
 import { User } from "../../models/User.js";
 import { conVinculos, proyectosDePersonas, tieneRolEnVinculos } from "../vinculos.js";
-import { UserProfile } from "../../models/UserProfile.js";
+import { perfilDePersona } from "../perfilesDePersonas.js";
 import { Area } from "../../models/Area.js";
 import UserProject from "../../models/UserProject.js";
 import { RoleFrame } from "../../models/RoleFrame.js";
@@ -23,7 +23,7 @@ import { Contrato } from "../../models/Contrato.js";
  * El plan de vacaciones por proyecto usa la segunda, con `vacacionesVirtuales`: sus bloques todavía no
  * son `Vacation` y tienen que contarse igual para que dos editores del mismo rol no salgan juntos.
  *
- * Qué se mira de la persona (igual que antes): el área es la de su ficha (`UserProfile.department`,
+ * Qué se mira de la persona (igual que antes): el área es la de su ficha (`detallePerfil.department`,
  * por nombre de Área), los proyectos son `User.projectIds`, y el rol empresa es el de sus vínculos
  * (`metadata.projects[].rol_frame_id` contra `RoleFrame.externalId` / `data.rol.id`). El `clientId` de
  * la regla no se evalúa (nunca se evaluó).
@@ -51,7 +51,7 @@ export async function perfilDeSolapamiento(tenantId: any, userId: string): Promi
   if (!ficha) return null;
   const [user] = await conVinculos([ficha], CONTRATOS_DEL_SOLAPAMIENTO);
   let userAreaId: string | null = null;
-  const profile = await UserProfile.findOne({ userId, tenantId });
+  const profile = await perfilDePersona(tenantId, userId);
   if (profile?.department) {
     const area = await Area.findOne({ tenantId, name: profile.department });
     if (area) userAreaId = String(area._id);

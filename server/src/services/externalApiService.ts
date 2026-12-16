@@ -1,5 +1,6 @@
 import axios, { AxiosInstance } from "axios";
 import { User, IUserMetadata } from "../models/User.js";
+import { actualizarPersonaSiExiste, crearPersonaDesdeFicha } from "./escrituraPersonas.js";
 import UserProject from "../models/UserProject.js";
 import { conInactivos } from "./vinculosInactivos.js";
 import mongoose, { Types } from "mongoose";
@@ -454,8 +455,9 @@ export class ExternalApiService {
                         );
 
                         if (Object.keys(additiveSet).length > 0) {
-                            await User.updateOne(
-                                { _id: existingUser._id },
+                            // Los datos de la persona van al padrón (D8). Una ficha histórica no se completa.
+                            await actualizarPersonaSiExiste(
+                                { _id: existingUser._id, tenantId: tenantObjectId },
                                 { $set: additiveSet },
                             );
                             updated++;
@@ -467,7 +469,8 @@ export class ExternalApiService {
                         userDoc = existingUser;
                     } else {
                         // ── INSERT brand-new user ─────────────────────────────────
-                        userDoc = await User.create(userPayload);
+                        // Una persona nueva del padrón, sin cuenta: si necesita entrar, se le habilita el acceso (D8).
+                        userDoc = await crearPersonaDesdeFicha(userPayload);
                         created++;
                         userWasCreated = true;
                         addedUsers.push({ name: userPayload.name, email: userPayload.email, dni: password });
@@ -613,8 +616,8 @@ export class ExternalApiService {
                                 console.log(`[EXTERNAL API] Creados ${created.length} RoleFrame para emp ${emp.email}: ${created.map((c) => c.nombre).join(", ")}`);
                             }
                             if (refs.length > 0) {
-                                await User.updateOne(
-                                    { _id: userDoc._id },
+                                await actualizarPersonaSiExiste(
+                                    { _id: userDoc._id, tenantId: tenantObjectId },
                                     { $addToSet: { "metadata.roles_frame": { $each: refs } } },
                                 );
                             }

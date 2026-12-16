@@ -93,7 +93,7 @@ async function main() {
   // Las renovaciones y solicitudes de la app vieja no cuentan: no guardaban la posición (quedó en 0 o vacía),
   // así que no coincidir no es señal de un corrimiento.
   for (const r of refs) {
-    if (r.coleccion === "users" || r.coleccion === "renovaciones_contrato") continue;
+    if (r.coleccion === "solicitudes" || r.coleccion === "renovaciones_contrato") continue;
     const lista = contratos.get(String(r.userProjectId));
     if (lista && ["corrida", "fuera"].includes(clasificarReferencia(lista, r).tipo)) sospechosos.add(String(r.userProjectId));
   }

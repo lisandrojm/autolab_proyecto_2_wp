@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { Tenant } from "../models/Tenant.js";
-import { User } from "../models/User.js";
+import { Usuario } from "../models/Usuario.js";
 import { Client } from "../models/Client.js";
 import { Project } from "../models/Project.js";
 import { authenticateToken, AuthenticatedRequest } from "../middleware/auth.js";
@@ -18,7 +18,7 @@ router.get("/metrics", authenticateToken, requirePlatform(), async (req: Authent
       Tenant.countDocuments({ isSystem: false, isActive: true }),
       Tenant.countDocuments({ isSystem: false, isActive: false }),
       Tenant.countDocuments({ isSystem: false, createdAt: { $gte: thirtyDaysAgo } }),
-      User.countDocuments(),
+      Usuario.countDocuments(),
       Client.countDocuments(),
       Project.countDocuments(),
       Tenant.aggregate([
@@ -137,7 +137,7 @@ router.get("/activity", authenticateToken, requirePlatform(), async (req: Authen
         },
         { $sort: { _id: 1 } },
       ]),
-      User.aggregate([
+      Usuario.aggregate([
         {
           $match: {
             createdAt: { $gte: startDate },

@@ -1,24 +1,17 @@
-import { Types, type FilterQuery, type UpdateQuery } from "mongoose";
+import { Types, type ClientSession, type FilterQuery, type UpdateQuery } from "mongoose";
 import bcrypt from "bcryptjs";
 import { Usuario, type IUsuario } from "../models/Usuario.js";
 import { clientesDeCuenta } from "./accesoClientes.js";
 import { Persona } from "../models/Persona.js";
-import { User } from "../models/User.js";
 import { Role } from "../models/Role.js";
-import { cuitEsValido } from "../compartido/cuit.js";
-import { correoDeRelleno, cuentaDesdeFicha, declaraSinCuit, documentoDeFicha, documentoIdentifica, personaDesdeFicha } from "../compartido/identidadDeFicha.js";
+import { correoDeRelleno } from "../compartido/identidadDeFicha.js";
 
 /**
  * ═══════════════════════════════════════════════════════════════════════
- * CUENTAS: EL ÚNICO LUGAR QUE LEE Y ESCRIBE `usuarios` (D8)
+ * CUENTAS Y SESIONES (D8)
  * ═══════════════════════════════════════════════════════════════════════
  *
  * El ingreso, el estado de las sesiones y los cambios de acceso pasan por acá.
- *
- * TRANSICIÓN. El resto de la aplicación todavía lee roles, correo y contraseña de `users`. Hasta que
- * cambien esos lectores, cada escritura de cuenta se aplica en las dos colecciones con el mismo
- * cambio (los campos se llaman igual en ambas). El estado de acceso es la excepción: vive sólo en
- * `usuarios.activo`, porque `users.metadata.activo` es también el estado operativo de la persona.
  */
 
 export class ErrorDeCuenta extends Error {
@@ -32,6 +25,20 @@ export class ErrorDeCuenta extends Error {
 }
 
 export const normalizarEmail = (email: unknown) => String(email ?? "").trim().toLowerCase();
+
+/**
+ * ¿El correo ya es de una cuenta o de una persona del tenant? Las altas y las ediciones lo comprueban
+ * en las dos colecciones; `excepto` es la persona o cuenta que se está editando.
+ */
+export async function correoRegistrado(emailCrudo: unknown, tenantId?: Types.ObjectId, excepto?: unknown) {
+  const email = normalizarEmail(emailCrudo);
+  const alcance = { ...(tenantId ? { tenantId } : {}), ...(excepto && Types.ObjectId.isValid(String(excepto)) ? { _id: { $ne: new Types.ObjectId(String(excepto)) } } : {}) };
+  const [cuenta, persona] = await Promise.all([
+    Usuario.exists({ ...alcance, email }),
+    Persona.exists({ ...alcance, emailContacto: email }),
+  ]);
+  return Boolean(cuenta || persona);
+}
 
 /* ─── Lectura ─────────────────────────────────────────────────────────── */
 
@@ -99,26 +106,11 @@ export function olvidarSesiones(ids?: (string | Types.ObjectId)[]) {
 
 /* ─── Escritura ───────────────────────────────────────────────────────── */
 
-/** Los campos de cuenta que todavía se escriben también en `users` (mismo nombre en las dos). */
-const CAMPOS_ESPEJADOS = new Set(["roles", "password", "email", "lastLoginAt", "isProjectResponsible"]);
-
-function camposDelCambio(cambio: UpdateQuery<unknown>): string[] {
-  return Object.entries(cambio).flatMap(([operador, valor]) =>
-    operador.startsWith("$") && valor && typeof valor === "object" ? Object.keys(valor) : [operador]);
-}
-
-/**
- * Aplica el mismo cambio de cuenta en `users` y en `usuarios`. Para roles, contraseña (ya cifrada),
- * correo, último ingreso y la marca de responsable de proyecto. El filtro tiene que usar campos que
- * existan en las dos (`_id`, `tenantId`, `roles`, `email`). Los clientes están en `usuarios_clientes` (D2).
- */
-export async function actualizarCuentas(filtro: FilterQuery<IUsuario>, cambio: UpdateQuery<IUsuario>, opciones: { session?: any } = {}) {
-  const ajenos = camposDelCambio(cambio).filter((campo) => !CAMPOS_ESPEJADOS.has(campo.split(".")[0]));
-  if (ajenos.length) throw new Error(`actualizarCuentas no espeja: ${ajenos.join(", ")}`);
-  const legado = await User.updateMany(filtro as any, cambio as any, opciones);
-  const cuentas = await Usuario.updateMany(filtro, cambio, opciones);
+/** Actualiza cuentas y elimina las sesiones en caché para reflejar el cambio de acceso. */
+export async function actualizarCuentas(filtro: FilterQuery<IUsuario>, cambio: UpdateQuery<IUsuario>, opciones: { session?: ClientSession } = {}) {
+  const resultado = await Usuario.updateMany(filtro, cambio, opciones);
   olvidarSesiones();
-  return { legado: legado.modifiedCount, cuentas: cuentas.modifiedCount };
+  return resultado;
 }
 
 export async function cifrar(plano: string) {
@@ -140,113 +132,83 @@ export async function cambiarAcceso(usuarioId: string | Types.ObjectId, tenantId
   return r.matchedCount > 0;
 }
 
-/**
- * Crea la cuenta de una persona que necesita entrar (D8: tener ficha ya no habilita el ingreso).
- *
- * La cuenta usa el mismo `_id` que la persona. Si la persona todavía no está en `personas`, se arma
- * desde su ficha de `users` con la misma regla que el migrador; hace falta una identidad válida y
- * libre: el CUIT o, si declara no tenerlo, el tipo y número de documento.
- * Sin contraseña nueva conserva la de la ficha (la inicial es el DNI). Sin roles toma los de la ficha
- * o, si no tiene, el rol por defecto del tenant. Si la cuenta ya existía deshabilitada, la vuelve a
- * habilitar.
- */
-export async function habilitarAcceso(p: { tenantId: Types.ObjectId; fichaId: string; email?: string; password?: string }) {
-  if (!Types.ObjectId.isValid(p.fichaId)) throw new ErrorDeCuenta("ficha_inexistente", 404, "La persona no existe.");
-  const fichaId = new Types.ObjectId(p.fichaId);
-  const ficha: any = await User.findOne({ _id: fichaId, tenantId: p.tenantId }).lean();
-  if (!ficha) throw new ErrorDeCuenta("ficha_inexistente", 404, "La persona no existe.");
-  if (ficha.migracionIdentidad || ficha.metadata?.isSolicitud) throw new ErrorDeCuenta("no_es_persona", 409, "Ese registro no es una persona del padrón.");
+type DatosDeAlta = {
+  _id: Types.ObjectId;
+  tenantId: Types.ObjectId;
+  email: string;
+  password: string;
+  roles?: Types.ObjectId[];
+  metadata?: { registro?: IUsuario["registro"] };
+};
 
-  const existente = await Usuario.findOne({ _id: fichaId, tenantId: p.tenantId });
-  if (existente?.activo) throw new ErrorDeCuenta("ya_tiene_cuenta", 409, "La persona ya tiene una cuenta habilitada.");
-  if (existente) {
-    if (p.password) await cambiarPassword(fichaId, p.tenantId, p.password);
-    await cambiarAcceso(fichaId, p.tenantId, true);
-    return { creada: false, usuarioId: String(fichaId) };
+/** Crea la cuenta de una persona existente. Recibe la contraseña en texto plano. */
+export async function crearCuentaDesdeFicha(ficha: DatosDeAlta, opciones: { session?: ClientSession } = {}) {
+  const { _id, tenantId, password, roles, metadata } = ficha;
+  if (!await Persona.exists({ _id, tenantId }).session(opciones.session ?? null)) {
+    throw new ErrorDeCuenta("ficha_inexistente", 404, "La persona no existe.");
   }
-
-  const personaId = await asegurarPersonaDesdeFicha(ficha);
-
-  const email = normalizarEmail(p.email ?? ficha.email);
+  const email = normalizarEmail(ficha.email);
   if (!email || correoDeRelleno(email)) throw new ErrorDeCuenta("correo_requerido", 422, "Hace falta un correo para ingresar.");
-  const [cuentaConCorreo, fichaConCorreo] = await Promise.all([
-    Usuario.exists({ tenantId: p.tenantId, email }),
-    User.exists({ tenantId: p.tenantId, email, _id: { $ne: fichaId } }),
-  ]);
-  if (cuentaConCorreo || fichaConCorreo) throw new ErrorDeCuenta("correo_en_uso", 409, "Ese correo ya lo usa otra cuenta.");
 
-  let roles: Types.ObjectId[] = Array.isArray(ficha.roles) ? ficha.roles : [];
-  if (!roles.length) {
-    const porDefecto = await Role.findOne({ tenantId: p.tenantId, isDefault: true }).select("_id").lean();
-    if (porDefecto) roles = [porDefecto._id as Types.ObjectId];
-  }
-  const password = p.password ? await cifrar(p.password) : ficha.password;
-  const ahora = new Date();
-  // Se inserta sin pasar por el hook: la contraseña ya va cifrada.
-  await Usuario.collection.insertOne({
-    // Sin `clientIds`: el acceso a clientes está en `usuarios_clientes` (D2).
-    _id: fichaId, tenantId: p.tenantId, personaId, email, password, roles, isSystem: false, activo: true,
-    createdAt: ahora, updatedAt: ahora,
-  } as any);
-  if (email !== ficha.email || password !== ficha.password) await User.updateOne({ _id: fichaId }, { $set: { email, password } });
-  olvidarSesiones([fichaId]);
-  return { creada: true, usuarioId: String(fichaId) };
+  const cuenta = new Usuario({ _id, tenantId, personaId: _id, email, password, roles, registro: metadata?.registro, activo: true });
+  await cuenta.save(opciones);
+  if (!opciones.session) olvidarSesiones([cuenta._id]);
+  return cuenta;
 }
 
-/**
- * La persona de una ficha de `users`. Si todavía no está en `personas`, la crea con la misma regla que
- * el migrador (`compartido/identidadDeFicha.ts`). Hace falta un CUIT válido que no sea de otra persona
- * o, si la persona declara no tener CUIT, un tipo y número de documento que no sean de otra.
- */
-export async function asegurarPersonaDesdeFicha(ficha: any): Promise<Types.ObjectId> {
-  const existente = await Persona.findOne({ tenantId: ficha.tenantId, $or: [{ _id: ficha._id }, { origenIds: ficha._id }] }).select("_id").lean();
-  if (existente) return existente._id as Types.ObjectId;
-  const doc = personaDesdeFicha(ficha);
-  if (declaraSinCuit(ficha)) {
-    if (cuitEsValido(ficha.metadata?.cuit)) throw new ErrorDeCuenta("sin_cuit_con_cuit", 409, "La persona declara no tener CUIT pero tiene uno válido cargado: hay que revisarla.");
-    const d = documentoDeFicha(ficha);
-    if (!documentoIdentifica(d)) throw new ErrorDeCuenta("documento_requerido", 422, "Sin CUIT, la persona necesita el tipo y el número de documento.");
-    if (await Persona.exists({ tenantId: ficha.tenantId, sinCuit: true, "documento.tipoId": d.tipoId, "documento.numero": d.numero })) throw new ErrorDeCuenta("documento_de_otra_persona", 409, "Ese documento ya es de otra persona del padrón.");
-  } else {
-    if (!cuitEsValido(doc.cuit ?? "")) throw new ErrorDeCuenta("cuit_invalido", 422, "La persona necesita un CUIT válido para tener cuenta.");
-    if (await Persona.exists({ tenantId: ficha.tenantId, cuit: doc.cuit })) throw new ErrorDeCuenta("cuit_de_otra_persona", 409, "Ese CUIT ya es de otra persona del padrón.");
-  }
-  await Persona.collection.insertOne(doc as any);
-  return ficha._id as Types.ObjectId;
+/** Habilita el acceso manualmente. Una cuenta deshabilitada conserva su identidad y su contraseña. */
+export async function habilitarAcceso(p: { tenantId: Types.ObjectId; fichaId: string; email?: string; password?: string }) {
+  const persona = await personaParaAcceso(p.tenantId, p.fichaId);
+  return habilitarAccesoDePersona(persona, p, { rehabilitar: true });
 }
 
-/**
- * Crea en `usuarios` la cuenta de una ficha recién guardada en `users`. Es para los altas que dan
- * ingreso (registro por link, alta de un cliente o del administrador de un tenant) mientras esos
- * altas sigan escribiendo la ficha.
- *
- * Con `conPersona` la cuenta queda vinculada a su persona, que se crea desde la misma ficha si falta.
- * Si la persona no se puede crear (CUIT inválido o de otra persona), la cuenta queda sin persona y se
- * avisa por consola: el migrador la lista para conciliar. Con `sincronizar` (sólo la semilla de
- * desarrollo) pisa los datos de acceso de una cuenta que ya existía.
- */
-export async function crearCuentaDesdeFicha(fichaId: unknown, opciones: { conPersona: boolean; sincronizar?: boolean }) {
-  const ficha: any = await User.findById(fichaId).lean();
-  if (!ficha) throw new ErrorDeCuenta("ficha_inexistente", 404, "La persona no existe.");
-  let personaId: Types.ObjectId | null = null;
-  if (opciones.conPersona) {
-    try {
-      personaId = await asegurarPersonaDesdeFicha(ficha);
-    } catch (error) {
-      if (!(error instanceof ErrorDeCuenta)) throw error;
-      console.warn(`[Cuentas] ${String(ficha._id)}: la cuenta queda sin persona (${error.codigo}).`);
+function personaParaAcceso(tenantId: Types.ObjectId, fichaId: string) {
+  if (!Types.ObjectId.isValid(fichaId)) throw new ErrorDeCuenta("ficha_inexistente", 404, "La persona no existe.");
+  return Persona.findOne({ tenantId, _id: fichaId })
+    .select("tenantId emailContacto perfil.documento documento").lean().orFail(() => new ErrorDeCuenta("ficha_inexistente", 404, "La persona no existe."));
+}
+
+async function habilitarAccesoDePersona(
+  persona: Awaited<ReturnType<typeof personaParaAcceso>>,
+  datos: { email?: string; password?: string },
+  { rehabilitar }: { rehabilitar: boolean },
+) {
+  const { _id: personaId, tenantId } = persona;
+  // La búsqueda por personaId cubre cuentas migradas que conservan el ID original de su autoría.
+  const cuenta = await Usuario.findOne({ tenantId, $or: [{ personaId }, { _id: personaId }] }).select("personaId activo").lean();
+  if (cuenta) {
+    if (String(cuenta.personaId) !== String(personaId) || (!cuenta.activo && !rehabilitar)) {
+      throw new ErrorDeCuenta("acceso_cortado", 409, "La cuenta tiene el acceso cortado.");
     }
+    if (cuenta.activo) throw new ErrorDeCuenta("ya_tiene_cuenta", 409, "La persona ya tiene una cuenta habilitada.");
+    const cambio: { activo: boolean; password?: string } = { activo: true };
+    if (datos.password) cambio.password = await cifrar(datos.password);
+    await Usuario.updateOne({ _id: cuenta._id, tenantId, personaId, activo: false }, { $set: cambio });
+    olvidarSesiones([cuenta._id]);
+    return { creada: false, usuarioId: String(cuenta._id) };
   }
-  const { _id, createdAt, ...cuenta } = cuentaDesdeFicha(ficha, personaId) as Record<string, any>;
-  const ahora = new Date();
-  await Usuario.collection.updateOne(
-    { _id },
-    opciones.sincronizar
-      ? { $set: { ...cuenta, updatedAt: ahora }, $setOnInsert: { createdAt: createdAt ?? ahora } }
-      : { $setOnInsert: { ...cuenta, createdAt: createdAt ?? ahora } },
-    { upsert: true },
-  );
-  olvidarSesiones([_id]);
+
+  const email = normalizarEmail(datos.email ?? persona.emailContacto);
+  if (!email || correoDeRelleno(email)) throw new ErrorDeCuenta("correo_requerido", 422, "Hace falta un correo para ingresar.");
+  const password = datos.password ?? String(persona.perfil?.documento || persona.documento?.numero || "").trim();
+  if (password.length < 6) throw new ErrorDeCuenta("password_requerida", 422, "Hace falta una contraseña de al menos 6 caracteres para habilitar el acceso.");
+
+  if (await Persona.exists({ tenantId, _id: { $ne: personaId }, emailContacto: email })) {
+    throw new ErrorDeCuenta("correo_en_uso", 409, "Ese correo ya lo usa otra persona.");
+  }
+  const porDefecto = await Role.findOne({ tenantId, isDefault: true }).select("_id").lean();
+  const roles = porDefecto ? [porDefecto._id] : [];
+  try {
+    await crearCuentaDesdeFicha({ _id: personaId, tenantId, email, password, roles });
+  } catch (error) {
+    if ((error as { code?: number }).code !== 11000) throw error;
+    // Otra alta pudo crear la cuenta o reservar el correo en el mismo tenant entre estas consultas.
+    const concurrente = await Usuario.findOne({ tenantId, personaId }).select("activo").lean();
+    if (concurrente?.activo) throw new ErrorDeCuenta("ya_tiene_cuenta", 409, "La persona ya tiene una cuenta habilitada.");
+    if (concurrente) throw new ErrorDeCuenta("acceso_cortado", 409, "La cuenta tiene el acceso cortado.");
+    throw new ErrorDeCuenta("correo_en_uso", 409, "Ese correo ya lo usa otra cuenta.");
+  }
+  return { creada: true, usuarioId: String(personaId) };
 }
 
 export type ResumenAccesos = { habilitadas: number; yaTenian: number; accesoCortado: number; sinAcceso: Record<string, number>; sinAccesoIds: string[] };
@@ -266,24 +228,18 @@ export async function habilitarAccesoPorInvitacion(tenantId: Types.ObjectId, per
   const resumen: ResumenAccesos = { habilitadas: 0, yaTenian: 0, accesoCortado: 0, sinAcceso: {}, sinAccesoIds: [] };
   const ids = [...new Set(personaIds.map(String))].filter((id) => Types.ObjectId.isValid(id));
   if (!ids.length) return resumen;
-  const existentes = new Map((await Usuario.find({ tenantId, _id: { $in: ids } }).select("activo").lean()).map((c) => [String(c._id), c.activo === true]));
-  const faltan: string[] = [];
-  for (const id of ids) {
-    if (!existentes.has(id)) faltan.push(id);
-    else if (existentes.get(id)) resumen.yaTenian++;
-    else resumen.accesoCortado++;
-  }
   // De a pocos a la vez: una campaña invita a cientos de personas.
   const CONCURRENCIA = 8;
-  for (let i = 0; i < faltan.length; i += CONCURRENCIA) {
-    await Promise.all(faltan.slice(i, i + CONCURRENCIA).map(async (fichaId) => {
+  for (let i = 0; i < ids.length; i += CONCURRENCIA) {
+    await Promise.all(ids.slice(i, i + CONCURRENCIA).map(async (fichaId) => {
       try {
-        await habilitarAcceso({ tenantId, fichaId });
+        const persona = await personaParaAcceso(tenantId, fichaId);
+        await habilitarAccesoDePersona(persona, {}, { rehabilitar: false });
         resumen.habilitadas++;
       } catch (error) {
         if (!(error instanceof ErrorDeCuenta)) throw error;
-        // Otra invitación simultánea ya la creó: cuenta como que la tenía.
         if (error.codigo === "ya_tiene_cuenta") { resumen.yaTenian++; return; }
+        if (error.codigo === "acceso_cortado") { resumen.accesoCortado++; return; }
         resumen.sinAcceso[error.codigo] = (resumen.sinAcceso[error.codigo] ?? 0) + 1;
         resumen.sinAccesoIds.push(fichaId);
       }
@@ -294,20 +250,18 @@ export async function habilitarAccesoPorInvitacion(tenantId: Types.ObjectId, per
 
 /**
  * Nombre y correo de quien actuó con una cuenta (aprobó, envió, cargó). La autoría es de la cuenta: el
- * nombre sale de su persona, o el propio si no tiene. Si el ID no es de una cuenta, se lee la ficha
- * de `users` mientras exista.
+ * nombre sale de su persona, o el propio si la cuenta no tiene persona vinculada.
  */
-export async function datosDeCuentas(ids: unknown[]): Promise<Map<string, { _id: Types.ObjectId; firstName?: string; lastName?: string; email?: string }>> {
+export async function datosDeCuentas(ids: unknown[], tenantId?: Types.ObjectId | string): Promise<Map<string, { _id: Types.ObjectId; firstName?: string; lastName?: string; email?: string }>> {
   const oids = [...new Set(ids.map(String))].filter((id) => Types.ObjectId.isValid(id)).map((id) => new Types.ObjectId(id));
   const resultado = new Map<string, { _id: Types.ObjectId; firstName?: string; lastName?: string; email?: string }>();
   if (!oids.length) return resultado;
-  const cuentas = await Usuario.find({ _id: { $in: oids } }).select("email personaId firstName lastName").lean();
-  const personas = new Map((await Persona.find({ _id: { $in: cuentas.map((c) => c.personaId).filter(Boolean) } }).select("nombre apellido").lean()).map((p) => [String(p._id), p]));
+  const cuentas = await Usuario.find({ _id: { $in: oids }, ...(tenantId ? { tenantId } : {}) }).select("tenantId email personaId firstName lastName").lean();
+  const personas = new Map((await Persona.find({ _id: { $in: cuentas.map((c) => c.personaId).filter(Boolean) } }).select("tenantId nombre apellido").lean()).map((p) => [String(p._id), p]));
   for (const c of cuentas) {
-    const p = c.personaId ? personas.get(String(c.personaId)) : null;
+    const persona = c.personaId ? personas.get(String(c.personaId)) : undefined;
+    const p = persona && String(persona.tenantId) === String(c.tenantId) ? persona : undefined;
     resultado.set(String(c._id), { _id: c._id as Types.ObjectId, firstName: p ? p.nombre || undefined : c.firstName, lastName: p ? p.apellido || undefined : c.lastName, email: c.email });
   }
-  const faltan = oids.filter((id) => !resultado.has(String(id)));
-  if (faltan.length) for (const f of await User.find({ _id: { $in: faltan } }).select("firstName lastName email").lean()) resultado.set(String(f._id), f as any);
   return resultado;
 }

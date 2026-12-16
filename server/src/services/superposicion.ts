@@ -1,7 +1,8 @@
 import { Types } from "mongoose";
 import UserProject from "../models/UserProject.js";
 import { conContratos } from "./contratosDeVinculos.js";
-import { User } from "../models/User.js";
+import { Persona } from "../models/Persona.js";
+import { Solicitud } from "../models/Solicitud.js";
 import { fichaDePersona } from "./personas.js";
 import { Project } from "../models/Project.js";
 import { Shift } from "../models/Shift.js";
@@ -64,28 +65,31 @@ export async function compromisosDePersona(tenantId: Types.ObjectId, userId: str
     SÓLO LOS PROYECTOS DEL TENANT (18/11/2026). `UserProject` no tiene `tenantId`: se acota por los
     proyectos del tenant. Antes se buscaba por `userId` solo.
   */
-  const proyectosDelTenant = await Project.find({ tenantId }).distinct("_id");
+  const [proyectosDelTenant, persona] = await Promise.all([
+    Project.find({ tenantId }).distinct("_id"),
+    Persona.findOne({ tenantId, $or: [{ _id: uid }, { origenIds: uid }] }).select("origenIds").lean(),
+  ]);
+  const idsPersona = persona ? [persona._id, ...(persona.origenIds ?? [])] : [uid];
   const [asignaciones, pendientes] = await Promise.all([
     // Los contratos, de la colección `contratos` (D3), en el orden del array.
-    UserProject.find({ userId: uid, projectId: { $in: proyectosDelTenant } })
+    UserProject.find({ userId: { $in: idsPersona }, projectId: { $in: proyectosDelTenant } })
       .select("projectId nombre_proyecto")
       .lean()
       .then((vinculos: any[]) =>
         conContratos(vinculos, ["empresaContratoId", "fecha_alta_contrato", "fecha_baja_contrato", "dias_semana", "dias_rotativos", "fechas_trabajadas", "hora_inicio", "hora_fin", "shiftId", "areaShiftAssignments", "nombre_turno", "nombre_contrato", "tipo_contrato_id", "contrato_id", "estadoContrato"]),
       ) as Promise<any[]>,
-    User.find({
+    Solicitud.find({
       tenantId,
-      "metadata.isSolicitud": true,
-      "metadata.solicitudStatus": "pendiente",
-      "metadata.solicitudUserId": { $in: [userId, uid] },
+      estado: "pendiente",
+      personaId: { $in: idsPersona },
       ...(excluirSolicitudId && Types.ObjectId.isValid(excluirSolicitudId) ? { _id: { $ne: new Types.ObjectId(excluirSolicitudId) } } : {}),
     })
-      .select("metadata.startDate metadata.dueDate metadata.fechasTrabajadas metadata.diasSemana metadata.diasRotativos metadata.schedule metadata.areaShiftAssignments metadata.projectIds")
-      .lean() as Promise<any[]>,
+      .select("contratoPropuesto.startDate contratoPropuesto.dueDate contratoPropuesto.fechasTrabajadas contratoPropuesto.diasSemana contratoPropuesto.diasRotativos contratoPropuesto.schedule contratoPropuesto.areaShiftAssignments projectId")
+      .lean(),
   ]);
 
-  const proyectoIds = [...asignaciones.map((a) => a.projectId), ...pendientes.flatMap((p) => p.metadata?.projectIds || [])].filter((id) => id && Types.ObjectId.isValid(String(id)));
-  const proyectos: any[] = proyectoIds.length ? await Project.find({ _id: { $in: proyectoIds } }).select("name clientId").populate("clientId", "name").lean() : [];
+  const proyectoIds = [...asignaciones.map((a) => a.projectId), ...pendientes.map((p) => p.projectId)].filter((id) => id && Types.ObjectId.isValid(String(id)));
+  const proyectos: any[] = proyectoIds.length ? await Project.find({ tenantId, _id: { $in: proyectoIds } }).select("name clientId").populate("clientId", "name").lean() : [];
   const nombreDe = new Map(proyectos.map((p) => [String(p._id), p.clientId?.name ? `${p.clientId.name} | ${p.name}` : p.name]));
 
   /*
@@ -132,9 +136,9 @@ export async function compromisosDePersona(tenantId: Types.ObjectId, userId: str
     }
   }
   for (const p of pendientes) {
-    const pedido = pedidoDesdeSolicitud(p.metadata);
+    const pedido = pedidoDesdeSolicitud(p.contratoPropuesto);
     if (!pedido.desde && !pedido.fechas?.length) continue;
-    compromisos.push({ origen: "solicitud", proyectoNombre: nombreDe.get(String(p.metadata?.projectIds?.[0])) || "", ...pedido });
+    compromisos.push({ origen: "solicitud", proyectoNombre: nombreDe.get(String(p.projectId)) || "", ...pedido });
   }
   return compromisos;
 }

@@ -1,10 +1,13 @@
 import { Router } from "express";
 import { quitarDelConteo } from "../services/conteoUsuariosTenant.js";
 import crypto from "crypto";
-import { Types } from "mongoose";
+import mongoose, { Types } from "mongoose";
 import { RegistroLink, getRegistroLinkExpiry } from "../models/RegistroLink.js";
 import { Client } from "../models/Client.js";
-import { User } from "../models/User.js";
+import { Persona } from "../models/Persona.js";
+import { Usuario } from "../models/Usuario.js";
+import { Solicitud } from "../models/Solicitud.js";
+import { datosDeCuentas, ErrorDeCuenta, olvidarSesiones } from "../services/cuentas.js";
 import { proyectosRelacionados } from "../services/vinculos.js";
 import { contratosEnLaHistoria } from "../services/historiaDeContratos.js";
 import { Project } from "../models/Project.js";
@@ -44,7 +47,10 @@ const diasLinkMovilDe = (tenant: any): number => {
   return Number.isInteger(n) && n >= DIAS_LINK_MIN && n <= DIAS_LINK_MAX ? n : DIAS_LINK_MOVIL_DEFAULT;
 };
 
-const nombreDe = (u: any): string => [u?.firstName, u?.lastName].filter(Boolean).join(" ").trim() || u?.email || "";
+const nombreDeCuenta = (u: { firstName?: string; lastName?: string; email?: string } | undefined): string =>
+  [u?.firstName, u?.lastName].filter(Boolean).join(" ").trim() || u?.email || "";
+const nombreDePersona = (p: { nombre: string; apellido: string; emailContacto?: string | null }): string =>
+  [p.nombre, p.apellido].filter(Boolean).join(" ").trim() || p.emailContacto || "";
 
 // GET /registro-links - Listar links de registro del tenant (activos y revocados)
 router.get("/", requireTenant, authenticateToken, requirePermission("admin_users:view"), async (req: AuthenticatedRequest & TenantRequest, res) => {
@@ -66,9 +72,9 @@ router.get("/", requireTenant, authenticateToken, requirePermission("admin_users
       la pantalla tiene que decir es cuántas personas HAY hoy; los usos quedan como dato secundario.
     */
     const porLink: any[] = links.length
-      ? await User.aggregate([
-          { $match: { tenantId, "metadata.registro.linkId": { $in: links.map((l: any) => l._id) } } },
-          { $group: { _id: "$metadata.registro.linkId", n: { $sum: 1 } } },
+      ? await Persona.aggregate([
+          { $match: { tenantId, "perfil.registro.linkId": { $in: links.map((l: any) => l._id) } } },
+          { $group: { _id: "$perfil.registro.linkId", n: { $sum: 1 } } },
         ])
       : [];
     const registradosPorLink = new Map(porLink.map((p) => [String(p._id), p.n as number]));
@@ -76,15 +82,14 @@ router.get("/", requireTenant, authenticateToken, requirePermission("admin_users
     // Etiquetas de cliente, creador y —para los links del móvil— proyecto, área y turno.
     const unicos = (campo: "clientId" | "createdBy" | "projectId" | "areaId" | "shiftId") => [...new Set(links.filter((l: any) => l[campo]).map((l: any) => String(l[campo])))];
     const [clients, users, projects, areas, shifts] = await Promise.all([
-      unicos("clientId").length ? Client.find({ _id: { $in: unicos("clientId") } }).select("name").lean() : Promise.resolve([]),
-      unicos("createdBy").length ? User.find({ _id: { $in: unicos("createdBy") } }).select("firstName lastName email").lean() : Promise.resolve([]),
-      unicos("projectId").length ? Project.find({ _id: { $in: unicos("projectId") } }).select("name").lean() : Promise.resolve([]),
-      unicos("areaId").length ? Area.find({ _id: { $in: unicos("areaId") } }).select("name").lean() : Promise.resolve([]),
-      unicos("shiftId").length ? Shift.find({ _id: { $in: unicos("shiftId") } }).select("name").lean() : Promise.resolve([]),
+      unicos("clientId").length ? Client.find({ tenantId, _id: { $in: unicos("clientId") } }).select("name").lean() : Promise.resolve([]),
+      datosDeCuentas(unicos("createdBy"), tenantId),
+      unicos("projectId").length ? Project.find({ tenantId, _id: { $in: unicos("projectId") } }).select("name").lean() : Promise.resolve([]),
+      unicos("areaId").length ? Area.find({ tenantId, _id: { $in: unicos("areaId") } }).select("name").lean() : Promise.resolve([]),
+      unicos("shiftId").length ? Shift.find({ tenantId, _id: { $in: unicos("shiftId") } }).select("name").lean() : Promise.resolve([]),
     ]);
 
     const clientMap = new Map(clients.map((c: any) => [String(c._id), c.name]));
-    const userMap = new Map(users.map((u: any) => [String(u._id), nombreDe(u)]));
     const projectMap = new Map(projects.map((p: any) => [String(p._id), p.name]));
     const areaMap = new Map(areas.map((a: any) => [String(a._id), a.name]));
     const shiftMap = new Map(shifts.map((s: any) => [String(s._id), s.name]));
@@ -101,7 +106,7 @@ router.get("/", requireTenant, authenticateToken, requirePermission("admin_users
       lastUsedAt: l.lastUsedAt || null,
       createdAt: l.createdAt,
       expiresAt: new Date(getRegistroLinkExpiry(l)).toISOString(),
-      createdByName: l.createdBy ? userMap.get(String(l.createdBy)) || null : null,
+      createdByName: l.createdBy ? nombreDeCuenta(users.get(String(l.createdBy))) || null : null,
       origen: l.origen || "web",
       projectName: l.projectId ? projectMap.get(String(l.projectId)) || null : null,
       areaName: l.areaId ? areaMap.get(String(l.areaId)) || null : null,
@@ -155,7 +160,7 @@ router.put("/config", requireTenant, authenticateToken, requirePermission("admin
   lo compartió.
 
   «Quién lo compartió» es quien generó el link —un supervisor o coordinador desde el móvil, o alguien del
-  panel—. Se guarda en la persona al registrarse (`metadata.registro`) y no se deduce después, porque un
+  panel—. Se guarda en la persona al registrarse (`perfil.registro`) y no se deduce después, porque un
   link se puede borrar. Los registros anteriores a que se guardara ese dato no aparecen: no hay forma
   confiable de saber con qué link vinieron.
 */
@@ -167,51 +172,50 @@ router.get("/registrados", requireTenant, authenticateToken, requirePermission("
       return;
     }
 
-    const usuarios: any[] = await User.find({ tenantId, "metadata.registro.linkId": { $exists: true } })
-      .select("firstName lastName email createdAt metadata.activo metadata.cuit metadata.registro metadata.nombreValidadoArcaAt")
+    const personas: any[] = await Persona.find({ tenantId, "perfil.registro.linkId": { $exists: true } })
+      .select("nombre apellido emailContacto createdAt activo cuit perfil.registro perfil.nombreValidadoArcaAt")
       .sort({ createdAt: -1 })
       .limit(2000)
       .lean();
 
-    const linkIds = [...new Set(usuarios.map((u) => String(u.metadata.registro.linkId)))];
+    const linkIds = [...new Set(personas.map((u) => String(u.perfil.registro.linkId)))];
     const links: any[] = linkIds.length ? await RegistroLink.find({ _id: { $in: linkIds }, tenantId }).select("origen createdBy clientId createdAt").lean() : [];
     const linkMap = new Map(links.map((l) => [String(l._id), l]));
 
     // Quien invitó quedó guardado en la persona; si no (registros viejos de links del panel), el creador del link.
     const compartidoPorDe = (u: any): string | null => {
-      const r = u.metadata.registro;
+      const r = u.perfil.registro;
       if (r.invitadoPor) return String(r.invitadoPor);
       const creador = linkMap.get(String(r.linkId))?.createdBy;
       return creador ? String(creador) : null;
     };
-    const personaIds = [...new Set(usuarios.map(compartidoPorDe).filter(Boolean))] as string[];
+    const invitadorIds = [...new Set(personas.map(compartidoPorDe).filter(Boolean))] as string[];
     const clientIds = [...new Set(links.filter((l) => l.clientId).map((l) => String(l.clientId)))];
-    const [personas, clientes]: any[][] = await Promise.all([
-      personaIds.length ? User.find({ _id: { $in: personaIds } }).select("firstName lastName email").lean() : Promise.resolve([]),
-      clientIds.length ? Client.find({ _id: { $in: clientIds } }).select("name").lean() : Promise.resolve([]),
+    const [invitadores, clientes] = await Promise.all([
+      datosDeCuentas(invitadorIds, tenantId),
+      clientIds.length ? Client.find({ tenantId, _id: { $in: clientIds } }).select("name").lean() : Promise.resolve([]),
     ]);
-    const personaMap = new Map(personas.map((p) => [String(p._id), nombreDe(p)]));
     const clienteMap = new Map(clientes.map((c) => [String(c._id), c.name]));
 
-    const registrados = usuarios
+    const registrados = personas
       .map((u) => {
-        const r = u.metadata.registro;
+        const r = u.perfil.registro;
         const link = linkMap.get(String(r.linkId));
         const compartidoPorId = compartidoPorDe(u);
         return {
           _id: String(u._id),
-          nombre: nombreDe(u),
-          email: u.email,
-          cuit: u.metadata?.cuit || null,
+          nombre: nombreDePersona(u),
+          email: u.emailContacto,
+          cuit: u.cuit || null,
           registradoAt: r.registradoAt || u.createdAt,
-          activo: u.metadata?.activo !== false,
-          validadoEnArca: !!u.metadata?.nombreValidadoArcaAt,
+          activo: u.activo !== false,
+          validadoEnArca: !!u.perfil?.nombreValidadoArcaAt,
           linkId: String(r.linkId),
           // Sin el link (se borró) no se sabe el origen: se muestra como del panel, que es lo que eran todos antes del móvil.
           origen: link?.origen === "mobile" ? "mobile" : "web",
           linkBorrado: !link,
           compartidoPorId,
-          compartidoPor: compartidoPorId ? personaMap.get(compartidoPorId) || null : null,
+          compartidoPor: compartidoPorId ? nombreDeCuenta(invitadores.get(compartidoPorId)) || null : null,
           clientName: link?.clientId ? clienteMap.get(String(link.clientId)) || null : null,
         };
       })
@@ -248,7 +252,7 @@ async function invitadoresVisibles(tenantId: Types.ObjectId, userId: string): Pr
   const ids = new Set<string>([String(userId)]);
   const { proyectos } = await alcanceDeResponsable(tenantId, userId);
   if (proyectos.length) {
-    const ps: any[] = await Project.find({ _id: { $in: proyectos }, tenantId }).select("coordinatorAssignments.userId").lean();
+    const ps: any[] = await Project.find({ tenantId, _id: { $in: proyectos } }).select("coordinatorAssignments.userId").lean();
     ps.forEach((p) =>
       (p.coordinatorAssignments || []).forEach((a: any) => {
         const id = a?.userId && typeof a.userId === "object" && a.userId._id ? String(a.userId._id) : String(a?.userId || "");
@@ -311,37 +315,36 @@ router.get("/mis-registrados", requireTenant, authenticateToken, requirePermissi
     }
     const yo = String(req.user!.userId);
     const visibles = await invitadoresVisibles(tenantId, yo);
-    const usuarios: any[] = await User.find({ tenantId, "metadata.registro.invitadoPor": { $in: visibles } })
-      .select("firstName lastName email createdAt metadata.activo metadata.registro metadata.nombreValidadoArcaAt")
+    const personas: any[] = await Persona.find({ tenantId, "perfil.registro.invitadoPor": { $in: visibles } })
+      .select("nombre apellido emailContacto createdAt activo perfil.registro perfil.nombreValidadoArcaAt")
       .sort({ createdAt: -1 })
       .limit(500)
       .lean();
 
-    const unicos = (campo: "projectId" | "areaId" | "shiftId" | "invitadoPor") => [...new Set(usuarios.map((u) => u.metadata?.registro?.[campo]).filter(Boolean).map(String))];
+    const unicos = (campo: "projectId" | "areaId" | "shiftId" | "invitadoPor") => [...new Set(personas.map((u) => u.perfil?.registro?.[campo]).filter(Boolean).map(String))];
     const [projects, areas, shifts, invitadores] = await Promise.all([
-      Project.find({ _id: { $in: unicos("projectId") } }).select("name").lean(),
-      Area.find({ _id: { $in: unicos("areaId") } }).select("name").lean(),
-      Shift.find({ _id: { $in: unicos("shiftId") } }).select("name").lean(),
-      User.find({ _id: { $in: unicos("invitadoPor") } }).select("firstName lastName email").lean(),
+      Project.find({ tenantId, _id: { $in: unicos("projectId") } }).select("name").lean(),
+      Area.find({ tenantId, _id: { $in: unicos("areaId") } }).select("name").lean(),
+      Shift.find({ tenantId, _id: { $in: unicos("shiftId") } }).select("name").lean(),
+      datosDeCuentas(unicos("invitadoPor"), tenantId),
     ]);
     const nombre = new Map([...projects, ...areas, ...shifts].map((x: any) => [String(x._id), x.name]));
-    const nombreInvitador = new Map(invitadores.map((x: any) => [String(x._id), nombreDe(x)]));
 
     res.json({
-      registrados: usuarios.map((u) => {
-        const r = u.metadata?.registro || {};
+      registrados: personas.map((u) => {
+        const r = u.perfil?.registro || {};
         return {
           _id: String(u._id),
-          nombre: nombreDe(u),
-          email: u.email,
+          nombre: nombreDePersona(u),
+          email: u.emailContacto,
           registradoAt: r.registradoAt || u.createdAt,
-          activo: u.metadata?.activo !== false,
-          validadoEnArca: !!u.metadata?.nombreValidadoArcaAt,
+          activo: u.activo !== false,
+          validadoEnArca: !!u.perfil?.nombreValidadoArcaAt,
           proyecto: r.projectId ? nombre.get(String(r.projectId)) || null : null,
           area: r.areaId ? nombre.get(String(r.areaId)) || null : null,
           turno: r.shiftId ? nombre.get(String(r.shiftId)) || null : null,
           esMio: String(r.invitadoPor) === yo,
-          compartidoPor: r.invitadoPor ? nombreInvitador.get(String(r.invitadoPor)) || null : null,
+          compartidoPor: r.invitadoPor ? nombreDeCuenta(invitadores.get(String(r.invitadoPor))) || null : null,
         };
       }),
     });
@@ -361,19 +364,19 @@ router.get("/mis-registrados/:userId", requireTenant, authenticateToken, require
       return;
     }
     const visibles = await invitadoresVisibles(tenantId, String(req.user!.userId));
-    const u: any = await User.findOne({ _id: userId, tenantId, "metadata.registro.invitadoPor": { $in: visibles } }).select("firstName lastName email createdAt metadata").lean();
+    const u = await Persona.findOne({ _id: userId, tenantId, "perfil.registro.invitadoPor": { $in: visibles } }).select("nombre apellido emailContacto createdAt cuit sinCuit perfil").lean();
     if (!u) {
       res.status(404).json({ error: "No encontré ese registro entre los tuyos." });
       return;
     }
-    const m = u.metadata || {};
+    const m = u.perfil ?? {};
     const r = m.registro || {};
 
     const infoPorTipo = async (tipo: string, id: any) => (id != null ? ((await Info.findOne({ type: tipo, "data.id": Number(id) }).select("name").lean()) as any)?.name || null : null);
     const [proyecto, area, turno, genero, nivelEstudio, nacionalidad, tipoDocumento, banco, rolesFrame]: any[] = await Promise.all([
-      r.projectId ? Project.findById(r.projectId).select("name").lean() : null,
-      r.areaId ? Area.findById(r.areaId).select("name").lean() : null,
-      r.shiftId ? Shift.findById(r.shiftId).select("name").lean() : null,
+      r.projectId ? Project.findOne({ _id: r.projectId, tenantId }).select("name").lean() : null,
+      r.areaId ? Area.findOne({ _id: r.areaId, tenantId }).select("name").lean() : null,
+      r.shiftId ? Shift.findOne({ _id: r.shiftId, tenantId }).select("name").lean() : null,
       infoPorTipo("genero", m.generoId),
       infoPorTipo("nivel-estudio", m.nivelEstudioId),
       infoPorTipo("nacionalidad", m.nacionalidadId).then((n) => n || infoPorTipo("pais", m.nacionalidadId)),
@@ -392,12 +395,12 @@ router.get("/mis-registrados/:userId", requireTenant, authenticateToken, require
       area: area?.name || null,
       turno: turno?.name || null,
       personales: {
-        nombre: u.firstName || "",
-        apellido: u.lastName || "",
-        email: u.email,
+        nombre: u.nombre || "",
+        apellido: u.apellido || "",
+        email: u.emailContacto,
         telefono: m.telefono || null,
-        cuit: m.cuit || null,
-        sinCuit: !!m.sinCuit,
+        cuit: u.cuit || null,
+        sinCuit: !!u.sinCuit,
         validadoEnArca: !!m.nombreValidadoArcaAt,
         tipoDocumento,
         documento: m.documento || null,
@@ -499,53 +502,71 @@ router.delete("/mis-registrados/:userId", requireTenant, authenticateToken, requ
     }
 
     const visibles = await invitadoresVisibles(tenantId, String(req.user!.userId));
-    const persona: any = await User.findOne({ _id: userId, tenantId, "metadata.registro.invitadoPor": { $in: visibles } }).select("firstName lastName email isSystem metadata.fullName");
+    const filtro = { _id: userId, tenantId, "perfil.registro.invitadoPor": { $in: visibles } };
+    const persona = await Persona.findOne(filtro).select("nombre apellido origenIds").lean();
     if (!persona) {
       res.status(404).json({ error: "No encontré ese registro entre los tuyos." });
       return;
     }
-    if (persona.isSystem) {
+    const idsPersona = [persona._id, ...persona.origenIds];
+    const filtroCuentas = { tenantId, $or: [{ personaId: persona._id }, { _id: { $in: idsPersona } }] };
+    const cuentas = await Usuario.find(filtroCuentas).select("isSystem").lean();
+    const idsCuenta = cuentas.map((cuenta) => cuenta._id);
+    if (idsCuenta.some((id) => String(id) === String(req.user!.userId))) {
+      res.status(400).json({ error: "No podés borrar tu propio registro." });
+      return;
+    }
+    if (cuentas.some((cuenta) => cuenta.isSystem)) {
       res.status(403).json({ error: "No se puede eliminar un usuario del sistema protegido." });
       return;
     }
 
-    // Los contratos de toda su historia: también los de un vínculo inactivo (salió del equipo) y los anulados (D3, paso 4).
-    const [enLaHistoria, solicitudes] = await Promise.all([
-      contratosEnLaHistoria({ userId: persona._id }),
-      User.countDocuments({ tenantId, "metadata.solicitudUserId": userId, "metadata.solicitudStatus": { $in: ["pendiente", "aprobada"] } }),
+    // Los contratos de toda su historia: también los de un vínculo inactivo (salió del equipo) y los anulados.
+    const [enLaHistoria, solicitud, proyectos] = await Promise.all([
+      contratosEnLaHistoria({ userId: { $in: idsPersona } }),
+      Solicitud.exists({ tenantId, personaId: { $in: idsPersona }, estado: { $in: ["pendiente", "aprobada"] } }),
+      proyectosRelacionados([...idsPersona, ...idsCuenta]),
     ]);
     if (enLaHistoria > 0) {
       res.status(409).json({ error: "Esta persona ya tiene un contrato cargado, así que no es sólo un registro. Pedile a administración que la dé de baja desde el panel." });
       return;
     }
-    if (solicitudes > 0) {
+    if (solicitud) {
       res.status(409).json({ error: "Hay una solicitud de contratación para esta persona. Cancelá la solicitud y después borrá el registro." });
       return;
     }
-    // Relacionada con algún proyecto: vínculo, coordinación o responsabilidad (`services/vinculos.ts`).
-    if (((await proyectosRelacionados([persona._id])).get(String(persona._id)) ?? []).length > 0) {
+    if ([...proyectos.values()].some((vinculos) => vinculos.length > 0)) {
       res.status(409).json({ error: "Esta persona está asignada a un proyecto. Sacala del equipo antes de borrar el registro." });
       return;
     }
 
-    /*
-      Se borra la ficha y se deshace lo que el registro había dejado: la asignación vacía, el lugar en
-      el cliente y el conteo del tenant. Sin esto quedan referencias a un usuario que ya no existe, que
-      es lo que después aparece como una fila en blanco en cualquier listado.
-    */
-    await User.deleteOne({ _id: userId, tenantId });
-    await Promise.all([
-      UserProject.deleteMany({ userId }),
-      quitarAccesosDeCuenta(tenantId, userId),
-      quitarDelConteo(tenantId, userId),
-      // Y los avisos que hablaban de este registro: contarían una novedad que ya no lleva a ninguna parte.
-      Notification.deleteMany({ tenantId, refId: userId }),
-    ]);
+    await mongoose.connection.transaction(async (session) => {
+      const borrada = await Persona.deleteOne(filtro, { session });
+      if (!borrada.deletedCount) throw new ErrorDeCuenta("ficha_inexistente", 404, "No encontré ese registro entre los tuyos.");
 
-    const nombre = persona.metadata?.fullName || `${persona.firstName || ""} ${persona.lastName || ""}`.trim() || persona.email;
-    console.log(`[REGISTRO] ${req.user!.userId} borró el registro de ${nombre} (${userId})`);
+      // Se conservan las cuentas para identificar quién actuó en registros históricos.
+      const paraRetirar = await Usuario.find(filtroCuentas).select("isSystem").session(session).lean();
+      if (paraRetirar.some((c) => c.isSystem || String(c._id) === String(req.user!.userId))) {
+        throw new ErrorDeCuenta("cuenta_protegida", 403, "No se puede eliminar una cuenta protegida.");
+      }
+      await Usuario.updateMany(filtroCuentas, {
+        $set: { activo: false, personaId: null, firstName: persona.nombre, lastName: persona.apellido },
+      }, { session });
+      for (const cuenta of paraRetirar) await quitarAccesosDeCuenta(tenantId, cuenta._id, session);
+
+      await UserProject.deleteMany({ userId: { $in: idsPersona }, "contracts.0": { $exists: false } }, { session });
+      for (const id of new Map(idsPersona.map((oid) => [String(oid), oid])).values()) {
+        await quitarDelConteo(tenantId, id, session);
+      }
+      await Notification.deleteMany({ tenantId, refId: { $in: idsPersona } }, { session });
+    });
+    olvidarSesiones();
     res.json({ success: true });
   } catch (error) {
+    if (error instanceof ErrorDeCuenta) {
+      res.status(error.status).json({ error: error.message });
+      return;
+    }
     console.error("Delete registrado error:", error);
     res.status(500).json({ error: "No se pudo borrar el registro." });
   }

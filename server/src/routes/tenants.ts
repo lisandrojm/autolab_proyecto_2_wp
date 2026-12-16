@@ -1,13 +1,14 @@
 import { Router } from "express";
 import { z } from "zod";
 import { Tenant } from "../models/Tenant.js";
-import { User } from "../models/User.js";
+import { Usuario } from "../models/Usuario.js";
 import { Role } from "../models/Role.js";
 import { authenticateToken, AuthenticatedRequest } from "../middleware/auth.js";
 import { requireSuperAdmin } from "../middleware/permissions.js";
 import { requirePlatform } from "../middleware/requirePlatform.js";
 import { ensureDefaultRoles } from "../services/roleInitService.js";
-import { cambiarPassword, crearCuentaDesdeFicha } from "../services/cuentas.js";
+import { cambiarPassword } from "../services/cuentas.js";
+import { sumarAlConteo } from "../services/conteoUsuariosTenant.js";
 import { env } from "../config/env.js";
 import { Types } from "mongoose";
 import { createFuzzySearchRegex } from "../utils/searchHelpers.js";
@@ -183,24 +184,20 @@ router.post("/",
       console.log(`[Tenant Creation] ✅ Roles ready - User: ${userRole._id}, Admin: ${adminRole._id}`);
 
       // Crear usuario administrador
-      const adminUser = new User({
+      const adminUser = new Usuario({
         tenantId: tenant._id,
         email: data.contact.email,
         password: adminPassword,
         firstName: data.contact.firstName,
         lastName: data.contact.lastName,
         roles: [adminRole._id],
-        isActive: true,
+        activo: true,
       });
 
       await adminUser.save();
-      await crearCuentaDesdeFicha(adminUser._id, { conPersona: false });
 
       // Agregar usuario al tenant
-      await Tenant.findByIdAndUpdate(tenant._id, {
-        $addToSet: { userIds: adminUser._id },
-        $inc: { 'usage.users.current': 1 }
-      });
+      await sumarAlConteo(tenant._id, adminUser._id);
 
       res.status(201).json(tenant);
     } catch (error) {
@@ -282,7 +279,7 @@ router.patch("/:id",
 
       // Si se proporciona una nueva contraseña, actualizar el usuario admin del tenant
       if (data.contact?.password && data.contact.email) {
-        const adminUser = await User.findOne({
+        const adminUser = await Usuario.findOne({
           tenantId: req.params.id,
           email: data.contact.email
         });

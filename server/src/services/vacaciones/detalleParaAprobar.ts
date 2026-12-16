@@ -1,7 +1,7 @@
 import { Types } from "mongoose";
 import { Vacation } from "../../models/Vacation.js";
 import { fichaDePersona, fichasDePersonas } from "../personas.js";
-import { UserProfile } from "../../models/UserProfile.js";
+import { perfilDePersona } from "../perfilesDePersonas.js";
 import { Project } from "../../models/Project.js";
 import UserProject from "../../models/UserProject.js";
 import { conContratos } from "../contratosDeVinculos.js";
@@ -63,7 +63,7 @@ export async function detalleParaAprobar(o: { tenantId: any; tenantObjectId: Typ
 
   const [usuario, perfil, proyectos, asignaciones, asignacionesOtros, otrasDelAnio, campania, saldos]: any[] = await Promise.all([
     fichaDePersona(persona),
-    UserProfile.findOne({ tenantId: o.tenantObjectId, userId: oid(persona) }).select("profilePhotoUrl").lean(),
+    perfilDePersona(o.tenantObjectId, persona),
     idsProyecto.length ? Project.find({ _id: { $in: idsProyecto }, tenantId: o.tenantObjectId }).select("name teamConfig areasConfig metadata.sedeIds metadata.sedeId").lean() : [],
     // Los contratos enteros, de la colección `contratos` (D3).
     idsProyecto.length ? UserProject.find({ projectId: { $in: idsProyecto }, userId: oid(persona) }).select("projectId").lean().then((l: any[]) => conContratos(l, "todos")) : [],

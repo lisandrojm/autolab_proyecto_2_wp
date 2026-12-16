@@ -37,13 +37,13 @@ export async function leerReferencias(): Promise<RefPorPosicion[]> {
   await top("renovaciones_contrato", "indiceContrato", { fechaBajaContrato: 1, decision: 1 }, (d) => ({ baja: d.fechaBajaContrato }), (d) => `${d.decision} · baja ${d.fechaBajaContrato}`);
   await top("recibos_sueldo_enviados", "contractIndex", { periodo: 1, nombreUsuario: 1 }, () => ({}), (d) => `${d.nombreUsuario || ""} · ${d.periodo || ""}`);
 
-  // Solicitudes de renovación (en `users`).
-  const sols = await db().collection("users").find({ "metadata.renovacionDe.userProjectId": { $ne: null }, "metadata.renovacionDe.contratoKey": SIN_CLAVE }).project({ "metadata.renovacionDe": 1, firstName: 1, lastName: 1 }).toArray();
+  // Solicitudes de renovación (en `solicitudes`, D5).
+  const sols = await db().collection("solicitudes").find({ "renovacionDe.userProjectId": { $ne: null }, "renovacionDe.contratoKey": SIN_CLAVE }).project({ renovacionDe: 1, nombre: 1 }).toArray();
   for (const d of sols) {
-    const r = d.metadata.renovacionDe;
+    const r = d.renovacionDe;
     const up = oid(r.userProjectId);
     if (!up) continue;
-    refs.push({ coleccion: "users", _id: d._id, userProjectId: up, indice: r.indiceContrato ?? null, campoIndice: "metadata.renovacionDe.indiceContrato", huella: { baja: r.fechaBajaContrato }, texto: `solicitud ${d.firstName || ""} ${d.lastName || ""} · baja ${r.fechaBajaContrato}` });
+    refs.push({ coleccion: "solicitudes", _id: d._id, userProjectId: up, indice: r.indiceContrato ?? null, campoIndice: "renovacionDe.indiceContrato", huella: { baja: r.fechaBajaContrato }, texto: `solicitud ${d.nombre || ""} · baja ${r.fechaBajaContrato}` });
   }
 
   // Los que viven en arrays. El log de una corrida: su `_id` es el `logId` que el contrato presentado guarda.
@@ -74,5 +74,5 @@ export async function contratosDe(ids: Types.ObjectId[]): Promise<Map<string, an
 }
 
 /** El campo de la clave y el del vínculo, según la colección. */
-export const campoClave = (coleccion: string) => (coleccion === "users" ? "metadata.renovacionDe.contratoKey" : "contratoKey");
-export const campoVinculo = (coleccion: string) => (coleccion === "users" ? "metadata.renovacionDe.userProjectId" : "userProjectId");
+export const campoClave = (coleccion: string) => (coleccion === "solicitudes" ? "renovacionDe.contratoKey" : "contratoKey");
+export const campoVinculo = (coleccion: string) => (coleccion === "solicitudes" ? "renovacionDe.userProjectId" : "userProjectId");

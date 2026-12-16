@@ -32,6 +32,8 @@ La conexión va **siempre por variable de entorno**: ningún script tiene creden
 | `migrar-responsables.mts` | Carga `projects.responsableUsuarioId` (la cuenta del responsable, D8) a partir del legajo de FRAME del proyecto. Informa los casos sin resolver y las discrepancias. | Sólo con `--aplicar` |
 | `proponer-cuits.mts` | Para las fichas que no pueden pasar a `personas`, junta la evidencia de ARCA y calcula el CUIL desde el DNI. | No |
 | `corregir-cuits.mts` | Aplica en la copia las correcciones de CUIT aprobadas, guardando el valor anterior. | Sólo con `--aplicar` |
+| `absorber-perfiles.mts` | Lleva cada perfil de `users_profiles` a `personas.detallePerfil` (§3.4) y completa en la persona sólo los datos que le faltan. Informa los perfiles sin persona. Corre con `tsx`. | Sólo con `--aplicar` |
+| `preparar-fichas.mts` | Corte de `users` (D5, D8): archiva en `fichas_historicas` las fichas que no pasaron al padrón, completa en las personas lo que sólo estaba en la ficha y crea la vista `fichas_lectura` que lee el modelo `User`. Frena si alguna ficha no tiene destino. Con la vista instalada, sólo la actualiza y verifica. Corre con `tsx`. | Sólo con `--aplicar` |
 | `copiar-base.mjs` | Clona `ORIGEN` en `DESTINO` (colecciones con sus opciones, documentos e índices) y deja `_copia_meta`. **No pisa:** aborta si el destino ya tiene colecciones. | Solo en `DESTINO` |
 
 ```bash
@@ -139,6 +141,19 @@ Para renombrar la colección de partes, pausar la aplicación, aplicar y despleg
 DB=weprodu_propuesta node migrar-partes-novedades.mts
 DB=weprodu_propuesta node migrar-partes-novedades.mts --aplicar
 ```
+
+### Corte de `users` (D5, D8)
+
+Después de cargar personas, cuentas y solicitudes, con la aplicación detenida y antes de desplegar el código que ya no escribe en `users`: primero los perfiles, después las fichas. Las dos se simulan primero. `preparar-fichas.mts` frena y lista los casos si alguna ficha no tiene destino (una solicitud sin migrar, una cuenta sin su persona, un CUIT válido y único que no está en el padrón): esos se resuelven con los migradores anteriores. Las fichas con un CUIT repetido o inválido son la excepción histórica y se archivan.
+
+```bash
+DB=weprodu_propuesta npx tsx absorber-perfiles.mts
+DB=weprodu_propuesta npx tsx absorber-perfiles.mts --aplicar
+DB=weprodu_propuesta npx tsx preparar-fichas.mts
+DB=weprodu_propuesta npx tsx preparar-fichas.mts --aplicar
+```
+
+Si cambia la vista (`server/src/compartido/vistaFichas.ts`), volver a correr `preparar-fichas.mts --aplicar`: con la vista instalada no importa nada, sólo la actualiza y verifica que cada ficha aparezca una vez y sin contraseña.
 
 ### Contratos (D3 y D4)
 

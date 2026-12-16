@@ -1,12 +1,11 @@
 import "dotenv/config";
 import { connectDB, disconnectDB } from "../config/db.js";
 import { env } from "../config/env.js";
-import bcrypt from "bcryptjs";
-import { User } from "../models/User.js";
-import { crearCuentaDesdeFicha } from "../services/cuentas.js";
+import { Usuario } from "../models/Usuario.js";
+import { normalizarEmail, olvidarSesiones } from "../services/cuentas.js";
+import { sumarAlConteo } from "../services/conteoUsuariosTenant.js";
 import { Tenant } from "../models/Tenant.js";
 import { Role } from "../models/Role.js";
-import { UserProfile } from "../models/UserProfile.js";
 import { Pdf } from "../models/Pdf.js";
 import { Order } from "../models/Order.js";
 import { Notification } from "../models/Notification.js";
@@ -197,135 +196,59 @@ async function ensureRole(tenantId: Types.ObjectId, name: string, permissions: s
   return role;
 }
 
+/*
+  LAS CUENTAS DE LA SEMILLA (D8). Son cuentas de `usuarios` sin persona: no tienen CUIT y no son del
+  padrón, así que guardan su propio nombre. La semilla fija el estado: roles, nombre, estado de acceso y
+  contraseña quedan como dice acá. Los datos de persona (área, ingreso, días de vacaciones) ya no se
+  siembran: son del padrón.
+*/
 async function ensureUser(params: {
   tenantId: Types.ObjectId;
   email: string;
   password: string;
-  roleNames: string[]; // Changed from roleName: string
+  roleNames: string[];
   firstName: string;
   lastName: string;
   isActive?: boolean;
-  areaId?: Types.ObjectId;
-  hireDate?: Date;
-  extraVacationDays?: number;
-  carryOverVacationDays?: number;
   isSystem?: boolean;
 }) {
-  const { tenantId, email, password, roleNames, firstName, lastName, isActive = true, areaId, hireDate = new Date(), extraVacationDays = 0, carryOverVacationDays = 0, isSystem = false } = params;
+  const { tenantId, password, roleNames, firstName, lastName, isActive = true, isSystem = false } = params;
+  const email = normalizarEmail(params.email);
 
-  let user = await User.findOne({ tenantId, email });
-
-  // Find all requested roles
   const regexNames = roleNames.map((n) => new RegExp(`^${escaparRegex(n)}$`, "i"));
-  let wantedRoles = await Role.find({ tenantId, name: { $in: regexNames } });
-
-  // Safety: Ensure roles exist. If not, create them (fallback for 'superadmin' or 'admin' only mostly, or standard mobile)
-  // This is a bit complex if multiple missing. We assume ensureRole was called before.
-  // But strictly following previous logic: "If wantedRole doesn't exist..."
-  if (wantedRoles.length !== roleNames.length) {
-    for (const name of roleNames) {
-      if (!wantedRoles.find((r) => r.name.toLowerCase() === name.toLowerCase())) {
-        const perms = name === "superadmin" ? ["*"] : [];
-        const newRole = await ensureRole(tenantId, name, perms, `${name} role`);
-        wantedRoles.push(newRole);
-      }
+  const wantedRoles = await Role.find({ tenantId, name: { $in: regexNames } });
+  for (const name of roleNames) {
+    if (!wantedRoles.find((r) => r.name.toLowerCase() === name.toLowerCase())) {
+      wantedRoles.push(await ensureRole(tenantId, name, name === "superadmin" ? ["*"] : [], `${name} role`));
     }
   }
+  const roles = wantedRoles.map((r) => r._id as Types.ObjectId);
 
-  const wantedRoleIds = wantedRoles.map((r) => r._id);
-
-  if (!user) {
-    user = new User({
-      tenantId,
-      email,
-      password,
-      roles: wantedRoleIds,
-      firstName,
-      lastName,
-      isActive,
-      areaId,
-      hireDate,
-      extraVacationDays,
-      carryOverVacationDays,
-      isSystem,
-      metadata: {
-        activo: isActive,
-      },
-    });
-    await user.save();
-
-    await Tenant.findByIdAndUpdate(tenantId, {
-      $addToSet: { userIds: user._id },
-      $inc: { "usage.users.current": 1 },
-    });
-
+  let cuenta = await Usuario.findOne({ tenantId, email });
+  if (!cuenta) {
+    cuenta = new Usuario({ tenantId, email, password, roles, firstName, lastName, isSystem, activo: isActive, personaId: null });
+    await cuenta.save();
+    await sumarAlConteo(tenantId, cuenta._id as Types.ObjectId);
     console.log(`✅ ensureUser: created ${email} [${roleNames.join(", ")}]`);
   } else {
-    let isModified = false;
-    const userRoleIdsStr = user.roles.map((r) => r.toString());
-
-    // Update roles if mismatch (simplistic check: if any wanted is missing or extra?)
-    // User logic: "si o si debe tener por defecto...". We should ADD the wanted roles if missing,
-    // but maybe not remove others if the user manually added them?
-    // "seedOnStart" usually enforces state. I will enforce `wantedRoleIds`.
-    const wantedIdsStr = wantedRoleIds.map((id) => id.toString());
-    const rolesChanged = wantedIdsStr.length !== userRoleIdsStr.length || !wantedIdsStr.every((id) => userRoleIdsStr.includes(id));
-
-    if (rolesChanged) {
-      user.roles = wantedRoleIds; // Enforce exact seed roles
-      isModified = true;
+    const mismosRoles = roles.length === cuenta.roles.length && roles.every((r) => cuenta!.roles.some((x) => String(x) === String(r)));
+    if (!mismosRoles) cuenta.roles = roles;
+    if (cuenta.isSystem !== isSystem) cuenta.isSystem = isSystem;
+    if (!cuenta.personaId) {
+      if (cuenta.firstName !== firstName) cuenta.firstName = firstName;
+      if (cuenta.lastName !== lastName) cuenta.lastName = lastName;
     }
-    if (user.isSystem !== isSystem) {
-      user.isSystem = isSystem;
-      isModified = true;
-    }
-    if (user.firstName !== firstName) {
-      user.firstName = firstName;
-      isModified = true;
-    }
-    if (user.lastName !== lastName) {
-      user.lastName = lastName;
-      isModified = true;
-    }
-    if (typeof isActive === "boolean" && user.metadata?.activo !== isActive) {
-      if (!user.metadata) user.metadata = {};
-      user.metadata.activo = isActive;
-      isModified = true;
-    }
-    if (areaId && String((user as any).areaId) !== String(areaId)) {
-      (user as any).areaId = areaId;
-      isModified = true;
-    }
-    if (hireDate && (!user.hireDate || user.hireDate.getTime() !== hireDate.getTime())) {
-      user.hireDate = hireDate;
-      isModified = true;
-    }
-    if (extraVacationDays !== undefined && user.extraVacationDays !== extraVacationDays) {
-      user.extraVacationDays = extraVacationDays;
-      isModified = true;
-    }
-    if (carryOverVacationDays !== undefined && user.carryOverVacationDays !== carryOverVacationDays) {
-      user.carryOverVacationDays = carryOverVacationDays;
-      isModified = true;
-    }
-
-    // Check password
-    const isMatch = await user.comparePassword(password);
-    if (!isMatch) {
-      user.password = password; // Will be hashed by pre-save hook
-      isModified = true;
-    }
-
-    if (isModified) {
-      await user.save();
+    if (cuenta.activo !== isActive) cuenta.activo = isActive;
+    if (!(await cuenta.comparePassword(password))) cuenta.password = password; // la cifra el gancho del modelo
+    if (cuenta.isModified()) {
+      await cuenta.save();
       console.log(`♻️ ensureUser: updated ${email}`);
     } else {
       console.log(`✔️ ensureUser: exists ${email}`);
     }
   }
-  // Las cuentas de la semilla entran: su acceso se copia a `usuarios` tal como quedó en la ficha.
-  await crearCuentaDesdeFicha(user!._id, { conPersona: false, sincronizar: true });
-  return user!;
+  olvidarSesiones([cuenta._id as Types.ObjectId]);
+  return cuenta;
 }
 
 async function ensureActivityLogTypes(tenantId: Types.ObjectId) {
@@ -487,7 +410,7 @@ export async function seedOnStart() {
     // I1: Limpieza datos prueba - Eliminar solicitudes de vacaciones de María y Juan para empezar de cero
     // Primero obtenemos sus IDs (si existen) para borrar sus datos
     const userEmails = ["colaborador@mobile.com", "coordinador@mobile.com"];
-    const targetUsers = await User.find({ email: { $in: userEmails }, tenantId });
+    const targetUsers = await Usuario.find({ email: { $in: userEmails }, tenantId }).select("_id").lean();
     const targetUserIds = targetUsers.map((u) => u._id);
 
     if (targetUserIds.length > 0) {
@@ -592,15 +515,11 @@ export async function seedOnStart() {
       firstName: "Admin",
       lastName: "User",
       isActive: true,
-      areaId: areaMap["Libertador"],
-      hireDate: new Date("2019-01-01"),
-      extraVacationDays: 5,
       isSystem: true,
     });
     const adminId = String(adminUser._id);
-    console.log(`👤 Admin assigned: Area=Libertador`);
 
-    const userUser = await ensureUser({
+    await ensureUser({
       tenantId,
       email: "user@example.com",
       password: "user123",
@@ -608,11 +527,7 @@ export async function seedOnStart() {
       firstName: "User",
       lastName: "User",
       isActive: true,
-      areaId: areaMap["Técnica"],
-      hireDate: new Date("2019-01-01"),
-      extraVacationDays: 0,
     });
-    console.log(`👤 User assigned: Area=Técnica`);
 
     // Colaborador móvil
     const collab = await ensureUser({
@@ -623,14 +538,10 @@ export async function seedOnStart() {
       firstName: "Juan",
       lastName: "Colaborador",
       isActive: true,
-      areaId: areaMap["Editores"],
-      hireDate: new Date("2023-05-01"),
-      extraVacationDays: 0,
     });
-    console.log(`👤 Colaborador assigned: Area=Editores`);
 
     // Coordinador móvil
-    const coord = await ensureUser({
+    await ensureUser({
       tenantId,
       email: "coordinador@mobile.com",
       password: "coordinador-123",
@@ -638,141 +549,12 @@ export async function seedOnStart() {
       firstName: "María",
       lastName: "Coordinadora",
       isActive: true,
-      areaId: areaMap["Técnica"],
-      hireDate: new Date("2020-03-15"),
-      extraVacationDays: 2,
     });
-    console.log(`👤 Coordinador assigned: Area=Técnica`);
 
     /* ============ SEED: MODELOS DEL NAVBAR (HR / MODELOS) ============ */
     console.log("👥 Seeding HR/Models demo data...");
 
-    // ---- UserProfile ----
-    const profilesCount = await UserProfile.countDocuments({ tenantId });
-    if (profilesCount === 0) {
-      await UserProfile.create([
-        {
-          tenantId,
-          userId: adminUser._id,
-          firstName: "Admin",
-          lastName: "User",
-          email: adminEmail,
-          phone: "+1-555-0101",
-          position: "Director",
-          department: "Libertador",
-          hireDate: new Date("2019-01-01"),
-          address: { street: "123 Tech Street", city: "San Francisco", state: "CA", country: "USA", zip: "94102" },
-          vacationPolicy: { annualDays: 25, carryOverDays: 5 },
-          isActive: true,
-        },
-        {
-          tenantId,
-          userId: userUser._id,
-          firstName: "User",
-          lastName: "User",
-          email: "user@example.com",
-          phone: "+1-555-0102",
-          position: "Productor",
-          department: "Técnica",
-          hireDate: new Date("2019-01-01"),
-          address: { street: "456 User Lane", city: "Los Angeles", state: "CA", country: "USA", zip: "90001" },
-          vacationPolicy: { annualDays: 20, carryOverDays: 0 },
-          isActive: true,
-        },
-        {
-          tenantId,
-          userId: collab._id,
-          firstName: "Juan",
-          lastName: "Colaborador",
-          email: "colaborador@mobile.com",
-          phone: "+54-11-5555-0001",
-          position: "Editor",
-          department: "Editores",
-          hireDate: new Date("2023-05-01"),
-          address: { street: "Av. Demo 100", city: "CABA", state: "BA", country: "AR", zip: "1000" },
-          vacationPolicy: { annualDays: 20, carryOverDays: 0 },
-          isActive: true,
-        },
-        {
-          tenantId,
-          userId: coord._id,
-          firstName: "María",
-          lastName: "Coordinadora",
-          email: "coordinador@mobile.com",
-          phone: "+54-11-5555-0002",
-          position: "Productor",
-          department: "Técnica",
-          hireDate: new Date("2020-03-15"),
-          address: { street: "Calle Proyecto 200", city: "CABA", state: "BA", country: "AR", zip: "1001" },
-          vacationPolicy: { annualDays: 22, carryOverDays: 2 },
-          isActive: true,
-        },
-      ]);
-      console.log("✅ UserProfile seeded");
-    } else {
-      console.log("✔️ UserProfile already present (skipping bulk creation)");
-    }
-
-    // Ensure specific demo profiles are up to date (or created if missing)
-    const demoProfiles = [
-      {
-        userId: adminUser._id,
-        firstName: "Admin",
-        lastName: "User",
-        email: adminEmail,
-        phone: "+1-555-0101",
-        position: "Director",
-        department: "Libertador",
-        hireDate: new Date("2019-01-01"),
-        address: { street: "123 Tech Street", city: "San Francisco", state: "CA", country: "USA", zip: "94102" },
-        vacationPolicy: { annualDays: 25, carryOverDays: 5 },
-        isActive: true,
-      },
-      {
-        userId: userUser._id,
-        firstName: "User",
-        lastName: "User",
-        email: "user@example.com",
-        phone: "+1-555-0102",
-        position: "Productor",
-        department: "Técnica",
-        hireDate: new Date("2019-01-01"),
-        address: { street: "456 User Lane", city: "Los Angeles", state: "CA", country: "USA", zip: "90001" },
-        vacationPolicy: { annualDays: 20, carryOverDays: 0 },
-        isActive: true,
-      },
-      {
-        userId: collab._id,
-        firstName: "Juan",
-        lastName: "Colaborador",
-        email: "colaborador@mobile.com",
-        phone: "+54-11-5555-0001",
-        position: "Editor",
-        department: "Editores",
-        hireDate: new Date("2023-05-01"),
-        address: { street: "Av. Demo 100", city: "CABA", state: "BA", country: "AR", zip: "1000" },
-        vacationPolicy: { annualDays: 20, carryOverDays: 0 },
-        isActive: true,
-      },
-      {
-        userId: coord._id,
-        firstName: "María",
-        lastName: "Coordinadora",
-        email: "coordinador@mobile.com",
-        phone: "+54-11-5555-0002",
-        position: "Productor",
-        department: "Técnica",
-        hireDate: new Date("2020-03-15"),
-        address: { street: "Calle Proyecto 200", city: "CABA", state: "BA", country: "AR", zip: "1001" },
-        vacationPolicy: { annualDays: 22, carryOverDays: 2 },
-        isActive: true,
-      },
-    ];
-
-    for (const p of demoProfiles) {
-      await UserProfile.findOneAndUpdate({ tenantId, userId: p.userId }, { ...p, tenantId }, { upsert: true, new: true });
-      console.log(`✅ Ensure Profile: ${p.email} (${p.department})`);
-    }
+    // Las cuentas demo no son personas del padrón (no tienen CUIT): no llevan perfil de RR.HH. (D8).
 
     // ---- Vacation (Seeding disabled) ----
     // const VacationsLegacyCount = await Vacation.countDocuments({ tenantId });

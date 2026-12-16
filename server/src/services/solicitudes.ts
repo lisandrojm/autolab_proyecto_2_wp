@@ -1,5 +1,8 @@
 import { ClientSession, Types } from "mongoose";
-import { User } from "../models/User.js";
+import { cuitEsValido } from "../compartido/cuit.js";
+import { Persona } from "../models/Persona.js";
+import { Project } from "../models/Project.js";
+import { Solicitud } from "../models/Solicitud.js";
 import { datosDeCuentas } from "./cuentas.js";
 import { Role } from "../models/Role.js";
 import UserProject from "../models/UserProject.js";
@@ -11,6 +14,11 @@ import { olvidarContratosPorVencer } from "./contratosPorVencer.js";
 import { guardarSolicitudEnDropbox } from "./espejoDropboxSolicitudes.js";
 import { NOVEDAD_SOLICITUD, nombreDePersona, notificar, responsablesDeProyectos } from "./novedadesNotificaciones.js";
 import { pedidoDesdeSolicitud, superposicionesDeAlta } from "./superposicion.js";
+import { fichaDeSolicitud, proyectoDeSolicitud, solicitudDesdeFicha } from "./solicitudesDeContratacion.js";
+
+export { etapasFichaDeSolicitud } from "../compartido/fichaDeSolicitud.js";
+export { cambiosDeSolicitud, fichaDeSolicitud, proyectoDeSolicitud, solicitudDesdeFicha } from "./solicitudesDeContratacion.js";
+export type { FichaDeSolicitud } from "./solicitudesDeContratacion.js";
 
 /*
   CREAR UNA SOLICITUD DE CONTRATACIÓN: lo que hace el server además de guardar el documento.
@@ -39,10 +47,10 @@ export async function prepararSolicitudNueva(tenantId: Types.ObjectId, creadorId
   if (!tieneAreaYTurno) return "La solicitud tiene que traer el área y el turno de la persona.";
 
   // Toda solicitud de alta nace "pendiente" (ciclo de vida tipo Pedido).
-  if (!metadata.solicitudStatus) metadata.solicitudStatus = "pendiente";
+  metadata.solicitudStatus = "pendiente";
 
   // Quién la pidió, puesto por el servidor: es a quien se le avisa cómo terminó. Nunca del body.
-  // Y nace INACTIVA: no es una persona hasta que se aprueba (ver `services/conteoUsuariosTenant.ts`).
+  // La solicitud tiene estado propio, independiente del estado de la persona.
   metadata.solicitudCreadaPor = new Types.ObjectId(String(creadorId));
   metadata.activo = false;
   /*
@@ -50,8 +58,34 @@ export async function prepararSolicitudNueva(tenantId: Types.ObjectId, creadorId
     algo en esas fechas u horario, el que aprueba lo ve en el detalle sin tener que buscarlo. La pone
     el server (nunca del body) y sirve igual para el alta individual y la masiva.
   */
-  metadata.avisosSuperposicion = await superposicionesDeAlta(tenantId, metadata.solicitudUserId, pedidoDesdeSolicitud(metadata));
+  metadata.avisosSuperposicion = await superposicionesDeAlta(tenantId, metadata.solicitudUserId ? String(metadata.solicitudUserId) : undefined, pedidoDesdeSolicitud(metadata));
   return null;
+}
+
+export class ErrorSolicitud extends Error {
+  readonly status = 400;
+}
+
+/** Guarda una solicitud pendiente para una persona ya registrada en el padrón del tenant. */
+export async function crearSolicitud(tenantId: Types.ObjectId, creadorId: string, metadata: Record<string, any>, session?: ClientSession) {
+  const { personaId, projectId } = solicitudDesdeFicha(tenantId, metadata);
+  if (!personaId) throw new ErrorSolicitud("Elegí una persona ya registrada en el padrón.");
+  if (!projectId || !await Project.exists({ _id: projectId, tenantId }).session(session ?? null)) {
+    throw new ErrorSolicitud("Elegí un proyecto de este espacio para la solicitud.");
+  }
+  const persona = await Persona.findOne({ tenantId, $or: [{ _id: personaId }, { origenIds: personaId }] }).session(session ?? null).lean();
+  if (!persona) throw new ErrorSolicitud("Elegí una persona ya registrada en el padrón.");
+  if (!persona.cuit || !cuitEsValido(persona.cuit)) throw new ErrorSolicitud("La persona tiene que tener un CUIT válido para solicitar el alta.");
+
+  const nombre = String(persona.perfil?.fullName || [persona.nombre, persona.apellido].filter(Boolean).join(" ")).trim();
+  const meta = { ...metadata, fullName: nombre, projectIds: [projectId], solicitudUserId: persona._id, solicitudCreadaPor: undefined };
+  const rechazo = await prepararSolicitudNueva(tenantId, creadorId, meta);
+  if (rechazo) throw new ErrorSolicitud(rechazo);
+
+  const datos = solicitudDesdeFicha(tenantId, meta);
+  datos.historial = { creadaPor: new Types.ObjectId(creadorId) };
+  const [solicitud] = await Solicitud.create([datos], { session });
+  return fichaDeSolicitud(solicitud.toObject(), persona);
 }
 
 /** El rol por defecto del tenant, que es con el que nace un alta que no pide otro. */
@@ -68,7 +102,7 @@ export async function rolesPorDefecto(tenantId: Types.ObjectId, session?: Client
 /** Editada una solicitud, su registro en Dropbox se reescribe: si no, seguiría diciendo lo pedido al principio. */
 export function efectosDeSolicitudEditada(tenantId: Types.ObjectId, user: any, nombreAnterior?: string): void {
   const creadorId = user?.metadata?.solicitudCreadaPor;
-  void ((creadorId ? datosDeCuentas([creadorId]).then((m) => m.get(String(creadorId)) ?? null) : Promise.resolve(null)) as Promise<any>)
+  void ((creadorId ? datosDeCuentas([creadorId], tenantId).then((m) => m.get(String(creadorId)) ?? null) : Promise.resolve(null)) as Promise<any>)
     .catch(() => null)
     .then((c) =>
       guardarSolicitudEnDropbox({ tenantId: String(tenantId), solicitud: user, creador: creadorId ? { id: String(creadorId), nombre: `${c?.firstName || ""} ${c?.lastName || ""}`.trim() } : null, nombreAnterior }),
@@ -81,7 +115,7 @@ export function efectosDeSolicitudEditada(tenantId: Types.ObjectId, user: any, n
  */
 export async function efectosDeSolicitudNueva(tenantId: Types.ObjectId, creadorId: string, user: any): Promise<void> {
   // El registro en Dropbox: en segundo plano, una falla ahí no toca la solicitud.
-  void (datosDeCuentas([creadorId]).then((m) => m.get(String(creadorId)) ?? null) as Promise<any>)
+  void (datosDeCuentas([creadorId], tenantId).then((m) => m.get(String(creadorId)) ?? null) as Promise<any>)
     .catch(() => null)
     .then((c) => guardarSolicitudEnDropbox({ tenantId: String(tenantId), solicitud: user, creador: { id: String(creadorId), nombre: `${c?.firstName || ""} ${c?.lastName || ""}`.trim() } }));
 
@@ -93,11 +127,15 @@ export async function efectosDeSolicitudNueva(tenantId: Types.ObjectId, creadorI
   const renovacionDe: any = user.metadata?.esRenovacion ? user.metadata?.renovacionDe : null;
   if (renovacionDe?.userProjectId && renovacionDe?.fechaBajaContrato) {
     try {
-      const vinculo: any = await UserProject.findById(renovacionDe.userProjectId).select("userId projectId").lean();
+      const personaId = user.metadata?.solicitudUserId;
+      const projectId = proyectoDeSolicitud(user.metadata?.projectIds);
+      const vinculo = personaId && projectId
+        ? await UserProject.findOne({ _id: renovacionDe.userProjectId, userId: personaId, projectId }).select("userId projectId").lean()
+        : null;
       // Sus contratos, de la colección `contratos` (D3).
       const up: any = vinculo ? (await conContratos([vinculo], ["fecha_baja_contrato", "estadoContrato", "contratoKey"]))[0] : null;
       if (up) {
-        const quien: any = (await datosDeCuentas([creadorId])).get(String(creadorId)) ?? null;
+        const quien = (await datosDeCuentas([creadorId], tenantId)).get(String(creadorId)) ?? null;
         /*
           QUÉ CONTRATO (04/11/2026). La decisión se guardaba sin `indiceContrato`, o sea en 0, y la lista
           la busca por la posición real: renovar un contrato que no era el primero de la asignación no lo
@@ -128,7 +166,12 @@ export async function efectosDeSolicitudNueva(tenantId: Types.ObjectId, creadorI
           { upsert: true },
         );
         const clave = claveEnPosicion(up.contracts, indiceContrato);
-        if (clave) await User.updateOne({ _id: user._id }, { $set: { "metadata.renovacionDe.indiceContrato": indiceContrato, "metadata.renovacionDe.contratoKey": clave } });
+        if (clave) {
+          await Solicitud.updateOne(
+            { _id: user._id, tenantId, "renovacionDe.userProjectId": renovacionDe.userProjectId, "renovacionDe.fechaBajaContrato": renovacionDe.fechaBajaContrato },
+            { $set: { "renovacionDe.indiceContrato": indiceContrato, "renovacionDe.contratoKey": clave } },
+          );
+        }
         olvidarContratosPorVencer();
       }
     } catch (e) {
@@ -150,7 +193,7 @@ export async function efectosDeSolicitudNueva(tenantId: Types.ObjectId, creadorI
     type: NOVEDAD_SOLICITUD,
     title: user.metadata?.esRenovacion ? "Renovación de contrato pedida" : "Nueva solicitud de contratación",
     refId: user._id as Types.ObjectId,
-    message: `${nombreDePersona(user)} · pedida por ${nombreDePersona((await datosDeCuentas([creadorId])).get(String(creadorId)))}`,
+    message: `${nombreDePersona(user)} · pedida por ${nombreDePersona((await datosDeCuentas([creadorId], tenantId)).get(String(creadorId)))}`,
     excepto: creadorId,
   });
 }

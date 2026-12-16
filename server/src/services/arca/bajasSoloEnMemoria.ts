@@ -1,3 +1,4 @@
+import { VISTA_FICHAS } from "../../compartido/vistaFichas.js";
 /**
  * SECCIÓN D: LAS BAJAS DE ARCA QUE SÓLO EXISTEN EN MEMORIA (etapa 3, 19/11/2026).
  *
@@ -32,7 +33,7 @@ export async function bajasSoloEnMemoria(hoy = hoyArgentina()): Promise<BajaSolo
   const [ups, usuarios, empresas, relaciones] = await Promise.all([
     // Los contratos, de la colección `contratos` (D3): los vínculos por un lado y sus contratos por otro.
     db.collection("users_&_projects").find({}).project({ userId: 1, nombre_proyecto: 1 }).toArray().then((vinculos) => conContratos(vinculos as any[], ["contratoKey", "estadoContrato", "fecha_alta_contrato", "fecha_baja_contrato", "nombre_contrato", "empresaContratoId"])),
-    db.collection("users").find({ "metadata.cuit": { $exists: true } }).project({ firstName: 1, lastName: 1, "metadata.cuit": 1 }).toArray(),
+    db.collection(VISTA_FICHAS).find({ "metadata.cuit": { $exists: true } }).project({ firstName: 1, lastName: 1, "metadata.cuit": 1 }).toArray(),
     db.collection("companies").find({}).project({ cuit: 1 }).toArray(),
     db.collection("relaciones_laborales_arca").find({}).project({ cuil: 1, empleadoraCuit: 1, fechaInicio: 1, fechaFin: 1, situacionBaja: 1 }).toArray(),
   ]);

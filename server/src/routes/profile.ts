@@ -1,9 +1,7 @@
 import { Router } from 'express';
-import mongoose from 'mongoose';
+import { differenceInDays, differenceInMonths, differenceInYears, endOfYear } from 'date-fns';
 import { z } from 'zod';
-import { UserProfile } from '../models/UserProfile.js';
 import { Vacation } from '../models/Vacation.js';
-import { User } from '../models/User.js';
 import { proyectosDePersonas, vinculosDePersonas } from '../services/vinculos.js';
 
 /** Lo que el perfil muestra de cada vínculo: proyecto y cliente, y áreas y turnos de sus contratos. */
@@ -17,10 +15,14 @@ const POBLADO_DE_VINCULOS = [
   { path: 'areaId', select: 'name' },
 ];
 import { Area } from '../models/Area.js';
+import { Role } from '../models/Role.js';
 import { RoleFrame } from '../models/RoleFrame.js';
 import { authenticateToken, AuthenticatedRequest } from '../middleware/auth.js';
 import { requireTenant, TenantRequest } from '../middleware/tenant.js';
 import { antiguedadArcaPorCuil } from '../services/arca/relacionesArcaStore.js';
+import {
+  actualizarPerfilDePersona, contextoPerfilDeCuenta, perfilParaCuentaSinPersona, perfilParaPersona,
+} from '../services/perfilesDePersonas.js';
 import { saldosDeVacaciones } from '../services/vacaciones/saldos.js';
 import { esContratoVigente, hoyArgentina } from '../utils/contratoVigencia.js';
 import { cargarCatalogoDeTipos, lectorDeTiposDeContrato, tiposSinVacacionesDe } from '../services/vacaciones/tiposDeContrato.js';
@@ -48,92 +50,30 @@ const updatePhotoSchema = z.object({
 
 router.get('/', async (req: AuthenticatedRequest & TenantRequest, res) => {
   try {
-    const userId = req.user!.userId;
-
-    // Fetch user first to get details for profile creation if needed
-    let user;
-    let vinculos: any[] = [];
-    try {
-      user = await User.findById(userId)
-        .populate({ path: 'metadata.roles_frame', select: 'name', model: RoleFrame });
-      // Sus vínculos, de `users_&_projects` (D1), con lo mismo que se poblaba sobre la copia de la ficha.
-      vinculos = user ? (await vinculosDePersonas([user._id], { populate: POBLADO_DE_VINCULOS, conEsquema: true, contratos: "todos" })).get(String(user._id)) ?? [] : [];
-
-      // FILTER: Only show projects that exist and have active contracts
-      if (vinculos.length) {
-        const hoy = hoyArgentina();
-        vinculos = vinculos.filter((up: any) => {
-          // 1. Project must exist
-          if (!up || !up.projectId) return false;
-
-          // 2. Al menos un contrato que rige hoy (estado VIGENTE y por fechas, etapa 3: antes era «sin
-          //    baja o baja futura», y un contrato sin estado contaba como activo).
-          const hasActiveContract = !up.contracts || up.contracts.length === 0 || up.contracts.some((c: any) => esContratoVigente(c, hoy));
-
-          return hasActiveContract;
-        });
-      }
-    } catch (e) {
-      console.error(`Error fetching user ${userId}:`, e);
+    const tenantId = req.tenantObjectId!;
+    const contexto = await contextoPerfilDeCuenta(tenantId, req.user!.userId);
+    if (!contexto) {
+      res.status(404).json({ error: 'Profile not found' });
+      return;
     }
-
-    let profile: any = await UserProfile.findOne({
-      tenantId: req.tenantObjectId,
-      userId,
-    }).lean();
-
-    if (!profile) {
-      // Use user data if available, otherwise fallback to email parsing
-      const firstName = user?.firstName || req.user!.email.split('@')[0];
-      // lastName is required, so we need a fallback if user doesn't have one
-      const lastName = user?.lastName || '-';
-
-      const newProfile = new UserProfile({
-        tenantId: req.tenantObjectId,
-        userId,
-        firstName,
-        lastName,
-        email: user?.email || req.user!.email,
-        hireDate: user?.hireDate,
-        vacationPolicy: {
-          annualDays: 20,
-          carryOverDays: 0,
-        },
-      });
-      profile = (await newProfile.save()).toObject();
-    }
-
-    let areaName = profile.department || '';
-    let areaMembers = 0;
-
-    let positionName = profile.position || '';
-
-    let levelName = '';
-
-    // Ensure hireDate is present (fallback to user's hireDate if profile doesn't have it)
-    // Ensure hireDate is present (fallback to user's hireDate if profile doesn't have it)
-    if (!profile.hireDate && user?.hireDate) {
-      profile.hireDate = user.hireDate;
-    }
-
-    // Populate roles
-    let roleNames: string[] = [];
-    if (user && user.roles && user.roles.length > 0) {
-      try {
-        const Role = (await import('../models/Role.js')).Role;
-        const roles = await Role.find({ _id: { $in: user.roles } }).select('name');
-        roleNames = roles.map((r) => r.name);
-      } catch (roleError) {
-        console.error('Error fetching roles:', roleError);
-      }
-    }
-
-    const extraVacationDays = user?.extraVacationDays || 0;
-    const carryOverVacationDays = user?.carryOverVacationDays || 0;
-
-    // Explicitly send projectIds for frontend selectors
-    // Los proyectos de sus vínculos (D1), no la copia de la ficha.
-    const projectIds = user ? ((await proyectosDePersonas([user._id])).get(String(user._id)) ?? []).map(String) : [];
+    const { cuenta, persona } = contexto;
+    const profile = persona ? perfilParaPersona(persona, cuenta._id, cuenta.email) : perfilParaCuentaSinPersona(cuenta);
+    const [vinculosPropios, proyectos, rolesFrame] = await Promise.all([
+      persona ? vinculosDePersonas([persona._id], { populate: POBLADO_DE_VINCULOS, conEsquema: true, contratos: "todos" }) : null,
+      persona ? proyectosDePersonas([persona._id]) : null,
+      persona?.perfil?.roles_frame?.length ? RoleFrame.find({ _id: { $in: persona.perfil.roles_frame } }).select('name').lean() : [],
+    ]);
+    const hoy = hoyArgentina();
+    const vinculos = (vinculosPropios?.get(String(persona?._id)) ?? []).filter(
+      (vinculo) => vinculo?.projectId && (!vinculo.contracts?.length || vinculo.contracts.some((contrato: any) => esContratoVigente(contrato, hoy))),
+    );
+    const projectIds = (proyectos?.get(String(persona?._id)) ?? []).map(String);
+    // Los nombres de los roles de la cuenta, en el orden del catálogo (como antes).
+    const roleNames = (await Role.find({ _id: { $in: cuenta.roles ?? [] } }).select('name').lean()).map((r) => r.name);
+    const areaName = persona?.detallePerfil?.department || '';
+    const positionName = persona?.detallePerfil?.position || '';
+    const extraVacationDays = persona?.perfil?.extraVacationDays || 0;
+    const carryOverVacationDays = persona?.perfil?.carryOverVacationDays || 0;
 
     // ENRICHMENT LOGIC: Extract Sede and Rol/es Empresa names from populated metadata.projects
     const userSedeNames = new Set<string>();
@@ -169,12 +109,7 @@ router.get('/', async (req: AuthenticatedRequest & TenantRequest, res) => {
       }
     }
 
-    // Roles frame propios del usuario (metadata.roles_frame, populado desde RoleFrame)
-    if (Array.isArray((user as any)?.metadata?.roles_frame)) {
-      for (const rf of (user as any).metadata.roles_frame) {
-        if (rf?.name) userRolFrameNames.add(rf.name);
-      }
-    }
+    for (const rol of rolesFrame) if (rol.name) userRolFrameNames.add(rol.name);
 
     const externalInfo = {
       sedes: Array.from(userSedeNames),
@@ -184,9 +119,12 @@ router.get('/', async (req: AuthenticatedRequest & TenantRequest, res) => {
       projectDates: Array.from(userProjectDates),
     };
 
-    const metadata = user?.metadata ? user.metadata.toObject() : undefined;
-    // La respuesta sigue llevando los vínculos en `metadata.projects`, como espera la app.
-    if (metadata) metadata.projects = vinculos;
+    const metadata = persona ? {
+      ...persona.perfil, cuit: persona.cuit, ...((persona.sinCuit === true) ? { sinCuit: true } : {}),
+      id: persona.legajoFrame, activo: persona.activo, nombre: persona.nombre, apellido: persona.apellido,
+      fullName: [persona.nombre, persona.apellido].filter(Boolean).join(' '),
+      email: persona.emailContacto, roles_frame: rolesFrame, projects: vinculos,
+    } : undefined;
     if (metadata && metadata.projects && Array.isArray(metadata.projects)) {
       metadata.projects.forEach((up: any) => {
         // Enrich Project Name if missing
@@ -243,7 +181,8 @@ router.get('/', async (req: AuthenticatedRequest & TenantRequest, res) => {
 
     // La antigüedad según ARCA, si la persona está en Simplificación Registral: la app la muestra en
     // vez de sumar sus contratos de WeProdu (que cuentan dos veces los días solapados).
-    const antiguedadArca = (await antiguedadArcaPorCuil(req.tenantObjectId as mongoose.Types.ObjectId, [String((user as any)?.metadata?.cuit || "")])).get(String((user as any)?.metadata?.cuit || "").replace(/\D/g, "")) || null;
+    const cuil = persona?.cuit ?? '';
+    const antiguedadArca = cuil ? (await antiguedadArcaPorCuil(tenantId, [cuil])).get(cuil) ?? null : null;
 
     /*
       EL SALDO DE VACACIONES DEL AÑO, YA CALCULADO (15/11/2026): la app lo mostraba sumando por su cuenta
@@ -254,13 +193,13 @@ router.get('/', async (req: AuthenticatedRequest & TenantRequest, res) => {
     let saldoVacaciones: unknown = null;
     try {
       const anio = Number(hoyArgentina().slice(0, 4));
-      const [s]: any[] = await saldosDeVacaciones(req.tenantId, req.tenantObjectId, anio, { userIds: [String((user as any)._id)] });
+      const [s] = persona ? await saldosDeVacaciones(req.tenantId, tenantId, anio, { userIds: [persona._id] }) : [];
       if (s) saldoVacaciones = { anio, totalAnnual: s.display.totalAnnual, calculado: s.calculated.totalAnnual, diasLey: s.antiguedad.diasLey, antiguedad: s.seniority, empresaComputo: s.antiguedad.empresaComputo, sumaEntreEmpresas: s.antiguedad.sumaEntreEmpresas };
     } catch (e: any) {
       console.error("[PERFIL] No se pudo calcular el saldo de vacaciones:", e?.message || e);
     }
 
-    res.json({ ...profile, areaName, areaMembers, positionName, levelName, roleNames, extraVacationDays, carryOverVacationDays, projectIds, externalInfo, metadata, vacationsEnabled, antiguedadArca, saldoVacaciones });
+    res.json({ ...profile, areaName, areaMembers: 0, positionName, levelName: '', roleNames, extraVacationDays, carryOverVacationDays, projectIds, externalInfo, metadata, vacationsEnabled, antiguedadArca, saldoVacaciones });
   } catch (error) {
     console.error('Get profile error:', error);
     if (error instanceof Error) {
@@ -272,17 +211,17 @@ router.get('/', async (req: AuthenticatedRequest & TenantRequest, res) => {
 
 router.put('/', async (req: AuthenticatedRequest & TenantRequest, res) => {
   try {
-    const userId = req.user!.userId;
+    const tenantId = req.tenantObjectId!;
     const data = updateProfileSchema.parse(req.body);
+    const contexto = await contextoPerfilDeCuenta(tenantId, req.user!.userId);
+    const persona = contexto?.persona ? await actualizarPerfilDePersona(tenantId, contexto.persona._id, data) : null;
 
-    const profile = await UserProfile.findOneAndUpdate({ tenantId: req.tenantObjectId, userId }, { $set: data }, { new: true, upsert: false });
-
-    if (!profile) {
+    if (!persona || !contexto) {
       res.status(404).json({ error: 'Profile not found' });
       return;
     }
 
-    res.json(profile);
+    res.json(perfilParaPersona(persona, contexto.cuenta._id, contexto.cuenta.email));
   } catch (error) {
     if (error instanceof z.ZodError) {
       res.status(400).json({ error: 'Invalid data', details: error.errors });
@@ -295,17 +234,17 @@ router.put('/', async (req: AuthenticatedRequest & TenantRequest, res) => {
 
 router.put('/photo', async (req: AuthenticatedRequest & TenantRequest, res) => {
   try {
-    const userId = req.user!.userId;
+    const tenantId = req.tenantObjectId!;
     const { profilePhotoUrl } = updatePhotoSchema.parse(req.body);
+    const contexto = await contextoPerfilDeCuenta(tenantId, req.user!.userId);
+    const persona = contexto?.persona ? await actualizarPerfilDePersona(tenantId, contexto.persona._id, { profilePhotoUrl }) : null;
 
-    const profile = await UserProfile.findOneAndUpdate({ tenantId: req.tenantObjectId, userId }, { $set: { profilePhotoUrl } }, { new: true });
-
-    if (!profile) {
+    if (!persona) {
       res.status(404).json({ error: 'Profile not found' });
       return;
     }
 
-    res.json({ profilePhotoUrl: profile.profilePhotoUrl });
+    res.json({ profilePhotoUrl: persona.detallePerfil?.profilePhotoUrl });
   } catch (error) {
     if (error instanceof z.ZodError) {
       res.status(400).json({ error: 'Invalid data', details: error.errors });
@@ -318,24 +257,21 @@ router.put('/photo', async (req: AuthenticatedRequest & TenantRequest, res) => {
 
 router.get('/stats', async (req: AuthenticatedRequest & TenantRequest, res) => {
   try {
-    const userId = req.user!.userId;
-    const tenantId = req.tenantObjectId;
+    const tenantId = req.tenantObjectId!;
+    const contexto = await contextoPerfilDeCuenta(tenantId, req.user!.userId);
+    if (!contexto) {
+      res.status(404).json({ error: 'Profile not found' });
+      return;
+    }
+    const { persona } = contexto;
+    const userId = persona?._id;
     let positionName = '';
     let areaName = '';
-
-    // 1. Get User for Vacation Days (calculated virtual) & Hire Date
-    const User = (await import('../models/User.js')).User;
-    const user = await User.findById(userId);
-    // Sus vínculos, de `users_&_projects` (D1).
-    const vinculos: any[] = user ? (await vinculosDePersonas([user._id], { populate: POBLADO_DE_VINCULOS, conEsquema: true, contratos: "todos" })).get(String(user._id)) ?? [] : [];
-
-    // 2. Get Profile for other stats (daysWorked) if needed
-    const profile = await UserProfile.findOne({
-      tenantId,
-      userId,
-    }).lean();
-
-    const hireDate = profile?.hireDate || user?.hireDate;
+    const vinculos = userId
+      ? (await vinculosDePersonas([userId], { populate: POBLADO_DE_VINCULOS, conEsquema: true, contratos: "todos" })).get(String(userId)) ?? []
+      : [];
+    const profile = persona?.detallePerfil;
+    const hireDate = persona?.hireDate;
     const daysWorked = hireDate ? Math.floor((Date.now() - new Date(hireDate).getTime()) / (1000 * 60 * 60 * 24)) : 0;
 
     // --- SENIORITY CALCULATION FIX ---
@@ -368,7 +304,7 @@ router.get('/stats', async (req: AuthenticatedRequest & TenantRequest, res) => {
     // However, for "Current Availability", usually it's based on "Antigüedad al 31 de Diciembre".
     // Let's add the remaining days of year to the calculation IF the user is currently active.
     let projectedTotalDays = calculatedTotalDays;
-    if (user.metadata?.activo) {
+    if (persona?.activo) {
       const now = new Date();
       const endOfCurrentYear = new Date(now.getFullYear(), 11, 31);
       const daysToYearEnd = Math.max(0, Math.ceil((endOfCurrentYear.getTime() - now.getTime()) / (1000 * 60 * 60 * 24)));
@@ -390,19 +326,17 @@ router.get('/stats', async (req: AuthenticatedRequest & TenantRequest, res) => {
       lawDays = 35;
     }
 
-    // Override annualDays with calculated value
-    // If no contracts found (calculatedTotalDays === 0), fallback to User virtual (hireDate based)
-    const baseLawDays = calculatedTotalDays > 0 ? lawDays : user?.vacationDays?.lawDays || 14;
-
-    // Add Extras and CarryOver
-    const extraDays = user?.extraVacationDays || 0;
-    const carryOverDays = user?.carryOverVacationDays || 0;
+    const finDeAnio = endOfYear(new Date());
+    const aniosDesdeIngreso = hireDate ? differenceInYears(finDeAnio, hireDate) : 0;
+    const diasPorIngreso = hireDate && differenceInMonths(finDeAnio, hireDate) < 6
+      ? Math.floor(differenceInDays(finDeAnio, hireDate) / 20)
+      : aniosDesdeIngreso < 5 ? 14 : aniosDesdeIngreso < 10 ? 21 : aniosDesdeIngreso < 20 ? 28 : 35;
+    const baseLawDays = persona ? (calculatedTotalDays > 0 ? lawDays : diasPorIngreso || 14) : 0;
+    const extraDays = persona?.perfil?.extraVacationDays || 0;
+    const carryOverDays = persona?.perfil?.carryOverVacationDays || 0;
     const annualDays = baseLawDays + extraDays + carryOverDays;
 
-    console.log(`Stats for user ${user.email}: Seniority Days (Calc): ${calculatedTotalDays}, Projected: ${projectedTotalDays}, LawDays: ${baseLawDays}, Annual: ${annualDays}`);
-
     // 3. Calculate Used and Pending from Vacation model
-    const Vacation = (await import('../models/Vacation.js')).Vacation;
     const currentYear = new Date().getFullYear();
 
     // We consider all vacations that subtract from balance.
@@ -416,11 +350,11 @@ router.get('/stats', async (req: AuthenticatedRequest & TenantRequest, res) => {
     // Let's filter by start date in current year or just take all for MVP simplicity if no year logic defined.
     // Actually B1 says "Base de Días Anuales".
 
-    const activeVacations = await Vacation.find({
+    const activeVacations = userId ? await Vacation.find({
       tenantId,
       userId,
       status: { $nin: ['rejected', 'cancelled'] },
-    }).lean();
+    }).lean() : [];
 
     let daysUsed = 0; // Gozados (Delivered / Signed)
     let daysPending = 0; // Pendientes (Requested / Approved but not Signed)
@@ -453,14 +387,13 @@ router.get('/stats', async (req: AuthenticatedRequest & TenantRequest, res) => {
     let vacationConfigSource = 'Global';
 
     // A. Check Position (Legacy field removed, using profile.position as name only)
-    if (profile.position) {
+    if (profile?.position) {
       positionName = profile.position;
     }
 
     // B. Check Area (Legacy field removed, using profile.department to resolve)
-    if (!effectiveVacationConfig && profile.department) {
+    if (!effectiveVacationConfig && profile?.department) {
       try {
-        const Area = (await import('../models/Area.js')).Area;
         const area = await Area.findOne({ tenantId, name: profile.department }).select('name vacationConfig').lean();
         if (area) {
           areaName = area.name;
@@ -479,8 +412,8 @@ router.get('/stats', async (req: AuthenticatedRequest & TenantRequest, res) => {
     let diasCorridosSource = vacationConfigSource; // Default to current source
     let fractionationSource = vacationConfigSource;
 
-    const proyectosPropios = user ? (await proyectosDePersonas([user._id])).get(String(user._id)) ?? [] : [];
-    if (!effectiveVacationConfig && user && proyectosPropios.length > 0) {
+    const proyectosPropios = userId ? (await proyectosDePersonas([userId])).get(String(userId)) ?? [] : [];
+    if (!effectiveVacationConfig && proyectosPropios.length > 0) {
       try {
         const Project = (await import('../models/Project.js')).Project;
         const VacationConfig = (await import('../models/VacationConfig.js')).VacationConfig;
@@ -599,8 +532,8 @@ router.get('/stats', async (req: AuthenticatedRequest & TenantRequest, res) => {
       const { configEfectivaDe } = await import('../services/vacaciones/crearVacacion.js');
       const { textoDeVentana } = await import('../compartido/ventanaGoce.js');
       const configGlobal = await VacationConfig.findOne({ tenantId });
-      if (configGlobal && user) {
-        const efectiva = await configEfectivaDe(tenantId, user, configGlobal, { areaNombre: profile.department });
+      if (configGlobal && persona) {
+        const efectiva = await configEfectivaDe(tenantId, persona, configGlobal, { areaNombre: profile?.department });
         ventanaGoce = { ...efectiva.ventanaGoce, texto: textoDeVentana(efectiva.ventanaGoce) };
       }
     } catch (err) {
@@ -608,7 +541,7 @@ router.get('/stats', async (req: AuthenticatedRequest & TenantRequest, res) => {
     }
 
     const { UserVacationBalance } = await import('../models/UserVacationBalance.js');
-    const override = await UserVacationBalance.findOne({ tenantId, userId, year: currentYear }).lean();
+    const override = userId ? await UserVacationBalance.findOne({ tenantId, userId, year: currentYear }).lean() : null;
 
     let displayTotal = annualDays;
     let displayUsed = daysUsed;

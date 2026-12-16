@@ -17,10 +17,9 @@ import { importePorJornada } from "../compartido/jornadas.js";
 import { esLapida } from "../utils/anulacionContrato.js";
 import { fechaISO } from "../utils/contratoVigencia.js";
 import { Project } from "../models/Project.js";
-import { rolesPorDefecto } from "../services/solicitudes.js";
+import { actualizarPersonaSiExiste, crearPersonaDesdeFicha } from "../services/escrituraPersonas.js";
 import { sumarAlConteo } from "../services/conteoUsuariosTenant.js";
 import { estadoContratado } from "../services/contratadoDirecto.js";
-import { randomBytes } from "node:crypto";
 
 /**
  * CONTRATOS QUE FALTAN EN WEPRODU PARA RELACIONES VIVAS DE ARCA (23/11/2026, pedido del usuario: «crear los
@@ -161,7 +160,7 @@ async function main() {
       await guardarVinculo(doc);
       const contractIndex = doc.contracts.length - 1;
       creados.push({ userProjectId: String(doc._id), contractIndex });
-      await User.updateOne({ _id: f.userId }, { $set: { "metadata.activo": true } });
+      await actualizarPersonaSiExiste({ _id: f.userId, tenantId: t._id }, { $set: { "metadata.activo": true } });
       console.log(`      creado en la posición ${contractIndex} (clave ${String((doc.contracts[contractIndex] as any).contratoKey || "")}).`);
     }
     if (sinFicha.length) await crearFichas(t._id, sinFicha);
@@ -216,17 +215,14 @@ async function crearFichas(tenantId: any, filas: any[]) {
     console.log(`  + ${apellido} / ${nombres.join(" ")} (${cuil}), ficha desde ${desde}:`);
     for (const x of contratos) console.log(`      «${tipo.name}» ${x.f.empleadora} desde ${x.f.inicio} · bruto mensual ${x.c.sueldo_bruto} (ARCA) · ${x.c.puestoDesempenado}`);
     if (!APLICAR) continue;
-    const user = new User({
-      email: `arca-${cuil}@sin-email.invalid`,
-      password: randomBytes(24).toString("hex"),
+    // Una persona del padrón, sin cuenta (D8): si necesita entrar, se le habilita el acceso.
+    const user = await crearPersonaDesdeFicha({
       firstName: nombres.join(" ") || nombreArca,
       lastName: apellido,
       tenantId,
       hireDate: new Date(`${desde}T00:00:00.000Z`),
-      roles: await rolesPorDefecto(tenantId),
-      metadata: { cuit: cuil, nombre: nombres.join(" "), apellido, activo: true, fechaAlta: desde, creadoDesdeArca: true },
+      metadata: { cuit: cuil, nombre: nombres.join(" "), apellido, activo: true, fechaAlta: desde },
     });
-    await user.save();
     await sumarAlConteo(tenantId, user._id as any);
     const up = new UserProject({ projectId: proyecto._id, userId: user._id, nombre_proyecto: proyecto.name, contracts: contratos.map((x) => x.c) });
     await guardarVinculo(up);

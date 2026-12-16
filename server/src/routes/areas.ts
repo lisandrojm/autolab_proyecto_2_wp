@@ -2,7 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { esMesDia } from "../compartido/ventanaGoce.js";
 import { Area } from "../models/Area.js";
-import { User } from "../models/User.js";
+import { Persona } from "../models/Persona.js";
 import { Project } from "../models/Project.js";
 import UserProject from "../models/UserProject.js";
 import { vinculosConContrato } from "../services/contratosDeVinculos.js";
@@ -308,10 +308,10 @@ router.delete("/:id", requireTenant, authenticateToken, requirePermission("admin
     // 3. Proceder a la eliminación
     await Area.deleteOne({ _id: areaId, tenantId: req.tenantObjectId });
 
-    // 4. Limpiar referencias en usuarios (nulificar areaId si existe)
-    await User.updateMany(
-      { areaId: areaId, tenantId: req.tenantObjectId },
-      { $unset: { areaId: "" } }
+    // 4. Limpiar referencias en las personas del padrón (el área es de su perfil, D8).
+    await Persona.updateMany(
+      { "perfil.areaId": { $in: [areaId, ...(Types.ObjectId.isValid(String(areaId)) ? [new Types.ObjectId(String(areaId))] : [])] }, tenantId: req.tenantObjectId },
+      { $unset: { "perfil.areaId": "" } }
     );
 
     res.json({ message: "Área eliminada correctamente" });

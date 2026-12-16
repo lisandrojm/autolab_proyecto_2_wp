@@ -13,7 +13,6 @@ import { User } from "../models/User.js";
 import { datosDeCuentas } from "../services/cuentas.js";
 import { conVinculos } from "../services/vinculos.js";
 import { conClientes } from "../services/accesoClientes.js";
-import { UserProfile } from "../models/UserProfile.js";
 import { Area } from "../models/Area.js";
 import { Project } from "../models/Project.js";
 import UserProject from "../models/UserProject.js";

@@ -37,13 +37,48 @@ export interface IPersona {
   legajoFrame?: number | null;
   /** Estado operativo de la persona. El acceso a la plataforma es `Usuario.activo`. */
   activo: boolean;
-  perfil: Partial<IUserMetadata> & { telefono2?: string; visa?: unknown };
+  perfil: Partial<IUserMetadata> & {
+    telefono2?: string; visa?: unknown; extraVacationDays?: number; carryOverVacationDays?: number;
+    /** En `users` era `metadata.roles_frame` (alias `rolesFrameIds`); en la persona se guarda con su nombre crudo. */
+    roles_frame?: Types.ObjectId[]; pais?: string;
+  };
+  detallePerfil?: IDetallePerfil;
+  /** Copias de los perfiles originales, incluidas las versiones de fichas unificadas. */
+  historialPerfiles?: Record<string, unknown>[];
   /** Las fichas de `users` que dieron origen a esta persona. */
   origenIds: Types.ObjectId[];
   hireDate?: Date;
   createdAt: Date;
   updatedAt: Date;
 }
+
+export interface IDetallePerfil {
+  origenId?: Types.ObjectId;
+  position?: string;
+  department?: string;
+  address?: { street?: string; city?: string; state?: string; country?: string; zip?: string };
+  profilePhotoUrl?: string;
+  /** Dato histórico de la API de RR.HH. El saldo se calcula en el servicio de vacaciones. */
+  vacationPolicy?: { annualDays?: number; carryOverDays?: number };
+}
+
+const detallePerfilSchema = new Schema<IDetallePerfil>({
+  origenId: Schema.Types.ObjectId,
+  position: { type: String, trim: true },
+  department: { type: String, trim: true },
+  address: {
+    street: { type: String, trim: true },
+    city: { type: String, trim: true },
+    state: { type: String, trim: true },
+    country: { type: String, trim: true },
+    zip: { type: String, trim: true },
+  },
+  profilePhotoUrl: { type: String, trim: true },
+  vacationPolicy: {
+    annualDays: { type: Number, min: 0 },
+    carryOverDays: { type: Number, min: 0 },
+  },
+}, { _id: false });
 
 const personaSchema = new Schema<IPersona>(
   {
@@ -58,6 +93,8 @@ const personaSchema = new Schema<IPersona>(
     activo: { type: Boolean, default: true },
     // Los mismos datos personales que hoy viven en `User.metadata` (ver `compartido/identidadDeFicha.ts`).
     perfil: { type: Schema.Types.Mixed, default: {} },
+    detallePerfil: { type: detallePerfilSchema },
+    historialPerfiles: { type: [{ type: Schema.Types.Mixed }], default: undefined, select: false },
     origenIds: { type: [Schema.Types.ObjectId], default: [] },
     hireDate: { type: Date },
   },

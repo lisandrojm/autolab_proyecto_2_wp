@@ -1,4 +1,4 @@
-import { Types } from "mongoose";
+import { Types, type ClientSession } from "mongoose";
 import { UsuarioCliente, type PermisoCliente } from "../models/UsuarioCliente.js";
 import { Client } from "../models/Client.js";
 import { Usuario } from "../models/Usuario.js";
@@ -48,23 +48,24 @@ export async function cuentasDeCliente(tenantId: unknown, clientId: unknown): Pr
 }
 
 /** Da acceso a un cliente, o cambia el permiso si ya lo tenía. La cuenta y el cliente tienen que ser del tenant. */
-export async function darAccesoCliente(p: { tenantId: unknown; usuarioId: unknown; clientId: unknown; permiso: PermisoCliente; origen?: string }): Promise<void> {
+export async function darAccesoCliente(p: { tenantId: unknown; usuarioId: unknown; clientId: unknown; permiso: PermisoCliente; origen?: string; session?: ClientSession }): Promise<void> {
   if (!valido(p.tenantId) || !valido(p.usuarioId) || !valido(p.clientId)) throw new ErrorDeAcceso("Cuenta o cliente inválidos.");
   const tenantId = oid(p.tenantId);
-  const [cliente, cuenta] = await Promise.all([Client.exists({ _id: oid(p.clientId), tenantId }), Usuario.exists({ _id: oid(p.usuarioId), tenantId })]);
+  const cliente = await Client.exists({ _id: oid(p.clientId), tenantId }).session(p.session ?? null);
   if (!cliente) throw new ErrorDeAcceso("El cliente no existe en este tenant.");
+  const cuenta = await Usuario.exists({ _id: oid(p.usuarioId), tenantId }).session(p.session ?? null);
   if (!cuenta) throw new ErrorDeAcceso("La persona no tiene cuenta en este tenant.");
   await UsuarioCliente.updateOne(
     { tenantId, usuarioId: oid(p.usuarioId), clientId: oid(p.clientId) },
     { $set: { permiso: p.permiso }, ...(p.origen ? { $setOnInsert: { origen: p.origen } } : {}) },
-    { upsert: true },
+    { upsert: true, session: p.session },
   );
 }
 
 /** Saca todos los accesos de una cuenta (al borrarla). */
-export async function quitarAccesosDeCuenta(tenantId: unknown, usuarioId: unknown): Promise<void> {
+export async function quitarAccesosDeCuenta(tenantId: unknown, usuarioId: unknown, session?: ClientSession): Promise<void> {
   if (!valido(tenantId) || !valido(usuarioId)) return;
-  await UsuarioCliente.deleteMany({ tenantId: oid(tenantId), usuarioId: oid(usuarioId) });
+  await UsuarioCliente.deleteMany({ tenantId: oid(tenantId), usuarioId: oid(usuarioId) }, { session });
 }
 
 /** Saca todos los accesos a un cliente (al borrarlo). */

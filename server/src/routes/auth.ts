@@ -1,8 +1,7 @@
 import { Router } from "express";
 import jwt from "jsonwebtoken";
-import { User } from "../models/User.js";
 import { Usuario } from "../models/Usuario.js";
-import { crearCuentaDesdeFicha, cuentasHabilitadasPorEmail, esPrimerIngreso, nombreDeCuenta, normalizarEmail, registrarIngreso } from "../services/cuentas.js";
+import { correoRegistrado, crearCuentaDesdeFicha, cuentasHabilitadasPorEmail, datosDeCuentas, ErrorDeCuenta, esPrimerIngreso, nombreDeCuenta, normalizarEmail, olvidarSesiones, registrarIngreso } from "../services/cuentas.js";
 import { Role } from "../models/Role.js";
 import { Client } from "../models/Client.js";
 import { Tenant } from "../models/Tenant.js";
@@ -17,8 +16,7 @@ import { RegistroLink, getRegistroLinkExpiry } from "../models/RegistroLink.js";
 import crypto from "crypto";
 import { requireTenant, TenantRequest } from "../middleware/tenant.js";
 import { validate } from "../middleware/validate.js";
-import { registerSchema, loginSchema } from "../validators/authSchemas.js";
-import { register, checkEmailAvailability } from "../controllers/authController.js";
+import { checkEmailAvailability } from "../controllers/authController.js";
 import { signJwt } from "../utils/jwt.js";
 import { clientesDeCuenta, darAccesoCliente } from "../services/accesoClientes.js";
 import { esPermisoMobile, esPermisoPlataforma } from "../utils/permisosMobile.js";
@@ -28,11 +26,13 @@ import { TerminosCondiciones } from "../models/TerminosCondiciones.js";
 import { ensureDefaultRoles } from "../services/roleInitService.js";
 import { env } from "../config/env.js";
 import { z } from "zod";
-import { Types } from "mongoose";
+import mongoose, { Types } from "mongoose";
 import { authenticateToken, AuthenticatedRequest } from "../middleware/auth.js";
 import { NOVEDAD_REGISTRO, nombreDePersona, notificar, responsablesDeQuienSupervisa } from "../services/novedadesNotificaciones.js";
 import { nombreParaSellar } from "../services/arca/nombreArca.js";
 import { guardarRespuestaDeRegistro } from "../services/espejoDropboxRegistros.js";
+import { crearPersonaDesdeFicha } from "../services/escrituraPersonas.js";
+import { sumarAlConteo } from "../services/conteoUsuariosTenant.js";
 
 const registerClientSchema = z.object({
   name: z.string().min(1, "Name is required"),
@@ -383,54 +383,40 @@ router.post("/register-client", requireTenant, validate(registerClientSchema), a
     const { name, email, password, company, phone } = req.body;
     const tenantId = req.tenantObjectId!;
 
-    // Verificar que no existe usuario con el mismo email
-    const existingUser = await User.findOne({ email, tenantId });
-    if (existingUser) {
+    if (await correoRegistrado(email, tenantId)) {
       res.status(409).json({ error: "Email already registered" });
       return;
     }
 
-    // Crear cliente
-    const client = await Client.create({
-      tenantId,
-      name: company,
-      slug: company.toLowerCase().replace(/[^a-z0-9]/g, "-"),
-      email,
-      phone,
-      company,
-      contacts: [{ name, email, phone, role: "owner" }],
-      status: "onboarding",
+    const { user, client, clientRole } = await mongoose.connection.transaction(async (session) => {
+      const clientRole = await Role.findOne({ tenantId, name: { $regex: /^(client|cliente)$/i } }).session(session);
+      const user = new Usuario({
+        tenantId,
+        email,
+        password,
+        roles: clientRole ? [clientRole._id] : [],
+        firstName: name.split(" ")[0],
+        lastName: name.split(" ").slice(1).join(" ") || undefined,
+      });
+      await user.save({ session });
+
+      const client = new Client({
+        tenantId,
+        name: company,
+        slug: company.toLowerCase().replace(/[^a-z0-9]/g, "-"),
+        email,
+        phone,
+        company,
+        contacts: [{ name, email, phone, role: "owner" }],
+        status: "onboarding",
+        ownerUserId: user._id,
+      });
+      await client.save({ session });
+
+      await darAccesoCliente({ tenantId, usuarioId: user._id, clientId: client._id, permiso: "editar", origen: "registro-cliente", session });
+      return { user, client, clientRole };
     });
-
-    // Obtener rol cliente por defecto
-    const clientRole = await Role.findOne({
-      tenantId,
-      name: { $regex: /^(client|cliente)$/i },
-    });
-
-    // Crear usuario cliente
-    const user = await User.create({
-      tenantId,
-      email,
-      password,
-      role: "client",
-      roles: clientRole ? [clientRole._id] : [],
-      firstName: name.split(" ")[0],
-      lastName: name.split(" ").slice(1).join(" ") || undefined,
-      metadata: { activo: true },
-      hireDate: new Date(),
-    });
-
-    // Vincular usuario con cliente en Client.usuarios
-    // La cuenta del cliente: entra, pero no es una persona del padrón.
-    await crearCuentaDesdeFicha(user._id, { conPersona: false });
-
-    // Quien registra el cliente es su dueño: lo puede modificar (D2).
-    await darAccesoCliente({ tenantId, usuarioId: user._id, clientId: client._id, permiso: "editar", origen: "registro-cliente" });
-
-    // Actualizar cliente con owner
-    client.ownerUserId = user._id as any;
-    await client.save();
+    olvidarSesiones([user._id]);
 
     // Obtener nombre del rol para JWT
     const roleNames = clientRole ? [clientRole.name] : ["client"];
@@ -476,96 +462,9 @@ router.post("/register-client", requireTenant, validate(registerClientSchema), a
     res.status(500).json({ error: "Internal server error" });
   }
 });
-// POST /auth/register - Registro con tenantSlug
-router.post("/register", async (req, res) => {
-  try {
-    const { email, password, firstName, lastName, tenantSlug } = req.body;
-
-    if (!email || !password || !firstName || !tenantSlug) {
-      res.status(400).json({ error: "Missing required fields" });
-      return;
-    }
-
-    // Resolver tenant desde slug
-    const tenant = await Tenant.findOne({ slug: tenantSlug });
-    if (!tenant) {
-      res.status(404).json({ error: "Organization not found" });
-      return;
-    }
-
-    const tenantId = tenant._id;
-
-    // Verificar email único en el tenant
-    const existingUser = await User.findOne({ email, tenantId });
-    if (existingUser) {
-      res.status(409).json({ error: "Email already registered" });
-      return;
-    }
-
-    // Obtener rol por defecto
-    const defaultRole = await Role.findOne({
-      tenantId,
-      name: { $regex: /^user$/i },
-    });
-
-    // Crear usuario
-    const user = await User.create({
-      tenantId,
-      email,
-      password,
-      firstName,
-      lastName,
-      role: "user",
-      roles: defaultRole ? [defaultRole._id] : [],
-      metadata: { activo: true },
-      hireDate: new Date(),
-    });
-    await crearCuentaDesdeFicha(user._id, { conPersona: false });
-
-    // Obtener permisos
-    const rolePermissions = defaultRole?.permissions || [];
-    const permissions = [...new Set(rolePermissions)];
-
-    // Obtener nombres de roles para JWT
-    const roleNames = defaultRole ? [defaultRole.name] : ["user"];
-    const primaryRole = roleNames[0] || "user";
-
-    // Generar token
-    const payload = {
-      sub: String(user._id),
-      email: user.email,
-      primaryRole,
-      roles: roleNames,
-      tenantId: String(tenantId),
-      tenantSlug,
-    };
-
-    const token = signJwt(payload);
-
-    res.status(201).json({
-      token,
-      user: {
-        id: user._id,
-        email: user.email,
-        firstName: user.firstName,
-        lastName: user.lastName,
-        primaryRole,
-        roles: roleNames,
-        permissions,
-        tenantId: String(tenantId),
-        tenantSlug,
-      },
-    });
-  } catch (error: any) {
-    console.error("Register error:", error);
-
-    if (error.code === 11000) {
-      res.status(409).json({ error: "Email already registered" });
-      return;
-    }
-
-    res.status(500).json({ error: "Internal server error" });
-  }
+// POST /auth/register - El formulario anterior no incluye la identidad necesaria para un alta.
+router.post("/register", (_req, res) => {
+  res.status(422).json({ error: "Para registrarte como colaborador, pedile a tu organización un link de invitación." });
 });
 
 // ───────────────────────── Registro público con token de invitación ─────────────────────────
@@ -734,7 +633,7 @@ router.get("/registro-info", async (req, res) => {
           l.projectId ? Project.findById(l.projectId).select("name").lean() : null,
           l.areaId ? Area.findById(l.areaId).select("name").lean() : null,
           l.shiftId ? Shift.findById(l.shiftId).select("name").lean() : null,
-          l.createdBy ? User.findById(l.createdBy).select("firstName lastName").lean() : null,
+          datosDeCuentas([l.createdBy], l.tenantId).then((cuentas) => cuentas.get(String(l.createdBy))),
         ]);
         link = {
           expiresAt: new Date(vence).toISOString(),
@@ -865,8 +764,7 @@ router.post("/registro", async (req, res) => {
       return;
     }
 
-    const existingUser = await User.findOne({ email, tenantId });
-    if (existingUser) {
+    if (await correoRegistrado(email, tenantId)) {
       res.status(409).json({ error: "El email ya se encuentra registrado" });
       return;
     }
@@ -980,17 +878,17 @@ router.post("/registro", async (req, res) => {
       DE QUÉ LINK VINO. Con un link del móvil queda quién invitó y para qué proyecto, área y turno: es lo
       que arma la lista «Registrados» de esa persona. Sale del link en la base, nunca del body.
     */
-    if (payload.linkId) {
-      const oid = (id?: string) => (id && Types.ObjectId.isValid(id) ? new Types.ObjectId(id) : undefined);
-      metadata.registro = {
+    const oid = (id?: string) => (id && Types.ObjectId.isValid(id) ? new Types.ObjectId(id) : undefined);
+    metadata.registro = {
+      ...(payload.linkId ? {
         linkId: oid(payload.linkId),
         invitadoPor: oid(payload.createdBy),
         projectId: oid(payload.projectId),
         areaId: oid(payload.areaId),
         shiftId: oid(payload.shiftId),
-        registradoAt: new Date(),
-      };
-    }
+      } : {}),
+      registradoAt: new Date(),
+    };
 
     /*
       TÉRMINOS Y CONDICIONES: si hay vigentes, sin aceptarlos no hay registro.
@@ -1049,20 +947,44 @@ router.post("/registro", async (req, res) => {
       }
     }
 
-    const user = new User({
-      tenantId,
-      email,
-      password,
-      firstName: nombreArca.firstName,
-      lastName: nombreArca.lastName,
-      roles,
-      hireDate: new Date(),
-      metadata,
-    });
+    const personaId = new Types.ObjectId();
+    await mongoose.connection.transaction(async (session) => {
+      if (payload.linkId) {
+        const link = await RegistroLink.findOne({ _id: payload.linkId, tenantId, active: true }).session(session);
+        if (!link || Date.now() > getRegistroLinkExpiry(link)) {
+          throw new ErrorDeCuenta("link_invalido", 401, "Link inválido o expirado");
+        }
+        await RegistroLink.updateOne(
+          { _id: link._id, tenantId },
+          { $inc: { usageCount: 1 }, $set: { lastUsedAt: new Date() } },
+          { session },
+        );
+      }
 
-    await user.save();
-    // Quien se registra con un link eligió su contraseña para entrar: tiene cuenta, vinculada a su persona.
-    await crearCuentaDesdeFicha(user._id, { conPersona: true });
+      await crearPersonaDesdeFicha({
+        _id: personaId,
+        tenantId,
+        email,
+        firstName: nombreArca.firstName,
+        lastName: nombreArca.lastName,
+        hireDate: new Date(),
+        metadata,
+      }, { session });
+      await crearCuentaDesdeFicha({
+        _id: personaId,
+        tenantId,
+        email,
+        password,
+        roles,
+        metadata: { registro: { linkId: metadata.registro.linkId, registradoAt: metadata.registro.registradoAt } },
+      }, { session });
+
+      await sumarAlConteo(tenantId, personaId, session);
+      if (clienteDelLink && await Client.exists({ _id: clienteDelLink, tenantId }).session(session)) {
+        await darAccesoCliente({ tenantId, usuarioId: personaId, clientId: clienteDelLink, permiso: "ver", origen: "registro-link", session });
+      }
+    });
+    olvidarSesiones([personaId]);
 
     // Copia en Dropbox: lo que respondió ARCA al registrar y con qué nombre quedó (sin la contraseña).
     guardarRespuestaDeRegistro({
@@ -1070,34 +992,12 @@ router.post("/registro", async (req, res) => {
       cuit: String(metadata.cuit || ""),
       linkId: payload.linkId,
       contenido: {
-        usuario: { _id: String(user._id), email, tipeado: { firstName, lastName }, guardado: nombreArca, documento },
+        usuario: { _id: String(personaId), email, tipeado: { firstName, lastName }, guardado: nombreArca, documento },
         validarConArca: req.body?.validarConArca === true,
         selladoEnArca: !!metadata.nombreValidadoArcaAt,
         respuestaArca,
       },
     });
-
-    await Tenant.findByIdAndUpdate(tenantId, {
-      $addToSet: { userIds: user._id },
-      $inc: { "usage.users.current": 1 },
-    });
-
-    if (clienteDelLink) {
-      try {
-        await darAccesoCliente({ tenantId, usuarioId: user._id, clientId: clienteDelLink, permiso: "ver", origen: "registro-link" });
-      } catch (e) {
-        console.warn("registro: no se pudo agregar el usuario al cliente:", e);
-      }
-    }
-
-    // Registrar uso del link persistente (si el token provino de BD)
-    if (payload.linkId) {
-      try {
-        await RegistroLink.updateOne({ _id: payload.linkId }, { $inc: { usageCount: 1 }, $set: { lastUsedAt: new Date() } });
-      } catch (e) {
-        console.warn("registro: no se pudo actualizar el uso del link:", e);
-      }
-    }
 
     /*
       AVISAR QUE SE REGISTRÓ ALGUIEN.
@@ -1111,14 +1011,14 @@ router.post("/registro", async (req, res) => {
     */
     if (payload.linkId && payload.createdBy) {
       const nombre = nombreDePersona({ firstName: nombreArca.firstName, lastName: nombreArca.lastName });
-      const invitador: any = await User.findById(payload.createdBy).select("firstName lastName metadata.fullName").lean();
+      const invitador = (await datosDeCuentas([payload.createdBy], tenantId)).get(payload.createdBy);
       await notificar({
         tenantId,
         destinatarios: [payload.createdBy],
         type: NOVEDAD_REGISTRO,
         title: "Nuevo registro",
         message: `${nombre} se registró con tu link.`,
-        refId: user._id as Types.ObjectId,
+        refId: personaId,
       });
       const responsables = await responsablesDeQuienSupervisa(tenantId, String(payload.createdBy));
       await notificar({
@@ -1127,18 +1027,23 @@ router.post("/registro", async (req, res) => {
         type: NOVEDAD_REGISTRO,
         title: "Nuevo registro",
         message: `${nombre} se registró con el link de ${nombreDePersona(invitador)}.`,
-        refId: user._id as Types.ObjectId,
+        refId: personaId,
         excepto: payload.createdBy,
       });
     }
 
     res.status(201).json({ success: true, message: "Registro completado correctamente" });
   } catch (error: any) {
-    console.error("registro error:", error);
-    if (error?.code === 11000) {
-      res.status(409).json({ error: "El email ya se encuentra registrado" });
+    if (error instanceof ErrorDeCuenta) {
+      res.status(error.status).json({ error: error.message });
       return;
     }
+    if (error?.code === 11000) {
+      const identidad = error.keyPattern?.cuit || error.keyPattern?.["documento.numero"];
+      res.status(409).json({ error: identidad ? "La identidad ya se encuentra registrada" : "El email ya se encuentra registrado" });
+      return;
+    }
+    console.error("registro error:", error);
     res.status(500).json({ error: "Internal server error" });
   }
 });
@@ -1165,8 +1070,7 @@ router.post("/register-tenant", async (req, res) => {
     const data = registerTenantSchema.parse(req.body);
 
     // Verificar que el email no esté registrado
-    const existingUser = await User.findOne({ email: data.email });
-    if (existingUser) {
+    if (await correoRegistrado(data.email)) {
       res.status(409).json({ error: "Email already registered" });
       return;
     }
@@ -1246,25 +1150,20 @@ router.post("/register-tenant", async (req, res) => {
     const { adminRole } = await ensureDefaultRoles(tenant._id as Types.ObjectId);
 
     // Crear usuario administrador
-    const adminUser = new User({
+    const adminUser = new Usuario({
       tenantId: tenant._id,
       email: data.email,
       password: data.password,
       firstName: data.firstName,
       lastName: data.lastName,
       roles: [adminRole._id],
-      metadata: { activo: true },
-      hireDate: new Date(),
+      activo: true,
     });
 
     await adminUser.save();
-    await crearCuentaDesdeFicha(adminUser._id, { conPersona: false });
 
     // Agregar usuario al tenant
-    await Tenant.findByIdAndUpdate(tenant._id, {
-      $addToSet: { userIds: adminUser._id },
-      $inc: { "usage.users.current": 1 },
-    });
+    await sumarAlConteo(tenant._id, adminUser._id);
 
     // Auto-login
     const token = signJwt({

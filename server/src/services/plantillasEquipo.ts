@@ -1,7 +1,6 @@
 import mongoose, { Types } from "mongoose";
 import { CAMPOS_DE_CONDICIONES, CAMPOS_DE_EQUIPO, PlantillaEquipo, IPlantillaEquipo } from "../models/PlantillaEquipo.js";
 import { LoteContratacion } from "../models/LoteContratacion.js";
-import { User } from "../models/User.js";
 import { Project } from "../models/Project.js";
 import { TipoContrato } from "../models/TipoContrato.js";
 import { Convenio } from "../models/Convenio.js";
@@ -15,8 +14,8 @@ import { Contexto, erroresDelLote, FechasDeContratacion, IntegranteParaPlan, MAX
 import { compromisosDePersona, decisionAltaDePersona, superposicionesDeAlta, pedidoDesdeSolicitud } from "./superposicion.js";
 import { choquesDelEquipo, CompromisoExistente, superposiciones } from "../utils/superposicionContratos.js";
 import { hoyArgentina } from "../utils/contratoVigencia.js";
-import { efectosDeSolicitudNueva, prepararSolicitudNueva, rolesPorDefecto } from "./solicitudes.js";
-import { createUserSchema, normalizarRolesFrame } from "../validators/usuarioSchemas.js";
+import { crearSolicitud, efectosDeSolicitudNueva, ErrorSolicitud, type FichaDeSolicitud } from "./solicitudes.js";
+import { fichaDePersona, fichasDePersonas } from "./personas.js";
 import { personasRelacionadas } from "./vinculos.js";
 
 /*
@@ -321,13 +320,12 @@ const contratoDelPuesto = (p: any, i: any) =>
 export async function obtenerPlantilla(acc: Acceso, id: string) {
   const p: any = (await cargar(acc, id)).toObject();
   const userIds = (p.equipos || []).flatMap((e: any) => (e.asignaciones || []).flatMap((a: any) => [a.userId, reemplazoDe(a)?.replacedUserId])).filter(idOk);
-  const [personas, porDiasSueltos, compromisos]: [any[], (id: string) => boolean, Compromisos] = await Promise.all([
-    userIds.length ? User.find({ _id: { $in: userIds }, tenantId: acc.tenantId }).select("firstName lastName email metadata.fullName metadata.activo metadata.cuit metadata.roles_frame").lean() : Promise.resolve([]),
+  const [persona, porDiasSueltos, compromisos] = await Promise.all([
+    fichasDePersonas(userIds, { tenantId: acc.tenantId }),
     contratosPorDiasSueltos([p]),
     compromisosDeLasPlantillas(acc.tenantId, [p]),
   ]);
   const hoy = hoyArgentina();
-  const persona = new Map(personas.map((u) => [String(u._id), u]));
   return {
     ...p,
     _id: String(p._id),
@@ -513,12 +511,11 @@ export async function agregarPuestos(acc: Acceso, id: string, nuevos: any[], equ
   const conPersona = entradas.filter((n) => idOk(n?.userId));
   if (conPersona.length && acc.alcance === "general") throw new ErrorPlantilla(400, "Una plantilla general no lleva personas: sólo puestos por rol.");
   if (conPersona.length && !equipo) throw new ErrorPlantilla(400, "Elegí en qué equipo asignar a las personas.");
-  const personas: any[] = conPersona.length ? await User.find({ _id: { $in: conPersona.map((n) => oid(n.userId)) }, tenantId: acc.tenantId }).select("metadata.roles_frame metadata.isSolicitud").lean() : [];
-  const persona = new Map(personas.map((u) => [String(u._id), u]));
+  const persona = await fichasDePersonas(conPersona.map((n) => n.userId), { tenantId: acc.tenantId });
   let orden = p.integrantes.reduce((m, i) => Math.max(m, i.orden ?? 0), -1);
   for (const n of entradas) {
     const u = idOk(n?.userId) ? persona.get(String(n.userId)) : null;
-    if (idOk(n?.userId) && (!u || u.metadata?.isSolicitud)) throw new ErrorPlantilla(400, "Sólo se pueden agregar personas registradas.");
+    if (idOk(n?.userId) && !u?.personaId) throw new ErrorPlantilla(400, "Sólo se pueden agregar personas registradas.");
     const datos = leerPuesto({ ...n, rolesFrame: Array.isArray(n.rolesFrame) && n.rolesFrame.length ? n.rolesFrame : u?.metadata?.roles_frame || [] }, acc);
     if (!datos.rolesFrame?.length) throw new ErrorPlantilla(400, "Cada puesto necesita su rol empresa.");
     const puestoId = new Types.ObjectId();
@@ -699,8 +696,8 @@ export async function asignarPuesto(acc: Acceso, id: string, equipoId: string, p
     }
   } else {
     if (!idOk(userId)) throw new ErrorPlantilla(400, "Elegí a la persona.");
-    const u: any = await User.findOne({ _id: oid(userId), tenantId: acc.tenantId }).select("metadata.isSolicitud").lean();
-    if (!u || u.metadata?.isSolicitud) throw new ErrorPlantilla(400, "Sólo se pueden asignar personas registradas.");
+    const u = await fichaDePersona(userId, { tenantId: acc.tenantId });
+    if (!u?.personaId) throw new ErrorPlantilla(400, "Sólo se pueden asignar personas registradas.");
     if (actual) {
       // Cambiar a la persona NUNCA crea un reemplazo: eso se carga aparte, con a quién y por qué.
       actual.userId = oid(userId);
@@ -786,7 +783,7 @@ export async function reemplazoEnEquipo(acc: Acceso, id: string, equipoId: strin
     }
   } else {
     if (!idOk(body?.replacedUserId)) throw new ErrorPlantilla(400, "Elegí a quién reemplaza.");
-    if (!(await User.exists({ _id: oid(body.replacedUserId), tenantId: acc.tenantId }))) throw new ErrorPlantilla(400, "Esa persona no existe.");
+    if (!(await fichaDePersona(body.replacedUserId, { tenantId: acc.tenantId }))) throw new ErrorPlantilla(400, "Esa persona no existe.");
     const anterior = reemplazoDe(actual);
     const motivo = body.motivoReemplazoId !== undefined ? (idOk(body.motivoReemplazoId) ? oid(body.motivoReemplazoId) : null) : anterior?.motivoReemplazoId ? oid(anterior.motivoReemplazoId) : null;
     if (!actual) e.asignaciones.push((actual = { puestoId: oid(puestoId), userId: null, condiciones: null, excluido: false } as any));
@@ -910,11 +907,11 @@ async function contextoDe(tenantId: Types.ObjectId, p: any, integrantes: Integra
     p.convenioId ? Convenio.findById(p.convenioId).select("externalId").lean() : null,
     Convenio.exists({}),
     categoriaIds.length ? resolverCategoriasCompatPorId(categoriaIds) : [],
-    User.find({ _id: { $in: [...integrantes.map((i) => i.userId), ...Object.values(puntuales).map((x) => x.userId)].filter(idOk).map(oid) }, tenantId }).select("firstName lastName email metadata.fullName metadata.activo metadata.isSolicitud").lean(),
+    fichasDePersonas([...integrantes.map((i) => i.userId), ...Object.values(puntuales).map((x) => x.userId)].filter(idOk), { tenantId }),
     // El equipo del proyecto: las personas relacionadas con él (D1, `services/vinculos.ts`).
     idOk(p.projectId) ? personasRelacionadas([p.projectId]).then((ids) => ids.map((_id) => ({ _id }))) : [],
     RequestConfig.find({ tenantId, isActive: true }).select("name").lean(),
-    idOk(p.projectId) ? Project.findById(p.projectId).select("metadata.sedeId metadata.sedeIds areasConfig").lean() : null,
+    idOk(p.projectId) ? Project.findOne({ _id: p.projectId, tenantId }).select("metadata.sedeId metadata.sedeIds areasConfig").lean() : null,
   ]);
   // La principal: la primera de `sedeIds`, o la única `sedeId` de los proyectos de antes.
   const sedeIds: number[] = Array.isArray(proyecto?.metadata?.sedeIds) ? proyecto.metadata.sedeIds.map(Number).filter((n: number) => n > 0) : [];
@@ -932,7 +929,7 @@ async function contextoDe(tenantId: Types.ObjectId, p: any, integrantes: Integra
         { neto: Number(c.data?.neto) || 0, sueldoBasico: Number(c.data?.sueldoBasico) || 0, sueldoAdicional: Number(c.data?.sueldoAdicional) || 0, presentismo: Number(c.data?.presentismo) || 0, sueldoBruto: Number(c.data?.sueldoBruto) || 0, convenio: String(c.data?.convenio || "").trim(), nombre: c.name || "" },
       ]),
     ),
-    personas: new Map(personas.map((u: any) => [String(u._id), { nombre: nombreDe(u), activo: u.metadata?.activo !== false, esSolicitud: !!u.metadata?.isSolicitud }])),
+    personas: new Map([...personas].filter(([, u]) => u.personaId).map(([id, u]) => [id, { nombre: nombreDe(u), activo: u.metadata?.activo !== false, esSolicitud: false }])),
     equipo: new Set(equipo.map((u: any) => String(u._id))),
     // Mismo filtro que el formulario: activos y sin «horas extra», que no es una ausencia.
     motivos: new Set(motivos.filter((m: any) => !String(m.name || "").toLowerCase().includes("horas extra")).map((m: any) => String(m._id))),
@@ -955,8 +952,8 @@ export async function planificarVarios(tenantId: Types.ObjectId, p: any, bodies:
     `metadata.id`), que el individual toma de la persona elegida.
   */
   const reemplazados = [...new Set((p.equipos || []).flatMap((e: any) => (e.asignaciones || []).map((a: any) => reemplazoDe(a)?.replacedUserId)).filter(idOk))] as string[];
-  const legajos: any[] = reemplazados.length ? await User.find({ _id: { $in: reemplazados.map(oid) }, tenantId }).select("metadata.id").lean() : [];
-  const legajo = new Map(legajos.map((u) => [String(u._id), u.metadata?.id]));
+  const fichasReemplazadas = await fichasDePersonas(reemplazados, { tenantId });
+  const legajo = new Map([...fichasReemplazadas].map(([id, u]) => [id, u.metadata?.id]));
   const conReemplazos = (body: any) => {
     const equipo = (p.equipos || []).find((e: any) => String(e._id) === String(body?.equipoId || ""));
     const puntuales: Record<string, any> = { ...(body?.puntuales || {}) };
@@ -1082,12 +1079,10 @@ async function contratarLotes(acc: Acceso, id: string, pedidos: any[], claveBase
   const personas = planes.reduce((s, plan) => s + plan.totales.personas, 0);
   if (personas > MAX_INTEGRANTES_POR_LOTE * 4) throw new ErrorPlantilla(400, `Son ${personas} personas: el máximo para contratar de una vez es ${MAX_INTEGRANTES_POR_LOTE * 4}.`);
 
-  const ahora = Date.now();
-  const aleatorio = Math.random().toString(36).slice(2, 7);
   const lotes = pedidos.map((body, k) => {
     const equipoId = String(body?.equipoId || "");
     const equipo = plantillaObj.equipos?.find((e: any) => String(e._id) === equipoId);
-    return { body, equipoId, equipo, plan: planes[k], loteId: new Types.ObjectId(), nombre: equipo ? `${p.nombre} · ${equipo.nombre}` : p.nombre, creadas: [] as any[] };
+    return { body, equipoId, equipo, plan: planes[k], loteId: new Types.ObjectId(), nombre: equipo ? `${p.nombre} · ${equipo.nombre}` : p.nombre, creadas: [] as FichaDeSolicitud[] };
   });
 
   const sesion = await mongoose.startSession().catch(() => null);
@@ -1095,23 +1090,22 @@ async function contratarLotes(acc: Acceso, id: string, pedidos: any[], claveBase
   try {
     await sesion.withTransaction(async () => {
       for (const l of lotes) l.creadas.length = 0;
-      const roles = await rolesPorDefecto(tenantId, sesion);
-      let n = 0;
       const set: any = { ultimaContratacionEl: new Date(), ultimoLoteId: lotes[lotes.length - 1].loteId };
       for (const [k, l] of lotes.entries()) {
         for (const f of l.plan.filas.filter((x) => !x.excluido)) {
-          // El MISMO camino que `POST /users`: payload compartido, mismo esquema, mismos sellos del server.
-          const payload = armarPayloadDeSolicitud(f.datos!, { ahora, sufijoEmail: `_${++n}_${aleatorio}` });
-          const data: any = createUserSchema.parse(payload);
-          normalizarRolesFrame(data.metadata);
-          data.metadata.loteId = l.loteId;
-          data.metadata.plantillaEquipoId = p._id;
-          // Congelado al contratar: renombrar la plantilla o el equipo después no cambia cómo se llamó este lote.
-          data.metadata.loteNombre = l.nombre;
-          const rechazo = await prepararSolicitudNueva(tenantId, creadorId, data.metadata);
-          if (rechazo) throw new ErrorPlantilla(422, `${f.nombre}: ${rechazo}`);
-          const [u] = await User.create([{ ...data, roles, tenantId }], { session: sesion });
-          l.creadas.push(u);
+          const { metadata } = armarPayloadDeSolicitud(f.datos!);
+          try {
+            l.creadas.push(await crearSolicitud(tenantId, creadorId, {
+              ...metadata,
+              loteId: l.loteId,
+              plantillaEquipoId: p._id,
+              // El nombre del lote queda fijo si renombramos después la plantilla.
+              loteNombre: l.nombre,
+            }, sesion));
+          } catch (e) {
+            if (e instanceof ErrorSolicitud) throw new ErrorPlantilla(422, `${f.nombre}: ${e.message}`);
+            throw e;
+          }
         }
         await LoteContratacion.create(
           [

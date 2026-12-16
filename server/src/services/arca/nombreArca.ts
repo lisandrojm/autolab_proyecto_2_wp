@@ -1,4 +1,5 @@
 import { User } from "../../models/User.js";
+import { actualizarPersonaSiExiste } from "../escrituraPersonas.js";
 import { Tenant } from "../../models/Tenant.js";
 import { consultarPadron, getTenantAfipConfig } from "../afipService.js";
 import { normalizarCuit, cuitEsValido } from "../../utils/constanciaPdf.js";
@@ -155,7 +156,7 @@ export async function aplicarNombreDeArca(opts: {
       const partido = partirConAncla(deArca, actual.lastName || "");
       if (!partido) return null;
       const antesTodo = guardado || "(sin nombre cargado)";
-      await User.updateOne(
+      await actualizarPersonaSiExiste(
         { _id: userId, tenantId: tenantObjectId },
         {
           $set: {
@@ -177,7 +178,7 @@ export async function aplicarNombreDeArca(opts: {
     const apellidoArca = conGrafiaDeArca(actual.lastName || "", palabras);
     const cambiaGrafia = nombreArca !== (actual.firstName || "") || apellidoArca !== (actual.lastName || "");
 
-    await User.updateOne(
+    await actualizarPersonaSiExiste(
       { _id: userId, tenantId: tenantObjectId },
       {
         $set: {
@@ -193,7 +194,7 @@ export async function aplicarNombreDeArca(opts: {
   const ahora = `${arca.nombre} ${arca.apellido}`.trim();
   const cambia = (actual.firstName || "") !== arca.nombre || (actual.lastName || "") !== arca.apellido;
 
-  await User.updateOne(
+  await actualizarPersonaSiExiste(
     { _id: userId, tenantId: tenantObjectId },
     {
       $set: {
@@ -366,7 +367,7 @@ export async function confirmarNombresConElPadron(opts: { tenantObjectId: any; t
             */
             let documentoCorregido = false;
             if (documento && !coincide) {
-              await User.updateOne({ _id: u._id, tenantId: tenantObjectId }, { $set: { "metadata.documento": documento } });
+              await actualizarPersonaSiExiste({ _id: u._id, tenantId: tenantObjectId }, { $set: { "metadata.documento": documento } });
               documentoCorregido = true;
             }
             inactivos.push({ cuit, documento, documentoGuardado: guardado, coincide, documentoCorregido });

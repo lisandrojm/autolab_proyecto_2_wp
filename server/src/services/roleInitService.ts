@@ -1,6 +1,5 @@
 import { Types } from 'mongoose';
 import { Role } from '../models/Role.js';
-import { User } from '../models/User.js';
 import { actualizarCuentas } from '../services/cuentas.js';
 import { ALL_MOBILE_PERMISSIONS, LEGACY_MOBILE_COLLABORATOR, LEGACY_MOBILE_COORDINATOR, LEGACY_PROJECT_RESPONSIBLE, MOBILE_BASE_PERMISSIONS, MOBILE_ORDERS, PERMISOS_ROL_COORDINADOR, PERMISOS_ROL_SUPERVISOR, PROJECT_COORDINATOR, PROJECT_SUPERVISOR } from '../utils/permisosMobile.js';
 
@@ -327,7 +326,7 @@ async function renombrar(tid: Types.ObjectId, patron: RegExp, nombreNuevo: strin
   const movidos = await actualizarCuentas({ tenantId: tid, roles: viejo._id }, { $addToSet: { roles: destino._id } });
   await actualizarCuentas({ tenantId: tid, roles: viejo._id }, { $pull: { roles: viejo._id } });
   await Role.deleteOne({ _id: viejo._id });
-  console.log(`[RoleInit] ♻️ Rol "${viejo.name}" fusionado en "${nombreNuevo}": ${movidos.legado} usuario/s movido/s (tenant ${tid})`);
+  console.log(`[RoleInit] ♻️ Rol "${viejo.name}" fusionado en "${nombreNuevo}": ${movidos.modifiedCount} usuario/s movido/s (tenant ${tid})`);
 }
 
 /**
@@ -339,8 +338,8 @@ const DESCRIPCION_ROL_PUENTE = 'Acceso de escritorio de quien lleva proyectos (r
 /**
  * Borra el rol «Responsable de Proyecto».
  *
- * Marcaba quién podía quedar a cargo de un proyecto, y eso dejó de ser un rol: es un tilde en la ficha
- * de la persona (`isProjectResponsible`), que es lo único que hace falta para que aparezca en el
+ * Marcaba quién podía quedar a cargo de un proyecto, y eso dejó de ser un rol: es un tilde en la cuenta
+ * (`isProjectResponsible`), que es lo único que hace falta para que aparezca en el
  * selector de responsable. El paso 1 de esta migración ya se lo puso a todos los que lo tenían, así
  * que para cuando llega acá no queda nada que rescatar del rol.
  *
@@ -360,7 +359,7 @@ async function retirarRolResponsable(tid: Types.ObjectId): Promise<void> {
   });
 
   for (const rol of aBorrar) {
-    const { legado: modifiedCount } = await actualizarCuentas({ tenantId: tid, roles: rol._id }, { $pull: { roles: rol._id } });
+    const { modifiedCount } = await actualizarCuentas({ tenantId: tid, roles: rol._id }, { $pull: { roles: rol._id } });
     await Role.deleteOne({ _id: rol._id });
     console.log(`[RoleInit] 🗑️ Rol "${rol.name}" eliminado, desasignado de ${modifiedCount} usuario/s (tenant ${tid})`);
   }
@@ -384,7 +383,7 @@ async function retirarRolUser(tid: Types.ObjectId): Promise<void> {
 
   const viejo = await Role.findOne({ tenantId: tid, name: { $regex: /^user$/i } });
   if (viejo) {
-    const { legado: modifiedCount } = await actualizarCuentas({ tenantId: tid, roles: viejo._id }, { $addToSet: { roles: colaborador._id } });
+    const { modifiedCount } = await actualizarCuentas({ tenantId: tid, roles: viejo._id }, { $addToSet: { roles: colaborador._id } });
     await actualizarCuentas({ tenantId: tid, roles: viejo._id }, { $pull: { roles: viejo._id } });
     await Role.deleteOne({ _id: viejo._id });
     console.log(`[RoleInit] 🗑️ Rol "User" eliminado; ${modifiedCount} usuario/s pasaron a "Colaborador" (tenant ${tid})`);
@@ -420,7 +419,7 @@ export async function migrateMobileYResponsable(tenantId: Types.ObjectId | strin
   const idsElegibles = roles.filter((r) => r.permissions.includes(LEGACY_PROJECT_RESPONSIBLE) || /responsable/i.test(r.name)).map((r) => r._id);
 
   if (idsElegibles.length > 0) {
-    const { legado: modifiedCount } = await actualizarCuentas({ tenantId: tid, roles: { $in: idsElegibles }, isProjectResponsible: { $ne: true } }, { $set: { isProjectResponsible: true } });
+    const { modifiedCount } = await actualizarCuentas({ tenantId: tid, roles: { $in: idsElegibles }, isProjectResponsible: { $ne: true } }, { $set: { isProjectResponsible: true } });
     if (modifiedCount > 0) {
       console.log(`[RoleInit] ♻️ ${modifiedCount} usuario/s marcado/s como Responsable de Proyecto (tenant ${tid})`);
     }

@@ -7,7 +7,9 @@ import { fileURLToPath } from "url";
 import { dirname } from "path";
 import { z } from "zod";
 import { Calendar } from "../models/Calendar.js";
-import { UserProfile } from "../models/UserProfile.js";
+import { Persona } from "../models/Persona.js";
+import { Usuario } from "../models/Usuario.js";
+import { perfilParaPersona } from "../services/perfilesDePersonas.js";
 import { Order } from "../models/Order.js";
 import { OrderConfig } from "../models/OrderConfig.js";
 import { Vacation } from "../models/Vacation.js";
@@ -15,6 +17,7 @@ import { Notification } from "../models/Notification.js";
 import { Tenant } from "../models/Tenant.js";
 import { Pdf } from "../models/Pdf.js";
 import { User } from "../models/User.js";
+import { actualizarPersonaSiExiste } from "../services/escrituraPersonas.js";
 import { conVinculosDeLaPersona } from "../services/vinculos.js";
 
 /*
@@ -159,18 +162,33 @@ router.get("/UserProfiles", async (req: AuthenticatedRequest & TenantRequest, re
   try {
     const { page = 1, limit = 50, department, isActive, search } = req.query;
 
-    const filter: any = { tenantId: req.tenantObjectId };
+    const filter: Record<string, unknown> = { tenantId: req.tenantObjectId, detallePerfil: { $exists: true } };
 
-    if (department) filter.department = department;
-    if (isActive !== undefined) filter.isActive = isActive === "true";
+    if (typeof department === "string" && department) filter["detallePerfil.department"] = department;
+    if (isActive !== undefined) filter.activo = isActive === "true";
 
-    if (search) {
-      filter.$or = [{ firstName: { $regex: search, $options: "i" } }, { lastName: { $regex: search, $options: "i" } }, { email: { $regex: search, $options: "i" } }];
+    if (typeof search === "string" && search) {
+      const term = new RegExp(search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
+      filter.$or = [{ nombre: term }, { apellido: term }, { emailContacto: term }];
     }
 
     const skip = (Number(page) - 1) * Number(limit);
-
-    const [profiles, total] = await Promise.all([UserProfile.find(filter).sort({ lastName: 1, firstName: 1 }).skip(skip).limit(Number(limit)).populate("userId", "email roles"), UserProfile.countDocuments(filter)]);
+    const [personas, total] = await Promise.all([
+      Persona.find(filter).sort({ apellido: 1, nombre: 1 }).skip(skip).limit(Number(limit)).lean(),
+      Persona.countDocuments(filter),
+    ]);
+    const cuentas = personas.length
+      ? await Usuario.find({ tenantId: req.tenantObjectId, personaId: { $in: personas.map((persona) => persona._id) } }).select("personaId email roles").lean()
+      : [];
+    const cuentaPorPersona = new Map(cuentas.map((cuenta) => [String(cuenta.personaId), cuenta]));
+    const profiles = personas.map((persona) => {
+      const cuenta = cuentaPorPersona.get(String(persona._id));
+      const profile = perfilParaPersona(persona, cuenta?._id, cuenta?.email);
+      const userId = cuenta
+        ? { _id: cuenta._id, email: cuenta.email, roles: cuenta.roles }
+        : { _id: persona._id, email: profile.email, roles: [] };
+      return { ...profile, userId };
+    });
 
     res.json({
       profiles,
@@ -189,7 +207,7 @@ router.get("/UserProfiles", async (req: AuthenticatedRequest & TenantRequest, re
 
 router.get("/UserProfiles/count", async (req: AuthenticatedRequest & TenantRequest, res) => {
   try {
-    const count = await UserProfile.countDocuments({ tenantId: req.tenantObjectId });
+    const count = await Persona.countDocuments({ tenantId: req.tenantObjectId, detallePerfil: { $exists: true } });
     res.json({ count });
   } catch (error) {
     console.error("Count employee profiles error:", error);
@@ -783,7 +801,8 @@ router.put("/orders/:id/approve", async (req: AuthenticatedRequest & TenantReque
             set["metadata.cambioCuentaConfirmadaAt"] = null;
           }
           if (Object.keys(set).length > 0) {
-            await User.updateOne({ _id: order.userId, tenantId: req.tenantObjectId }, { $set: set });
+            // Datos de la persona: van al padrón (D8).
+            await actualizarPersonaSiExiste({ _id: order.userId, tenantId: req.tenantObjectId }, { $set: set });
           }
         }
       } catch (personalDataError) {
@@ -966,7 +985,7 @@ router.put("/orders/:id/confirmar-cambio-bancario", async (req: AuthenticatedReq
 
     // Sincronizar la alerta a nivel usuario (campanita del perfil/tarjeta).
     if (order.userId) {
-      await User.updateOne(
+      await actualizarPersonaSiExiste(
         { _id: order.userId, tenantId: req.tenantObjectId },
         { $set: { "metadata.cambioCuentaConfirmada": true, "metadata.cambioCuentaConfirmadaAt": new Date() } },
       );

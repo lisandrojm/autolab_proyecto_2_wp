@@ -2,8 +2,7 @@ import { Types } from "mongoose";
 import { CampaniaVacaciones, InvitacionVacaciones, type ICampaniaVacaciones, type IInvitacionVacaciones } from "../../models/CampaniaVacaciones.js";
 import { Vacation, type IVacation } from "../../models/Vacation.js";
 import { VacationConfig } from "../../models/VacationConfig.js";
-import { UserProfile } from "../../models/UserProfile.js";
-import { User } from "../../models/User.js";
+import { perfilesDePersonas } from "../perfilesDePersonas.js";
 import { Project } from "../../models/Project.js";
 import { Client } from "../../models/Client.js";
 import { etiquetaCentroCostoDe, resolverCentroCostoDeProyectos } from "../centroCostoDeProyectos.js";
@@ -382,9 +381,8 @@ export async function lanzarCampania(tid: Types.ObjectId, id: string, actorId: s
 
 /** Crea las invitaciones de esas personas (con sus días, cómo se cuentan y su ventana), con fecha límite `limite`. */
 async function invitar(tid: Types.ObjectId, c: ICampaniaVacaciones, nuevos: any[], config: any, actorId: string, limite: string) {
-  const perfiles = nuevos.length ? await UserProfile.find({ tenantId: tid, userId: { $in: nuevos.map((f: any) => oid(f.userId)) } }).select("userId department").lean() : [];
-  const areaDe = new Map(perfiles.map((p: any) => [String(p.userId), p.department || null]));
-  const configs = await configsEfectivasEnLote(tid, nuevos.map((f: any) => ({ userId: String(f.userId), projectIds: f.projectIds || [], areaNombre: areaDe.get(String(f.userId)) })), config || {});
+  const perfiles = await perfilesDePersonas(tid, nuevos.map((f: any) => String(f.userId)));
+  const configs = await configsEfectivasEnLote(tid, nuevos.map((f: any) => ({ userId: String(f.userId), projectIds: f.projectIds || [], areaNombre: perfiles.get(String(f.userId))?.department })), config || {});
 
   const docs = nuevos.map((f: any) => {
     const ef = configs.get(String(f.userId));

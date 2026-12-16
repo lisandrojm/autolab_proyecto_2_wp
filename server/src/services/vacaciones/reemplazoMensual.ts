@@ -6,7 +6,8 @@ import { TipoContrato } from "../../models/TipoContrato.js";
 import { RequestConfig } from "../../models/RequestConfig.js";
 import type { IPlanVacaciones, IMiembroDelPlan } from "../../models/PlanVacaciones.js";
 import { createUserSchema, normalizarRolesFrame } from "../../validators/usuarioSchemas.js";
-import { prepararSolicitudNueva, rolesPorDefecto, efectosDeSolicitudNueva } from "../solicitudes.js";
+import { crearSolicitud, efectosDeSolicitudNueva, ErrorSolicitud, fichaDeSolicitud } from "../solicitudes.js";
+import { Solicitud } from "../../models/Solicitud.js";
 import { superposicionesDeAlta, pedidoDesdeSolicitud } from "../superposicion.js";
 import { NOVEDAD_SOLICITUD_CANCELADA, nombreDePersona, notificar } from "../novedadesNotificaciones.js";
 import { resolverCategoriasCompatPorId } from "../../utils/categoriaCompat.js";
@@ -210,10 +211,14 @@ export async function crearReemplazoMensual(tenantObjectId: Types.ObjectId, crea
   const data: any = createUserSchema.parse(payload);
   normalizarRolesFrame(data.metadata);
   data.metadata.planVacacionesId = plan._id;
-  const rechazo = await prepararSolicitudNueva(tenantObjectId, creadorId, data.metadata);
-  if (rechazo) throw new ErrorPlan(rechazo, 422);
-  const roles = await rolesPorDefecto(tenantObjectId);
-  const u: any = await User.create({ ...data, roles, tenantId: tenantObjectId });
+  // La solicitud va a su colección, sobre la persona elegida (D5): `crearSolicitud` la valida y la sella.
+  let u;
+  try {
+    u = await crearSolicitud(tenantObjectId, creadorId, data.metadata);
+  } catch (e) {
+    if (e instanceof ErrorSolicitud) throw new ErrorPlan(e.message, 422);
+    throw e;
+  }
   await efectosDeSolicitudNueva(tenantObjectId, creadorId, u);
 
   const reemplazoId = new Types.ObjectId();
@@ -246,12 +251,16 @@ export async function cancelarReemplazoMensual(tenantObjectId: Types.ObjectId, a
   if (!r) throw new ErrorPlan("Reemplazo no encontrado.", 404);
   if (r.estado === "cancelado") return;
   if (r.solicitudId) {
-    const u: any = await User.findOne({ _id: r.solicitudId, tenantId: tenantObjectId });
-    if (u?.metadata?.isSolicitud) {
-      if (u.metadata.solicitudStatus === "aprobada") throw new ErrorPlan("La solicitud del reemplazo ya fue aprobada: es un contrato, no se cancela desde el plan.", 409);
-      if (u.metadata.solicitudStatus !== "cancelada") {
+    const solicitud = await Solicitud.findOne({ _id: r.solicitudId, tenantId: tenantObjectId }).lean();
+    if (solicitud) {
+      if (solicitud.estado === "aprobada") throw new ErrorPlan("La solicitud del reemplazo ya fue aprobada: es un contrato, no se cancela desde el plan.", 409);
+      if (solicitud.estado !== "cancelada") {
         const texto = String(motivo || "").trim() || "Cancelado desde el plan de vacaciones.";
-        await User.updateOne({ _id: u._id }, { $set: { "metadata.solicitudStatus": "cancelada", "metadata.solicitudMotivoRechazo": texto.slice(0, 1000), "metadata.solicitudRechazadaPor": actorId, "metadata.solicitudRechazadaEl": new Date() } });
+        await Solicitud.updateOne(
+          { _id: solicitud._id, tenantId: tenantObjectId },
+          { $set: { estado: "cancelada", "historial.motivoRechazo": texto.slice(0, 1000), "historial.rechazadaPor": actorId, "historial.rechazadaEl": new Date() } },
+        );
+        const u = fichaDeSolicitud(solicitud);
         await notificar({ tenantId: tenantObjectId, destinatarios: [u.metadata.solicitudCreadaPor], type: NOVEDAD_SOLICITUD_CANCELADA, title: "Solicitud cancelada", message: `${nombreDePersona(u)}: ${texto}`, refId: u._id, excepto: actorId });
       }
     }

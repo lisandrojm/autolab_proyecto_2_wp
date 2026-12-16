@@ -2,7 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { User } from "../models/User.js";
 import { conProyectosRelacionados, conVinculos } from "../services/vinculos.js";
-import { UserProfile } from "../models/UserProfile.js";
+import { actualizarPerfilDePersona, perfilDePersona, perfilesDePersonas, perfilParaPersona } from "../services/perfilesDePersonas.js";
 import { Vacation } from "../models/Vacation.js";
 import { Order } from "../models/Order.js";
 import { OrderConfig } from "../models/OrderConfig.js";
@@ -110,12 +110,7 @@ router.get("/users", async (req: AuthenticatedRequest & TenantRequest, res) => {
     await conProyectosRelacionados(users as any[], { select: "name" });
 
     const userIds = users.map((u) => u._id);
-    const profiles = await UserProfile.find({
-      tenantId: req.tenantObjectId,
-      userId: { $in: userIds },
-    }).lean();
-
-    const profileMap = new Map(profiles.map((p) => [String(p.userId), p]));
+    const profileMap = await perfilesDePersonas(req.tenantObjectId!, userIds);
 
     const usersWithProfiles = users.map((user) => ({
       ...user,
@@ -172,15 +167,9 @@ router.get("/users/:id", async (req: AuthenticatedRequest & TenantRequest, res) 
       userObj.metadata.projects = userObj.metadata.projects.filter((up: any) => up && up.projectId);
     }
 
-    const profile = await UserProfile.findOne({
-      tenantId: req.tenantObjectId,
-      userId: user._id,
-    });
+    const profile = await perfilDePersona(req.tenantObjectId!, user._id);
 
-    res.json({
-      ...user.toObject(),
-      profile,
-    });
+    res.json({ ...userObj, profile });
   } catch (error) {
     console.error("Get admin user error:", error);
     res.status(500).json({ error: "Internal server error" });
@@ -191,26 +180,15 @@ router.put("/users/:id", async (req: AuthenticatedRequest & TenantRequest, res) 
   try {
     const data = updateEmployeeSchema.parse(req.body);
 
-    const user = await User.findOne({
-      _id: req.params.id,
-      tenantId: req.tenantObjectId,
-    });
-
-    if (!user) {
-      res.status(404).json({ error: "User not found" });
+    const persona = Types.ObjectId.isValid(req.params.id)
+      ? await actualizarPerfilDePersona(req.tenantObjectId!, req.params.id, data)
+      : null;
+    if (!persona) {
+      res.status(404).json({ error: "Employee profile not found" });
       return;
     }
 
-    const profile = await UserProfile.findOneAndUpdate(
-      {
-        tenantId: req.tenantObjectId,
-        userId: user._id,
-      },
-      { $set: data },
-      { new: true, upsert: true },
-    );
-
-    res.json(profile);
+    res.json(perfilParaPersona(persona));
   } catch (error) {
     if (error instanceof z.ZodError) {
       res.status(400).json({ error: "Invalid data", details: error.errors });
@@ -223,16 +201,11 @@ router.put("/users/:id", async (req: AuthenticatedRequest & TenantRequest, res) 
 
 router.delete("/users/:id", async (req: AuthenticatedRequest & TenantRequest, res) => {
   try {
-    const profile = await UserProfile.findOneAndUpdate(
-      {
-        tenantId: req.tenantObjectId,
-        userId: req.params.id,
-      },
-      { $set: { isActive: false } },
-      { new: true },
-    );
+    const persona = Types.ObjectId.isValid(req.params.id)
+      ? await actualizarPerfilDePersona(req.tenantObjectId!, req.params.id, { isActive: false })
+      : null;
 
-    if (!profile) {
+    if (!persona) {
       res.status(404).json({ error: "Employee profile not found" });
       return;
     }

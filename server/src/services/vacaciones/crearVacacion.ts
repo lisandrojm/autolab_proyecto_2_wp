@@ -3,7 +3,7 @@ import { Vacation, type IVacation } from "../../models/Vacation.js";
 import { VacationConfig } from "../../models/VacationConfig.js";
 import { User } from "../../models/User.js";
 import { proyectosDePersonas } from "../vinculos.js";
-import { UserProfile } from "../../models/UserProfile.js";
+import { perfilDePersona } from "../perfilesDePersonas.js";
 import { Project } from "../../models/Project.js";
 import { Area } from "../../models/Area.js";
 import { normalizarVentana, rangoPermitido, textoDeVentana, ventanaEfectiva, type VentanaEfectiva } from "../../compartido/ventanaGoce.js";
@@ -191,7 +191,7 @@ export async function crearVacacionParaPersona(o: PedidoDeVacacion): Promise<IVa
   const { tenantId, userId } = o;
   const user: any = await User.findById(userId);
   if (!user) throw new ErrorVacacion("Usuario no encontrado", 404);
-  const profile = await UserProfile.findOne({ userId, tenantId });
+  const profile = await perfilDePersona(tenantId, userId);
   const positionName = profile?.position || "Sin Cargo";
   const levelName = "Sin Nivel";
   const userName = user.firstName && user.lastName ? `${user.firstName} ${user.lastName}` : profile ? `${profile.firstName} ${profile.lastName}` : "Usuario";

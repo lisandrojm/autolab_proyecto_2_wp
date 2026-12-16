@@ -7,8 +7,9 @@ import { Info } from "../models/Info.js";
 import { Categoria } from "../models/Categoria.js";
 import { Project } from "../models/Project.js";
 import { RoleFrame } from "../models/RoleFrame.js";
-import { User } from "../models/User.js";
+import { Persona } from "../models/Persona.js";
 import { fichaDePersona } from "./personas.js";
+import { cambiosDeSolicitud } from "./solicitudesDeContratacion.js";
 import { resolverCategoriasCompatPorId } from "../utils/categoriaCompat.js";
 import { claveEstado } from "../utils/estadoClave.js";
 
@@ -87,7 +88,7 @@ const textoAreasTurnos = (asignaciones: any[], areas: Map<string, string>, turno
  * `meta` es el `metadata` de la solicitud tal como lo cargó la app; `contrato` es el contrato ya
  * enriquecido (con los `nombre_*` resueltos) que se acaba de guardar.
  */
-export async function cambiosAlAprobar(meta: any, contrato: any, proyecto: { _id: any; name?: string }): Promise<CambioDeRevision[]> {
+export async function cambiosAlAprobar(meta: any, contrato: any, proyecto: { _id: any; name?: string; tenantId?: unknown }): Promise<CambioDeRevision[]> {
   if (!meta) return [];
 
   /*
@@ -109,12 +110,13 @@ export async function cambiosAlAprobar(meta: any, contrato: any, proyecto: { _id
   const idsProyectos: string[] = (meta.projectIds || []).map(id).filter(Boolean);
 
   const soloValidos = (ids: Iterable<string>) => [...ids].filter((x) => Types.ObjectId.isValid(x));
+  const tenantId = proyecto.tenantId ?? (await Project.findById(proyecto._id).select("tenantId").lean())?.tenantId;
 
   const [areasDocs, turnosDocs, rolesDocs, proyectosDocs, empresaPedida, contratoPedido, categoriaPedida, estadosDocs, reemplazadoPedido] = await Promise.all([
     Area.find({ _id: { $in: soloValidos(idsAreas) } }).select("name").lean(),
     Shift.find({ _id: { $in: soloValidos(idsTurnos) } }).select("name").lean(),
     RoleFrame.find({ _id: { $in: soloValidos(idsRolesEmpresa) } }).select("name").lean(),
-    Project.find({ _id: { $in: soloValidos(idsProyectos) } }).select("name").lean(),
+    tenantId ? Project.find({ _id: { $in: soloValidos(idsProyectos) }, tenantId }).select("name").lean() : [],
     Types.ObjectId.isValid(id(meta.empresaContratoId)) ? Company.findById(id(meta.empresaContratoId)).select("razonSocial").lean() : null,
     Types.ObjectId.isValid(id(meta.contratoId)) ? TipoContrato.findById(id(meta.contratoId)).select("name").lean() : null,
     Types.ObjectId.isValid(id(meta.categoriaSatId)) ? buscarCategoriaPorId(id(meta.categoriaSatId)) : null,
@@ -127,7 +129,7 @@ export async function cambiosAlAprobar(meta: any, contrato: any, proyecto: { _id
       un cambio en casi toda aprobación. Se comparan los TRÁMITES, con los nombres sólo para mostrar.
     */
     Info.find({ type: "estado-empleado" }).select("name data.tipoImpositivo").lean(),
-    Types.ObjectId.isValid(id(meta.replacedUserId)) ? fichaDePersona(id(meta.replacedUserId)) : null,
+    tenantId && Types.ObjectId.isValid(id(meta.replacedUserId)) ? fichaDePersona(id(meta.replacedUserId), { tenantId }) : null,
   ]);
 
   const areas = new Map((areasDocs as any[]).map((a) => [String(a._id), a.name as string]));
@@ -140,8 +142,9 @@ export async function cambiosAlAprobar(meta: any, contrato: any, proyecto: { _id
     mismo de los dos lados —y lo único que quien pidió el alta puede reconocer—.
   */
   let reemplazadoAprobado: any = null;
-  if (contrato?.empleado_id_reemplezado) {
-    reemplazadoAprobado = await User.findOne({ "metadata.id": Number(contrato.empleado_id_reemplezado) }).select("firstName lastName metadata.fullName").lean();
+  if (tenantId && contrato?.empleado_id_reemplezado) {
+    const persona = await Persona.findOne({ tenantId, legajoFrame: Number(contrato.empleado_id_reemplezado) }).select("nombre apellido perfil.fullName").lean();
+    if (persona) reemplazadoAprobado = { firstName: persona.nombre, lastName: persona.apellido, metadata: { fullName: persona.perfil?.fullName } };
   }
 
   /*
@@ -261,4 +264,10 @@ export async function solicitudSegunElContrato(contrato: any): Promise<Record<st
     poner("categoriaSatId", cat ? String(cat._id) : null);
   }
   return set;
+}
+
+/** $set de la colección solicitudes que refleja los datos del contrato aprobado. */
+export async function camposSolicitudSegunElContrato(contrato: any): Promise<Record<string, any>> {
+  const set = await solicitudSegunElContrato(contrato);
+  return cambiosDeSolicitud(Object.fromEntries(Object.entries(set).map(([campo, valor]) => [campo.slice("metadata.".length), valor])));
 }
