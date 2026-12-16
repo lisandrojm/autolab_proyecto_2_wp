@@ -1026,7 +1026,7 @@ export const RequestsPage: React.FC = () => {
           <Modal
             isOpen={showDetailStatsModal}
             onClose={() => setShowDetailStatsModal(false)}
-            zIndex={60}
+            zIndex={70}
             title={
               <div className="flex items-center gap-3">
                 <span>Estadísticas: {selectedReport.projectName}</span>
@@ -1570,6 +1570,8 @@ export const RequestsPage: React.FC = () => {
       <Modal
         isOpen={viewMode === "detail" && !!selectedReport}
         onClose={handleBackToList}
+        // Por encima del calendario de Cumplimiento: abierto desde ahí, al cerrarlo se vuelve al calendario (16/12/2026).
+        zIndex={60}
         title={selectedReport?.projectName || ""}
         subtitle={`${selectedReport?.reportNumber || "Pendiente"} | ${(() => {
           try {
@@ -1613,9 +1615,8 @@ export const RequestsPage: React.FC = () => {
                   void sweetAlert.error("Novedad no encontrada", `No se pudo abrir ${reportNumber}. Puede haber sido eliminada.`);
                   return;
                 }
-                // Abrir el detalle reemplaza la pantalla entera, así que el modal se cierra primero: si
-                // no, al volver de la novedad el calendario seguiría tapando la lista.
-                setShowCompliance(false);
+                // MODAL SOBRE MODAL (16/12/2026, pedido del usuario): el calendario queda abierto debajo y,
+                // al cerrar la novedad, se vuelve a él con el mismo supervisor y mes, no a la lista.
                 handleViewDetail(mapearParte(rep));
               })
               .catch(() => sweetAlert.error("Novedad no encontrada", `No se pudo abrir ${reportNumber}.`));
