@@ -77,6 +77,13 @@ export interface IContrato extends Document {
      */
     esFrancoTrabajado?: boolean;
     /**
+     * «Se suma a un contrato vigente» (16/12/2026): no es una relación nueva sino un agregado al contrato que la
+     * persona ya tiene en el proyecto (p. ej. el franco trabajado de un Plazo fijo), y se liquida con él. No se
+     * firma nada, no genera alta en ARCA ni pasa por la regla «sólo Servicios»: nace en Contratos, vinculado al
+     * vigente (`contratoPadreKey`), y sin uno vigente no se puede crear. Ver `services/contratoAgregado.ts`.
+     */
+    seSumaAVigente?: boolean;
+    /**
      * Códigos AFIP para la generación del TXT de Alta masiva. Son específicos del convenio/modalidad,
      * por eso se cargan por Tipo de Contrato. Se guardan como string para conservar ceros a la izquierda.
      */
@@ -143,6 +150,7 @@ const contratoSchema = new Schema<IContrato>(
       requiereFirmaAlta: { type: Boolean, default: true },
       validaCuit: { type: Boolean, default: true },
       esFrancoTrabajado: { type: Boolean, default: false },
+      seSumaAVigente: { type: Boolean, default: false },
       afipModalidadContrato: { type: String },
       afipTipoServicio: { type: String },
       afipActividad: { type: String },

@@ -30,6 +30,8 @@ export interface ContratoInput {
   validaCuit?: boolean;
   /** «Es franco trabajado» (16/12/2026): genera compensatorio por franco si figura presente. */
   esFrancoTrabajado?: boolean;
+  /** «Se suma a un contrato vigente» (16/12/2026). */
+  seSumaAVigente?: boolean;
   isActive?: boolean;
   afipModalidadContrato?: string;
   afipTipoServicio?: string;

@@ -496,6 +496,11 @@ interface IContract {
    */
   origen?: "agregar_miembro";
   /**
+   * AGREGADO A UN CONTRATO VIGENTE (16/12/2026): si el tipo es «Se suma a un contrato vigente» (p. ej. el franco
+   * trabajado), la clave del contrato vigente al que se suma y con el que se liquida. Ver `services/contratoAgregado.ts`.
+   */
+  contratoPadreKey?: Types.ObjectId | null;
+  /**
    * De qué proyecto vino, cuando la persona entró con «Agregar con contrato vigente»: el contrato es una
    * copia del que tiene en ese otro proyecto. La tabla de equipo lo muestra como «Contrato de: X».
    */
@@ -723,6 +728,7 @@ const contractSchema = new Schema<IContract>(
     contenidoCustomEditadoEl: { type: Date },
     solicitudId: { type: Schema.Types.ObjectId, ref: "User" },
     origen: { type: String, enum: ["agregar_miembro"] },
+    contratoPadreKey: { type: Schema.Types.ObjectId },
     origenContrato: {
       type: new Schema({ nombre_proyecto: { type: String }, proyecto_id: { type: Number }, fecha_alta_contrato: { type: String } }, { _id: false }),
       default: undefined,

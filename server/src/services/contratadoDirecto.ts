@@ -50,7 +50,7 @@ export async function destinoSiNoSeFirma(contrato: any, destino: IInfo): Promise
   if ((destino.data as any)?.esImpositivo) return destino;
   const contratoId = contrato?.contrato_id;
   if (!contratoId || !Types.ObjectId.isValid(String(contratoId))) return destino;
-  const tipo: any = await Contrato.findById(contratoId).select("data.requiereFirma data.requiereFirmaRelease data.requiereFirmaAlta").lean();
+  const tipo: any = await Contrato.findById(contratoId).select("data.requiereFirma data.requiereFirmaRelease data.requiereFirmaAlta data.seSumaAVigente").lean();
   if (!tipo) return destino;
   const actual: any = contrato.estado_id != null ? await Info.findOne({ type: ESTADO_TYPE, "data.id": Number(contrato.estado_id) }).select("data.tipoImpositivo").lean() : null;
   const generaAlta = actual?.data?.tipoImpositivo === "alta_temprana_afip";
@@ -71,7 +71,7 @@ export async function tipoGeneraDocumentos(contrato: any): Promise<boolean> {
 
 export async function estadoDirectoAContratado(contratoId: unknown, estadoId: unknown): Promise<IInfo | null> {
   if (!contratoId || !Types.ObjectId.isValid(String(contratoId))) return null;
-  const tipo: any = await Contrato.findById(contratoId).select("data.requiereFirma data.requiereFirmaRelease data.requiereFirmaAlta data.validaCuit").lean();
+  const tipo: any = await Contrato.findById(contratoId).select("data.requiereFirma data.requiereFirmaRelease data.requiereFirmaAlta data.validaCuit data.seSumaAVigente").lean();
   if (!tipo) return null;
   const estadoActual: any = Number.isFinite(Number(estadoId)) && estadoId !== "" && estadoId != null ? await Info.findOne({ type: ESTADO_TYPE, "data.id": Number(estadoId) }).select("data.tipoImpositivo").lean() : null;
   // Servicios (constancia de CUIT) no nace contratado aunque no firme nada: primero se valida el CUIT, salvo que el tipo lo tenga apagado (ver `quedaContratadoAlCrearse`).

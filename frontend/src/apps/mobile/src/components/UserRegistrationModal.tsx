@@ -2139,8 +2139,10 @@ export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ is
     empresaId: formData.empresaContratoId || null,
   });
   const reglaAlta = reglaDelAlta(altaEnFechas, !hayFechasParaContrato);
-  const contratosElegibles = reglaAlta.soloServicios ? contratos.filter((c) => tramitePorContrato.get(c._id) === "constancia_cuit") : contratos;
-  const contratoArcaNoPermitido = !!reglaAlta.soloServicios && formData.tipoImpositivo === "alta_temprana_afip";
+  // El tipo que «se suma a un contrato vigente» necesita justamente el contrato de ARCA: no lo saca «sólo Servicios».
+  const contratosElegibles = reglaAlta.soloServicios ? contratos.filter((c) => tramitePorContrato.get(c._id) === "constancia_cuit" || c.data?.seSumaAVigente) : contratos;
+  const tipoSeSumaAVigente = !!contratos.find((c) => c._id === formData.contratoId)?.data?.seSumaAVigente;
+  const contratoArcaNoPermitido = !!reglaAlta.soloServicios && !tipoSeSumaAVigente && formData.tipoImpositivo === "alta_temprana_afip";
 
   /*
     Cambiar a tiempo indeterminado BORRA la fecha de baja que hubiera quedado cargada.
@@ -2463,7 +2465,8 @@ export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ is
       contratos de FRAME no siempre traen días u horario, y el aviso puede ser por falta de datos— pero
       se manda sólo con una confirmación explícita, con el detalle a la vista.
     */
-    const deHorario = avisosSuperposicion.filter((a) => a.tipo === "horario");
+    // Lo que se suma al contrato vigente se superpone con él a propósito: no se pregunta.
+    const deHorario = tipoSeSumaAVigente ? [] : avisosSuperposicion.filter((a) => a.tipo === "horario");
     if (deHorario.length > 0) {
       const r: any = await sweetAlert.confirmLista("Se superpone con lo que ya tiene", deHorario.map((a) => a.mensaje), "¿Pedir el alta igual? Quien la apruebe va a ver este aviso.", "Pedir igual", "Revisar");
       if (!(r === true || r?.isConfirmed)) return;

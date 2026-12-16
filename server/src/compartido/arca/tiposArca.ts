@@ -355,6 +355,8 @@ export interface ContratoItem {
     validaCuit?: boolean;
     /** «Es franco trabajado» (16/12/2026): genera compensatorio por franco si figura presente. */
     esFrancoTrabajado?: boolean;
+    /** «Se suma a un contrato vigente» (16/12/2026): agregado al contrato que ya tiene; sin firmas ni alta en ARCA. */
+    seSumaAVigente?: boolean;
     /** Códigos ARCA para el TXT de Alta masiva (específicos de convenio/modalidad). */
     afipModalidadContrato?: string;
     afipTipoServicio?: string;

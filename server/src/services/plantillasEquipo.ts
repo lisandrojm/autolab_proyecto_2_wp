@@ -12,6 +12,7 @@ import { RequestConfig } from "../models/RequestConfig.js";
 import { importePorJornada } from "../compartido/jornadas.js";
 import { armarPayloadDeSolicitud } from "../compartido/solicitudDeContratacion.js";
 import { Contexto, erroresDelLote, FechasDeContratacion, IntegranteParaPlan, MAX_INTEGRANTES_POR_LOTE, PlanDeLote, planDeLote, PlantillaParaPlan, Puntual } from "../utils/planDeLote.js";
+import { idsDeTiposAgregados } from "./contratoAgregado.js";
 import { compromisosDePersonas, decisionAltaDePersona, lecturasDeAlta, superposicionesDeAlta, pedidoDesdeSolicitud } from "./superposicion.js";
 import { choquesDelEquipo, CompromisoExistente, superposiciones } from "../utils/superposicionContratos.js";
 import { hoyArgentina } from "../utils/contratoVigencia.js";
@@ -995,7 +996,7 @@ export async function planificarVarios(tenantId: Types.ObjectId, p: any, bodies:
       const numero = new Map(integrantes.map((i, n) => [i._id, n + 1]));
       const conFechas = borrador.filas
         .filter((f) => !f.excluido && f.datos && (f.datos.startDate || f.datos.fechasTrabajadas.length))
-        .map((f) => ({ k, f, empresaId: String((armarPayloadDeSolicitud(f.datos!).metadata as any)?.empresaContratoId || ""), pedido: pedidoDesdeSolicitud(armarPayloadDeSolicitud(f.datos!).metadata), etiqueta: `puesto ${numero.get(f.integranteId)}`, equipo: nombreEquipo.get(equipoId) || "" }));
+        .map((f) => ({ k, f, contratoId: String((armarPayloadDeSolicitud(f.datos!).metadata as any)?.contratoId || ""), empresaId: String((armarPayloadDeSolicitud(f.datos!).metadata as any)?.empresaContratoId || ""), pedido: pedidoDesdeSolicitud(armarPayloadDeSolicitud(f.datos!).metadata), etiqueta: `puesto ${numero.get(f.integranteId)}`, equipo: nombreEquipo.get(equipoId) || "" }));
       return { plantilla, integrantes, fechas, puntuales, ctx, conFechas };
     }),
   );
@@ -1003,8 +1004,11 @@ export async function planificarVarios(tenantId: Types.ObjectId, p: any, bodies:
   const hoy = hoyArgentina();
   // Lo que cada chequeo lee de la base, UNA vez para todo el lote: con 36 personas eran 600 consultas, una lista por persona y por chequeo.
   const lecturas = await lecturasDeAlta(tenantId, todas.map((x) => x.f.userId));
+  // Un agregado al contrato vigente (16/12/2026) no pasa por «sólo Servicios» ni avisa superposición con su contrato.
+  const agregados = await idsDeTiposAgregados();
   await Promise.all(
     todas.map(async (x) => {
+      if (agregados.has(x.contratoId)) return;
       // La regla del alta individual (`compartido/altaVigente.ts`): mensual → sólo Servicios; jornada → no con la misma empresa. Acá avisa, no frena (ver `planDeLote`).
       const [avisos, decision] = await Promise.all([
         superposicionesDeAlta(tenantId, x.f.userId, x.pedido, undefined, x.f.userId ? lecturas.compromisos.get(x.f.userId) || [] : undefined),

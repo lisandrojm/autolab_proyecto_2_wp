@@ -1938,9 +1938,12 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
   const contratoEnFechas = reglaDelAlta(altaEnFechas).soloServicios ? { mensaje: reglaDelAlta(altaEnFechas).soloServicios } : null;
   const tiposParaElegir = useMemo(() => {
     const activos = tiposDeContratoActivos(contratos, wizardData.contrato_id);
-    return contratoEnFechas ? activos.filter((c) => tramitePorContrato.get(c._id) === 'constancia_cuit') : activos;
+    // El tipo que «se suma a un contrato vigente» (franco trabajado) no es un alta nueva: justamente
+    // necesita el contrato de ARCA vigente, así que «sólo Servicios» no lo saca.
+    return contratoEnFechas ? activos.filter((c) => tramitePorContrato.get(c._id) === 'constancia_cuit' || c.data?.seSumaAVigente) : activos;
   }, [contratos, wizardData.contrato_id, contratoEnFechas?.mensaje, tramitePorContrato]);
-  const contratoArcaNoPermitido = !!contratoEnFechas && tramitePorContrato.get(wizardData.contrato_id) === 'alta_temprana_afip';
+  const tipoWizardSeSuma = !!contratos.find((c) => c._id === wizardData.contrato_id)?.data?.seSumaAVigente;
+  const contratoArcaNoPermitido = !!contratoEnFechas && !tipoWizardSeSuma && tramitePorContrato.get(wizardData.contrato_id) === 'alta_temprana_afip';
   const valoracionProyectoId = wizardEditaContrato ? reglaContratoEditado || idValoracionDe(project?.valoracionId) : valoracionParaRol(project, wizardData.rol_frame_id, wizardData.contrato_id);
   /*
     LAS VALORACIONES QUE NO PIDEN MOTIVO: la del proyecto, la de la excepción para este rol + tipo de

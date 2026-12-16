@@ -26,6 +26,7 @@ import { usePuedeAbrir } from "../../../hooks/usePuedeAbrir";
 import { fechaDeCalendario } from "../../../utils/fechas";
 import { PlanillaJornalerosModal } from "../../solicitudes/PlanillaJornalerosModal";
 import { modalidadesApi } from "../../../api/modalidades";
+import { contratosAPI } from "../../../api/contratos";
 
 
 interface NewsReportsModalProps {
@@ -248,6 +249,25 @@ const contratoDelDia = (contratos: any[] | undefined, dia: string): any | null =
     if (ta !== tb) return ta - tb;
     return isoDeFecha(b.fecha_alta_contrato).localeCompare(isoDeFecha(a.fecha_alta_contrato));
   })[0];
+};
+
+/** El contrato cubre ese día: vigente (alta ≤ día ≤ baja, no anulado) y, si es por días sueltos, ese día está en la lista. */
+const contratoCubreElDia = (c: any, dia: string): boolean => {
+  if (String(c?.estadoContrato || "").toUpperCase() === "ANULADO") return false;
+  const alta = isoDeFecha(c?.fecha_alta_contrato);
+  const baja = isoDeFecha(c?.fecha_baja_contrato);
+  if (!alta || alta > dia || (baja && baja < dia)) return false;
+  const fechas: string[] = Array.isArray(c?.fechas_trabajadas) ? c.fechas_trabajadas.map((f: string) => isoDeFecha(f)).filter(Boolean) : [];
+  return fechas.length === 0 || fechas.includes(dia);
+};
+/** Horas entre dos «HH:mm» (cruza la medianoche si la salida es menor). 0 si falta alguna. */
+const horasEntre = (desde?: string | null, hasta?: string | null): number => {
+  const a = String(desde || "").match(/^(\d{1,2}):(\d{2})/);
+  const b = String(hasta || "").match(/^(\d{1,2}):(\d{2})/);
+  if (!a || !b) return 0;
+  let min = Number(b[1]) * 60 + Number(b[2]) - (Number(a[1]) * 60 + Number(a[2]));
+  if (min <= 0) min += 24 * 60;
+  return Number((min / 60).toFixed(2));
 };
 
 const getActiveContractForDate = (contracts: any[], dateStr: string) => {
@@ -892,6 +912,8 @@ export const NewsReportsModal: React.FC<NewsReportsModalProps> = ({ isOpen, onCl
     lo escribió distinto en el contrato, eso es lo que se firmó.
   */
   const [tiposContratoCatalogo, setTiposContratoCatalogo] = useState<InfoItem[]>([]);
+  /** Los tipos de contrato (modelo Contrato) con sus marcas: «se suma a un contrato vigente» y «es franco trabajado». */
+  const [tiposContratoMarcas, setTiposContratoMarcas] = useState<{ _id: string; name: string; data?: { seSumaAVigente?: boolean; esFrancoTrabajado?: boolean } }[]>([]);
   const [sedesCatalogo, setSedesCatalogo] = useState<InfoItem[]>([]);
   const [categoriasCatalogo, setCategoriasCatalogo] = useState<{ _id: string; name: string; data?: { id?: number } }[]>([]);
   const [rolesCatalogo, setRolesCatalogo] = useState<{ _id: string; name: string; data?: { id?: number } }[]>([]);
@@ -913,6 +935,7 @@ export const NewsReportsModal: React.FC<NewsReportsModalProps> = ({ isOpen, onCl
       este modal vive dentro de Novedades y la mayoría de las veces no se abre.
     */
     void infoAPI.listByType("contrato").then(setTiposContratoCatalogo).catch(() => setTiposContratoCatalogo([]));
+    void contratosAPI.list().then((c: any) => setTiposContratoMarcas(c || [])).catch(() => setTiposContratoMarcas([]));
     void infoAPI.listByType("sede").then(setSedesCatalogo).catch(() => setSedesCatalogo([]));
     void categoriaSatAPI.list().then((c: any) => setCategoriasCatalogo(c)).catch(() => setCategoriasCatalogo([]));
     void roleFrameAPI.list().then((r: any) => setRolesCatalogo(r)).catch(() => setRolesCatalogo([]));
@@ -2181,19 +2204,44 @@ export const NewsReportsModal: React.FC<NewsReportsModalProps> = ({ isOpen, onCl
     const esPresente = (st: string) => st === "present" || st === "late";
     const motivoDelDia = (d: EmployeeStats["dailyAttendance"][string]) => (!esPresente(d.status) ? d.reason || "Ausente" : d.otroPresente ? "Otros Presentes" : d.status === "late" ? "Tardanza" : "-");
 
-    const encabezadoPersona = ["Colaborador", "Proyecto", "Fecha", "Día", "Presente", "Motivo", "Área", "Turno", "Entrada", "Salida", "Hs. Exts.", "Hs 50%", "Hs 100%", "Entrada Exts.", "Salida Exts.", "Reemplazo", "Observación"];
+    /*
+      EL CONTRATO QUE SE SUMA AL VIGENTE (16/12/2026): el día de franco trabajado es un contrato aparte
+      (tipo con «Se suma a un contrato vigente»), pero se liquida con el contrato que la persona ya tiene.
+      Por eso no hace fila propia: en la fila de la persona se marca «Franco trabajado» y sus horas, y el
+      «Rol empresa» es el del contrato vigente, nunca el del agregado.
+      El tipo se reconoce por `contrato_id`; los contratos viejos sin él, por el nombre.
+    */
+    const marcasPorId = new Map(tiposContratoMarcas.map((t) => [String(t._id), t.data || {}]));
+    const marcasPorNombre = new Map(tiposContratoMarcas.map((t) => [String(t.name || "").trim().toUpperCase(), t.data || {}]));
+    const marcasDe = (c: any) => marcasPorId.get(String(c?.contrato_id ?? "")) || marcasPorNombre.get(String(c?.nombre_contrato || "").trim().toUpperCase()) || {};
+    const esAgregado = (c: any) => !!c?.contratoPadreKey || !!marcasDe(c).seSumaAVigente;
+    const esDeFranco = (c: any) => esAgregado(c) || !!marcasDe(c).esFrancoTrabajado;
+    const rolDe = (c: any) => (c ? c.nombre_rol_frame || nombresPorId.rol.get(String(c.rol_frame_id ?? "")) || "" : "");
+
+    const encabezadoPersona = ["Colaborador", "Proyecto", "Rol empresa", "Fecha", "Día", "Presente", "Motivo", "Área", "Turno", "Entrada", "Salida", "Hs. Exts.", "Hs 50%", "Hs 100%", "Franco trabajado", "Hs franco", "Entrada Exts.", "Salida Exts.", "Reemplazo", "Observación"];
     const filasPersona: any[][] = [];
     const consolidado: any[][] = [];
-    const tot = { dias: 0, presentes: 0, ausentes: 0, otros: 0, cubiertas: 0, hs: 0, h50: 0, h100: 0 };
+    const tot = { dias: 0, presentes: 0, ausentes: 0, otros: 0, cubiertas: 0, hs: 0, h50: 0, h100: 0, francos: 0, hsFranco: 0 };
 
     statsByEmployee.forEach((s) => {
       const dias = Object.keys(s.dailyAttendance).filter((k) => k >= dateFrom && k <= dateTo).sort();
       if (dias.length === 0) return;
-      const c = { presentes: 0, ausentes: 0, otros: 0, cubiertas: 0, hs: 0, h50: 0, h100: 0 };
+      const c = { presentes: 0, ausentes: 0, otros: 0, cubiertas: 0, hs: 0, h50: 0, h100: 0, francos: 0, hsFranco: 0 };
       const motivos: Record<string, number> = {};
+      const contratosVigentes = (s.contratosDeLaFila || []).filter((x) => !esAgregado(x));
+      const contratosDeFranco = (s.contratosDeLaFila || []).filter(esDeFranco);
+      const roles: string[] = [];
       dias.forEach((k) => {
         const d = s.dailyAttendance[k];
         const presente = esPresente(d.status);
+        const rol = rolDe(contratoDelDia(contratosVigentes, k));
+        if (rol && !roles.includes(rol)) roles.push(rol);
+        const franco = presente ? contratosDeFranco.find((x) => contratoCubreElDia(x, k)) : undefined;
+        const hsFranco = franco ? horasEntre(franco.hora_inicio, franco.hora_fin) || horasEntre(d.entradaTurno, d.salidaTurno) : 0;
+        if (franco) {
+          c.francos++;
+          c.hsFranco += hsFranco;
+        }
         if (presente) c.presentes++;
         else {
           c.ausentes++;
@@ -2208,6 +2256,7 @@ export const NewsReportsModal: React.FC<NewsReportsModalProps> = ({ isOpen, onCl
         filasPersona.push([
           s.employeeName,
           s.rowProjectName || "S/P",
+          rol || "-",
           format(fecha, "dd/MM/yyyy"),
           diaCorto[fecha.getDay()],
           presente ? "Sí" : "No",
@@ -2219,6 +2268,8 @@ export const NewsReportsModal: React.FC<NewsReportsModalProps> = ({ isOpen, onCl
           d.overtimeHours || 0,
           d.h50 || 0,
           d.h100 || 0,
+          franco ? "Sí" : "-",
+          franco ? hsFranco : 0,
           d.entryTime || "-",
           d.exitTime || "-",
           d.reemplazo || (presente ? "-" : "Sin reemplazo"),
@@ -2229,6 +2280,7 @@ export const NewsReportsModal: React.FC<NewsReportsModalProps> = ({ isOpen, onCl
       consolidado.push([
         s.employeeName,
         s.rowProjectName || "S/P",
+        roles.join(", ") || rolDe(contratoDelDia(contratosVigentes, dateTo)) || "-",
         s.areas.join(", ") || "-",
         s.turnos.join(", ") || "-",
         dias.length,
@@ -2241,6 +2293,8 @@ export const NewsReportsModal: React.FC<NewsReportsModalProps> = ({ isOpen, onCl
         Number(c.hs.toFixed(2)),
         Number(c.h50.toFixed(2)),
         Number(c.h100.toFixed(2)),
+        c.francos,
+        Number(c.hsFranco.toFixed(2)),
       ]);
       tot.dias += dias.length;
       tot.presentes += c.presentes;
@@ -2250,24 +2304,26 @@ export const NewsReportsModal: React.FC<NewsReportsModalProps> = ({ isOpen, onCl
       tot.hs += c.hs;
       tot.h50 += c.h50;
       tot.h100 += c.h100;
+      tot.francos += c.francos;
+      tot.hsFranco += c.hsFranco;
     });
     if (consolidado.length === 0) {
       sweetAlert.info("Sin novedades", "Nadie de la tabla tiene partes en el período.");
       return;
     }
 
-    const encabezadoConsolidado = ["Colaborador", "Proyecto", "Áreas", "Turnos", "Días con parte", "Presentes", "Ausentes", "Detalle ausencias", "Ausencias con reemplazo", "Ausencias sin reemplazo", "Otros Presentes", "Hs. Exts.", "Hs 50%", "Hs 100%"];
-    consolidado.push([`TOTALES (${consolidado.length} personas)`, "", "", "", tot.dias, tot.presentes, tot.ausentes, "", tot.cubiertas, tot.ausentes - tot.cubiertas, tot.otros, Number(tot.hs.toFixed(2)), Number(tot.h50.toFixed(2)), Number(tot.h100.toFixed(2))]);
+    const encabezadoConsolidado = ["Colaborador", "Proyecto", "Rol empresa", "Áreas", "Turnos", "Días con parte", "Presentes", "Ausentes", "Detalle ausencias", "Ausencias con reemplazo", "Ausencias sin reemplazo", "Otros Presentes", "Hs. Exts.", "Hs 50%", "Hs 100%", "Francos trabajados", "Hs franco"];
+    consolidado.push([`TOTALES (${consolidado.length} personas)`, "", "", "", "", tot.dias, tot.presentes, tot.ausentes, "", tot.cubiertas, tot.ausentes - tot.cubiertas, tot.otros, Number(tot.hs.toFixed(2)), Number(tot.h50.toFixed(2)), Number(tot.h100.toFixed(2)), tot.francos, Number(tot.hsFranco.toFixed(2))]);
 
     const periodo = `${dateFrom.split("-").reverse().join("/")} al ${dateTo.split("-").reverse().join("/")}`;
     const intro = (titulo: string) => [[titulo], ["Período:", periodo], ["Exportado el:", format(new Date(), "dd/MM/yyyy HH:mm")], []];
 
     const hojaPersona = XLSX.utils.aoa_to_sheet([...intro("NOVEDADES POR PERSONA"), encabezadoPersona, ...filasPersona]);
-    hojaPersona["!cols"] = [28, 20, 11, 6, 9, 22, 18, 26, 9, 9, 9, 8, 8, 12, 12, 28, 40].map((wch) => ({ wch }));
+    hojaPersona["!cols"] = [28, 20, 24, 11, 6, 9, 22, 18, 26, 9, 9, 9, 8, 8, 10, 9, 12, 12, 28, 40].map((wch) => ({ wch }));
     hojaPersona["!autofilter"] = { ref: XLSX.utils.encode_range({ s: { r: 4, c: 0 }, e: { r: 4 + filasPersona.length, c: encabezadoPersona.length - 1 } }) };
 
     const hojaConsolidado = XLSX.utils.aoa_to_sheet([...intro("NOVEDADES CONSOLIDADO"), encabezadoConsolidado, ...consolidado]);
-    hojaConsolidado["!cols"] = [32, 20, 20, 30, 10, 10, 10, 40, 12, 12, 10, 10, 9, 9].map((wch) => ({ wch }));
+    hojaConsolidado["!cols"] = [32, 20, 24, 20, 30, 10, 10, 10, 40, 12, 12, 10, 10, 9, 9, 10, 9].map((wch) => ({ wch }));
     hojaConsolidado["!autofilter"] = { ref: XLSX.utils.encode_range({ s: { r: 4, c: 0 }, e: { r: 4 + consolidado.length - 1, c: encabezadoConsolidado.length - 1 } }) };
 
     const wb = XLSX.utils.book_new();

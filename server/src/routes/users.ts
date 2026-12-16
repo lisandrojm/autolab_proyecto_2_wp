@@ -24,6 +24,7 @@ import { quitarDelConteo, sumarAlConteo } from "../services/conteoUsuariosTenant
 import { decisionAltaDePersona, pedidoDesdeSolicitud, rechazoAltaArcaConContrato, superposicionesDeAlta, tramiteDelTipo } from "../services/superposicion.js";
 import { avisoSinFechas } from "../compartido/altaVigente.js";
 import { ultimoNoAnulado } from "../utils/anulacionContrato.js";
+import { MENSAJE_SIN_VIGENTE, contratoVigenteParaAgregado, esTipoAgregado, rangoDelAgregado } from "../services/contratoAgregado.js";
 import { efectosDeSolicitudEditada, efectosDeSolicitudNueva, personaDeLaSolicitudNoCoincide, prepararSolicitudNueva, rolesPorDefecto } from "../services/solicitudes.js";
 import { Area } from "../models/Area.js";
 import { Shift } from "../models/Shift.js";
@@ -2838,7 +2839,9 @@ router.post("/", requireTenant, authenticateToken, permisoParaCrearUsuario, asyn
       // Sólo el alta individual: las masivas (plantillas, reemplazos) tienen su propia revisión por lote.
       const pedido = pedidoDesdeSolicitud(m);
       // El trámite del TIPO elegido (no el que dice el cliente, que puede venir de un formulario viejo); sin tipo, el del cliente.
-      const tramite = (await tramiteDelTipo(m.contratoId)) || m.tipoImpositivo;
+      // Un agregado al contrato vigente (16/12/2026) no tiene trámite propio: no lo frena «sólo Servicios».
+      const agregado = await esTipoAgregado(m.contratoId);
+      const tramite = agregado ? null : (await tramiteDelTipo(m.contratoId)) || m.tipoImpositivo;
       const rechazo =
         (await personaDeLaSolicitudNoCoincide(req.tenantObjectId!, m)) ||
         (await rechazoAltaArcaConContrato(req.tenantObjectId!, m.solicitudUserId ? String(m.solicitudUserId) : undefined, tramite, pedido, m.empresaContratoId ? String(m.empresaContratoId) : null)) ||
@@ -2846,6 +2849,16 @@ router.post("/", requireTenant, authenticateToken, permisoParaCrearUsuario, asyn
       if (rechazo) {
         res.status(400).json({ error: rechazo });
         return;
+      }
+      if (agregado) {
+        // Necesita el contrato al que se suma; y superponerse con él es justamente lo que es: no se avisa.
+        const rango = rangoDelAgregado(m.startDate, m.dueDate, m.fechasTrabajadas);
+        const proyecto = (m.projectIds || [])[0];
+        if (m.solicitudUserId && proyecto && rango && !(await contratoVigenteParaAgregado(proyecto, m.solicitudUserId, rango))) {
+          res.status(400).json({ error: MENSAJE_SIN_VIGENTE });
+          return;
+        }
+        m.avisosSuperposicion = [];
       }
     }
 
@@ -3660,7 +3673,7 @@ router.patch("/:id", requireTenant, authenticateToken, permisoSobreSolicitudProp
         if (otraPersona) return res.status(400).json({ error: otraPersona });
         (data as any).metadata.activo = false;
         // Editada, la foto de superposiciones se vuelve a sacar (sin contarse a sí misma).
-        (data as any).metadata.avisosSuperposicion = await superposicionesDeAlta(req.tenantObjectId!, (data as any).metadata.solicitudUserId, pedidoDesdeSolicitud((data as any).metadata), String(req.params.id));
+        (data as any).metadata.avisosSuperposicion = (await esTipoAgregado((data as any).metadata.contratoId)) ? [] : await superposicionesDeAlta(req.tenantObjectId!, (data as any).metadata.solicitudUserId, pedidoDesdeSolicitud((data as any).metadata), String(req.params.id));
       }
     }
 
