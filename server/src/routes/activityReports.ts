@@ -196,6 +196,10 @@ router.get("/", async (req: AuthenticatedRequest & TenantRequest, res) => {
     }
     if (areasPedidas.length) filter.areaId = unoOVarios(areasPedidas);
     if (turnosPedidos.length) filter.shiftId = unoOVarios(turnosPedidos);
+    // Fecha de la novedad desde / hasta (16/12/2026): `date` es «AAAA-MM-DD», así que se compara como texto.
+    const desde = DATE_RE.test(String(req.query.desde || "")) ? String(req.query.desde) : "";
+    const hasta = DATE_RE.test(String(req.query.hasta || "")) ? String(req.query.hasta) : "";
+    if (desde || hasta) filter.date = { ...(desde ? { $gte: desde } : {}), ...(hasta ? { $lte: hasta } : {}) };
 
     const busqueda = String(req.query.search || "").trim();
     if (busqueda) {
@@ -278,6 +282,14 @@ router.get("/", async (req: AuthenticatedRequest & TenantRequest, res) => {
       base recorre los partes una vez. La página cuenta sus cinco números DESPUÉS de recortar —25
       documentos— y los totales se suman sin traer ningún detalle.
     */
+    /*
+      «NOVEDADES CON…» (16/12/2026): sólo los partes que tienen al menos uno de esos renglones. Se cuenta
+      antes de paginar, con los mismos números de la tabla.
+    */
+    const CONES = ["ausentes", "reemplazos", "otrosPresentes", "compensatorios", "conHorasExtra"];
+    const con = CONES.includes(String(req.query.con || "")) ? String(req.query.con) : "";
+    const filtroCon: any[] = con ? [numeros, { $match: { [con]: { $gt: 0 } } }] : [];
+
     const paginado = req.query.page !== undefined;
     const page = Math.max(1, Number(req.query.page) || 1);
     const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 25));
@@ -285,6 +297,7 @@ router.get("/", async (req: AuthenticatedRequest & TenantRequest, res) => {
     if (paginado) {
       const [salida] = await Request.aggregate([
         { $match: filter },
+        ...filtroCon,
         { $sort: { date: -1, createdAt: -1 } },
         {
           $facet: {

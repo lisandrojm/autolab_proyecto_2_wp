@@ -350,6 +350,7 @@ import { TablaConEncabezadoFijo } from "../components/ui/TablaConEncabezadoFijo"
 import { CompensatoriosDelParte } from "../components/compensatorios/CompensatoriosDelParte";
 import { traerTodas, useTodasLasFilas } from "../components/ui/useTodasLasFilas";
 import { useAuthStore } from "../stores/authStore";
+import { periodosDeLiquidacion } from "../utils/periodoLiquidacion";
 import { overtimeUtils, splitOvertime } from "../utils/overtimeUtils";
 
 /*
@@ -442,6 +443,11 @@ export const RequestsPage: React.FC = () => {
   const [areaFilter, setAreaFilter] = useState<string[]>([]);
   const [shiftFilter, setShiftFilter] = useState<string[]>([]);
   const [projectFilter, setProjectFilter] = useState<string[]>([]);
+  // Fecha de la novedad desde / hasta y «Novedades con…» (16/12/2026, pedido del usuario).
+  const [fechaDesde, setFechaDesde] = useState("");
+  const [fechaHasta, setFechaHasta] = useState("");
+  const [filtroCon, setFiltroCon] = useState("");
+  const periodosLiquidacion = useMemo(() => periodosDeLiquidacion(new Date()), []);
   const [searchTerm, setSearchTerm] = useState("");
   const [showStatsModal, setShowStatsModal] = useState(false);
   const [showReportsModal, setShowReportsModal] = useState(false);
@@ -512,13 +518,13 @@ export const RequestsPage: React.FC = () => {
     const t = setTimeout(() => void fetchReports(reqPage), 300);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [reqPage, searchTerm, projectFilter, areaFilter, shiftFilter]);
+  }, [reqPage, searchTerm, projectFilter, areaFilter, shiftFilter, fechaDesde, fechaHasta, filtroCon]);
 
   // Cambiar un filtro con la página 5 abierta dejaría pidiendo una página que quizá ya no existe.
   useEffect(() => {
     setReqPage(1);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchTerm, projectFilter, areaFilter, shiftFilter]);
+  }, [searchTerm, projectFilter, areaFilter, shiftFilter, fechaDesde, fechaHasta, filtroCon]);
 
   useEffect(() => {
     if (reqPage > reqTotalPages) setReqPage(reqTotalPages);
@@ -651,6 +657,9 @@ export const RequestsPage: React.FC = () => {
     projectId: projectFilter.length ? projectFilter.join(",") : undefined,
     areaId: areaFilter.length ? areaFilter.join(",") : undefined,
     shiftId: shiftFilter.length ? shiftFilter.join(",") : undefined,
+    desde: fechaDesde || undefined,
+    hasta: fechaHasta || undefined,
+    con: filtroCon || undefined,
   });
   const { filas: partesEnTabla, todas: todosLosPartes } = useTodasLasFilas(reports, () =>
     traerTodas(async (n) => {
@@ -1396,6 +1405,56 @@ export const RequestsPage: React.FC = () => {
           searchTerm={searchTerm}
           onSearchChange={setSearchTerm}
           searchPlaceholder="Buscar por proyecto, supervisor o número..."
+          selectFilters={[
+            {
+              label: "Novedades con",
+              value: filtroCon,
+              onChange: setFiltroCon,
+              placeholder: "Todas",
+              options: [
+                { value: "ausentes", label: "Ausentes" },
+                { value: "reemplazos", label: "Reemplazos" },
+                { value: "otrosPresentes", label: "Otros presentes" },
+                { value: "compensatorios", label: "Compensatorios" },
+                { value: "conHorasExtra", label: "Horas extras" },
+              ],
+            },
+          ]}
+          antesDeLosFiltros={
+            <div className="flex flex-wrap items-end gap-3">
+              <div className="space-y-1 w-[230px]">
+                <label className="text-[10px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Período de liquidación</label>
+                <select
+                  value={periodosLiquidacion.find((p) => p.desde === fechaDesde && p.hasta === fechaHasta)?.desde || ""}
+                  onChange={(e) => {
+                    const p = periodosLiquidacion.find((x) => x.desde === e.target.value);
+                    setFechaDesde(p ? p.desde : "");
+                    setFechaHasta(p ? p.hasta : "");
+                    setReqPage(1);
+                  }}
+                  className="w-full px-2 py-1.5 text-sm border border-gray-300 dark:border-gray-600 rounded focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+                >
+                  <option value="">{fechaDesde || fechaHasta ? "Rango libre (fechas a mano)" : "Todas las fechas"}</option>
+                  {periodosLiquidacion.map((p) => (
+                    <option key={p.desde} value={p.desde}>{p.etiqueta}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="space-y-1 w-[150px]">
+                <label className="text-[10px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Fecha desde</label>
+                <input type="date" value={fechaDesde} max={fechaHasta || undefined} onChange={(e) => { setFechaDesde(e.target.value); setReqPage(1); }} className="w-full px-2 py-1.5 text-sm border border-gray-300 dark:border-gray-600 rounded focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white" />
+              </div>
+              <div className="space-y-1 w-[150px]">
+                <label className="text-[10px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Fecha hasta</label>
+                <input type="date" value={fechaHasta} min={fechaDesde || undefined} onChange={(e) => { setFechaHasta(e.target.value); setReqPage(1); }} className="w-full px-2 py-1.5 text-sm border border-gray-300 dark:border-gray-600 rounded focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white" />
+              </div>
+              {(fechaDesde || fechaHasta) && (
+                <button type="button" onClick={() => { setFechaDesde(""); setFechaHasta(""); setReqPage(1); }} className="px-3 py-1.5 text-sm rounded border border-gray-300 dark:border-gray-600 text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700">
+                  Limpiar fechas
+                </button>
+              )}
+            </div>
+          }
           /*
             VARIOS A LA VEZ, Y EN CASCADA (25/10/2026). Cada filtro abre la ventana de casillas con
             buscador —la misma de «Rol/es Empresa»— y deja lo elegido como badges. Los proyectos elegidos

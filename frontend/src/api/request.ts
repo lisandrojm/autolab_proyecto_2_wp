@@ -77,12 +77,12 @@ export const activityReportsAPI = {
    * `totales` son los de la cabecera y van sobre TODO lo filtrado, no sobre la página: si contaran
    * sólo lo que se ve, cambiarían al pasar de página.
    */
-  list: async (params: { page?: number; limit?: number; search?: string; projectId?: string; areaId?: string; shiftId?: string } = {}) => {
+  list: async (params: { page?: number; limit?: number; search?: string; projectId?: string; areaId?: string; shiftId?: string; desde?: string; hasta?: string; con?: string } = {}) => {
     const { data } = await axiosClient.get<{
       rows: ActivityReport[];
       pagination: { page: number; limit: number; total: number; totalPages: number };
       totales: { partes: number; ausentes: number; horasExtra: number };
-    }>("/activity-reports", { params: { page: params.page ?? 1, limit: params.limit ?? 25, search: params.search || undefined, projectId: params.projectId || undefined, areaId: params.areaId || undefined, shiftId: params.shiftId || undefined } });
+    }>("/activity-reports", { params: { page: params.page ?? 1, limit: params.limit ?? 25, search: params.search || undefined, projectId: params.projectId || undefined, areaId: params.areaId || undefined, shiftId: params.shiftId || undefined, desde: params.desde || undefined, hasta: params.hasta || undefined, con: params.con || undefined } });
     return {
       rows: data?.rows || [],
       pagination: data?.pagination || { page: 1, limit: 25, total: 0, totalPages: 1 },
