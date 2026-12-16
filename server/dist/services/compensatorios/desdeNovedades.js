@@ -3,11 +3,12 @@ import { Holiday } from "../../models/Holiday.js";
 import { Project } from "../../models/Project.js";
 import { User } from "../../models/User.js";
 import UserProject from "../../models/UserProject.js";
+import { Contrato } from "../../models/Contrato.js";
 import { MovimientoCompensatorio } from "../../models/MovimientoCompensatorio.js";
 import { ConfigCompensatorios } from "../../models/ConfigCompensatorios.js";
 import { SolicitudCompensatorio } from "../../models/SolicitudCompensatorio.js";
-import { vencimientoDe } from "../../compartido/compensatorios/reglas.js";
-import { personasDelParte, queGenera, rotacionDe, semanaDe } from "../../compartido/compensatorios/generacion.js";
+import { sumarDias, vencimientoDe } from "../../compartido/compensatorios/reglas.js";
+import { francoPorContrato, personasDelParte, queGenera, rotacionDe, semanaDe } from "../../compartido/compensatorios/generacion.js";
 import { esContratoAnulado, fechaISO } from "../../utils/contratoVigencia.js";
 import { oid } from "./banco.js";
 import { anularMovimiento, registrarSalida, saldarDeudas } from "./ledger.js";
@@ -19,28 +20,41 @@ export async function feriadoDelDia(tenantId, fecha) {
     const h = filas.find((f) => new Date(f.date).toISOString().slice(0, 10) === fecha) ?? filas[0];
     return h ? { nombre: h.name, tipo: h.type || "Nacional" } : null;
 }
-/** Los contratos de cada persona en el proyecto que cubren la fecha (no anulados), como los quiere `esFranco`. */
-async function contratosDelDia(projectId, userIds, fecha) {
+/**
+ * Los tipos de contrato marcados «Es franco trabajado» (16/12/2026): por id y, para contratos sin `contrato_id`,
+ * por nombre. Un contrato de esos dice que ese día la persona trabaja un franco.
+ */
+async function tiposDeFranco() {
+    const tipos = await Contrato.find({ "data.esFrancoTrabajado": true }).select("_id name").lean();
+    return { ids: new Set(tipos.map((x) => str(x._id))), nombres: new Set(tipos.map((x) => str(x.name).trim().toLowerCase())) };
+}
+const esDeFranco = (c, tipos) => tipos.ids.has(str(c.contrato_id)) || (!c.contrato_id && tipos.nombres.has(str(c.nombre_contrato).trim().toLowerCase()));
+const CAMPOS_CONTRATO = "userId contracts.fecha_alta_contrato contracts.fecha_baja_contrato contracts.dias_semana contracts.dias_por_semana contracts.dias_rotativos contracts.fechas_trabajadas contracts.estadoContrato contracts.anulado contracts.anuladoEl contracts.contrato_id contracts.nombre_contrato";
+/** Los contratos (no anulados) de cada persona en el proyecto, como los quiere `esFranco`, con sus fechas. */
+async function contratosDePersonas(projectId, userIds) {
     const porPersona = new Map();
     if (!projectId || !userIds.length)
         return porPersona;
-    const ups = await UserProject.find({ projectId, userId: { $in: userIds.map(oid) } })
-        .select("userId contracts.fecha_alta_contrato contracts.fecha_baja_contrato contracts.dias_semana contracts.dias_por_semana contracts.dias_rotativos contracts.fechas_trabajadas contracts.estadoContrato contracts.anulado contracts.anuladoEl")
-        .lean();
+    const [ups, tipos] = await Promise.all([UserProject.find({ projectId, userId: { $in: userIds.map(oid) } }).select(CAMPOS_CONTRATO).lean(), tiposDeFranco()]);
     for (const up of ups) {
         const lista = porPersona.get(str(up.userId)) ?? [];
         for (const c of (up.contracts || [])) {
             if (esContratoAnulado(c))
                 continue;
             const alta = fechaISO(c.fecha_alta_contrato);
-            const baja = fechaISO(c.fecha_baja_contrato);
-            if (!alta || alta > fecha || (baja && baja < fecha))
+            if (!alta)
                 continue;
-            lista.push({ diasSemana: (c.dias_semana || []).map(Number), diasPorSemana: c.dias_por_semana ?? null, rotativo: !!c.dias_rotativos, fechasTrabajadas: c.fechas_trabajadas || [] });
+            lista.push({ alta, baja: fechaISO(c.fecha_baja_contrato) || "", diasSemana: (c.dias_semana || []).map(Number), diasPorSemana: c.dias_por_semana ?? null, rotativo: !!c.dias_rotativos, fechasTrabajadas: c.fechas_trabajadas || [], esFrancoTrabajado: esDeFranco(c, tipos) });
         }
         porPersona.set(str(up.userId), lista);
     }
     return porPersona;
+}
+const cubre = (c, fecha) => c.alta <= fecha && (!c.baja || c.baja >= fecha);
+/** Los contratos de cada persona en el proyecto que cubren la fecha (no anulados), como los quiere `esFranco`. */
+async function contratosDelDia(projectId, userIds, fecha) {
+    const todos = await contratosDePersonas(projectId, userIds);
+    return new Map([...todos].map(([u, cs]) => [u, cs.filter((c) => cubre(c, fecha))]));
 }
 /**
  * ROTATIVOS: las fechas de la semana (lunes a domingo) de `fecha` en que cada persona figura trabajando en algún parte
@@ -53,11 +67,15 @@ async function diasTrabajadosEnLaSemana(tenantId, projectId, fecha, userIds) {
     const [lunes, domingo] = semanaDe(fecha);
     const partes = await Request.find({ tenantId, projectId, date: { $gte: lunes, $lte: domingo } }).select("date attendance.employeeId attendance.status attendance.absenceReason attendance.replacementId").lean();
     const quienes = new Set(userIds);
+    // Los días con contrato de franco ya son franco por el contrato: no cuentan para el tope de la semana.
+    const contratos = await contratosDePersonas(projectId, [...quienes]);
+    const conContratoDeFranco = (userId, dia) => francoPorContrato(dia, (contratos.get(userId) ?? []).filter((c) => cubre(c, dia)));
     for (const p of partes) {
         for (const [userId, { enroque }] of personasDelParte(p.attendance).trabajaron) {
-            if (!quienes.has(userId) || enroque)
+            const dia = str(p.date).slice(0, 10);
+            if (!quienes.has(userId) || enroque || conContratoDeFranco(userId, dia))
                 continue;
-            porPersona.set(userId, [...(porPersona.get(userId) ?? []), str(p.date).slice(0, 10)]);
+            porPersona.set(userId, [...(porPersona.get(userId) ?? []), dia]);
         }
     }
     return porPersona;
@@ -223,4 +241,28 @@ export function sincronizarNovedadSinFallar(tenantId, novedadId, actorId, parte)
         await resincronizarSemana(tid, p?.projectId, str(p?.date).slice(0, 10), novedadId, actorId);
     })
         .catch((e) => console.error("[COMPENSATORIOS] sincronizar novedad", String(novedadId), e));
+}
+/**
+ * UN CONTRATO DE FRANCO QUE LLEGA DESPUÉS DEL PARTE (16/12/2026). Lo normal es que el contrato «Servicios Franco»
+ * se apruebe al día siguiente de cargado el parte: al aprobarlo (o anularlo) se vuelven a revisar los partes del
+ * proyecto en sus días, para que el compensatorio aparezca (o se anule) sin tener que reprocesar a mano. Sólo con
+ * tipos «Es franco trabajado» y hasta 62 días. Nunca hace fallar a quien lo llama.
+ */
+export function resincronizarPorContratoSinFallar(tenantId, projectId, contrato, actorId) {
+    if (!tenantId || !projectId || !contrato)
+        return;
+    const tid = oid(str(tenantId));
+    (async () => {
+        const tipos = await tiposDeFranco();
+        if (!esDeFranco(contrato, tipos))
+            return;
+        const alta = fechaISO(contrato.fecha_alta_contrato);
+        if (!alta)
+            return;
+        const baja = fechaISO(contrato.fecha_baja_contrato) || alta;
+        const hasta = baja < sumarDias(alta, 62) ? baja : sumarDias(alta, 62);
+        const partes = await Request.find({ tenantId: tid, projectId: oid(str(projectId)), date: { $gte: alta, $lte: `${hasta}￿` } }).select("_id date projectId").lean();
+        for (const p of partes)
+            sincronizarNovedadSinFallar(tid, p._id, actorId, { date: p.date, projectId: p.projectId });
+    })().catch((e) => console.error("[COMPENSATORIOS] resincronizar por contrato de franco", e));
 }

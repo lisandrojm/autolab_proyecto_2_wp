@@ -35,3 +35,10 @@ export declare function sincronizarNovedadSinFallar(tenantId: unknown, novedadId
     date?: unknown;
     projectId?: unknown;
 } | null): void;
+/**
+ * UN CONTRATO DE FRANCO QUE LLEGA DESPUÉS DEL PARTE (16/12/2026). Lo normal es que el contrato «Servicios Franco»
+ * se apruebe al día siguiente de cargado el parte: al aprobarlo (o anularlo) se vuelven a revisar los partes del
+ * proyecto en sus días, para que el compensatorio aparezca (o se anule) sin tener que reprocesar a mano. Sólo con
+ * tipos «Es franco trabajado» y hasta 62 días. Nunca hace fallar a quien lo llama.
+ */
+export declare function resincronizarPorContratoSinFallar(tenantId: unknown, projectId: unknown, contrato: any, actorId?: string | null): void;

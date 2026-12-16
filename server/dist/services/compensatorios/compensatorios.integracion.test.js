@@ -10,7 +10,8 @@ import { Request } from "../../models/Request.js";
 import { Holiday } from "../../models/Holiday.js";
 import { MovimientoCompensatorio } from "../../models/MovimientoCompensatorio.js";
 import UserProject from "../../models/UserProject.js";
-import { sincronizarNovedad, resincronizarSemana } from "./desdeNovedades.js";
+import { sincronizarNovedad, resincronizarSemana, resincronizarPorContratoSinFallar } from "./desdeNovedades.js";
+import { Contrato } from "../../models/Contrato.js";
 import { validarEnLote, altaManual, deLaNovedad } from "./validacion.js";
 import { resumenDePersona } from "./banco.js";
 const URI = process.env.MONGO_PRUEBA_URI || "";
@@ -72,6 +73,45 @@ describe("Banco de Compensatorios: desde los partes", { skip: !URI ? "sin MONGO_
         await sincronizarNovedad(tid, ids[0]);
         assert.ok((await resincronizarSemana(tid, proyecto, "2026-12-14", ids[0])) >= 5);
         assert.deepEqual(await genDeCarla(), []);
+    });
+    it("contrato de franco: ese día es franco y no cuenta para el tope semanal del rotativo", async () => {
+        // Dani: 5 por semana rotando lunes a sábado; trabaja los 6 días de la semana del 30/11, el miércoles con «Servicios Franco».
+        const tipo = await Contrato.collection.insertOne({ name: "Servicios Franco (prueba)", data: { esFrancoTrabajado: true } });
+        const dani = new Types.ObjectId();
+        await UserProject.collection.insertOne({
+            projectId: proyecto,
+            userId: dani,
+            contracts: [
+                { fecha_alta_contrato: "2026-01-01", fecha_baja_contrato: "2026-12-31", estadoContrato: "VIGENTE", dias_semana: [1, 2, 3, 4, 5, 6], dias_por_semana: 5, dias_rotativos: true },
+                { fecha_alta_contrato: "2026-12-02", fecha_baja_contrato: "2026-12-02", estadoContrato: "VIGENTE", contrato_id: tipo.insertedId, nombre_contrato: "Servicios Franco (prueba)" },
+            ],
+        });
+        for (const d of ["2026-11-30", "2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05"])
+            await sincronizarNovedad(tid, await parte(d, [{ employeeId: dani, status: "present" }]));
+        const gen = (await movsDe(dani)).filter((m) => m.estado !== "CANCELLED").map((m) => [m.tipo, m.fechaOrigen]);
+        // Uno solo, el del contrato: sin contar el miércoles quedan 5 días, el sábado no es de más.
+        assert.deepEqual(gen, [["REST_DAY_WORKED", "2026-12-02"]]);
+    });
+    it("contrato de franco aprobado después del parte: aparece solo; anulado, se anula", async () => {
+        const eva = new Types.ObjectId();
+        await UserProject.collection.insertOne({ projectId: proyecto, userId: eva, contracts: [{ fecha_alta_contrato: "2026-01-01", fecha_baja_contrato: "2026-12-31", estadoContrato: "VIGENTE", dias_semana: [1, 2, 3, 4, 5], dias_rotativos: false }] });
+        await sincronizarNovedad(tid, await parte("2026-11-24", [{ employeeId: eva, status: "present" }]));
+        assert.equal((await movsDe(eva)).length, 0); // martes de su contrato fijo: nada
+        const franco = { fecha_alta_contrato: "2026-11-24", fecha_baja_contrato: "2026-11-24", estadoContrato: "VIGENTE", nombre_contrato: "Servicios Franco (prueba)" };
+        await UserProject.collection.updateOne({ userId: eva }, { $push: { contracts: franco } });
+        const esperar = async (cond) => {
+            for (let i = 0; i < 40; i++) {
+                if (cond(await movsDe(eva)))
+                    return true;
+                await new Promise((r) => setTimeout(r, 50));
+            }
+            return false;
+        };
+        resincronizarPorContratoSinFallar(tid, proyecto, franco);
+        assert.ok(await esperar((ms) => ms.some((m) => m.tipo === "REST_DAY_WORKED" && m.estado === "PENDING_VALIDATION")), "no apareció el compensatorio");
+        await UserProject.collection.updateOne({ userId: eva }, { $set: { "contracts.1.estadoContrato": "ANULADO" } });
+        resincronizarPorContratoSinFallar(tid, proyecto, franco);
+        assert.ok(await esperar((ms) => ms.every((m) => m.estado === "CANCELLED")), "no se anuló");
     });
     it("franco: el sábado genera para el fijo, no para el rotativo", async () => {
         const id = await parte("2026-12-12", [
