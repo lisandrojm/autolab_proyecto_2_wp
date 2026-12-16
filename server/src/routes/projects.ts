@@ -48,7 +48,7 @@ import { ponerSedeEnArea } from "../services/sedeDeArea.js";
 import { llevarAreasAlContratoQueRige } from "../services/areasDelContratoQueRige.js";
 import { conContratos } from "../services/contratosDeVinculos.js";
 import { vinculosConContratosDesalineables } from "../services/contratosDesalineados.js";
-import { actualizarContratosDeVinculos, inactivarVinculo, cambiarContrato, cambiarContratos, guardarVinculo, refDelContrato, responderErrorDeContrato, type ContratoAEscribir } from "../services/escrituraContratos.js";
+import { actualizarContratosDeVinculos, enTransaccion, inactivarVinculo, cambiarContrato, cambiarContratos, guardarVinculo, refDelContrato, responderErrorDeContrato, type ContratoAEscribir } from "../services/escrituraContratos.js";
 
 import { equipoSegunContratos, superponerContratos, turnosPorContrato } from "../services/equipoSegunContratos.js";
 import { FRECUENCIAS_MINUTOS, MAX_INTENTOS_AUTOMATICOS, configDe, proximaDeLaCola, validarConfig, yaPasoLaHora } from "../services/arca/horarioAltasAutomaticas.js";
@@ -4715,25 +4715,19 @@ router.delete("/projects/:projectId/members/:userId", requireTenant, authenticat
     if (!project) return res.status(404).json({ error: "Project not found" });
     const filaPrevia = (project.teamConfig || []).find((c: any) => String(c.userId) === String(userId));
 
-    // 1. Update Project: remove from teamConfig and coordinatorAssignments
-    await Project.updateOne({ _id: projectId, tenantId: req.tenantObjectId }, {
-      $pull: {
-        teamConfig: { userId: new Types.ObjectId(userId) },
-        coordinatorAssignments: { userId: new Types.ObjectId(userId) },
-      },
+    // La decisión de borrar un vínculo vacío debe competir con las altas del mismo vínculo.
+    // Si ya tiene historia, sale del equipo y se conserva inactivo con todos sus contratos.
+    await enTransaccion(null, async (session) => {
+      await Project.updateOne({ _id: projectId, tenantId: req.tenantObjectId }, {
+        $pull: {
+          teamConfig: { userId: new Types.ObjectId(userId) },
+          coordinatorAssignments: { userId: new Types.ObjectId(userId) },
+        },
+      }, { session });
+      const vinculo = await conInactivos(UserProject.findOne({ projectId, userId })).select("_id contracts.contratoKey").session(session).lean();
+      if (vinculo?.contracts?.length) await inactivarVinculo(vinculo._id, "Se lo sacó del equipo.", { session });
+      else if (vinculo) await UserProject.deleteOne({ _id: vinculo._id }, { session });
     });
-
-    /*
-      2. EL VÍNCULO QUEDA INACTIVO (15/12/2026, D3 paso 4; lo decidió el usuario). Antes se borraba con
-      todos sus contratos, y con ellos su historia: contratos firmados, altas en ARCA, recibos. Ahora
-      conserva su `_id` y sus contratos, y las lecturas que enumeran no lo ven (`services/vinculosInactivos.ts`):
-      no aparece en el equipo ni genera conflictos de turnos, que era por lo que se borraba. Si la persona
-      vuelve con un contrato nuevo, se reactiva el mismo vínculo. Uno sin ningún contrato no tiene historia:
-      ése se borra como antes. La ficha ya no guarda copias de los vínculos (D1): no hay nada que sacar de ella.
-    */
-    const vinculo: any = await conInactivos(UserProject.findOne({ projectId, userId })).select("_id contracts.contratoKey").lean();
-    if (vinculo && (vinculo.contracts || []).length > 0) await inactivarVinculo(vinculo._id, "Se lo sacó del equipo.");
-    else if (vinculo) await UserProject.deleteOne({ _id: vinculo._id });
     // Sus contratos salen de «Por vencer», que está cacheada un minuto.
     olvidarContratosPorVencer();
     if (filaPrevia?.areaShiftAssignments?.length) {

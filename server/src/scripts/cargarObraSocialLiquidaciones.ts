@@ -21,6 +21,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { env } from "../config/env.js";
 import { escribirContratosAuditado } from "../services/auditoriaContratos.js";
+import { conContratos } from "../services/contratosDeVinculos.js";
 import { contextoDeScript } from "../utils/contextoAuditoria.js";
 import { fechaISO } from "../utils/contratoVigencia.js";
 
@@ -56,7 +57,7 @@ async function main() {
   for (const r of ref) {
     const u: any = await db.collection("users").findOne({ "metadata.cuit": { $in: [r.cuil, r.cuil.replace(/^(\d{2})(\d{8})(\d)$/, "$1-$2-$3")] } }, { projection: { _id: 1 } });
     if (!u) { sinPersona++; console.log(`  sin persona con ese CUIL: ${r.apellido} ${r.cuil}`); continue; }
-    const ups: any[] = await db.collection("users_&_projects").find({ userId: u._id }).project({ _id: 1, contracts: 1 }).toArray();
+    const ups: any[] = await conContratos(await db.collection("users_&_projects").find({ userId: u._id }).project({ _id: 1 }).toArray() as any[], "todos");
     let hallados = 0;
     for (const up of ups) for (const c of up.contracts || []) {
       if (!c || c.estadoContrato === "ANULADO" || !/tiempo indeterminado|plazo fijo/i.test(c.nombre_contrato || "") || (c.nombre_empresa_contrato || "") !== r.empresa) continue;

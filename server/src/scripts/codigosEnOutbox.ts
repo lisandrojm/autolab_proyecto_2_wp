@@ -1,3 +1,4 @@
+import { exigirContratosEmbebidos } from "./soloContratosEmbebidos.js";
 import fs from "fs";
 import path from "path";
 import mongoose from "mongoose";
@@ -68,6 +69,7 @@ async function main() {
   if (!uri || !dbName) throw new Error("Faltan MONGO_URI / MONGO_DB_NAME (usar dotenv -e .env.production)");
   if (!slug) throw new Error("Falta TENANT_SLUG=<slug>.");
   await mongoose.connect(uri, { dbName });
+  await exigirContratosEmbebidos();
   console.log(`${DRY_RUN ? "[DRY RUN] " : ""}Base: ${dbName} · tenant ${slug}`);
 
   const tenant: any = await Tenant.findOne({ slug }).lean();

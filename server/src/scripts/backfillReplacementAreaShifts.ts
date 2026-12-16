@@ -1,3 +1,4 @@
+import { exigirContratosEmbebidos } from "./soloContratosEmbebidos.js";
 import "dotenv/config";
 import { connectDB, disconnectDB } from "../config/db.js";
 import { Tenant } from "../models/Tenant.js";
@@ -64,6 +65,7 @@ async function backfillReplacementAreaShifts() {
 
   console.log("🌱 Conectando a la base de datos...");
   await connectDB();
+  await exigirContratosEmbebidos();
 
   try {
     const tenant = tenantIdEnv

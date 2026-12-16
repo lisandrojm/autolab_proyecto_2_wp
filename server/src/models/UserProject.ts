@@ -2,6 +2,7 @@ import { Schema, model, Document, Types } from "mongoose";
 import { clavesAPoner } from "../utils/identidadContrato.js";
 import { instalarAuditoriaDeContratos } from "../services/auditoriaContratos.js";
 import { instalarContratosAlDia } from "../services/contratosAlDia.js";
+import { instalarContratosEnLaCarga } from "../services/contratosEnLaCarga.js";
 import { instalarEstadoAlGuardar } from "../services/estadoContratoAlGuardar.js";
 import { instalarVinculosInactivos } from "../services/vinculosInactivos.js";
 import { camposDeContratoEnLapida } from "../utils/anulacionContrato.js";
@@ -778,16 +779,6 @@ userProjectSchema.index({ projectId: 1, userId: 1 }, { unique: true });
 // Ese arranca por `projectId`: no sirve para «los proyectos de esta persona» (perfil, móvil).
 userProjectSchema.index({ userId: 1 });
 
-// Contratos por vencer: busca por fecha de baja en vez de leer todas las asignaciones de un proyecto.
-userProjectSchema.index({ "contracts.fecha_baja_contrato": 1 });
-
-/*
-  LA CLAVE DE CADA CONTRATO (etapa 2). Índice para buscar un contrato por su clave. NO es único a propósito:
-  en un índice único multiclave cada contrato SIN clave cuenta como `null`, y durante la transición dos
-  vínculos con un contrato sin clave cada uno chocarían. Las claves repetidas las reporta el backfill.
-*/
-userProjectSchema.index({ "contracts.contratoKey": 1 }, { partialFilterExpression: { "contracts.contratoKey": { $exists: true } } });
-
 /*
   QUE NINGÚN CONTRATO PIERDA SU CLAVE (etapa 2). Hay ~30 lugares que reemplazan un contrato entero
   (asignar un objeto nuevo en una posición del array), y para Mongoose el reemplazo es un subdocumento nuevo, sin la clave del que
@@ -820,11 +811,8 @@ userProjectSchema.pre("validate", function (this: any) {
 });
 // Después de guardar, lo guardado es el nuevo punto de partida (un segundo `save` del mismo documento).
 userProjectSchema.post("save", function (this: any) {
-  this.$locals.clavesAlCargar = (this.contracts || []).map((c: any) => (c?.contratoKey ? String(c.contratoKey) : null));
+  this.$locals.clavesAlCargar = (this.$locals.contratosSubdocumentos ?? this.contracts ?? []).map((c: any) => (c?.contratoKey ? String(c.contratoKey) : null));
 });
-
-// Formas de pago: contar los contratos que usan una antes de dejar borrarla. Sólo los que tienen una.
-userProjectSchema.index({ "contracts.forma_pago_id": 1 }, { partialFilterExpression: { "contracts.forma_pago_id": { $type: "objectId" } } });
 
 /*
   EL PAR DE FRAME (proyecto, empleado) ES ÚNICO SÓLO CUANDO LOS DOS EXISTEN.
@@ -847,8 +835,10 @@ userProjectSchema.index(
 
 // Auditoría de contratos (etapa 3): cada escritura de `contracts[]` queda registrada por `contratoKey`.
 instalarAuditoriaDeContratos(userProjectSchema);
-// Transición D3: cada escritura de los contratos se refleja en la colección `contratos` (ver `services/contratosAlDia.ts`).
+// D3: las escrituras van sólo a la colección `contratos` (ver `services/contratosAlDia.ts`).
 instalarContratosAlDia(userProjectSchema);
+// D3, paso 5: al leer un vínculo, sus contratos vienen de la colección `contratos` (ver `services/contratosEnLaCarga.ts`).
+instalarContratosEnLaCarga(userProjectSchema);
 // Estado del contrato (etapa 3): se calcula al guardar si falta o si cambiaron sus fechas o su tipo.
 instalarEstadoAlGuardar(userProjectSchema);
 // Vínculos inactivos (D3, paso 4): las lecturas que enumeran vínculos ven sólo los activos (ver `services/vinculosInactivos.ts`).

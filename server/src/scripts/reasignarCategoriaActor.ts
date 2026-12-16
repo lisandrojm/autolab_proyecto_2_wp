@@ -1,3 +1,4 @@
+import { exigirContratosEmbebidos } from "./soloContratosEmbebidos.js";
 import mongoose from "mongoose";
 import { writeFileSync } from "node:fs";
 import { Categoria } from "../models/Categoria.js";
@@ -76,6 +77,7 @@ async function run() {
   const dbName = process.env.MONGO_DB_NAME;
   if (!uri || !dbName) throw new Error("Faltan MONGO_URI / MONGO_DB_NAME (usar dotenv -e .env.production)");
   await mongoose.connect(uri, { dbName });
+  await exigirContratosEmbebidos();
   console.log(`\nDB: ${dbName}   |   modo: ${DRY_RUN ? "DRY RUN (no escribe)" : "ESCRITURA"}\n`);
 
   const problemas: string[] = [];

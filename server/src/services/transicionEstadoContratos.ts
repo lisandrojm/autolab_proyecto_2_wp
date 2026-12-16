@@ -19,6 +19,7 @@
 import { Types } from "mongoose";
 import UserProject from "../models/UserProject.js";
 import { actualizarContratos } from "./escrituraContratos.js";
+import { vinculosConContrato } from "./contratosDeVinculos.js";
 import { hoyArgentina } from "../utils/contratoVigencia.js";
 import { estadoSegunDatosLocales, tipoEsIndeterminado, transicionDiaria } from "../utils/estadoDeContrato.js";
 import { catalogoDeTipos } from "./estadoContratoAlGuardar.js";
@@ -33,7 +34,7 @@ export async function transicionarEstados(opciones: { escribir?: boolean; hoy?: 
   let vinculos = 0;
 
   // 1. VIGENTE → FINALIZADO.
-  const conVigentes: any[] = opciones.soloCompletar ? [] : await UserProject.find({ contracts: { $elemMatch: { estadoContrato: "VIGENTE", fecha_baja_contrato: { $nin: [null, "", "null"] } } } }).select(proy).lean();
+  const conVigentes: any[] = opciones.soloCompletar ? [] : await UserProject.find({ _id: { $in: await vinculosConContrato({ estadoContrato: "VIGENTE", fecha_baja_contrato: { $nin: [null, "", "null"] } }) } }).select(proy).lean();
   for (const up of conVigentes) {
     const claves = (up.contracts || []).filter((c: any) => c?.contratoKey && transicionDiaria(c, hoy)).map((c: any) => new Types.ObjectId(String(c.contratoKey)));
     if (!claves.length) continue;
@@ -44,7 +45,7 @@ export async function transicionarEstados(opciones: { escribir?: boolean; hoy?: 
   }
 
   // 2. Los que quedaron sin estado.
-  const sinEstado: any[] = await UserProject.find({ contracts: { $elemMatch: { estadoContrato: { $in: [null] } } } }).select(proy).lean();
+  const sinEstado: any[] = await UserProject.find({ _id: { $in: await vinculosConContrato({ estadoContrato: { $in: [null] } }) } }).select(proy).lean();
   if (sinEstado.length) {
     const { porId, porNombre } = await catalogoDeTipos();
     for (const up of sinEstado) {

@@ -1,3 +1,4 @@
+import { exigirContratosEmbebidos } from "./soloContratosEmbebidos.js";
 import mongoose from "mongoose";
 
 /**
@@ -43,6 +44,7 @@ async function run() {
   if (!uri || !dbName) throw new Error("Faltan MONGO_URI / MONGO_DB_NAME (usar dotenv -e .env.production)");
 
   await mongoose.connect(uri, { dbName });
+  await exigirContratosEmbebidos();
   const db = mongoose.connection.db;
   if (!db) throw new Error("No se pudo establecer la conexión");
 

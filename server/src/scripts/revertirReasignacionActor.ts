@@ -1,3 +1,4 @@
+import { exigirContratosEmbebidos } from "./soloContratosEmbebidos.js";
 import mongoose from "mongoose";
 import { readFileSync } from "node:fs";
 import UserProject from "../models/UserProject.js";
@@ -30,6 +31,7 @@ async function run() {
 
   const log: any[] = JSON.parse(readFileSync(archivo, "utf8"));
   await mongoose.connect(uri, { dbName });
+  await exigirContratosEmbebidos();
   console.log(`\nDB: ${dbName}   |   modo: ${DRY_RUN ? "DRY RUN (no escribe)" : "ESCRITURA"}`);
   console.log(`Log: ${archivo} · ${log.length} contrato(s)\n`);
 

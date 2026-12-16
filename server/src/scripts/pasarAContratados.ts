@@ -1,3 +1,4 @@
+import { exigirContratosEmbebidos } from "./soloContratosEmbebidos.js";
 import mongoose from "mongoose";
 import UserProject from "../models/UserProject.js";
 import { User } from "../models/User.js";
@@ -29,6 +30,7 @@ async function main() {
   const dbName = process.env.MONGO_DB_NAME;
   if (!uri || !dbName) throw new Error("Faltan MONGO_URI / MONGO_DB_NAME");
   await mongoose.connect(uri, { dbName });
+  await exigirContratosEmbebidos();
   console.log(`Base ${dbName} · ${APLICAR ? "APLICANDO" : "solo lectura"}\n`);
 
   const destino: any = await estadoContratado();

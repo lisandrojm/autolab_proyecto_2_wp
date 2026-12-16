@@ -26,6 +26,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { env } from "../config/env.js";
 import { escribirContratosAuditado } from "../services/auditoriaContratos.js";
+import { vinculoDelContrato } from "../services/contratosDeVinculos.js";
 import { contextoDeScript } from "../utils/contextoAuditoria.js";
 
 const CARPETA_RESPALDOS = path.resolve(process.cwd(), "migraciones-respaldo");
@@ -45,7 +46,7 @@ async function main() {
   console.log(commit ? "MODO COMMIT: escribe.\n" : "DRY-RUN: no escribe nada (con --commit escribe).\n");
 
   const k = new Types.ObjectId(clave);
-  const up: any = await db().collection("users_&_projects").findOne({ "contracts.contratoKey": k });
+  const up: any = await vinculoDelContrato(k);
   if (!up) throw new Error(`No hay ningún contrato con la clave ${clave}.`);
   const idx = up.contracts.findIndex((c: any) => String(c?.contratoKey) === clave);
   const c = up.contracts[idx];

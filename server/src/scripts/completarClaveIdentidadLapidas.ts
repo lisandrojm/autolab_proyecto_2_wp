@@ -9,6 +9,7 @@
  * ella un anulado volvería si FRAME le cambia la categoría. La identidad sale del contrato entero que
  * guardó `contratos_anulados`. Sólo escribe donde falta; idempotente.
  */
+import { exigirContratosEmbebidos } from "./soloContratosEmbebidos.js";
 import mongoose from "mongoose";
 import { env } from "../config/env.js";
 import { claveDeIdentidad } from "../utils/additiveSync.js";
@@ -16,6 +17,7 @@ import { claveDeIdentidad } from "../utils/additiveSync.js";
 async function main() {
   const commit = process.argv.includes("--commit");
   await mongoose.connect(env.MONGO_URI, { dbName: env.MONGO_DB_NAME });
+  await exigirContratosEmbebidos();
   const db = mongoose.connection.db!;
   console.log(commit ? "MODO COMMIT: escribe.\n" : "DRY-RUN: no escribe nada (con --commit escribe).\n");
   const archivados = await db.collection("contratos_anulados").find({ vinculoEliminado: { $ne: true } }).toArray();

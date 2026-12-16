@@ -1,3 +1,4 @@
+import { exigirAntesDeExtraer } from './antes-de-extraer-contratos.mts';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { MongoClient, ObjectId, type Db } from 'mongodb';
 
@@ -63,6 +64,7 @@ const cliente = await MongoClient.connect(MONGO_URI);
 let codigo = 0;
 try {
   const db = cliente.db(DB);
+  await exigirAntesDeExtraer(db);
   const col = db.collection('users_&_projects');
   if (deshacer) {
     const respaldo: { cambios: Cambio[] } = JSON.parse(readFileSync(deshacer, 'utf8'));

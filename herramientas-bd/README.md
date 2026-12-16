@@ -23,7 +23,7 @@ La conexión va **siempre por variable de entorno**: ningún script tiene creden
 | `diagnosticar-contratos.mts` | Diagnóstico previo a extraer los contratos (D3): claves, lápidas y anulados, vínculos borrados, referencias por clave, posición o fechas en doce fuentes, y formato de las fechas. `--detalles` lista cada caso (con IDs: guardarlo fuera de Git). | No |
 | `proponer-tipos-contratos.mts` | Propone el tipo del catálogo para los contratos que no lo tienen, por nombre, sufijo del cliente, proyecto y familia, con la evidencia de cada grupo. Informa los contratos duplicados (mismo vínculo y fechas). `SALIDA` guarda la propuesta contrato por contrato (fuera de Git). | No |
 | `aplicar-tipos-contratos.mts` | Aplica las resoluciones aprobadas de `resoluciones/tipos-contratos.json`: escribe `contrato_id` en los contratos vivos sin tipo con ese nombre y proyecto, con respaldo y auditoría. `--deshacer <respaldo>` lo revierte. | Sólo con `--aplicar` |
-| `extraer-contratos.mts` | Arma `contratos` (un documento por contrato, `_id` = `contratoKey`) desde `users_&_projects.contracts[]` y `contratos_anulados`, con fechas normalizadas y `tipoContratoId`. Se puede volver a correr: sincroniza. Corre con `tsx` porque usa el resolutor de tipos del servidor. | Sólo con `--aplicar` |
+| `extraer-contratos.mts` | Arma `contratos` (un documento por contrato, `_id` = `contratoKey`) desde `users_&_projects.contracts[]` y `contratos_anulados`, con fechas normalizadas y `tipoContratoId`. Sólo inserta durante la extracción inicial. Bloquea diferencias y nunca reemplaza ni borra contratos. Se ejecuta con `tsx`. | Sólo con `--aplicar` |
 | `recuperar-vinculos.mts` | Recupera como inactivos, con su `_id`, los vínculos que se borraron al anular su último contrato (D3, paso 4). Deja para revisión manual los de persona o proyecto que ya no existen, de otro tenant, con otro vínculo para la misma persona y proyecto, o con huecos en las posiciones. Se puede volver a correr. Corre con `tsx`. | Sólo con `--aplicar` |
 | `migrar-tipos-contratos.mts` | Renombra el catálogo `contratos` a `tipos_contratos` (mismos `_id` e índices) para liberar `contratos` (D3). Informa cuántas referencias al catálogo resuelven. Usa `renombrar-coleccion.mts`, igual que el de partes. | Sólo con `--aplicar` |
 | `migrar-partes-novedades.mts` | Renombra `requests` a `partes_novedades` (mismos `_id` e índices). Si el código viejo volvió a crear `requests`, mueve esos partes. Informa si autor y asistencia resuelven en `usuarios` y `personas`. | Sólo con `--aplicar` |
@@ -140,7 +140,11 @@ DB=weprodu_propuesta node migrar-partes-novedades.mts
 DB=weprodu_propuesta node migrar-partes-novedades.mts --aplicar
 ```
 
-Para el catálogo de tipos de contrato vale lo mismo que para los partes: pausar la aplicación, aplicar y desplegar enseguida el código que usa `tipos_contratos`. Repetir si el código anterior llegó a crear algún tipo en `contratos`.
+### Contratos (D3 y D4)
+
+Respaldar la base. Pausar todas las instancias de la app, tareas y scripts que escriban contratos. Mantenerlos detenidos hasta terminar la extracción y verificarla. No mezclar versiones que escriban en lugares distintos.
+
+Primero renombrar el catálogo de tipos. El nombre `contratos` se reutiliza para los contratos de personas. Tanto el renombre como la aplicación de tipos se bloquean si ya comenzó la extracción. Esto también protege las bases que se extrajeron antes de incorporar el registro de cierre.
 
 ```bash
 DB=weprodu_propuesta node migrar-tipos-contratos.mts
@@ -155,16 +159,26 @@ umask 077; DB=weprodu_propuesta RESPALDO=../privado/tipos-contratos-respaldo.jso
 DB=weprodu_propuesta node aplicar-tipos-contratos.mts --deshacer ../privado/tipos-contratos-respaldo.json
 ```
 
-Para extraer los contratos (D3), simular y aplicar. Mientras la app siga leyendo el array, el array es la fuente: la app mantiene `contratos` al día (`server/src/services/contratosAlDia.ts`) con la misma transformación que el migrador, y el migrador reconcilia lo que se escape (por ejemplo, un cambio de catálogo o de plantilla). En la migración real se corre por última vez con la app pausada, justo antes de desplegar el código que lea `contratos`. Ese código ya incluye «el contrato que rige» (`server/src/utils/contratosQueRigen.ts`) y los lectores que usan `server/src/services/contratosDeVinculos.ts` o el modelo `Contrato` (vacaciones, novedades, pedidos, perfil, usuarios, proyectos, contratos por vencer): desplegado sin la colección, el equipo, las vacaciones y los selectores muestran a todos sin contrato, los saldos se calculan sin antigüedad por contratos y los reportes de novedades salen vacíos.
+Simular la extracción. Revisar los conteos y las excepciones antes de aplicar. El extractor sólo inserta claves ausentes. Una carga interrumpida se puede reanudar mientras lo ya insertado coincida con el origen. Una clave inválida o repetida, un contrato distinto o uno exclusivo de la colección bloquean toda la carga antes de escribir (salida 2). Si hay una colisión durante la inserción, la clave existente queda intacta.
+
+La primera verificación satisfactoria registra `contratos-1` en `migraciones_bd`. Desde entonces, una repetición idéntica escribe cero y cualquier diferencia bloquea la importación, incluso si sólo hay registros en el array. Ante un bloqueo, revisar `soloEnOrigen`, `diferentes` y `soloEnDestino`. Conservar la colección y el registro de cierre.
 
 ```bash
 DB=weprodu_propuesta ../server/node_modules/.bin/tsx extraer-contratos.mts
 DB=weprodu_propuesta ../server/node_modules/.bin/tsx extraer-contratos.mts --aplicar
 ```
 
+Con la verificación en `ok`, desplegar la versión que lee y escribe la colección `contratos`. Los arrays originales quedan congelados. Una vez que entren escrituras nuevas, volver al código previo requiere conciliar esas escrituras antes de restaurar el respaldo. El extractor no sirve para revertir el cambio.
+
 Para recuperar los vínculos borrados (D3, paso 4), simular, revisar los casos para revisión manual y aplicar DESPUÉS de desplegar el código que filtra los vínculos inactivos (`server/src/services/vinculosInactivos.ts`). Aplicado antes, el código anterior los vería como vínculos activos: esas personas volverían a aparecer en sus equipos, sin contratos vivos. Con el código nuevo, anular el último contrato ya deja el vínculo inactivo en vez de borrarlo, así que no aparecen vínculos borrados nuevos.
 
 ```bash
 DB=weprodu_propuesta ../server/node_modules/.bin/tsx recuperar-vinculos.mts
 DB=weprodu_propuesta ../server/node_modules/.bin/tsx recuperar-vinculos.mts --aplicar
+```
+
+La prueba de integración crea una base temporal con datos sintéticos en una réplica de MongoDB que escucha en `127.0.0.1`. Elige su propio nombre de base y la elimina al terminar. Desde `server/`, indicando el puerto local, ejecutar
+
+```bash
+PUERTO_MONGO_ENSAYO=37195 node --import tsx --test test/contratos-local.test.ts
 ```

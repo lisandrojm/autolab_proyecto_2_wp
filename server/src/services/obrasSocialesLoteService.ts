@@ -1,6 +1,7 @@
 import { Types } from "mongoose";
 import UserProject from "../models/UserProject.js";
 import { guardarVinculo } from "./escrituraContratos.js";
+import { contratosComoArray, vinculosConContrato } from "./contratosDeVinculos.js";
 import { User } from "../models/User.js";
 import { fichasDelTenant } from "./personas.js";
 import { Company } from "../models/Company.js";
@@ -199,7 +200,8 @@ export async function aplicarLoteObrasSociales(opts: OpcionesLoteOS): Promise<Re
     }
     const os: any = clasificacion.estado === "ok" ? clasificacion.os : null;
 
-    const ups = await UserProject.find({ userId: { $in: users.map((u: any) => u._id) }, "contracts.empresaContratoId": new Types.ObjectId(empresaId) });
+    // Los vínculos con un contrato de esa empleadora, de la colección `contratos` (D3).
+    const ups = await UserProject.find({ userId: { $in: users.map((u: any) => u._id) }, _id: { $in: await vinculosConContrato({ empresaContratoId: new Types.ObjectId(empresaId) }) } });
     let alcanzados = 0;
     let bloqueadoAlguno = false;
 
@@ -278,7 +280,10 @@ export async function pendientesObraSocial(tenantObjectId: unknown, empresaId: s
   // schema, el aggregate no. Se aceptan las dos formas.
   const idsEmpresa: any[] = [new Types.ObjectId(empresaId), empresaId];
   const ups = await UserProject.aggregate([
-    { $match: { userId: { $in: usuarios.map((u: any) => u._id) }, "contracts.empresaContratoId": { $in: idsEmpresa } } },
+    // Los vínculos con un contrato de esa empleadora, y sus contratos, de la colección `contratos` (D3).
+    { $match: { userId: { $in: usuarios.map((u: any) => u._id) }, _id: { $in: await vinculosConContrato({ empresaContratoId: { $in: idsEmpresa } }) } } },
+    { $project: { userId: 1 } },
+    ...contratosComoArray(["empresaContratoId", "obraSocialId", "obraSocialNoFigura", "obraSocialConstatadaEn", "obraSocialBloqueada"]),
     {
       $project: {
         userId: 1,
@@ -287,7 +292,6 @@ export async function pendientesObraSocial(tenantObjectId: unknown, empresaId: s
             input: { $filter: { input: { $ifNull: ["$contracts", []] }, as: "c", cond: { $in: ["$$c.empresaContratoId", idsEmpresa] } } },
             as: "c",
             in: {
-              _id: "$$c._id",
               empresaContratoId: "$$c.empresaContratoId",
               obraSocialId: "$$c.obraSocialId",
               obraSocialNoFigura: "$$c.obraSocialNoFigura",

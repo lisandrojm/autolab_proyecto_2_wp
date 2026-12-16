@@ -13,6 +13,7 @@ import { ESTADO_TYPE, PASO_IMPOSITIVOS, esEstadoDeSistema, ensureEstadosImpositi
 import { claveEstado } from "../utils/estadoClave.js";
 import { actualizarContratosDeVinculos } from "../services/escrituraContratos.js";
 import { Contrato } from "../models/Contrato.js";
+import { vinculosConContrato } from "../services/contratosDeVinculos.js";
 
 const router = Router();
 
@@ -509,7 +510,7 @@ router.patch("/estados/:id", requireTenant, authenticateToken, async (req: Authe
         // Los nombres guardados, de la colección `contratos` (D3): sin los anulados, que no se renombran.
         const crudos = ((await Contrato.distinct("nombre_estado_empleado", { estadoContrato: { $ne: "ANULADO" } })) as unknown[]).map((n) => String(n ?? "")).filter((n) => n && n !== parsed.name && claveEstado(n) === claveEstado(nombreAnterior));
         // Por el servicio de escritura (D4), con la colección `contratos`.
-        if (crudos.length > 0) await actualizarContratosDeVinculos({ "contracts.nombre_estado_empleado": { $in: crudos } }, { set: { nombre_estado_empleado: parsed.name }, si: { nombre_estado_empleado: { $in: crudos } } });
+        if (crudos.length > 0) await actualizarContratosDeVinculos({ _id: { $in: await vinculosConContrato({ nombre_estado_empleado: { $in: crudos } }, { conInactivos: true }) } }, { set: { nombre_estado_empleado: parsed.name }, si: { nombre_estado_empleado: { $in: crudos } } });
       } catch (e) {
         console.error("Renombrar estado en contratos error:", e);
         avisos.push("El estado se renombró, pero no se pudo actualizar el nombre en los contratos guardados. Volvé a guardarlo para reintentar.");

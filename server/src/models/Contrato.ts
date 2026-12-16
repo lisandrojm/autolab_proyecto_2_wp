@@ -11,10 +11,8 @@ import { instalarContratosDeVinculosInactivos } from "../services/vinculosInacti
  * array (lo siguen usando las referencias viejas por posición). Los demás campos son los del contrato,
  * con las fechas de alta y baja como «AAAA-MM-DD» y `tipoContratoId` del catálogo.
  *
- * Durante la transición la fuente sigue siendo el array: esta colección la arma
- * `herramientas-bd/extraer-contratos.mts` y la mantiene al día `services/contratosAlDia.ts` con la misma
- * transformación (`compartido/contratoComoDocumento.ts`). Por eso el modelo es sólo para LEER: no se
- * escribe por acá hasta que los escritores pasen a esta colección.
+ * Tras la extracción inicial, la colección es la fuente. Este modelo se usa para leer.
+ * Las escrituras pasan por el servicio de contratos y su auditoría en una misma transacción.
  *
  * `strict: false`: el contrato tiene más de cien campos y se leen tal cual vienen; el esquema declara los
  * que se consultan.

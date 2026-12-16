@@ -1,5 +1,6 @@
 import mongoose, { Types } from "mongoose";
 import type { HuellaDeReferencia } from "../utils/referenciasCorridas.js";
+import { conContratos } from "./contratosDeVinculos.js";
 
 /*
   LAS REFERENCIAS POR POSICIÓN DE LAS 7 COLECCIONES, leídas en crudo (etapa 2c, 18/11/2026). Las usan el
@@ -64,9 +65,10 @@ export async function contratosDe(ids: Types.ObjectId[]): Promise<Map<string, an
   const out = new Map<string, any[]>();
   const unicos = [...new Set(ids.map(String))].map((s) => new Types.ObjectId(s));
   for (let i = 0; i < unicos.length; i += 300) {
-    const ups = await db().collection("users_&_projects").find({ _id: { $in: unicos.slice(i, i + 300) } })
-      .project({ "contracts.contratoKey": 1, "contracts.fecha_alta_contrato": 1, "contracts.fecha_baja_contrato": 1, "contracts.empresaContratoId": 1, "contracts.estadoContrato": 1, "contracts.altaArcaPresentada.logId": 1 }).toArray();
-    for (const u of ups) out.set(String(u._id), u.contracts || []);
+    const ups = await db().collection("users_&_projects").find({ _id: { $in: unicos.slice(i, i + 300) } }).project({ _id: 1 }).toArray();
+    // Los contratos, de la colección `contratos` (D3).
+    await conContratos(ups as any[], ["contratoKey", "fecha_alta_contrato", "fecha_baja_contrato", "empresaContratoId", "estadoContrato", "altaArcaPresentada"]);
+    for (const u of ups as any[]) out.set(String(u._id), u.contracts || []);
   }
   return out;
 }

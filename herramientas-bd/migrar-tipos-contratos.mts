@@ -1,3 +1,4 @@
+import { exigirAntesDeExtraer } from './antes-de-extraer-contratos.mts';
 import { MongoClient, type Db } from 'mongodb';
 import { aplicarRenombre, decidir, estadoDelRenombre } from './renombrar-coleccion.mts';
 
@@ -47,6 +48,7 @@ const cliente = await MongoClient.connect(MONGO_URI);
 let codigo = 0;
 try {
   const db = cliente.db(DB);
+  await exigirAntesDeExtraer(db);
   const antes = await estadoDelRenombre(db, ORIGEN, DESTINO);
   const decision = decidir(antes);
   const catalogo = antes.origen && !antes.destino ? ORIGEN : DESTINO;

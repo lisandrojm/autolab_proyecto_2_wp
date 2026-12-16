@@ -71,7 +71,7 @@ const TOTAL_CATEGORIAS_ESPERADO = 218;
 
 /** Contratos por `categoria_sat_id`, que es como el contrato guarda su categoría. */
 async function contratosPorLegacyId(): Promise<Map<number, number>> {
-  const ups: any[] = await UserProject.find({ "contracts.0": { $exists: true } }).select("contracts.categoria_sat_id").lean();
+  const ups: any[] = await UserProject.find({}).select("contracts.categoria_sat_id").lean();
   const m = new Map<number, number>();
   for (const up of ups) {
     for (const c of up.contracts || []) {

@@ -65,6 +65,7 @@ import { createUserSchema, normalizarRolesFrame } from "../validators/usuarioSch
 import { createFuzzySearchRegex } from "../utils/searchHelpers.js";
 import { esContratoVigente, fechaISO, getContratoActivo, hoyArgentina } from "../utils/contratoVigencia.js";
 import { contratosQueRigenDeLasPersonas, contratosQueRigenDelProyecto, fechaISOExpr } from "../utils/contratosQueRigen.js";
+import { Contrato } from "../models/Contrato.js";
 import { conContratos, contratosComoArray, distinctEnContratos, vinculosConContrato } from "../services/contratosDeVinculos.js";
 import { momentoDeCarga } from "../utils/archivoDeContrato.js";
 import { claveEstado } from "../utils/estadoClave.js";
@@ -646,7 +647,12 @@ router.get("/", requireTenant, authenticateToken, requireAnyPermission("admin_us
               localField: "_id",
               foreignField: "userId",
               as: "_ups",
-              pipeline: [{ $project: { n: { $size: { $filter: { input: { $ifNull: ["$contracts", []] }, as: "c", cond: { $ne: ["$$c.estadoContrato", "ANULADO"] } } } } } }],
+              // Los contratos de cada vínculo, de la colección `contratos` (D3), sin los anulados.
+              pipeline: [
+                { $project: { _id: 1 } },
+                { $lookup: { from: Contrato.collection.name, localField: "_id", foreignField: "userProjectId", as: "_cs", pipeline: [{ $match: { estadoContrato: { $ne: "ANULADO" } } }, { $project: { _id: 1 } }] } },
+                { $project: { n: { $size: "$_cs" } } },
+              ],
             },
           },
           { $addFields: { _orden: { $sum: "$_ups.n" } } },
@@ -1030,7 +1036,12 @@ router.get("/roles-frame-counts", requireTenant, authenticateToken, requireAnyPe
           localField: "_id",
           foreignField: "userId",
           as: "_ups",
-          pipeline: [{ $project: { _id: 0, r: "$nombre_rol_frame", cr: { $map: { input: { $ifNull: ["$contracts", []] }, as: "c", in: "$c.nombre_rol_frame" } } } }],
+          // El rol de cada contrato, de la colección `contratos` (D3), sin los anulados.
+          pipeline: [
+            { $project: { _id: 1, r: "$nombre_rol_frame" } },
+            { $lookup: { from: Contrato.collection.name, localField: "_id", foreignField: "userProjectId", as: "_cs", pipeline: [{ $match: { estadoContrato: { $ne: "ANULADO" } } }, { $project: { _id: 0, nombre_rol_frame: 1 } }] } },
+            { $project: { _id: 0, r: 1, cr: { $map: { input: "$_cs", as: "c", in: "$$c.nombre_rol_frame" } } } },
+          ],
         },
       },
       {
@@ -1980,6 +1991,9 @@ router.get("/contratos-pendientes/count", requireTenant, authenticateToken, requ
     const filas: any[] = await UserProject.aggregate([
       { $match: { projectId: { $in: projectIds } } },
       // Como Contratos (`origen=sistema`): sólo los creados en WeProdu; los importados de FRAME/WP no son trabajo de acá.
+      { $project: { userId: 1 } },
+      // Los contratos, de la colección `contratos` (D3).
+      ...contratosComoArray(["solicitudId", "origen", "nombre_estado_empleado"]),
       {
         $project: {
           userId: 1,

@@ -20,6 +20,7 @@
  * Sólo escribe contratos SIN estado (los anulados y los que ya tienen uno no se tocan): idempotente.
  * Respaldo con cada clave y el estado que se le puso; `--revertir` lo saca sólo donde sigue igual.
  */
+import { exigirContratosEmbebidos } from "./soloContratosEmbebidos.js";
 import mongoose, { Types } from "mongoose";
 import fs from "node:fs";
 import path from "node:path";
@@ -36,6 +37,7 @@ const MOTIVO = "Migración etapa 3: estado del contrato según sus datos locales
 
 async function main() {
   await mongoose.connect(env.MONGO_URI, { dbName: env.MONGO_DB_NAME });
+  await exigirContratosEmbebidos();
   contextoDeScript("migrarEstadoContrato", { motivo: MOTIVO });
   if (arg("--revertir")) return revertir(arg("--revertir")!);
   const commit = process.argv.includes("--commit");

@@ -51,6 +51,7 @@
  * Y el resto del nombre —lo que sobra después del tipo— tiene que ser una empresa conocida o nada.
  * Si sobra algo que no se sabe qué es, NO SE TOCA: es información que alguien puso ahí.
  */
+import { exigirContratosEmbebidos } from "./soloContratosEmbebidos.js";
 import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
@@ -182,6 +183,7 @@ async function main() {
   const aplicar = process.argv.includes("--aplicar");
   const archivoDeshacer = process.argv[process.argv.indexOf("--deshacer") + 1];
   await mongoose.connect(env.MONGO_URI, { dbName: env.MONGO_DB_NAME });
+  await exigirContratosEmbebidos();
   const db = mongoose.connection.db!;
 
   if (process.argv.includes("--deshacer")) {

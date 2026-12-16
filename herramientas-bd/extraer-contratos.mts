@@ -4,7 +4,7 @@ import { contratosDelVinculo, type Anulado } from '../server/src/compartido/cont
 /*
   ETAPA contratos-1 (D3, §3.2 de la propuesta): un documento por contrato en `contratos`.
 
-  Hoy cada contrato vive dentro de `users_&_projects.contracts[]`. Este migrador arma la colección
+  Antes de D3 cada contrato vivía dentro de `users_&_projects.contracts[]`. Este migrador arma la colección
   `contratos` a partir de ese array y de `contratos_anulados`:
 
     - `_id` es la `contratoKey` del contrato (única en toda la base, verificado por
@@ -22,10 +22,9 @@ import { contratosDelVinculo, type Anulado } from '../server/src/compartido/cont
     - Si al anularlo se borró el vínculo, el contrato queda con su `userProjectId` original y
       `vinculoEliminado: true`; recuperar esos vínculos es parte del cambio de código.
 
-  Mientras la app siga leyendo el array, el array es la fuente: el migrador se puede volver a correr y
-  sincroniza (agrega, reemplaza lo que cambió y saca lo que ya no está). No toca `users_&_projects` ni
-  `contratos_anulados`. En la migración real corre con la app pausada, justo antes de desplegar el
-  código que lea `contratos`.
+  Sólo inserta durante la carga inicial, con la app pausada. Se puede reanudar una carga parcial si
+  todo lo ya insertado coincide. Tras la verificación se cierra la etapa. Con diferencias se detiene
+  antes de escribir: la app nueva ya no actualiza el array y puede haber altas y ediciones legítimas.
 
   Simula por defecto. Con `--aplicar` escribe, crea los índices y verifica.
 
@@ -79,7 +78,12 @@ async function construir(db: Db) {
   const vistos = new Set<string>();
   for await (const up of db.collection('users_&_projects').find({}, { projection: { projectId: 1, contracts: 1, inactivoDesde: 1 } })) {
     vistos.add(s(up._id));
-    for (const c of up.contracts ?? []) if (!(c?.contratoKey instanceof ObjectId)) sumar('sin clave: no se extrae');
+    const claves = new Set<string>();
+    for (const c of up.contracts ?? []) {
+      if (!(c?.contratoKey instanceof ObjectId)) sumar('sin clave: no se extrae');
+      else if (claves.has(s(c.contratoKey))) sumar('clave repetida: no se extrae la segunda');
+      else claves.add(s(c.contratoKey));
+    }
     agregar(contratosDelVinculo(up._id, up as any, archivadosDe.get(s(up._id)) ?? [], tenantDelProyecto, ctx, esObjectId));
   }
   // Anulados cuyo vínculo se borró al anularlos.
@@ -90,16 +94,17 @@ async function construir(db: Db) {
 async function comparar(db: Db, docs: Map<string, Document>) {
   const existentes = new Map<string, Document>();
   for await (const d of db.collection(DESTINO).find({})) existentes.set(s(d._id), d);
-  const insertar: Document[] = [], reemplazar: Document[] = [];
+  const insertar: Document[] = [];
+  let diferentes = 0;
   let sinCambios = 0;
   for (const [k, d] of docs) {
     const e = existentes.get(k);
     if (!e) insertar.push(d);
-    else if (canonico(e) !== canonico(d)) reemplazar.push(d);
+    else if (canonico(e) !== canonico(d)) diferentes++;
     else sinCambios++;
   }
-  const sobrantes = [...existentes.values()].filter((e) => !docs.has(s(e._id)));
-  return { insertar, reemplazar, sinCambios, sobrantes };
+  const soloEnDestino = existentes.size - sinCambios - diferentes;
+  return { insertar, diferentes, sinCambios, soloEnDestino };
 }
 
 /** ¿Las referencias por clave de las demás colecciones encuentran su contrato en `contratos`? */
@@ -135,19 +140,25 @@ try {
 
   const { docs, informe, casos } = await construir(db);
   const antes = await comparar(db, docs);
-  console.log(JSON.stringify({ base: DB, modo: aplicar ? 'aplicar' : 'simulación', contratos: docs.size, informe, insertar: antes.insertar.length, reemplazar: antes.reemplazar.length, sinCambios: antes.sinCambios, sobrantes: antes.sobrantes.length }, null, 2));
+  const etapas = db.collection<{ _id: string; verificadaEl: Date }>('migraciones_bd');
+  const cerrada = !!(await etapas.findOne({ _id: ETAPA }));
+  const bloqueada = antes.diferentes > 0 || antes.soloEnDestino > 0 || (cerrada && antes.insertar.length > 0)
+    || !!informe['sin clave: no se extrae'] || !!informe['clave repetida: no se extrae la segunda'];
+  console.log(JSON.stringify({ base: DB, modo: aplicar ? 'aplicar' : 'simulación', contratos: docs.size, informe, cerrada, bloqueada, soloEnOrigen: antes.insertar.length, diferentes: antes.diferentes, sinCambios: antes.sinCambios, soloEnDestino: antes.soloEnDestino }, null, 2));
   for (const c of casos) console.log(JSON.stringify(c));
 
-  if (aplicar) {
+  if (bloqueada) {
+    console.error('Extracción bloqueada. No se escribió nada. Revisar las diferencias y las claves. Después del cambio a contratos el array queda desactualizado y no se debe volver a importar.');
+    codigo = 2;
+  } else if (aplicar && !cerrada) {
     const fuentes = ['users_&_projects', 'contratos_anulados'];
     const hashAntes = await hash(db, fuentes);
     const col = db.collection(DESTINO);
     const el = new Date();
-    const ops: any[] = [
-      ...[...antes.insertar, ...antes.reemplazar].map((d) => ({ replaceOne: { filter: { _id: d._id }, replacement: { ...d, migracion: { etapa: ETAPA, el } }, upsert: true } })),
-      ...antes.sobrantes.map((d) => ({ deleteOne: { filter: { _id: d._id } } })),
-    ];
-    for (let i = 0; i < ops.length; i += 1000) await col.bulkWrite(ops.slice(i, i + 1000), { ordered: false });
+    // Incluso si hay una carrera después del diagnóstico, una clave ocupada falla sin pisar el destino.
+    for (let i = 0; i < antes.insertar.length; i += 1000) {
+      await col.insertMany(antes.insertar.slice(i, i + 1000).map((d) => ({ ...d, migracion: { etapa: ETAPA, el } })));
+    }
     await col.createIndex({ userProjectId: 1, posicion: 1 }, { name: 'userProjectId_1_posicion_1' });
     await col.createIndex({ tenantId: 1, userProjectId: 1, posicion: 1 }, { name: 'tenantId_1_userProjectId_1_posicion_1' });
     await col.createIndex({ tenantId: 1, tipoContratoId: 1 }, { name: 'tenantId_1_tipoContratoId_1' });
@@ -162,12 +173,16 @@ try {
       { $lookup: { from: 'users_&_projects', localField: 'userProjectId', foreignField: '_id', as: 'v' } },
       { $match: { v: { $size: 0 } } }, { $count: 'n' },
     ]).toArray())[0]?.n ?? 0;
-    const ok = despues.insertar.length === 0 && despues.reemplazar.length === 0 && despues.sobrantes.length === 0 && fuentesIntactas && vinculosQueNoExisten === 0 && (await col.countDocuments()) === docs.size;
+    const ok = despues.insertar.length === 0 && !despues.diferentes && !despues.soloEnDestino && fuentesIntactas && vinculosQueNoExisten === 0 && (await col.countDocuments()) === docs.size;
+    const referenciasPorClave = await referencias(db);
+    if (ok) await etapas.insertOne({ _id: ETAPA, verificadaEl: new Date() });
     console.log(JSON.stringify({
-      escritos: antes.insertar.length + antes.reemplazar.length, borrados: antes.sobrantes.length, enLaColeccion: await col.countDocuments(),
-      fuentesIntactas, vinculosQueNoExisten, referenciasPorClave: await referencias(db), verificacion: ok ? 'ok' : 'FALLA',
+      escritos: antes.insertar.length, borrados: 0, enLaColeccion: await col.countDocuments(),
+      fuentesIntactas, vinculosQueNoExisten, referenciasPorClave, verificacion: ok ? 'ok' : 'FALLA',
     }, null, 2));
     if (!ok) codigo = 2;
+  } else if (aplicar) {
+    console.log(JSON.stringify({ escritos: 0, borrados: 0, verificacion: 'ok', cerrada }));
   }
 } finally {
   await cliente.close();

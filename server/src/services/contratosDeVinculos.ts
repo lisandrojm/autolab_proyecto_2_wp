@@ -1,4 +1,4 @@
-import { Types, type PipelineStage } from "mongoose";
+import { Types, type ClientSession, type PipelineStage } from "mongoose";
 import { Contrato } from "../models/Contrato.js";
 import UserProject from "../models/UserProject.js";
 
@@ -101,30 +101,35 @@ function comoEnElArray(doc: Record<string, any>, campos: string[]): Record<strin
   return salida;
 }
 
-/** Los contratos de cada vínculo, en el orden del array y con los campos pedidos. Un vínculo sin contratos da `[]`. */
-export async function contratosPorVinculo(vinculoIds: unknown[], campos: CamposDeContrato): Promise<Map<string, Record<string, unknown>[]>> {
+/**
+ * Los contratos de cada vínculo, en el orden del array y con los campos pedidos. Un vínculo sin contratos da `[]`.
+ * Con `session`, se lee dentro de esa transacción (ve lo que ella escribió).
+ */
+export async function contratosPorVinculo(vinculoIds: unknown[], campos: CamposDeContrato, opciones: { session?: ClientSession | null } = {}): Promise<Map<string, Record<string, unknown>[]>> {
   const ids = sinRepetir(vinculoIds.map(String)).filter((id) => Types.ObjectId.isValid(id));
   const resultado = new Map<string, Record<string, unknown>[]>(ids.map((id) => [id, []]));
   if (!ids.length) return resultado;
   const filtro = { userProjectId: { $in: ids.map((id) => new Types.ObjectId(id)) } };
+  const session = opciones.session ?? null;
   if (campos === "todos") {
-    const docs: any[] = await Contrato.find(filtro).sort({ userProjectId: 1, posicion: 1 }).lean();
+    const docs: any[] = await Contrato.find(filtro).sort({ userProjectId: 1, posicion: 1 }).session(session).lean();
     for (const d of docs) resultado.get(String(d.userProjectId))?.push(enteroComoEnElArray(d));
     return resultado;
   }
   const pedidos = delArray(campos);
   const proyeccion: Record<string, 1> = { userProjectId: 1, posicion: 1, estadoContrato: 1 };
   for (const c of pedidos) if (c !== "contratoKey") proyeccion[c] = 1;
-  const docs: any[] = await Contrato.find(filtro, proyeccion).sort({ userProjectId: 1, posicion: 1 }).lean();
+  const docs: any[] = await Contrato.find(filtro, proyeccion).sort({ userProjectId: 1, posicion: 1 }).session(session).lean();
   for (const d of docs) resultado.get(String(d.userProjectId))?.push(comoEnElArray(d, pedidos));
   return resultado;
 }
 
 /** Pone en `contracts` de cada vínculo (objetos planos con `_id`) sus contratos de la colección. */
-export async function conContratos<T extends { _id: unknown; contracts?: unknown }>(vinculos: T[], campos: CamposDeContrato): Promise<T[]> {
+export async function conContratos<T extends { _id: unknown; contracts?: unknown }>(vinculos: T[], campos: CamposDeContrato, opciones: { session?: ClientSession | null } = {}): Promise<T[]> {
   const porVinculo = await contratosPorVinculo(
     vinculos.map((v) => v._id),
     campos,
+    opciones,
   );
   for (const v of vinculos) v.contracts = porVinculo.get(String(v._id)) ?? [];
   return vinculos;
@@ -136,8 +141,9 @@ export async function conContratos<T extends { _id: unknown; contracts?: unknown
  * lápidas, sin los campos que se filtran. No sirve para un filtro que una lápida cumpliría con sus
  * valores vacíos (por ejemplo, `obraSocialId: null`).
  */
-export async function vinculosConContrato(filtro: Record<string, unknown>): Promise<Types.ObjectId[]> {
-  return (await Contrato.distinct("userProjectId", { $and: [filtro, { estadoContrato: { $ne: "ANULADO" } }] })) as Types.ObjectId[];
+export async function vinculosConContrato(filtro: Record<string, unknown>, opciones: { conInactivos?: boolean } = {}): Promise<Types.ObjectId[]> {
+  // `vinculoInactivo` en el filtro, aunque dé todo: el modelo no agrega su filtro por defecto si la consulta lo nombra.
+  return (await Contrato.distinct("userProjectId", { $and: [filtro, { estadoContrato: { $ne: "ANULADO" } }], ...(opciones.conInactivos ? { vinculoInactivo: { $in: [true, false, null] } } : {}) })) as Types.ObjectId[];
 }
 
 /**
@@ -148,4 +154,18 @@ export async function vinculosConContrato(filtro: Record<string, unknown>): Prom
 export async function distinctEnContratos(campo: string, filtroVinculos: Record<string, unknown>): Promise<unknown[]> {
   const vinculos = await UserProject.find(filtroVinculos).distinct("_id");
   return Contrato.distinct(campo, { userProjectId: { $in: vinculos }, estadoContrato: { $ne: "ANULADO" } });
+}
+
+/**
+ * Para los scripts: el vínculo (documento crudo, como lo da el driver) que tiene el contrato de esa clave, con
+ * `contracts` armado desde la colección `contratos` (el array ya no existe). `null` si no hay contrato o
+ * vínculo.
+ */
+export async function vinculoDelContrato(clave: unknown): Promise<any | null> {
+  const contrato = await Contrato.collection.findOne({ _id: new Types.ObjectId(String(clave)) }, { projection: { userProjectId: 1 } });
+  if (!contrato) return null;
+  const vinculo: any = await UserProject.collection.findOne({ _id: contrato.userProjectId });
+  if (!vinculo) return null;
+  await conContratos([vinculo], "todos");
+  return vinculo;
 }

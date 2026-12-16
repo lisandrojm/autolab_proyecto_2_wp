@@ -1,6 +1,7 @@
 import { Types } from "mongoose";
 import UserProject from "../../models/UserProject.js";
 import { actualizarContratos } from "../escrituraContratos.js";
+import { contratosPorVinculo, vinculosConContrato } from "../contratosDeVinculos.js";
 import { Project } from "../../models/Project.js";
 import { User } from "../../models/User.js";
 import { Company } from "../../models/Company.js";
@@ -136,7 +137,8 @@ export async function filasPresentadas(tenantObjectId: any, o: { empresaId?: str
   const empresaPorId = new Map((empresas as any[]).filter((e) => digitos(e.cuit).length === 11).map((e) => [String(e._id), { _id: e._id, cuit: digitos(e.cuit), razonSocial: String(e.razonSocial || "") }]));
   const match: Record<string, unknown> = { "altaArcaPresentada.resultado": "presentada" };
   if (o.empresaId && Types.ObjectId.isValid(o.empresaId)) match.empresaContratoId = { $in: [new Types.ObjectId(o.empresaId), o.empresaId] };
-  const ups: any[] = await UserProject.find({ projectId: { $in: proyectos.map((p: any) => p._id) }, contracts: { $elemMatch: match } })
+  // Los vínculos con algún alta presentada, de la colección `contratos` (D3).
+  const ups: any[] = await UserProject.find({ projectId: { $in: proyectos.map((p: any) => p._id) }, _id: { $in: await vinculosConContrato(match) } })
     .select("userId contracts.empresaContratoId contracts.altaArcaPresentada contracts.altaConstancia contracts.fecha_alta_contrato contracts.fecha_baja_contrato contracts.estadoContrato contracts.contratoKey")
     .lean();
   const usuarios: any[] = await User.find({ _id: { $in: ups.map((u) => u.userId) }, tenantId: tenantObjectId }).select("firstName lastName metadata.cuit").lean();
@@ -355,8 +357,8 @@ export async function pedirRedescarga(tenantObjectId: any, claves: string[], o: 
       continue;
     }
     const base = { clave, nombre: d.nombre, cuil: d.cuil };
-    const up: any = await UserProject.findById(d.userProjectId).select({ contracts: { $slice: [d.contractIndex, 1] } }).lean();
-    const contrato = up?.contracts?.[0];
+    // El contrato de esa posición, de la colección `contratos` (D3).
+    const contrato: any = ((await contratosPorVinculo([d.userProjectId], ["fecha_alta_contrato", "altaConstancia"])).get(String(d.userProjectId)) ?? [])[d.contractIndex];
     const plan = planDeRedescarga(d, contrato, { ahora, porUsuarioId: o.porUsuarioId });
     if (plan.ok === false) {
       out.push({ ...base, pedida: false, motivo: plan.motivo });

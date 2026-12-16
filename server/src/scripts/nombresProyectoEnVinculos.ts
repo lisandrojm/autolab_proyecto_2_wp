@@ -1,3 +1,4 @@
+import { exigirContratosEmbebidos } from "./soloContratosEmbebidos.js";
 import "dotenv/config";
 import fs from "node:fs";
 import path from "node:path";
@@ -31,6 +32,7 @@ async function main() {
     process.exit(1);
   }
   await connectDB();
+  await exigirContratosEmbebidos();
   try {
     const tenant = await Tenant.findOne({ slug }).select("_id name slug").lean();
     if (!tenant) throw new Error(`Tenant no encontrado: ${slug}`);

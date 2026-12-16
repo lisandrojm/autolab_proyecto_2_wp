@@ -1,4 +1,4 @@
-import type { Types } from 'mongodb';
+import type { ObjectId } from 'mongodb';
 
 /*
   D3, paso 4 (§3.3 y §9.2 de la propuesta): RECUPERAR COMO INACTIVOS LOS VÍNCULOS BORRADOS.
@@ -7,8 +7,8 @@ import type { Types } from 'mongodb';
   (`users_&_projects`). El contrato quedó entero en `contratos_anulados`, con el `_id` del vínculo, la
   persona y el proyecto (`vinculoEliminado: true`). Desde ese día el vínculo queda INACTIVO (ver
   `server/src/services/vinculosInactivos.ts`). Este script lleva lo viejo a la regla nueva:
-    - recupera el vínculo con su `_id` anterior, inactivo desde la última anulación, con la lápida de cada
-      anulado en su posición (la misma lápida que deja la app);
+    - recupera el vínculo con su `_id` anterior, inactivo desde la última anulación, sin recrear el array;
+      las lápidas se leen de la colección de contratos;
     - marca sus anulados como `vinculoInactivado` (y `vinculoRecuperadoEl`), sin `vinculoEliminado`;
     - sincroniza sus documentos de `contratos`.
   Todo por vínculo, en una transacción. No registra eventos de auditoría: no cambia ningún contrato, sólo
@@ -37,18 +37,17 @@ const S = '../server/src';
 // El mongoose del servidor: es en el que se registran sus modelos.
 const { default: mongoose } = await import('../server/node_modules/mongoose/index.js');
 const { default: UserProject } = await import(`${S}/models/UserProject.ts`);
-const { lapidaDe } = await import(`${S}/utils/anulacionContrato.ts`);
 const { sincronizarContratosDeVinculos } = await import(`${S}/services/contratosAlDia.ts`);
 
-await mongoose.connect(MONGO_URI, { dbName: DB });
+await mongoose.connect(MONGO_URI, { dbName: DB, autoCreate: false, autoIndex: false });
 const db = mongoose.connection.db!;
 const s = (v: unknown) => (v == null ? '' : String(v));
 
 // Los vínculos borrados: los que tienen anulados archivados con `vinculoEliminado` y ya no existen.
-const borrados = (await db.collection('contratos_anulados').distinct('userProjectId', { vinculoEliminado: true })) as Types.ObjectId[];
+const borrados = (await db.collection('contratos_anulados').distinct('userProjectId', { vinculoEliminado: true })) as ObjectId[];
 const existen = new Set(((await db.collection('users_&_projects').find({ _id: { $in: borrados } }, { projection: { _id: 1 } }).toArray()) as any[]).map((v) => s(v._id)));
 
-const recuperar: { id: Types.ObjectId; vinculo: Record<string, any>; anulados: any[] }[] = [];
+const recuperar: { id: ObjectId; vinculo: Record<string, any>; anulados: any[] }[] = [];
 const revisar: { userProjectId: string; motivo: string; projectId: string; userId: string; anulados: number }[] = [];
 for (const id of borrados) {
   if (existen.has(s(id))) continue;
@@ -69,12 +68,11 @@ for (const id of borrados) {
   if (anulados.some((x, i) => x.posicion !== i)) { caso(`posiciones con huecos (${anulados.map((x) => x.posicion).join(', ')})`); continue; }
 
   const ultima = anulados.reduce((m, x) => (x.anuladoEl > m ? x.anuladoEl : m), anulados[0].anuladoEl);
-  const lapidas = anulados.map((x) => lapidaDe(x.contrato || {}, x.contratoKey, { el: x.anuladoEl, por: x.anuladoPor ?? null, porNombre: x.anuladoPorNombre || '', motivo: x.motivo || '' }));
   // El par de FRAME, si lo tenía y nadie más lo usa: con él el import reconoce el vínculo y sus lápidas.
   const pFrame = Number(a.contrato?.proyecto_id) > 0 ? Number(a.contrato.proyecto_id) : 0;
   const eFrame = Number(a.contrato?.empleado_id) > 0 ? Number(a.contrato.empleado_id) : 0;
   const parLibre = pFrame && eFrame && !(await db.collection('users_&_projects').findOne({ externalProjectId: pFrame, externalEmployeeId: eFrame }, { projection: { _id: 1 } }));
-  // Con el modelo, para que la lápida y el vínculo tengan los valores por defecto que les pone la app.
+  // Los contratos ya están en la colección. El esquema inicializa un array vacío por defecto.
   const vinculo = new UserProject({
     _id: id,
     projectId: a.projectId,
@@ -82,10 +80,10 @@ for (const id of borrados) {
     ...(parLibre ? { externalProjectId: pFrame, externalEmployeeId: eFrame } : {}),
     nombre_proyecto: s(proyecto.name),
     nombre_rol_frame: s(a.contrato?.nombre_rol_frame),
-    contracts: lapidas,
     inactivoDesde: ultima,
     inactivoMotivo: 'Se anuló su último contrato (vínculo borrado y recuperado).',
   }).toObject({ depopulate: true });
+  delete vinculo.contracts;
   recuperar.push({ id, vinculo, anulados });
 }
 

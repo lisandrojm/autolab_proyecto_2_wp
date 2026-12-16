@@ -1,3 +1,4 @@
+import { exigirContratosEmbebidos } from "./soloContratosEmbebidos.js";
 import "dotenv/config";
 import { connectDB, disconnectDB } from "../config/db.js";
 import { Tenant } from "../models/Tenant.js";
@@ -62,6 +63,7 @@ function forzadas(): Map<string, number> {
 
 async function main() {
   await connectDB();
+  await exigirContratosEmbebidos();
   const nombreAreaExcepcion = norm(process.env.AREA_EXCEPCION || "Libertador");
   const nombreSedeExcepcion = norm(process.env.SEDE_EXCEPCION || "Libertador");
   const forzar = forzadas();

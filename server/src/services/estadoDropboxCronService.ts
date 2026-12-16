@@ -2,6 +2,7 @@ import { Info, IInfo } from "../models/Info.js";
 import { Tenant } from "../models/Tenant.js";
 import { Project } from "../models/Project.js";
 import { fichasDePersonas } from "./personas.js";
+import { vinculosConContrato } from "./contratosDeVinculos.js";
 import UserProject, { IUserProject } from "../models/UserProject.js";
 import { getTenantDropboxConfig, listFolder, downloadFileContent, verifyAccount, DropboxEntry } from "./dropboxService.js";
 import { cargarEstadosPorEvento, aplicarTransicion, estadoDestinoPorProposito } from "./estadoTransicionAutomaticaService.js";
@@ -356,9 +357,10 @@ async function scanEstadoParaTenant(tenant: any, cfg: NonNullable<ReturnType<typ
   const projectIds = projects.map((p: any) => p._id);
   if (projectIds.length === 0) return 0;
 
+  // Los vínculos con algún contrato en un estado anterior o sin estado, de la colección `contratos` (D3).
   const userProjects = await UserProject.find({
     projectId: { $in: projectIds },
-    $or: [{ "contracts.estado_id": { $in: idsAnteriores } }, { "contracts.estado_id": null }],
+    _id: { $in: await vinculosConContrato({ $or: [{ estado_id: { $in: idsAnteriores } }, { estado_id: null }] }) },
   });
   const candidatosBase: Candidato[] = [];
   const userIdsSet = new Set<string>();

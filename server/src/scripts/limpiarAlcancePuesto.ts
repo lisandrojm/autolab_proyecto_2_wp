@@ -1,3 +1,4 @@
+import { exigirContratosEmbebidos } from "./soloContratosEmbebidos.js";
 import "dotenv/config";
 import mongoose from "mongoose";
 import { connectDB, disconnectDB } from "../config/db.js";
@@ -59,6 +60,7 @@ async function limpiarAlcancePuesto() {
   const aplicar = String(process.env.APLICAR).toLowerCase() === "true";
 
   await connectDB();
+  await exigirContratosEmbebidos();
   try {
     console.log(aplicar ? "✍️  APLICAR=true: se va a escribir." : "🧪 En seco: no se escribe nada (APLICAR=true para escribir).");
     console.log("");
