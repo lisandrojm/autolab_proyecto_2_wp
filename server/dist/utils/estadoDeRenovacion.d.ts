@@ -5,7 +5,10 @@
  *     miembro» (importados de FRAME/WP), ya vencidos, y que todavía no entraron en ningún proceso.
  *   · Un contrato que vino por Solicitudes o por «Agregar miembro» ES el proceso de renovación: mientras
  *     recorre el circuito (trámite impositivo, documentos, firma) está «En proceso»; cuando lo terminó
- *     y todavía no venció, «Renovado»; cuando vence, no se renueva: se edita. Nunca «Renovar».
+ *     y todavía no venció, «Renovado».
+ *   · 16/12/2026 (pedido del usuario, caso Sofía Puelles): cuando un contrato del sistema VENCE sin otro
+ *     posterior, también es «Renovar», igual que uno viejo. Antes quedaba en nada («se edita») y la
+ *     persona no aparecía en Renovaciones.
  *   · El contrato viejo hereda eso de su renovación: si ya tiene un contrato posterior del sistema,
  *     dice «En proceso» o «Renovado» según cómo vaya ese posterior.
  *   · Una solicitud de renovación pendiente también es «En proceso».
