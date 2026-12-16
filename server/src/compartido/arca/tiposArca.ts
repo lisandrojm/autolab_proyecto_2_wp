@@ -235,6 +235,8 @@ export interface ContractOverviewRow {
   obraSocialBloqueada?: boolean;
   /** La función con la que se contrató: de ella sale la valoración de cada categoría. */
   rol_frame_id?: number | null;
+  /** «Rol empresa»: el nombre del rol del contrato (o del catálogo si el contrato no lo guardó). */
+  nombre_rol_frame?: string;
   categoria_sat_id?: number | null;
   sede_id?: number | null;
   tipo_contrato_id?: number | null;

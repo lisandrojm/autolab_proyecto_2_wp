@@ -1203,6 +1203,8 @@ const CAMPOS_FILA_CONTRATO = [
   "categoria_sat_id", "rol_frame_id", "sede_id", "tipo_contrato_id", "sucursalArcaId", "actividadArca",
   "obraSocialId", "obraSocialOrigen", "obraSocialConstatadaEn", "obraSocialConstatadaEl", "obraSocialNoFigura", "obraSocialBloqueada",
   "sinCuitValidacion", "puestoDesempenado", "contrato_id",
+  // «Rol empresa» del listado (16/12/2026, pedido del usuario).
+  "nombre_rol_frame",
   // La solicitud que lo originó: de ella sale el comentario de quien pidió el alta y si es una renovación.
   "solicitudId",
   // La retribución pactada de ARCA sale de uno de estos según la modalidad de liquidación (`retribucionPactada.ts`).
@@ -1229,7 +1231,7 @@ router.get("/solicitudes-pendientes", requireTenant, authenticateToken, requireP
     else if (clientId) and.push({ "metadata.projectIds": { $in: await Project.find({ tenantId: req.tenantObjectId, clientId }).distinct("_id") } });
 
     const docs: any[] = await User.find({ $and: and })
-      .select("firstName lastName email createdAt metadata.fullName metadata.cuit metadata.solicitudUserId metadata.projectIds metadata.startDate metadata.dueDate metadata.nombre_contrato metadata.esRenovacion metadata.comentarios metadata.schedule metadata.solicitudCreadaPor metadata.areaShiftAssignments metadata.isReplacement metadata.replacedUserId metadata.motivoReemplazoId")
+      .select("firstName lastName email createdAt metadata.fullName metadata.cuit metadata.solicitudUserId metadata.projectIds metadata.startDate metadata.dueDate metadata.nombre_contrato metadata.esRenovacion metadata.comentarios metadata.schedule metadata.solicitudCreadaPor metadata.areaShiftAssignments metadata.isReplacement metadata.replacedUserId metadata.motivoReemplazoId metadata.roles_frame")
       .populate({ path: "metadata.projectIds", select: "name clientId metadata.centroCostoId metadata.centroCostoEmpresaTangoId", model: Project, populate: { path: "clientId", select: "name", model: Client } })
       .sort({ createdAt: -1 })
       .lean();
@@ -1261,6 +1263,10 @@ router.get("/solicitudes-pendientes", requireTenant, authenticateToken, requireP
     const nombreArea = new Map((areasSol as any[]).map((a) => [String(a._id), String(a.name || "")]));
     const nombreTurno = new Map((turnosSol as any[]).map((t) => [String(t._id), String(t.name || "")]));
     const nombreSede = new Map((sedesSol as any[]).map((sd) => [Number(sd.data?.id), String(sd.name || "")]));
+    // «Rol empresa» de la solicitud: los roles que se pidieron (`metadata.roles_frame`, ids de RoleFrame).
+    const idsRolesSol = [...new Set(docs.flatMap((s) => ((s.metadata?.roles_frame || []) as any[]).map(String)).filter((id) => Types.ObjectId.isValid(id)))];
+    const rolesSol: any[] = idsRolesSol.length ? await RoleFrame.find({ _id: { $in: idsRolesSol.map((id) => new Types.ObjectId(id)) } }).select("name").lean() : [];
+    const nombreRolSol = new Map(rolesSol.map((x) => [String(x._id), String(x.name || "")]));
     const areasTurnosDe = (s: any) => asignacionesDe(s).map((a) => ({ area: nombreArea.get(a.areaId) || "Área", turnos: a.shiftIds.map((id) => nombreTurno.get(id) || "").filter(Boolean), sede: a.sedeId !== null ? nombreSede.get(a.sedeId) || "" : "" }));
 
     res.json({
@@ -1280,6 +1286,7 @@ router.get("/solicitudes-pendientes", requireTenant, authenticateToken, requireP
           projectName: proyectos.map((p) => p.name).filter(Boolean).join(", "),
           centroCosto: proyectos[0] ? etiquetaCentroCostoDe(proyectos[0]) : "",
           nombreContrato: s.metadata?.nombre_contrato || "",
+          rolEmpresa: ((s.metadata?.roles_frame || []) as any[]).map((id) => nombreRolSol.get(String(id)) || "").filter(Boolean).join(", "),
           desde: s.metadata?.startDate || "",
           hasta: s.metadata?.dueDate || "",
           creadaEl: s.createdAt,
@@ -2015,6 +2022,14 @@ router.get("/contracts-overview", requireTenant, authenticateToken, requirePermi
       return area || turno ? [{ area: area || "—", turnos: turno ? [turno] : [], sede: sedeGuardada(c) }] : [];
     };
 
+    /*
+      «ROL EMPRESA» (16/12/2026, pedido del usuario): el nombre que guarda el contrato; si no lo tiene, el
+      del catálogo de roles por `rol_frame_id`. Una consulta para toda la página.
+    */
+    const idsRolSinNombre = [...new Set(pageRows.map((r) => contratoPorFila.get(claveFila(r._id, Number(r.contractIndex) || 0)) as any).filter((c) => c && !c.nombre_rol_frame && Number(c.rol_frame_id) > 0).map((c) => Number(c.rol_frame_id)))];
+    const rolesSinNombre: any[] = idsRolSinNombre.length ? await RoleFrame.find({ "data.rol.id": { $in: idsRolSinNombre } }).select("name data.rol.id").lean() : [];
+    const nombreRolPorId = new Map(rolesSinNombre.map((x) => [Number(x.data?.rol?.id), String(x.name || "")]));
+
     const fullRows = pageRows.map(({ _alta, _orden, _contratoOrden, ...r }) => {
       const c: any = contratoPorFila.get(claveFila(r._id, Number(r.contractIndex) || 0)) || {};
       const sol = c.solicitudId ? solicitudPorId.get(String(c.solicitudId)) : undefined;
@@ -2100,6 +2115,7 @@ router.get("/contracts-overview", requireTenant, authenticateToken, requirePermi
         // La función con la que se contrató: con ella, Contratación sabe qué valoración le toca a
         // cada categoría (la valoración vive en la asociación función ↔ categoría, no en el catálogo).
         rol_frame_id: c.rol_frame_id ?? null,
+        nombre_rol_frame: String(c.nombre_rol_frame || nombreRolPorId.get(Number(c.rol_frame_id)) || ""),
         sede_id: c.sede_id ?? null,
         tipo_contrato_id: c.tipo_contrato_id ?? null,
         // Sucursal del padrón de ARCA (independiente de sede_id) y, si tiene varias actividades

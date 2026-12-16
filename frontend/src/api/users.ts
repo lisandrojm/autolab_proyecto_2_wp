@@ -22,6 +22,8 @@ export interface SolicitudPendienteDeContrato {
   /** El centro de costo del primer proyecto ("" si no tiene). */
   centroCosto: string;
   nombreContrato: string;
+  /** «Rol empresa»: los roles pedidos, separados por coma. */
+  rolEmpresa?: string;
   desde: string;
   hasta: string;
   creadaEl: string;

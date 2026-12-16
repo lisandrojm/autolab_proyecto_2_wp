@@ -275,7 +275,7 @@ export const contarCarpetasDropbox = async (alContar: (tipo: TipoBandejaDropbox,
 
 const TH_COLUMNAS = "px-4 py-3 text-xs font-bold text-gray-500 uppercase tracking-wider whitespace-nowrap bg-gray-50 dark:bg-gray-900";
 /** Cuántas columnas del padrón hay entre «Colaborador» y «Fecha Solicitud» (ver `EncabezadosDelPadron`). */
-const COLUMNAS_DEL_PADRON = 15;
+const COLUMNAS_DEL_PADRON = 16;
 
 /**
  * La fila de un archivo sin contrato (un recibo de sueldo, un documento viejo que no se pudo relacionar): la persona,

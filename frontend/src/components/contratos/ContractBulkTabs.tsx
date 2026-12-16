@@ -4163,6 +4163,7 @@ const filaDeSolicitud = (s: SolicitudPendienteDeContrato, estado: string): FilaP
     projectName: s.projectName,
     centroCosto: s.centroCosto,
     nombre_contrato: s.nombreContrato,
+    nombre_rol_frame: s.rolEmpresa || '',
     // El estado del Paso 1, como cualquier otro: su nombre sale del ABM.
     nombre_estado_empleado: estado,
     fecha_alta_contrato: s.desde,
@@ -4278,6 +4279,7 @@ export const accesoresDelPadron = (situacionDe: Map<FilaPadron, SituacionArca>) 
   cliente: (r: FilaPadron) => r.clientName,
   proyecto: (r: FilaPadron) => r.projectName,
   tipoContrato: (r: FilaPadron) => r.nombre_contrato,
+  rolEmpresa: (r: FilaPadron) => r.nombre_rol_frame || '',
   arca: (r: FilaPadron) => ORDEN_GRUPO_ARCA[situacionDe.get(r)?.grupo || 'no_corresponde'],
   reemplazo: (r: FilaPadron) => (r.reemplazo ? 0 : 1),
   reemplazaA: (r: FilaPadron) => reemplazaA(r),
@@ -4302,6 +4304,10 @@ export const EncabezadosDelPadron: React.FC<{
       <th className={`${th} ${ANCHO_TIPO_CONTRATO}`}>
         {/* «Contrato», como en Trámite impositivo (08/11/2026). */}
         <BotonOrden columna="tipoContrato" {...ordenProps}>Contrato</BotonOrden>
+      </th>
+      {/* «Rol empresa» (16/12/2026, pedido del usuario): el rol del contrato; en una solicitud, los pedidos. */}
+      <th className={th}>
+        <BotonOrden columna="rolEmpresa" {...ordenProps}>Rol empresa</BotonOrden>
       </th>
       {documentosAdelante && <th className={th}>Documentos</th>}
       {/* «Horario» y «Solicitó», después de «Contrato» como en Solicitudes (11/11/2026, pedido del usuario). */}
@@ -4388,6 +4394,7 @@ export const CeldasDelPadron: React.FC<{
           <span className="block max-w-full truncate" title={r.nombre_contrato || undefined}>{r.nombre_contrato || "—"}</span>
         </div>
       </td>
+      <td className="px-4 py-3 text-sm text-gray-700 dark:text-gray-300 whitespace-nowrap">{r.nombre_rol_frame || <span className="text-gray-400">—</span>}</td>
       {documentosAdelante && celdaDocumentos}
       <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-400 whitespace-nowrap">{r.hora_inicio && r.hora_fin ? `${r.hora_inicio} - ${r.hora_fin}` : r.horarioSolicitud || '-'}</td>
       <td className="px-4 py-3">
@@ -4688,7 +4695,7 @@ export const ContractBulkContratadosTab: React.FC<{
           </p>
         )}
         <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-100 dark:border-gray-700 shadow-sm overflow-clip">
-          <TablaConEncabezadoFijo todasLasFilas={pag.todas} tabla="w-full text-left border-separate border-spacing-0 min-w-[2350px]">
+          <TablaConEncabezadoFijo todasLasFilas={pag.todas} tabla="w-full text-left border-separate border-spacing-0 min-w-[2500px]">
             <thead className="bg-gray-50 dark:bg-gray-900 shadow-sm">
               <tr>
                 {/*
