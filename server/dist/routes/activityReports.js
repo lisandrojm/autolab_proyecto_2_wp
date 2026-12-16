@@ -846,6 +846,80 @@ router.delete("/:id", async (req, res) => {
         res.status(500).json({ error: "Internal server error" });
     }
 });
+/*
+  EDITAR UNA FILA DEL PARTE DESDE EL PANEL (16/12/2026, pedido del usuario): horario (entrada/salida del
+  turno), entrada/salida reales y las horas extras, desde el detalle de la novedad (lista de Novedades o
+  calendario de Cumplimiento). Toca sólo esos campos de ESA fila: el PUT de arriba reescribe el parte
+  entero con lo que manda el cliente, y lo que no viaja se pierde. Mismos permisos que el PUT.
+  Un horario vacío borra el campo.
+*/
+const HORA_RE = /^([01]?\d|2[0-3]):[0-5]\d$/;
+const filaEditableSchema = z.object({
+    scheduleInTime: z.string().refine((v) => v === "" || HORA_RE.test(v)).optional(),
+    scheduleOutTime: z.string().refine((v) => v === "" || HORA_RE.test(v)).optional(),
+    inTime: z.string().refine((v) => v === "" || HORA_RE.test(v)).optional(),
+    outTime: z.string().refine((v) => v === "" || HORA_RE.test(v)).optional(),
+    overtimeHours: z.number().min(0).max(24).optional(),
+    overtimeHours50: z.number().min(0).max(24).optional(),
+    overtimeHours100: z.number().min(0).max(24).optional(),
+});
+router.patch("/:id/asistencia/:filaId", async (req, res) => {
+    try {
+        const userId = req.user.userId;
+        const userRoles = (req.user?.roles || []).map((r) => r.toString().toLowerCase());
+        const primaryRole = req.user?.primaryRole?.toLowerCase();
+        const isAdmin = userRoles.includes("admin") || userRoles.includes("superadmin") || primaryRole === "admin" || primaryRole === "superadmin";
+        if (!mongoose.Types.ObjectId.isValid(req.params.id) || !mongoose.Types.ObjectId.isValid(req.params.filaId)) {
+            res.status(400).json({ error: "Id inválido" });
+            return;
+        }
+        const data = filaEditableSchema.parse(req.body || {});
+        const set = {};
+        const unset = {};
+        for (const [k, v] of Object.entries(data)) {
+            if (v === undefined)
+                continue;
+            if (v === "")
+                unset[`attendance.$.${k}`] = "";
+            else
+                set[`attendance.$.${k}`] = v;
+        }
+        if (Object.keys(set).length === 0 && Object.keys(unset).length === 0) {
+            res.status(400).json({ error: "No hay nada para cambiar" });
+            return;
+        }
+        const filaId = new mongoose.Types.ObjectId(req.params.filaId);
+        const filter = { _id: req.params.id, tenantId: req.tenantObjectId, "attendance._id": filaId };
+        if (!isAdmin)
+            filter.userId = userId;
+        // Quién lo editó, para mostrarlo en el detalle (16/12/2026, pedido del usuario).
+        const previo = await Request.findOne(filter).select({ attendance: { $elemMatch: { _id: filaId } } }).lean();
+        const editor = await User.findById(userId).select("firstName lastName email").lean();
+        const nombreEditor = `${editor?.firstName || ""} ${editor?.lastName || ""}`.trim() || editor?.email || "Usuario";
+        const update = {
+            $push: { edicionesPanel: { filaId, employeeId: previo?.attendance?.[0]?.employeeId, por: new mongoose.Types.ObjectId(String(userId)), nombre: nombreEditor, at: new Date(), cambios: data } },
+        };
+        if (Object.keys(set).length)
+            update.$set = set;
+        if (Object.keys(unset).length)
+            update.$unset = unset;
+        const report = await Request.findOneAndUpdate(filter, update, { new: true });
+        if (!report) {
+            res.status(404).json({ error: "Novedad o fila no encontrada, o sin permiso para editarla" });
+            return;
+        }
+        sincronizarNovedadSinFallar(req.tenantObjectId, report._id, userId);
+        res.json({ ok: true });
+    }
+    catch (error) {
+        if (error instanceof z.ZodError) {
+            res.status(400).json({ error: "Datos inválidos: los horarios van como HH:mm y las horas entre 0 y 24.", details: error.errors });
+            return;
+        }
+        console.error("Editar fila de novedad error:", error);
+        res.status(500).json({ error: "Internal server error" });
+    }
+});
 router.put("/:id", async (req, res) => {
     try {
         const userId = req.user.userId;
