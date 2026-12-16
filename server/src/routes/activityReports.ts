@@ -873,7 +873,7 @@ router.delete("/:id", async (req: AuthenticatedRequest & TenantRequest, res) => 
       return;
     }
 
-    sincronizarNovedadSinFallar(req.tenantObjectId, report._id, userId, { date: report.date, projectId: report.projectId });
+    sincronizarNovedadSinFallar(req.tenantObjectId, report._id, userId);
     res.json({ message: "Reporte eliminado correctamente" });
   } catch (error) {
     console.error("Delete report error:", error);

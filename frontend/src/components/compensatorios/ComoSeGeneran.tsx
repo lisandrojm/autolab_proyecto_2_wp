@@ -73,23 +73,17 @@ export const ComoSeGeneran: React.FC = () => {
         </li>
         <li>
           <b>Contrato de franco:</b> si ese día tiene un contrato de un tipo marcado <b>«Es franco trabajado»</b> (Configuración › Tipos de contrato, por
-          ejemplo «Servicios Franco»), es franco, sin mirar los días de sus otros contratos. Es la forma de decirlo para los rotativos, donde no se sabe de
-          antemano qué día es franco. Si el contrato se aprueba después de cargado el parte, el parte se vuelve a revisar solo; si se anula, lo generado se
-          anula. Esos días no cuentan para el tope semanal de abajo.
+          ejemplo «Servicios Franco»), es franco, sin mirar los días de sus otros contratos. Es la única forma en que un rotativo genera por franco: como no se sabe de antemano qué día es franco, lo dice el contrato, que además paga
+          ese día con sus propios valores. Si el contrato se aprueba después de cargado el parte, el parte se vuelve a revisar solo; si se anula, lo generado se
+          anula.
         </li>
         <li>
           <b>Contrato fijo:</b> es franco cuando el día de la semana de la fecha <b>no está en los «días de la semana» de ninguno</b> de esos contratos. Ejemplo: un
           contrato de lunes a viernes que trabaja un sábado.
         </li>
         <li>
-          <b>Contrato rotativo:</b> se cuenta por semana, de lunes a domingo, con los partes del proyecto. Si trabajó más días que sus <b>«días por semana»</b> entre
-          los días de su rotación, los días de más son franco: los últimos de la semana. Ejemplo: 5 días por semana rotando de lunes a sábado, trabaja los 6, el
-          sábado es franco. Trabajar un día que no está en su rotación es franco siempre, y ese día no cuenta para el tope. Los días de enroque o cambio de turno no
-          cuentan.
-        </li>
-        <li>
-          En un rotativo, cargar, editar o borrar un parte de la semana vuelve a revisar los otros días de esa semana. Si se borra el parte del lunes, el sábado deja
-          de ser franco y lo generado se anula.
+          <b>Contrato rotativo:</b> no genera solo. Trabajar más días que sus «días por semana» no se cuenta: el franco de un rotativo se carga con un
+          contrato de franco (arriba).
         </li>
         <li>
           Genera <b>{franco}</b>.
@@ -99,7 +93,7 @@ export const ComoSeGeneran: React.FC = () => {
           <ul className="mt-1 list-[circle] space-y-1 pl-5">
             <li>la persona no tiene contrato vigente ese día en ese proyecto;</li>
             <li>el contrato es por días sueltos (fechas trabajadas) o no tiene días de la semana cargados, y no es de un tipo «Es franco trabajado»;</li>
-            <li>es rotativo pero no tiene cargados los «días por semana», o la persona tiene un contrato fijo y uno rotativo a la vez en el proyecto;</li>
+            <li>es rotativo (o tiene un contrato fijo y uno rotativo a la vez en el proyecto) y no tiene contrato de franco ese día;</li>
             <li>el motivo de su fila es un enroque, un cambio de turno o un intercambio: ese día trabaja en lugar de otro, no es un franco extra.</li>
           </ul>
         </li>
