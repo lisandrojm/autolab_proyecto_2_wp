@@ -15,6 +15,8 @@ export interface TipoParaFirma {
     generaAlta?: boolean | null;
     /** «Valida el CUIT en ARCA antes de Contratos» (sólo cuenta con constancia de CUIT). Ausente = sí, como en el modelo. */
     validaCuit?: boolean | null;
+    /** «Se suma a un contrato vigente» (16/12/2026): un agregado, no firma nada ni tiene trámite propio. */
+    seSumaAVigente?: boolean | null;
 }
 /** ¿El tipo manda a firmar algo? La firma del alta sólo cuenta si el tipo genera alta (como se muestra el check). */
 export declare function tipoEnviaAFirmar(t: TipoParaFirma | null | undefined): boolean;

@@ -164,14 +164,19 @@ export async function compromisosDePersonas(tenantId, userIds, excluirSolicitudI
  * estados impositivos leídos UNA vez. Lo usan también la bandeja Contratos y el panel de Modificaciones y Bajas.
  */
 export async function lectorDeTramites() {
-    const [plantillas, estados] = await Promise.all([
+    const [plantillas, estados, agregados] = await Promise.all([
         ContratoFrame.find().select("name data.id data.nombre contratoId contratoIds").lean(),
         Info.find({ type: "estado-empleado", "data.esImpositivo": true }).select("data.tipoImpositivo data.contratoFrameIds").lean(),
+        Contrato.find({ "data.seSumaAVigente": true }).select("_id").lean(),
     ]);
+    const sinTramitePropio = new Set(agregados.map((a) => String(a._id)));
     return (tipo) => {
         if (!tipo)
             return null;
         const id = tipo.contrato_id ? String(tipo.contrato_id) : "";
+        // Un agregado al contrato vigente (16/12/2026) no tiene trámite propio: ni alta en ARCA ni constancia.
+        if (id && sinTramitePropio.has(id))
+            return null;
         const plantilla = plantillaDelContrato(tipo, plantillas) || (id ? plantillas.find((p) => [p.contratoId, ...(p.contratoIds || [])].some((c) => String(c) === id)) : null);
         if (!plantilla)
             return null;

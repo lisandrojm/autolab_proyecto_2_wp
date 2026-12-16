@@ -123,6 +123,7 @@ import { NOVEDAD_SOLICITUD_APROBADA, nombreDePersona, notificar } from "../servi
 import { esContratoVigente, fechaISO, hoyArgentina } from "../utils/contratoVigencia.js";
 import { ArcaSituacionBaja } from "../models/ArcaSituacionBaja.js";
 import { motivoDeBajaParaGuardar } from "../compartido/arca/motivoBaja.js";
+import { MENSAJE_SIN_VIGENTE, contratoVigenteParaAgregado, esTipoAgregado, rangoDelAgregado } from "../services/contratoAgregado.js";
 import { resincronizarPorContratoSinFallar } from "../services/compensatorios/desdeNovedades.js";
 import { nombreParaComparar, nombresCoinciden } from "../compartido/nombresCoinciden.js";
 import { rechazoAltaArcaConContrato } from "../services/superposicion.js";
@@ -2213,6 +2214,20 @@ router.post("/projects/:projectId/assign-member", requireTenant, authenticateTok
             }, contract.empresaContratoId ? String(contract.empresaContratoId) : null, esContratoNuevo ? null : refPrevio);
             if (rechazoArca)
                 return res.status(422).json({ error: rechazoArca });
+        }
+        /*
+          AGREGADO A UN CONTRATO VIGENTE (16/12/2026): un tipo «Se suma a un contrato vigente» (el franco trabajado)
+          necesita el contrato al que se suma, en este proyecto y cubriendo sus fechas. Queda atado a él
+          (`contratoPadreKey`) y, si no trae empleadora, toma la suya: se liquida con ese contrato.
+        */
+        if (esContratoNuevo && (await esTipoAgregado(contract.contrato_id))) {
+            const rango = rangoDelAgregado(contract.fecha_alta_contrato, contract.fecha_baja_contrato, fechasSueltas);
+            const padre = rango ? await contratoVigenteParaAgregado(project._id, userId, rango) : null;
+            if (!padre)
+                return res.status(409).json({ code: "AGREGADO_SIN_CONTRATO_VIGENTE", error: MENSAJE_SIN_VIGENTE });
+            contract.contratoPadreKey = padre.contrato.contratoKey || null;
+            if (!contract.empresaContratoId && padre.contrato.empresaContratoId)
+                contract.empresaContratoId = padre.contrato.empresaContratoId;
         }
         // --- Validation: Check for overlapping shifts in OTHER projects only ---
         // Sanitize optional reference IDs (empty string -> null) to avoid BSON casting errors

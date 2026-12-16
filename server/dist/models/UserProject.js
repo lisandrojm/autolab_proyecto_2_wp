@@ -194,6 +194,7 @@ const contractSchema = new Schema({
     contenidoCustomEditadoEl: { type: Date },
     solicitudId: { type: Schema.Types.ObjectId, ref: "User" },
     origen: { type: String, enum: ["agregar_miembro"] },
+    contratoPadreKey: { type: Schema.Types.ObjectId },
     origenContrato: {
         type: new Schema({ nombre_proyecto: { type: String }, proyecto_id: { type: Number }, fecha_alta_contrato: { type: String } }, { _id: false }),
         default: undefined,

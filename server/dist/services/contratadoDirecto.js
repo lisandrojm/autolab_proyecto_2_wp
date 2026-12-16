@@ -52,7 +52,7 @@ export async function destinoSiNoSeFirma(contrato, destino) {
     const contratoId = contrato?.contrato_id;
     if (!contratoId || !Types.ObjectId.isValid(String(contratoId)))
         return destino;
-    const tipo = await Contrato.findById(contratoId).select("data.requiereFirma data.requiereFirmaRelease data.requiereFirmaAlta").lean();
+    const tipo = await Contrato.findById(contratoId).select("data.requiereFirma data.requiereFirmaRelease data.requiereFirmaAlta data.seSumaAVigente").lean();
     if (!tipo)
         return destino;
     const actual = contrato.estado_id != null ? await Info.findOne({ type: ESTADO_TYPE, "data.id": Number(contrato.estado_id) }).select("data.tipoImpositivo").lean() : null;
@@ -75,7 +75,7 @@ export async function tipoGeneraDocumentos(contrato) {
 export async function estadoDirectoAContratado(contratoId, estadoId) {
     if (!contratoId || !Types.ObjectId.isValid(String(contratoId)))
         return null;
-    const tipo = await Contrato.findById(contratoId).select("data.requiereFirma data.requiereFirmaRelease data.requiereFirmaAlta data.validaCuit").lean();
+    const tipo = await Contrato.findById(contratoId).select("data.requiereFirma data.requiereFirmaRelease data.requiereFirmaAlta data.validaCuit data.seSumaAVigente").lean();
     if (!tipo)
         return null;
     const estadoActual = Number.isFinite(Number(estadoId)) && estadoId !== "" && estadoId != null ? await Info.findOne({ type: ESTADO_TYPE, "data.id": Number(estadoId) }).select("data.tipoImpositivo").lean() : null;

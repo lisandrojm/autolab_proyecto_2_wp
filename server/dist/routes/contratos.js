@@ -145,7 +145,7 @@ const leerLimitesDeJornada = (horas, dias) => {
 // POST / - crear
 router.post("/", authenticateToken, async (req, res) => {
     try {
-        const { nombre, descripcion, importesEnCero, cantidadJornadas, multiplicadorDiario, horasPorJornada, diasPorSemana, esTiempoIndeterminado, modoFechas, requiereFirma, requiereFirmaRelease, requiereFirmaAlta, validaCuit, esFrancoTrabajado, isActive, afipModalidadContrato, afipTipoServicio, afipActividad, afipModalidadLiquidacion, generaAlta } = req.body;
+        const { nombre, descripcion, importesEnCero, cantidadJornadas, multiplicadorDiario, horasPorJornada, diasPorSemana, esTiempoIndeterminado, modoFechas, requiereFirma, requiereFirmaRelease, requiereFirmaAlta, validaCuit, esFrancoTrabajado, seSumaAVigente, isActive, afipModalidadContrato, afipTipoServicio, afipActividad, afipModalidadLiquidacion, generaAlta } = req.body;
         const limites = leerLimitesDeJornada(horasPorJornada, diasPorSemana);
         if (limites.error) {
             res.status(400).json({ error: limites.error });
@@ -188,6 +188,9 @@ router.post("/", authenticateToken, async (req, res) => {
                 requiereFirmaAlta: requiereFirmaAlta === undefined ? true : requiereFirmaAlta === "true" || requiereFirmaAlta === true,
                 validaCuit: validaCuit === undefined ? true : validaCuit === "true" || validaCuit === true,
                 esFrancoTrabajado: esFrancoTrabajado === "true" || esFrancoTrabajado === true,
+                seSumaAVigente: seSumaAVigente === "true" || seSumaAVigente === true,
+                // Un agregado al contrato vigente no manda nada a firmar (16/12/2026).
+                ...(seSumaAVigente === "true" || seSumaAVigente === true ? { requiereFirma: false, requiereFirmaRelease: false, requiereFirmaAlta: false } : {}),
                 afipModalidadContrato: afipModalidadContrato != null ? String(afipModalidadContrato).trim() : undefined,
                 afipTipoServicio: afipTipoServicio != null ? String(afipTipoServicio).trim() : undefined,
                 afipActividad: afipActividad != null ? String(afipActividad).trim() : undefined,
@@ -211,7 +214,7 @@ router.post("/", authenticateToken, async (req, res) => {
 // PUT /:id - actualizar
 router.put("/:id", authenticateToken, async (req, res) => {
     try {
-        const { nombre, descripcion, importesEnCero, cantidadJornadas, multiplicadorDiario, horasPorJornada, diasPorSemana, esTiempoIndeterminado, modoFechas, requiereFirma, requiereFirmaRelease, requiereFirmaAlta, validaCuit, esFrancoTrabajado, isActive, afipModalidadContrato, afipTipoServicio, afipActividad, afipModalidadLiquidacion, generaAlta } = req.body;
+        const { nombre, descripcion, importesEnCero, cantidadJornadas, multiplicadorDiario, horasPorJornada, diasPorSemana, esTiempoIndeterminado, modoFechas, requiereFirma, requiereFirmaRelease, requiereFirmaAlta, validaCuit, esFrancoTrabajado, seSumaAVigente, isActive, afipModalidadContrato, afipTipoServicio, afipActividad, afipModalidadLiquidacion, generaAlta } = req.body;
         const limites = leerLimitesDeJornada(horasPorJornada, diasPorSemana);
         if (limites.error) {
             res.status(400).json({ error: limites.error });
@@ -270,6 +273,8 @@ router.put("/:id", authenticateToken, async (req, res) => {
             item.data.validaCuit = validaCuit === "true" || validaCuit === true;
         if (esFrancoTrabajado !== undefined)
             item.data.esFrancoTrabajado = esFrancoTrabajado === "true" || esFrancoTrabajado === true;
+        if (seSumaAVigente !== undefined)
+            item.data.seSumaAVigente = seSumaAVigente === "true" || seSumaAVigente === true;
         if (generaAlta !== undefined)
             item.data.generaAlta = generaAlta === "true" || generaAlta === true;
         if (afipModalidadContrato !== undefined)
@@ -282,6 +287,9 @@ router.put("/:id", authenticateToken, async (req, res) => {
             item.data.afipModalidadLiquidacion = String(afipModalidadLiquidacion).trim();
         if (isActive !== undefined)
             item.isActive = isActive === "true" || isActive === true;
+        // Un agregado al contrato vigente no manda nada a firmar (16/12/2026).
+        if (item.data.seSumaAVigente)
+            Object.assign(item.data, { requiereFirma: false, requiereFirmaRelease: false, requiereFirmaAlta: false });
         item.markModified("data");
         await item.save();
         // Las Plantillas de este Contrato mantienen sus campos sincronizados (son las que consume

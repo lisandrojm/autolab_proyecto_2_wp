@@ -19,6 +19,7 @@ const contratoSchema = new Schema({
         requiereFirmaAlta: { type: Boolean, default: true },
         validaCuit: { type: Boolean, default: true },
         esFrancoTrabajado: { type: Boolean, default: false },
+        seSumaAVigente: { type: Boolean, default: false },
         afipModalidadContrato: { type: String },
         afipTipoServicio: { type: String },
         afipActividad: { type: String },
