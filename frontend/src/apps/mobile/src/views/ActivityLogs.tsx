@@ -5654,57 +5654,71 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
           {hasActivity ? (
             <div className="space-y-2">
               <h4 className="font-medium text-sm text-gray-900 dark:text-white border-b pb-1 dark:border-gray-700">Resumen de Asistencia</h4>
-              <div className="max-h-50 overflow-y-auto text-sm space-y-2">
+              <div className="max-h-[50vh] overflow-y-auto pr-1 text-sm space-y-2">
                 {entries.length > 0 ? (
-                  entries.map((entry) => (
-                    <div key={entry.tempId} className="flex flex-col pb-2 border-b border-gray-100 dark:border-gray-700 last:border-0 last:pb-0">
-                      <div className="flex justify-between items-start">
-                        <div>
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <span className="font-semibold text-gray-800 dark:text-white">{entry.employeeName}</span>
-                            {renderVacationBadge(entry.employeeId, entry.employeeName)}
-                          </div>
-                          <div className="text-xs text-blue-600 dark:text-blue-400 font-medium flex flex-wrap gap-2 items-center mt-0.5">
-                            <span>{entry.typeName}</span>
-                            {entry.overtimeHours ? (
-                              <span className="bg-blue-100 text-blue-800 px-1.5 py-0.5 rounded text-[10px] dark:bg-blue-900/30 dark:text-blue-400 font-bold">
-                                {entry.overtimeHours} h Extra
-                              </span>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setEditingEntryTempId(entry.tempId);
-                                  setActiveOvertimeModal("entry-edit");
-                                }}
-                                className="text-[10px] text-blue-600 dark:text-blue-400 font-bold hover:underline flex items-center gap-1"
-                              >
-                                <FontAwesomeIcon icon={faClock} />
-                                + Horas Extras
-                              </button>
-                            )}
-                          </div>
+                  /*
+                    EL RESUMEN SE VE COMO «COLABORADORES PROCESADOS» DEL ASISTENTE, SIN «EDITAR» (17/12/2026, pedido del
+                    usuario): todo el equipo, con tipo de contrato, área y turno, y debajo la novedad en color (rojo la
+                    inasistencia con su reemplazo, ámbar quien reemplaza, verde presente). Primero las inasistencias,
+                    después los reemplazos y al final los presentes. Las horas extra se muestran; no se cargan acá.
+                  */
+                  (() => {
+                    type Fila = { id: string; emp?: (typeof projectEmployees)[number]; nombre: string; texto: string; color: string; orden: number };
+                    const filas: Fila[] = [];
+                    const vistos = new Set<string>();
+                    const filaDe = (id: string, nombre: string, emp?: (typeof projectEmployees)[number]): Fila => {
+                      const entry = entries.find((e) => e.employeeId === id);
+                      const cubre = entries.find((e) => e.replacementId === id && e.employeeId !== id);
+                      // Presente con horas extra: la fila lleva el tipo de horas extra y `overtimeHours`; una inasistencia no.
+                      if (entry && !/presente/i.test(entry.typeName || "") && !((entry.overtimeHours || 0) > 0)) {
+                        const rep = entry.replacementName ? ` (Reemplazo: ${entry.replacementName}${entry.replacementOvertimeHours ? ` + ${entry.replacementOvertimeHours}h Extra` : ""})` : "";
+                        return { id, emp, nombre, texto: `${entry.typeName || "Ausente"}${rep}`, color: "text-red-500 dark:text-red-400", orden: 0 };
+                      }
+                      if (cubre) return { id, emp, nombre, texto: `Reemplazo de ${cubre.employeeName} (${cubre.typeName || "Ausente"}) · ${textoHorasExtra(cubre.replacementOvertimeHours || 0)}`, color: "text-amber-700 dark:text-amber-400", orden: 1 };
+                      const extra = entry?.overtimeHours ? ` + ${entry.overtimeHours}h Extra` : "";
+                      return { id, emp, nombre, texto: `Presente${extra}`, color: "text-green-600 dark:text-green-400", orden: 2 };
+                    };
+                    for (const emp of projectEmployees) {
+                      vistos.add(emp.id);
+                      filas.push(filaDe(emp.id, emp.name, emp));
+                    }
+                    // Los que no son del equipo (otros presentes, reemplazos de afuera) también van.
+                    for (const e of entries) if (!vistos.has(e.employeeId)) {
+                      vistos.add(e.employeeId);
+                      filas.push(filaDe(e.employeeId, e.employeeName));
+                    }
+                    filas.sort((a, b) => a.orden - b.orden);
+                    return filas.map((f) => (
+                      <div key={f.id} className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded p-3">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <div className="font-bold text-slate-900 dark:text-white text-sm">{f.nombre}</div>
+                          {f.emp && tipoContratoDe(f.emp) && <span className="text-[9px] font-bold uppercase tracking-wider text-gray-500">{tipoContratoDe(f.emp)}</span>}
+                          {renderVacationBadge(f.id, f.nombre)}
+                          {f.emp &&
+                            (() => {
+                              const { areaName, shiftName } = resolveEmployeeAreaAndShift(f.emp);
+                              return (
+                                <>
+                                  {areaName && (
+                                    <span className="bg-indigo-50 text-indigo-700 dark:bg-indigo-950/40 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800/50 text-[9px] font-bold px-1.5 py-0.5 rounded flex items-center gap-0.5 uppercase tracking-wider">
+                                      <FontAwesomeIcon icon={faLayerGroup} className="text-[7px]" />
+                                      {areaName}
+                                    </span>
+                                  )}
+                                  {shiftName && (
+                                    <span className="bg-purple-50 text-purple-700 dark:bg-purple-950/40 dark:text-purple-300 border border-purple-200 dark:border-purple-800/50 text-[9px] font-bold px-1.5 py-0.5 rounded flex items-center gap-0.5 uppercase tracking-wider">
+                                      <FontAwesomeIcon icon={faClock} className="text-[7px]" />
+                                      {shiftName}
+                                    </span>
+                                  )}
+                                </>
+                              );
+                            })()}
                         </div>
-                        {entry.overtimeHours && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setEditingEntryTempId(entry.tempId);
-                              setActiveOvertimeModal("entry-edit");
-                            }}
-                            className="text-xs text-blue-600 hover:text-blue-800 dark:text-blue-400 font-semibold hover:underline"
-                          >
-                            Editar OT
-                          </button>
-                        )}
+                        <div className={`text-xs font-medium mt-0.5 ${f.color}`}>{f.texto}</div>
                       </div>
-                      {entry.replacementName && (
-                        <span className="text-xs text-gray-500 mt-1">
-                          Reemplaza: {entry.replacementName} {entry.replacementOvertimeHours ? `(+${entry.replacementOvertimeHours}h)` : ""}
-                        </span>
-                      )}
-                    </div>
-                  ))
+                    ));
+                  })()
                 ) : (
                   <p className="text-gray-500 italic">Sin colaboradores seleccionados.</p>
                 )}
