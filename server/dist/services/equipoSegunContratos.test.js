@@ -124,3 +124,21 @@ describe("qué turnos pone cada contrato vigente", () => {
         assert.equal(turnosPorContrato({ ...adicional, _vigentes: [{ _indice: 0, nombre_contrato: "Viejo" }, adicional] }, claves), null);
     });
 });
+describe("la sede del contrato completa la fila que no la trae (17/12/2026)", () => {
+    // Un área con dos filas: la de la sede principal (sin sedeId) y la de la sede 2.
+    const ctx = { areasConfig: [{ areaId: "A", shiftIds: ["M"] }, { areaId: "A", shiftIds: ["M"], sedeId: 2 }], sedePrincipal: 1 };
+    it("una fila sin sede con sede_id en el contrato cae en la fila de esa sede, no en «falta elegir sede»", () => {
+        const contrato = { areaShiftAssignments: [{ areaId: "A", shiftIds: ["M"] }], sede_id: 1 };
+        const [fila] = superponerContratos([{ userId: "u1", areaShiftAssignments: [] }], new Map([["u1", contrato]]));
+        assert.deepEqual([...clavesDelMiembro(fila.areaShiftAssignments, ctx)], [...clavesDelMiembro([{ areaId: "A", shiftIds: ["M"], sedeId: 1 }], ctx)]);
+        assert.equal(clavesDelMiembro(fila.areaShiftAssignments, ctx).size, 1);
+    });
+    it("una fila que ya trae su sede no se toca", () => {
+        const contrato = { areaShiftAssignments: [{ areaId: "A", shiftIds: ["M"], sedeId: 2 }], sede_id: 1 };
+        assert.equal(areasDelContrato(contrato)[0].sedeId, 2);
+    });
+    it("sin sede_id en el contrato, la fila queda como estaba", () => {
+        const contrato = { areaShiftAssignments: [{ areaId: "A", shiftIds: ["M"] }] };
+        assert.equal(areasDelContrato(contrato)[0].sedeId, undefined);
+    });
+});

@@ -32,11 +32,19 @@ import { esContratoVigente, getContratoActivo, hoyArgentina } from "../utils/con
  */
 /** Las filas de área de UN contrato (las de `areaShiftAssignments`, o una armada con los campos viejos). [] si no tiene. */
 export function filasDeArea(contrato) {
+    /*
+      LA SEDE DEL CONTRATO COMPLETA LA FILA QUE NO LA TRAE (17/12/2026). Hay contratos que guardan la sede sólo en
+      `sede_id` y sus filas sin `sedeId`: en un área con varias sedes eso se leía «falta elegir sede» y la persona,
+      con contrato vigente, no aparecía en ningún turno de Equipos ni de Novedades (caso real: LN+, Peinado y
+      maquillaje, contrato del 09/12). Una fila que ya trae su sede no se toca.
+    */
+    const sede = sedeDe(contrato?.sede_id);
+    const conSede = (f) => (sede && !sedeDe(f?.sedeId) ? { ...f, sedeId: sede } : f);
     const filas = (contrato?.areaShiftAssignments || []).filter((a) => a?.areaId);
     if (filas.length)
-        return filas;
+        return filas.map(conSede);
     if (contrato?.areaId)
-        return [{ areaId: contrato.areaId, shiftIds: contrato.shiftId ? [contrato.shiftId] : [] }];
+        return [conSede({ areaId: contrato.areaId, shiftIds: contrato.shiftId ? [contrato.shiftId] : [] })];
     return [];
 }
 /**
