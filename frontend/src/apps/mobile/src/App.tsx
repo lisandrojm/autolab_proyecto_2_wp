@@ -10,7 +10,7 @@ import Documents from "./views/Documents";
 import Profile from "./views/Profile";
 import Proyectos from "./views/Proyectos";
 import Vacations from "./views/Vacations";
-import Orders from "./views/Orders";
+import Orders, { TIPO_COMPENSATORIO } from "./views/Orders";
 import Requests from "./views/Requests";
 import Novedades from "./views/Novedades";
 import UserHistory from "./views/UserHistory";
@@ -172,7 +172,19 @@ function App() {
       case "mis_contratos":
         return <Contratos key="mis_contratos" onNavigate={setCurrentView} puedeSolicitar={false} soloMios />;
       case "compensatorios":
-        return <MisCompensatorios onNavigate={setCurrentView} />;
+        return (
+          <MisCompensatorios
+            onNavigate={setCurrentView}
+            onSolicitar={
+              puede(MOBILE_ORDERS)
+                ? () => {
+                    setOrdersInitialType(TIPO_COMPENSATORIO);
+                    setCurrentView("orders");
+                  }
+                : undefined
+            }
+          />
+        );
       // «Vencimientos» (30/11/2026): tarjeta propia en Contratos. Es la misma pantalla de Solicitud de contratación
       // (ahí vive el formulario de la renovación), abierta directo en esa sección y volviendo a Contratos.
       case "vencimientos":
