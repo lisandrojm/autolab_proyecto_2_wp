@@ -278,6 +278,8 @@ const CONFIG_GROUPS = [
   { key: 'vacacionesReglas', storageKey: 'configVacacionesOpen', paths: VACACIONES_PATHS },
   { key: 'vacacionesGeneral', storageKey: 'generalVacacionesOpen', paths: VACACIONES_GENERAL_PATHS },
   { key: 'pedidosGeneral', storageKey: 'generalPedidosOpen', paths: PEDIDOS_GENERAL_PATHS },
+  // Compensatorios (17/12/2026): sin esta fila el grupo se veía pero no se abría (no tenía estado abierto/cerrado).
+  { key: 'compensatorios', storageKey: 'generalCompensatoriosOpen', paths: SECCIONES_COMPENSATORIOS.filter((s) => s.clave !== 'config').map((s) => s.ruta) },
   /*
     Los dos «Usuarios». El primero NO está en Configuración sino en Admin GENERAL — esta lista dejó de
     ser solo de esa sección y pasó a ser el registro de todos los grupos plegables del menú, que es lo
