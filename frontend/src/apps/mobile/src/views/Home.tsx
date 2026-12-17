@@ -6,13 +6,14 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
   hace que la tarjeta y la pantalla se lean como la misma cosa; con íconos elegidos aparte, entrar a
   «Contratación» llevaba a una pantalla que arriba mostraba otro dibujo.
 */
-import { faArrowRight, faBell, faCalendar, faCircleCheck, faFileContract, faHourglassHalf, faLink, faScaleBalanced, faShoppingCart, faSignOutAlt, faSitemap, faUmbrellaBeach, faUsers } from "@fortawesome/free-solid-svg-icons";
+import { faArrowRight, faBell, faBriefcase, faCalendar, faCircleCheck, faFileContract, faHourglassHalf, faLink, faScaleBalanced, faShoppingCart, faSignOutAlt, faSitemap, faUmbrellaBeach, faUser, faUsers } from "@fortawesome/free-solid-svg-icons";
 import { ViewType } from "../types";
 import { useAuthStore } from "../../../../stores/authStore";
 import { salirDeLaApp } from "../utils/salirDeLaApp";
 import { useNotifications } from "../hooks/useNotifications";
 import { useRefrescoEnFoco } from "../hooks/useRefrescoEnFoco";
 import UserHeader from "../components/UserHeader";
+import SectionHeader from "../components/SectionHeader";
 import { useProfile } from "../hooks/useProfile";
 import { usePermisoInactivo } from "../../../../stores/permisosInactivosStore";
 import { NOVEDADES_CONTRATACION, NOVEDAD_REGISTRO, ProfileData } from "../../../../api/personnel";
@@ -41,9 +42,13 @@ const MOSTRAR_NOTIFICACION_DESTACADA = false;
 // «Aprobaciones» va después de Vacaciones: lo propio y, al lado, lo de su gente (15/11/2026).
 // «Elegí tus vacaciones» (campaña de goce, 15/11/2026) va justo antes de Vacaciones: es lo mismo, con fecha límite.
 /*
-  DOS PESTAÑAS: PERSONAL Y GESTIÓN (17/12/2026, pedido del usuario: «quedó muy cargado» y «el Mis queda mal»).
-  «Personal» es lo de la persona que inició sesión (vacaciones, compensatorios, pedidos, sus contratos); «Gestión»,
-  lo de su gente. Quien no tiene ninguna tarjeta de gestión no ve las pestañas: sólo las suyas.
+  DOS BOTONES DE ENTRADA: PERSONAL Y GESTIÓN (17/12/2026, pedido del usuario: «quedó muy cargado», «el Mis queda mal»
+  y, después de probar pestañas, «los tabs confunden»). El inicio muestra dos tarjetas; cada una entra a las suyas y
+  la flecha vuelve. «Personal» es lo de la persona que inició sesión (vacaciones, compensatorios, pedidos, sus
+  contratos); «Gestión», lo de su gente. Quien no tiene nada de gestión entra directo a las suyas.
+
+  La sección abierta se recuerda en la sesión (sessionStorage): al volver de Vacaciones se cae de nuevo en
+  «Personal», no en los dos botones. Al abrir la app otra vez, arranca en los dos botones.
 */
 const VISTAS_PERSONALES: ViewType[] = ["campania", "vacations", "compensatorios", "orders", "mis_contratos"];
 const CLAVE_SECCION = "home.seccion";
@@ -88,10 +93,15 @@ export default function Home({ onNavigate }: HomeProps) {
     abierta con el número del día que se abrió.
   */
   const [porVencer, setPorVencer] = useState(0);
-  const [seccion, setSeccion] = useState<"personal" | "gestion">(() => (localStorage.getItem(CLAVE_SECCION) === "gestion" ? "gestion" : "personal"));
-  const elegirSeccion = (s: "personal" | "gestion") => {
+  type Seccion = "personal" | "gestion" | null;
+  const [seccion, setSeccion] = useState<Seccion>(() => {
+    const guardada = sessionStorage.getItem(CLAVE_SECCION);
+    return guardada === "personal" || guardada === "gestion" ? guardada : null;
+  });
+  const elegirSeccion = (s: Seccion) => {
     setSeccion(s);
-    localStorage.setItem(CLAVE_SECCION, s);
+    if (s) sessionStorage.setItem(CLAVE_SECCION, s);
+    else sessionStorage.removeItem(CLAVE_SECCION);
   };
   const contarPorVencer = useCallback(() => {
     if (!(user?.permissions || []).includes(MOBILE_VENCIMIENTOS)) return;
@@ -386,11 +396,15 @@ export default function Home({ onNavigate }: HomeProps) {
   const esPersonal = (a: any) => VISTAS_PERSONALES.includes(a.view as ViewType);
   const personales = acciones.filter(esPersonal);
   const deGestion = acciones.filter((a) => !esPersonal(a));
-  const conPestanas = deGestion.length > 0 && personales.length > 0;
-  const seccionVisible = !conPestanas ? (deGestion.length ? "gestion" : "personal") : seccion;
-  const visibles = seccionVisible === "gestion" ? deGestion : personales;
-  // Un punto en la pestaña que no se está mirando si adentro hay algo nuevo, así no queda escondido.
-  const hayNuevos = (lista: any[]) => lista.some((a) => !a.disabled && ((a.nuevos || 0) > 0 || !!a.badge));
+  const conEntrada = deGestion.length > 0 && personales.length > 0;
+  const seccionVisible: Seccion = !conEntrada ? (deGestion.length ? "gestion" : "personal") : seccion;
+  // Lo nuevo de adentro se suma en la tarjeta de entrada, así no queda escondido.
+  const nuevosDe = (lista: any[]) => lista.reduce((t, a) => t + (a.disabled ? 0 : a.nuevos || 0), 0);
+  const entradas = [
+    { icon: faUser, title: "Personal", view: "home" as ViewType, disabled: false, onClick: () => elegirSeccion("personal"), nuevos: nuevosDe(personales) },
+    { icon: faBriefcase, title: "Gestión", view: "home" as ViewType, disabled: false, onClick: () => elegirSeccion("gestion"), nuevos: nuevosDe(deGestion) },
+  ];
+  const visibles = seccionVisible === null ? entradas : seccionVisible === "gestion" ? deGestion : personales;
 
   const handleLogout = () => void salirDeLaApp();
 
@@ -473,24 +487,9 @@ export default function Home({ onNavigate }: HomeProps) {
       )}
 
       {/* GRID */}
-      {!cargando && conPestanas && (
-        <div className="mx-4 mt-4 grid grid-cols-2 gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1 dark:border-slate-700 dark:bg-slate-800/60">
-          {(
-            [
-              { id: "personal", label: "Personal", lista: personales },
-              { id: "gestion", label: "Gestión", lista: deGestion },
-            ] as const
-          ).map((p) => (
-            <button
-              key={p.id}
-              type="button"
-              onClick={() => elegirSeccion(p.id)}
-              className={`relative rounded-lg py-2 text-sm font-bold transition-colors ${seccionVisible === p.id ? "bg-white text-slate-900 shadow-sm dark:bg-slate-700 dark:text-slate-100" : "text-slate-500 dark:text-slate-400"}`}
-            >
-              {p.label}
-              {seccionVisible !== p.id && hayNuevos(p.lista) && <span className="absolute right-3 top-1/2 h-2 w-2 -translate-y-1/2 rounded-full bg-emerald-500" />}
-            </button>
-          ))}
+      {!cargando && conEntrada && seccionVisible !== null && (
+        <div className="-mb-2 mt-2">
+          <SectionHeader icon={seccionVisible === "gestion" ? faBriefcase : faUser} titulo={seccionVisible === "gestion" ? "Gestión" : "Personal"} onBack={() => elegirSeccion(null)} info={seccionVisible === "gestion" ? "Lo de tu gente: contrataciones, registro, equipos, novedades y aprobaciones." : "Lo tuyo: tus vacaciones, compensatorios, pedidos y contratos."} />
         </div>
       )}
       {!cargando && (
