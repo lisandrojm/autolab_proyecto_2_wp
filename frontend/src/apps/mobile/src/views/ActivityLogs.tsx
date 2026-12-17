@@ -812,6 +812,11 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
   const [selectedReportId, setSelectedReportId] = useState<string | null>(null);
   const [showDetailModal, setShowDetailModal] = useState(false);
   const [showOtherPresentInfo, setShowOtherPresentInfo] = useState(false);
+  /*
+    «¿HUBO OTROS PRESENTES?» SÍ | NO (17/12/2026, pedido del usuario): el paso abre con la pregunta, como «¿Asistió al
+    turno?». NO pasa de largo al resumen; SÍ muestra el buscador con sus filtros avanzados y la lista para elegir.
+  */
+  const [huboOtrosPresentes, setHuboOtrosPresentes] = useState<boolean | null>(null);
   const [viewingReport, setViewingReport] = useState<ActivityReport | null>(null);
   const [showProjectInfo, setShowProjectInfo] = useState(false);
   const [activeProjectTab, setActiveProjectTab] = useState<"info" | "schedule" | "team">("info");
@@ -947,6 +952,9 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
 
   // Additional Staff State
   const [showAdditionalStaffModal, setShowAdditionalStaffModal] = useState(false);
+  useEffect(() => {
+    if (showAdditionalStaffModal) setHuboOtrosPresentes(null);
+  }, [showAdditionalStaffModal]);
   const [selectedAdditionalStaff, setSelectedAdditionalStaff] = useState<string[]>([]);
   const [additionalStaffSearchTerm, setAdditionalStaffSearchTerm] = useState("");
   const [debouncedAdditionalSearchTerm, setDebouncedAdditionalSearchTerm] = useState("");
@@ -6530,22 +6538,41 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
           setAdditionalStaffStatusFilter("active");
           setAdditionalStaffFilterContractActive(false);
         }}
-        title={`Otros Presentes (${filteredNonProjectEmployees.length})`}
+        title={huboOtrosPresentes ? `Otros Presentes (${filteredNonProjectEmployees.length})` : "Otros Presentes"}
         size="md"
       >
         <div className="space-y-4">
-          {/* Info Box */}
-          <div className="flex items-center gap-3 bg-slate-50 dark:bg-slate-800/50 p-3 rounded-xl border border-slate-100 dark:border-slate-700">
-            <h3 className="text-sm font-bold text-slate-800 dark:text-white flex items-center gap-2">
-              <FontAwesomeIcon icon={faUserPlus} className="text-blue-500" />
-              ¿Agregar Otros Presentes?
-              <span className="text-slate-400 font-medium">({filteredNonProjectEmployees.length})</span>
-            </h3>
-            <button onClick={() => setShowOtherPresentInfo(true)} className="text-blue-600 dark:text-blue-400 hover:scale-110 transition-transform p-1">
-              <FontAwesomeIcon icon={faInfoCircle} />
-            </button>
+          {/* La pregunta, con su ⓘ, y SÍ | NO como en «¿Asistió al turno?». */}
+          <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-700 dark:bg-slate-800/50">
+            <div className="mb-3 flex items-center justify-center gap-2">
+              <span className="text-sm font-semibold text-slate-700 dark:text-slate-300">¿Hubo otros presentes?</span>
+              <button onClick={() => setShowOtherPresentInfo(true)} aria-label="Qué son los otros presentes" className="p-1 text-slate-400 transition-colors hover:text-slate-200">
+                <FontAwesomeIcon icon={faInfoCircle} className="h-3.5 w-3.5" />
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <button type="button" onClick={() => setHuboOtrosPresentes(true)} className={`rounded py-2.5 font-bold transition-colors ${huboOtrosPresentes === true ? "bg-blue-600 text-white" : "bg-slate-200 text-slate-500 dark:bg-slate-700 dark:text-slate-400"}`}>
+                SÍ
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  // NO: pasa de largo, igual que el viejo «Omitir».
+                  setHuboOtrosPresentes(false);
+                  setShowAdditionalStaffModal(false);
+                  setSelectedAdditionalStaff([]);
+                  setAdditionalStaffSearchTerm("");
+                  setShowSummaryModal(true);
+                }}
+                className="rounded bg-slate-200 py-2.5 font-bold text-slate-500 transition-colors dark:bg-slate-700 dark:text-slate-400"
+              >
+                NO
+              </button>
+            </div>
           </div>
 
+          {huboOtrosPresentes === true && (
+          <>
           {/* Search and Filter */}
           <div className="sticky top-0 z-10 bg-white dark:bg-slate-900 space-y-2">
             {/* Active Filter Badges */}
@@ -6713,6 +6740,8 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
               Agregar y Continuar
             </button>
           </div>
+          </>
+          )}
         </div>
       </Modal>
 
