@@ -2222,7 +2222,7 @@ export const NewsReportsModal: React.FC<NewsReportsModalProps> = ({ isOpen, onCl
     const esDeFranco = (c: any) => esAgregado(c) || !!marcasDe(c).esFrancoTrabajado;
     const rolDe = (c: any) => (c ? c.nombre_rol_frame || nombresPorId.rol.get(String(c.rol_frame_id ?? "")) || "" : "");
 
-    const encabezadoPersona = ["Colaborador", "Proyecto", "Rol empresa", "Fecha", "Día", "Presente", "Motivo", "Área", "Turno", "Entrada", "Salida", "Hs. Exts.", "Hs 50%", "Hs 100%", "Franco trabajado", "Hs franco", "Entrada Exts.", "Salida Exts.", "Reemplazo", "Observación"];
+    const encabezadoPersona = ["Colaborador", "Proyecto", "Rol empresa", "Fecha", "Día", "Presente", "Motivo", "Área", "Turno", "Entrada", "Salida", "Hs. Exts.", "Hs 50%", "Hs 100%", "Franco trabajado", "Hs franco", "Entrada Exts.", "Salida Exts.", "Reemplazo", "Observación", "Comentario de la novedad"];
     const filasPersona: any[][] = [];
     const consolidado: any[][] = [];
     const tot = { dias: 0, presentes: 0, ausentes: 0, otros: 0, cubiertas: 0, hs: 0, h50: 0, h100: 0, francos: 0, hsFranco: 0 };
@@ -2286,6 +2286,8 @@ export const NewsReportsModal: React.FC<NewsReportsModalProps> = ({ isOpen, onCl
           d.exitTime || "-",
           d.reemplazo || (presente ? "-" : "Sin reemplazo"),
           d.nota || "",
+          // El comentario que el supervisor escribió en la novedad de ese día (17/12/2026, pedido del usuario).
+          d.comentarioParte || "",
         ]);
       });
       filasPersona.push(Array(encabezadoPersona.length).fill(""));
@@ -2307,6 +2309,8 @@ export const NewsReportsModal: React.FC<NewsReportsModalProps> = ({ isOpen, onCl
         Number(c.h100.toFixed(2)),
         c.francos,
         Number(c.hsFranco.toFixed(2)),
+        comentariosDelPeriodo(s, "nota"),
+        comentariosDelPeriodo(s, "comentarioParte"),
       ]);
       tot.dias += dias.length;
       tot.presentes += c.presentes;
@@ -2324,18 +2328,18 @@ export const NewsReportsModal: React.FC<NewsReportsModalProps> = ({ isOpen, onCl
       return;
     }
 
-    const encabezadoConsolidado = ["Colaborador", "Proyecto", "Rol empresa", "Áreas", "Turnos", "Días con parte", "Presentes", "Ausentes", "Detalle ausencias", "Ausencias con reemplazo", "Ausencias sin reemplazo", "Otros Presentes", "Hs. Exts.", "Hs 50%", "Hs 100%", "Francos trabajados", "Hs franco"];
-    consolidado.push([`TOTALES (${consolidado.length} personas)`, "", "", "", "", tot.dias, tot.presentes, tot.ausentes, "", tot.cubiertas, tot.ausentes - tot.cubiertas, tot.otros, Number(tot.hs.toFixed(2)), Number(tot.h50.toFixed(2)), Number(tot.h100.toFixed(2)), tot.francos, Number(tot.hsFranco.toFixed(2))]);
+    const encabezadoConsolidado = ["Colaborador", "Proyecto", "Rol empresa", "Áreas", "Turnos", "Días con parte", "Presentes", "Ausentes", "Detalle ausencias", "Ausencias con reemplazo", "Ausencias sin reemplazo", "Otros Presentes", "Hs. Exts.", "Hs 50%", "Hs 100%", "Francos trabajados", "Hs franco", "Observaciones", "Comentarios de las novedades"];
+    consolidado.push([`TOTALES (${consolidado.length} personas)`, "", "", "", "", tot.dias, tot.presentes, tot.ausentes, "", tot.cubiertas, tot.ausentes - tot.cubiertas, tot.otros, Number(tot.hs.toFixed(2)), Number(tot.h50.toFixed(2)), Number(tot.h100.toFixed(2)), tot.francos, Number(tot.hsFranco.toFixed(2)), "", ""]);
 
     const periodo = `${dateFrom.split("-").reverse().join("/")} al ${dateTo.split("-").reverse().join("/")}`;
     const intro = (titulo: string) => [[titulo], ["Período:", periodo], ["Exportado el:", format(new Date(), "dd/MM/yyyy HH:mm")], []];
 
     const hojaPersona = XLSX.utils.aoa_to_sheet([...intro("NOVEDADES POR PERSONA"), encabezadoPersona, ...filasPersona]);
-    hojaPersona["!cols"] = [28, 20, 24, 11, 6, 9, 22, 18, 26, 9, 9, 9, 8, 8, 10, 9, 12, 12, 28, 40].map((wch) => ({ wch }));
+    hojaPersona["!cols"] = [28, 20, 24, 11, 6, 9, 22, 18, 26, 9, 9, 9, 8, 8, 10, 9, 12, 12, 28, 40, 50].map((wch) => ({ wch }));
     hojaPersona["!autofilter"] = { ref: XLSX.utils.encode_range({ s: { r: 4, c: 0 }, e: { r: 4 + filasPersona.length, c: encabezadoPersona.length - 1 } }) };
 
     const hojaConsolidado = XLSX.utils.aoa_to_sheet([...intro("NOVEDADES CONSOLIDADO"), encabezadoConsolidado, ...consolidado]);
-    hojaConsolidado["!cols"] = [32, 20, 24, 20, 30, 10, 10, 10, 40, 12, 12, 10, 10, 9, 9, 10, 9].map((wch) => ({ wch }));
+    hojaConsolidado["!cols"] = [32, 20, 24, 20, 30, 10, 10, 10, 40, 12, 12, 10, 10, 9, 9, 10, 9, 50, 60].map((wch) => ({ wch }));
     hojaConsolidado["!autofilter"] = { ref: XLSX.utils.encode_range({ s: { r: 4, c: 0 }, e: { r: 4 + consolidado.length - 1, c: encabezadoConsolidado.length - 1 } }) };
 
     const wb = XLSX.utils.book_new();
