@@ -6,13 +6,14 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
   hace que la tarjeta y la pantalla se lean como la misma cosa; con íconos elegidos aparte, entrar a
   «Contratación» llevaba a una pantalla que arriba mostraba otro dibujo.
 */
-import { faArrowLeft, faBell, faBriefcase, faCalendar, faCircleCheck, faFileContract, faHourglassHalf, faLink, faScaleBalanced, faShoppingCart, faSignOutAlt, faSitemap, faUmbrellaBeach, faUser, faUsers } from "@fortawesome/free-solid-svg-icons";
+import { faBell, faBriefcase, faCalendar, faCircleCheck, faFileContract, faHourglassHalf, faLink, faScaleBalanced, faShoppingCart, faSignOutAlt, faSitemap, faUmbrellaBeach, faUser, faUsers } from "@fortawesome/free-solid-svg-icons";
 import { ViewType } from "../types";
 import { useAuthStore } from "../../../../stores/authStore";
 import { salirDeLaApp } from "../utils/salirDeLaApp";
 import { useNotifications } from "../hooks/useNotifications";
 import { useRefrescoEnFoco } from "../hooks/useRefrescoEnFoco";
 import UserHeader from "../components/UserHeader";
+import SectionHeader from "../components/SectionHeader";
 import { useProfile } from "../hooks/useProfile";
 import { useAvisoCampania } from "../hooks/avisoCampania";
 import { usePermisoInactivo } from "../../../../stores/permisosInactivosStore";
@@ -426,7 +427,18 @@ export default function Home({ onNavigate }: HomeProps) {
 
   return (
     <div className="flex-1 pb-24">
-      {/* HEADER */}
+      {/*
+        ADENTRO DE PERSONAL O GESTIÓN, EL ENCABEZADO SIMPLE DE LAS SECCIONES (17/12/2026, pedido del usuario): «← Personal»
+        como «← Vacaciones», en lugar del de la persona más una línea de vuelta. Afuera, el de la persona.
+      */}
+      {conEntrada && seccionVisible !== null ? (
+        <SectionHeader
+          icon={seccionVisible === "gestion" ? faBriefcase : faUser}
+          titulo={seccionVisible === "gestion" ? "Gestión" : "Personal"}
+          onBack={() => elegirSeccion(null)}
+          info={seccionVisible === "gestion" ? "Lo de tu gente: contrataciones, registro, equipos, novedades y aprobaciones." : "Lo tuyo: tus vacaciones, compensatorios, pedidos y contratos."}
+        />
+      ) : (
       <div className="flex items-center justify-between px-4 pt-4">
         <UserHeader user={user} perfil={profile} />
 
@@ -437,6 +449,7 @@ export default function Home({ onNavigate }: HomeProps) {
           </button>
         </div>
       </div>
+      )}
 
       {/*
         NOTIFICACIÓN DESTACADA: apagada por ahora. Mostraba la última no leída arriba de las tarjetas, sin
@@ -468,16 +481,6 @@ export default function Home({ onNavigate }: HomeProps) {
       {/* El recordatorio de la campaña se mudó a la campanita (17/12/2026): ver `hooks/avisoCampania`. */}
 
       {/* GRID */}
-      {/*
-        SIN SEGUNDO ENCABEZADO (17/12/2026, pedido del usuario: «es horrible ese doble header»). Adentro de una sección,
-        una línea chica con la flecha y el nombre, debajo del encabezado de la persona.
-      */}
-      {!cargando && conEntrada && seccionVisible !== null && (
-        <button type="button" onClick={() => elegirSeccion(null)} className="mx-4 mt-4 flex items-center gap-2 text-sm font-bold text-slate-600 active:opacity-70 dark:text-slate-300">
-          <FontAwesomeIcon icon={faArrowLeft} className="h-3.5 w-3.5" />
-          {seccionVisible === "gestion" ? "Gestión" : "Personal"}
-        </button>
-      )}
       {!cargando && (
       <div className={`grid grid-cols-2 gap-3 p-4`}>
         {visibles.map((action, index) => {
