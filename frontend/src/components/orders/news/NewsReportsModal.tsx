@@ -965,9 +965,13 @@ export const NewsReportsModal: React.FC<NewsReportsModalProps> = ({ isOpen, onCl
   }, [isOpen, idsDeProyectos]);
 
   /** id → nombre, para los campos que el contrato guarda solo como id. */
-  const porId = (items: { name: string; data?: { id?: number } }[]) => {
+  // Los roles de FRAME guardan su id en `data.rol.id`, no en `data.id`: sin esto «Rol empresa» salía «-» para todos (17/12/2026).
+  const porId = (items: { name: string; data?: { id?: number; rol?: { id?: number } } }[]) => {
     const m = new Map<string, string>();
-    for (const i of items) if (i.data?.id != null) m.set(String(i.data.id), i.name);
+    for (const i of items) {
+      const id = i.data?.id ?? i.data?.rol?.id;
+      if (id != null) m.set(String(id), i.name);
+    }
     return m;
   };
   const nombreTipoPorId = useMemo(() => porId(tiposContratoCatalogo), [tiposContratoCatalogo]);
@@ -2231,10 +2235,18 @@ export const NewsReportsModal: React.FC<NewsReportsModalProps> = ({ isOpen, onCl
       const contratosVigentes = (s.contratosDeLaFila || []).filter((x) => !esAgregado(x));
       const contratosDeFranco = (s.contratosDeLaFila || []).filter(esDeFranco);
       const roles: string[] = [];
+      /*
+        SI EL DÍA NO TIENE CONTRATO QUE LO CUBRA (un franco, un día antes del alta), el rol y el área son los del
+        último contrato de la fila: la persona es la misma (17/12/2026, «no está mostrando el Rol empresa ni el Área»).
+      */
+      const contratoDeRespaldo = contratoDelDia(contratosVigentes, dateTo) || [...contratosVigentes].sort((a, b) => isoDeFecha(b?.fecha_alta_contrato).localeCompare(isoDeFecha(a?.fecha_alta_contrato)))[0] || null;
       dias.forEach((k) => {
         const d = s.dailyAttendance[k];
         const presente = esPresente(d.status);
-        const rol = rolDe(contratoDelDia(contratosVigentes, k));
+        const contratoDeHoy = contratoDelDia(contratosVigentes, k) || contratoDeRespaldo;
+        const rol = rolDe(contratoDeHoy);
+        // El área del parte; si el parte no la trae (casi siempre), la del contrato de ese día, y si no, la de la fila.
+        const area = d.area || (contratoDeHoy ? areaTurnoDeContratos([contratoDeHoy]).areas.join(", ") : "") || s.areas.join(", ");
         if (rol && !roles.includes(rol)) roles.push(rol);
         const franco = presente ? contratosDeFranco.find((x) => contratoCubreElDia(x, k)) : undefined;
         const hsFranco = franco ? horasEntre(franco.hora_inicio, franco.hora_fin) || horasEntre(d.entradaTurno, d.salidaTurno) : 0;
@@ -2261,7 +2273,7 @@ export const NewsReportsModal: React.FC<NewsReportsModalProps> = ({ isOpen, onCl
           diaCorto[fecha.getDay()],
           presente ? "Sí" : "No",
           motivoDelDia(d),
-          d.area || "-",
+          area || "-",
           d.turno || d.horario || "-",
           d.entradaTurno || "-",
           d.salidaTurno || "-",
