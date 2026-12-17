@@ -2,9 +2,10 @@ import { MongoClient, ObjectId, type Db, type Document } from 'mongodb';
 import { cuitEsValido } from '../server/src/compartido/cuit.ts';
 import { declaraSinCuit, documentoDeFicha, documentoIdentifica } from '../server/src/compartido/identidadDeFicha.ts';
 import { clasificarCuit, referenciasPorColeccion, valoresEn, type Uso } from './identidades.mts';
+import { baseNoPermitida, produccionConfirmada } from './base-de-trabajo.mts';
 
 const { MONGO_URI, DB } = process.env;
-if (!MONGO_URI || !DB || DB === 'weprodu_production_integration' || process.argv.length !== 2) {
+if (!MONGO_URI || !DB || baseNoPermitida(DB) || process.argv.length !== 2) {
   console.error('Uso: MONGO_URI=… DB=weprodu_propuesta node auditar-identidades.mts > informe-privado.json');
   process.exit(1);
 }
@@ -75,7 +76,7 @@ try {
   const db = client.db(DB);
   const copia = await db.collection('_copia_meta').findOne({}, { projection: { origen: 1, fecha: 1, snapshot: 1, proyeccion: 1 } });
   const [coleccionSolicitudes] = await db.listCollections({ name: 'solicitudes' }, { nameOnly: true }).toArray();
-  if (!copia || !coleccionSolicitudes) throw new Error('La base debe contener el manifiesto de copia y la colección solicitudes.');
+  if ((!copia && !produccionConfirmada(DB)) || !coleccionSolicitudes) throw new Error('La base debe contener el manifiesto de copia (o confirmar producción con CONFIRMO_PRODUCCION) y la colección solicitudes.');
 
   const [usuarios, solicitudes, proyectos, roles, links, personasMigradas, cuentasSistema] = await Promise.all([
     db.collection('users').find({}, { projection: { tenantId: 1, email: 1, firstName: 1, lastName: 1, name: 1, isSystem: 1, roles: 1,

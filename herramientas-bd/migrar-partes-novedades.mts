@@ -1,5 +1,6 @@
 import { MongoClient, type Db } from 'mongodb';
 import { aplicarRenombre, decidir, estadoDelRenombre } from './renombrar-coleccion.mts';
+import { baseNoPermitida } from './base-de-trabajo.mts';
 
 /*
   ETAPA partes-novedades-1 (§3.9 y etapa 4 de la §8.3).
@@ -21,7 +22,7 @@ import { aplicarRenombre, decidir, estadoDelRenombre } from './renombrar-colecci
 const { MONGO_URI, DB } = process.env;
 const args = process.argv.slice(2);
 const opciones = ['--aplicar'];
-if (!MONGO_URI || !DB || DB === 'weprodu_production_integration' || new Set(args).size !== args.length || args.some((a) => !opciones.includes(a))) {
+if (!MONGO_URI || !DB || baseNoPermitida(DB) || new Set(args).size !== args.length || args.some((a) => !opciones.includes(a))) {
   console.error('Uso: MONGO_URI=… DB=weprodu_propuesta node migrar-partes-novedades.mts [--aplicar]');
   process.exit(1);
 }

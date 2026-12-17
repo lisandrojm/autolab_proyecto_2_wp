@@ -3,6 +3,7 @@ import { MongoClient, ObjectId, type Document } from 'mongodb';
 import { cuitEsValido } from '../server/src/compartido/cuit.ts';
 import { declaraSinCuit, documentoDeFicha, documentoIdentifica } from '../server/src/compartido/identidadDeFicha.ts';
 import { clasificarCuit, digitos, id } from './identidades.mts';
+import { baseNoPermitida } from './base-de-trabajo.mts';
 
 /*
   APLICA LAS CORRECCIONES DE CUIT APROBADAS sobre las fichas de `users` de la copia.
@@ -20,7 +21,7 @@ import { clasificarCuit, digitos, id } from './identidades.mts';
 
 const { MONGO_URI, DB } = process.env;
 const [archivo, ...resto] = process.argv.slice(2);
-if (!MONGO_URI || !DB || DB === 'weprodu_production_integration' || !archivo || resto.some((a) => a !== '--aplicar')) {
+if (!MONGO_URI || !DB || baseNoPermitida(DB) || !archivo || resto.some((a) => a !== '--aplicar')) {
   console.error('Uso: MONGO_URI=… DB=weprodu_propuesta node corregir-cuits.mts aprobadas.json [--aplicar]');
   process.exit(1);
 }

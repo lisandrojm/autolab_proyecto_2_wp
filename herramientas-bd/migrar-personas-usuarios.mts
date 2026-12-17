@@ -4,6 +4,7 @@ import { correoDeRelleno, cuentaDesdeFicha, declaraSinCuit, documentoDeFicha, do
 import {
   asegurarIndicesPersonas, camposPersonalesAgregados, clasificarCuit, digitos, id, referenciasPorColeccion, valoresEn, type Uso,
 } from './identidades.mts';
+import { baseNoPermitida, produccionConfirmada } from './base-de-trabajo.mts';
 
 /*
   ETAPA personas-usuarios-1 (D8, §3.11 de la propuesta).
@@ -20,7 +21,7 @@ import {
 const { MONGO_URI, DB } = process.env;
 const args = process.argv.slice(2);
 const opciones = ['--aplicar', '--detalles'];
-if (!MONGO_URI || !DB || DB === 'weprodu_production_integration' || new Set(args).size !== args.length || args.some((a) => !opciones.includes(a))) {
+if (!MONGO_URI || !DB || baseNoPermitida(DB) || new Set(args).size !== args.length || args.some((a) => !opciones.includes(a))) {
   console.error('Uso: MONGO_URI=… DB=weprodu_propuesta node migrar-personas-usuarios.mts [--aplicar] [--detalles]');
   process.exit(1);
 }
@@ -260,7 +261,7 @@ try {
   const db = client.db(DB);
   const copia = await db.collection('_copia_meta').findOne({});
   const [coleccionSolicitudes] = await db.listCollections({ name: 'solicitudes' }, { nameOnly: true }).toArray();
-  if (!copia || !coleccionSolicitudes) throw new Error('La base debe contener el manifiesto de copia y la colección solicitudes.');
+  if ((!copia && !produccionConfirmada(DB)) || !coleccionSolicitudes) throw new Error('La base debe contener el manifiesto de copia (o confirmar producción con CONFIRMO_PRODUCCION) y la colección solicitudes.');
 
   const { plan, previas } = await client.withSession({ snapshot: true }, async (session) => {
     const plan = await planificar(db, session);

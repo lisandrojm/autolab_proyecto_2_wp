@@ -1,4 +1,5 @@
 import { MongoClient, type Db, type Document } from 'mongodb';
+import { baseNoPermitida } from './base-de-trabajo.mts';
 
 /*
   DIAGNÓSTICO ANTES DE EXTRAER LOS CONTRATOS (D3, §8.2 «Contratos» y §9.2 puntos 1 a 3). SÓLO LEE.
@@ -25,7 +26,7 @@ import { MongoClient, type Db, type Document } from 'mongodb';
 
 const { MONGO_URI, DB } = process.env;
 const args = process.argv.slice(2);
-if (!MONGO_URI || !DB || DB === 'weprodu_production_integration' || args.some((a) => a !== '--detalles')) {
+if (!MONGO_URI || !DB || baseNoPermitida(DB) || args.some((a) => a !== '--detalles')) {
   console.error('Uso: MONGO_URI=… DB=weprodu_propuesta node diagnosticar-contratos.mts [--detalles]');
   process.exit(1);
 }

@@ -1,4 +1,5 @@
 import { MongoClient, type Db } from 'mongodb';
+import { baseNoPermitida } from './base-de-trabajo.mts';
 
 /*
   ETAPA contadores-1 (§3.10 de la propuesta).
@@ -18,7 +19,7 @@ import { MongoClient, type Db } from 'mongodb';
 const { MONGO_URI, DB } = process.env;
 const args = process.argv.slice(2);
 const opciones = ['--aplicar', '--detalles'];
-if (!MONGO_URI || !DB || DB === 'weprodu_production_integration' || new Set(args).size !== args.length || args.some((a) => !opciones.includes(a))) {
+if (!MONGO_URI || !DB || baseNoPermitida(DB) || new Set(args).size !== args.length || args.some((a) => !opciones.includes(a))) {
   console.error('Uso: MONGO_URI=… DB=weprodu_propuesta node inicializar-contadores.mts [--aplicar] [--detalles]');
   process.exit(1);
 }

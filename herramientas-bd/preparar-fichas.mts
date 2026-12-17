@@ -4,10 +4,11 @@ import { isDeepStrictEqual } from 'node:util';
 import { vistaFichas, VISTA_FICHAS } from '../server/src/compartido/vistaFichas.ts';
 import { CAMPOS_PERSONALES, CAMPOS_PERSONALES_AGREGADOS } from '../server/src/compartido/identidadDeFicha.ts';
 import { cuitEsValido } from '../server/src/compartido/cuit.ts';
+import { baseNoPermitida } from './base-de-trabajo.mts';
 
 const { DB, MONGO_URI } = process.env;
 const args = process.argv.slice(2);
-if (!DB || !MONGO_URI || DB === 'weprodu_production_integration' || args.some(a => a !== '--aplicar')) {
+if (!DB || !MONGO_URI || baseNoPermitida(DB) || args.some(a => a !== '--aplicar')) {
   throw new Error('Uso: MONGO_URI=… DB=weprodu_propuesta tsx preparar-fichas.mts [--aplicar]');
 }
 const aplicar = args.includes('--aplicar');

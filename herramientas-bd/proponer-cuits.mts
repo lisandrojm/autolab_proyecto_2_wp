@@ -2,6 +2,7 @@ import { MongoClient, type Db, type Document } from 'mongodb';
 import { cuitEsValido } from '../server/src/compartido/cuit.ts';
 import { declaraSinCuit, documentoDeFicha, documentoIdentifica } from '../server/src/compartido/identidadDeFicha.ts';
 import { clasificarCuit, digitos, id } from './identidades.mts';
+import { baseNoPermitida } from './base-de-trabajo.mts';
 
 /*
   PROPUESTAS DE CUIT PARA LAS FICHAS QUE NO PUEDEN PASAR A `personas` (sólo lectura).
@@ -16,7 +17,7 @@ import { clasificarCuit, digitos, id } from './identidades.mts';
 */
 
 const { MONGO_URI, DB } = process.env;
-if (!MONGO_URI || !DB || DB === 'weprodu_production_integration' || process.argv.length !== 2) {
+if (!MONGO_URI || !DB || baseNoPermitida(DB) || process.argv.length !== 2) {
   console.error('Uso: MONGO_URI=… DB=weprodu_propuesta node proponer-cuits.mts > propuestas-privadas.json');
   process.exit(1);
 }

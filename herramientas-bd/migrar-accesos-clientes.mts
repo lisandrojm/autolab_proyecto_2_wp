@@ -1,4 +1,5 @@
 import { MongoClient, ObjectId, type Db, type Document } from 'mongodb';
+import { baseNoPermitida } from './base-de-trabajo.mts';
 
 /*
   ETAPA accesos-clientes-1 (D2, §3.3 y §9.1 de la propuesta).
@@ -21,7 +22,7 @@ import { MongoClient, ObjectId, type Db, type Document } from 'mongodb';
 const { MONGO_URI, DB } = process.env;
 const args = process.argv.slice(2);
 const opciones = ['--aplicar', '--detalles'];
-if (!MONGO_URI || !DB || DB === 'weprodu_production_integration' || new Set(args).size !== args.length || args.some((a) => !opciones.includes(a))) {
+if (!MONGO_URI || !DB || baseNoPermitida(DB) || new Set(args).size !== args.length || args.some((a) => !opciones.includes(a))) {
   console.error('Uso: MONGO_URI=… DB=weprodu_propuesta node migrar-accesos-clientes.mts [--aplicar] [--detalles]');
   process.exit(1);
 }

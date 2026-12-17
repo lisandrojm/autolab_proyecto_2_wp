@@ -126,7 +126,9 @@ const orderConfigSchema = new Schema<IOrderConfig>(
 orderConfigSchema.index({ tenantId: 1, isActive: 1, sortOrder: 1 });
 orderConfigSchema.index({ tenantId: 1, name: 1 }, { unique: true });
 orderConfigSchema.index({ tenantId: 1, categoryType: 1 });
-// Un tipo de sistema por clave y tenant; sparse: los tipos comunes no tienen clave.
-orderConfigSchema.index({ tenantId: 1, systemKey: 1 }, { unique: true, sparse: true });
+// Un tipo de sistema por clave y tenant; los tipos comunes no tienen clave.
+// Parcial y no `sparse`: en un índice compuesto, `sparse` incluye a los que tienen `tenantId` aunque no tengan
+// `systemKey`, y esos chocan entre sí (el índice no se podía crear: 8 configuraciones sin clave en un tenant).
+orderConfigSchema.index({ tenantId: 1, systemKey: 1 }, { unique: true, partialFilterExpression: { systemKey: { $type: "string" } } });
 
 export const OrderConfig = mongoose.model<IOrderConfig>("OrderConfig", orderConfigSchema);

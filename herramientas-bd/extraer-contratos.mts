@@ -1,5 +1,6 @@
 import { BSON, MongoClient, ObjectId, type Db, type Document } from 'mongodb';
 import { contratosDelVinculo, type Anulado } from '../server/src/compartido/contratoComoDocumento.ts';
+import { baseNoPermitida } from './base-de-trabajo.mts';
 
 /*
   ETAPA contratos-1 (D3, §3.2 de la propuesta): un documento por contrato en `contratos`.
@@ -35,7 +36,7 @@ import { contratosDelVinculo, type Anulado } from '../server/src/compartido/cont
 const { MONGO_URI, DB } = process.env;
 const args = process.argv.slice(2);
 const opciones = ['--aplicar', '--detalles'];
-if (!MONGO_URI || !DB || DB === 'weprodu_production_integration' || args.some((a) => !opciones.includes(a))) {
+if (!MONGO_URI || !DB || baseNoPermitida(DB) || args.some((a) => !opciones.includes(a))) {
   console.error('Uso: MONGO_URI=… DB=weprodu_propuesta ../server/node_modules/.bin/tsx extraer-contratos.mts [--aplicar] [--detalles]');
   process.exit(1);
 }

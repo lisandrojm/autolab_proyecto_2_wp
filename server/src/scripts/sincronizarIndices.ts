@@ -69,7 +69,10 @@ async function main(): Promise<void> {
   await mongoose.connect(uri, { dbName: process.env.MONGO_DB_NAME, autoIndex: false, autoCreate: false });
   await cargarModelos();
   const db = mongoose.connection.db!;
-  const existentes = new Set((await db.listCollections({}, { nameOnly: true }).toArray()).map((c) => c.name));
+  const colecciones = await db.listCollections({}, { nameOnly: false }).toArray();
+  const existentes = new Set(colecciones.map((c) => c.name));
+  // Las vistas no tienen índices propios (`fichas_lectura`, que lee el modelo `User` desde el corte de D8).
+  const vistas = new Set(colecciones.filter((c) => c.type === "view").map((c) => c.name));
   console.log(`\nBase: ${db.databaseName}   ${crear ? "(CREA" + (borrar ? " y BORRA)" : ")") : "(simulación: no se escribe nada)"}\n`);
 
   let faltan = 0;
@@ -78,6 +81,7 @@ async function main(): Promise<void> {
   for (const nombre of Object.keys(mongoose.models).sort()) {
     const model = mongoose.models[nombre];
     const coleccion = model.collection.collectionName;
+    if (vistas.has(coleccion)) continue;
     if (!existentes.has(coleccion)) {
       const n = model.schema.indexes().length;
       if (n) console.log(`·  ${coleccion} (${nombre}): la colección no existe; sus ${n} índices se crean con ella.`);

@@ -172,8 +172,13 @@ function tocaElProyecto(update: any): boolean {
   return lista.some((u) => Object.entries(u ?? {}).some(([op, valor]) => (op.startsWith("$") ? Object.keys((valor as any) ?? {}) : [op]).some((campo) => campo === "projectId")));
 }
 
-const ESCRITURAS = ["updateOne", "updateMany", "findOneAndUpdate", "replaceOne"] as const;
-const BORRADOS = ["deleteOne", "deleteMany", "findOneAndDelete"] as const;
+/*
+  Funciones y no constantes: `UserProject` instala sus ganchos al cargarse, y por el import circular
+  (`contratosDeVinculos` → `UserProject` → acá) puede hacerlo antes de que este módulo termine de
+  evaluarse. Una constante todavía no existiría en ese momento; una función declarada, sí.
+*/
+function ESCRITURAS() { return ["updateOne", "updateMany", "findOneAndUpdate", "replaceOne"]; }
+function BORRADOS() { return ["deleteOne", "deleteMany", "findOneAndDelete"]; }
 const pendientes = new WeakMap<object, unknown[]>();
 const sesionDe = (q: any) => q.getOptions()?.session ?? null;
 
@@ -246,7 +251,7 @@ export function instalarContratosAlDia(schema: Schema): void {
     throw new EscrituraDeContratosPorConsulta();
   });
   // Por consulta: los contratos no se tocan (error); el proyecto sí cambia el tenant de sus contratos.
-  schema.pre(ESCRITURAS as any, { document: false, query: true }, async function (this: any) {
+  schema.pre(ESCRITURAS() as any, { document: false, query: true }, async function (this: any) {
     if (consultasDelServicio.has(this)) return;
     if (tocaContratos(this.getUpdate())) throw new EscrituraDeContratosPorConsulta();
     if (!tocaElProyecto(this.getUpdate())) return;
@@ -254,17 +259,17 @@ export function instalarContratosAlDia(schema: Schema): void {
     const ids = (await conInactivos(this.model.find(this.getFilter())).select("_id").session(sesionDe(this)).lean()).map((d: any) => d._id);
     pendientes.set(this, ids);
   });
-  schema.post(ESCRITURAS as any, { document: false, query: true }, async function (this: any, resultado: any) {
+  schema.post(ESCRITURAS() as any, { document: false, query: true }, async function (this: any, resultado: any) {
     const ids = pendientes.get(this);
     if (!ids) return;
     pendientes.delete(this);
     if (resultado?.upsertedId) ids.push(resultado.upsertedId);
     await sincronizarContratosDeVinculos(ids, { session: sesionDe(this) });
   });
-  schema.pre(BORRADOS as any, { document: false, query: true }, async function (this: any) {
+  schema.pre(BORRADOS() as any, { document: false, query: true }, async function (this: any) {
     pendientes.set(this, (await conInactivos(this.model.find(this.getFilter())).select("_id").session(sesionDe(this)).lean()).map((d: any) => d._id));
   });
-  schema.post(BORRADOS as any, { document: false, query: true }, async function (this: any) {
+  schema.post(BORRADOS() as any, { document: false, query: true }, async function (this: any) {
     const ids = pendientes.get(this);
     pendientes.delete(this);
     if (ids?.length) await sincronizarContratosDeVinculos(ids, { session: sesionDe(this) });
@@ -280,10 +285,10 @@ export function instalarContratosAlDiaEnAnulados(schema: Schema): void {
   schema.post("save", async function (this: any) {
     await sincronizarContratosDeVinculos([this.userProjectId], { session: this.$session() });
   });
-  schema.pre(BORRADOS as any, { document: false, query: true }, async function (this: any) {
+  schema.pre(BORRADOS() as any, { document: false, query: true }, async function (this: any) {
     pendientes.set(this, (await this.model.find(this.getFilter()).select("userProjectId").session(sesionDe(this)).lean()).map((d: any) => d.userProjectId));
   });
-  schema.post(BORRADOS as any, { document: false, query: true }, async function (this: any) {
+  schema.post(BORRADOS() as any, { document: false, query: true }, async function (this: any) {
     const ids = pendientes.get(this);
     pendientes.delete(this);
     if (ids?.length) await sincronizarContratosDeVinculos(ids, { session: sesionDe(this) });

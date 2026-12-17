@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { BSON, MongoClient, ObjectId, type Db, type Document } from 'mongodb';
+import { baseNoPermitida } from './base-de-trabajo.mts';
 
 const { EJSON } = BSON;
 
@@ -33,7 +34,7 @@ const { EJSON } = BSON;
 const { MONGO_URI, DB } = process.env;
 const args = process.argv.slice(2);
 const opciones = ['--sellar', '--aplicar', '--detalles'];
-if (!MONGO_URI || !DB || DB === 'weprodu_production_integration' || new Set(args).size !== args.length || args.some((a) => !opciones.includes(a)) || (args.includes('--sellar') && args.includes('--aplicar'))) {
+if (!MONGO_URI || !DB || baseNoPermitida(DB) || new Set(args).size !== args.length || args.some((a) => !opciones.includes(a)) || (args.includes('--sellar') && args.includes('--aplicar'))) {
   console.error('Uso: MONGO_URI=… DB=weprodu_propuesta node retirar-copias.mts [--sellar | --aplicar] [--detalles]');
   process.exit(1);
 }

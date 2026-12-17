@@ -1,4 +1,5 @@
 import type { ObjectId } from 'mongodb';
+import { baseNoPermitida } from './base-de-trabajo.mts';
 
 /*
   D3, paso 4 (§3.3 y §9.2 de la propuesta): RECUPERAR COMO INACTIVOS LOS VÍNCULOS BORRADOS.
@@ -32,7 +33,7 @@ import type { ObjectId } from 'mongodb';
 
 const { MONGO_URI, DB } = process.env;
 const args = process.argv.slice(2);
-if (!MONGO_URI || !DB || DB === 'weprodu_production_integration' || args.some((a) => a !== '--aplicar')) {
+if (!MONGO_URI || !DB || baseNoPermitida(DB) || args.some((a) => a !== '--aplicar')) {
   console.error('Uso: MONGO_URI=… DB=weprodu_propuesta ../server/node_modules/.bin/tsx recuperar-vinculos.mts [--aplicar]');
   process.exit(1);
 }

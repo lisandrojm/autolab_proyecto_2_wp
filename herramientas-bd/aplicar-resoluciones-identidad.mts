@@ -3,12 +3,13 @@ import { isDeepStrictEqual } from 'node:util';
 import { MongoClient, ObjectId, type ClientSession, type Db, type Document } from 'mongodb';
 import { cuitEsValido } from '../server/src/compartido/cuit.ts';
 import { asegurarIndicesPersonas, construirPersona, digitos, id, revisarReferencias, seleccionar } from './identidades.mts';
+import { baseNoPermitida, produccionConfirmada } from './base-de-trabajo.mts';
 
 const { MONGO_URI, DB } = process.env;
 const [archivo, opcion, ...resto] = process.argv.slice(2);
 const aplicar = opcion === '--aplicar';
 if (!MONGO_URI || !/^mongodb:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?\//.test(MONGO_URI) ||
-    !DB || DB === 'weprodu_production_integration' || !archivo || (opcion && !aplicar) || resto.length) {
+    !DB || baseNoPermitida(DB) || !archivo || (opcion && !aplicar) || resto.length) {
   console.error('Uso: MONGO_URI=mongodb://127.0.0.1:… DB=… node aplicar-resoluciones-identidad.mts resoluciones.json [--aplicar]');
   process.exit(1);
 }
@@ -113,7 +114,7 @@ function resumen(plan: Awaited<ReturnType<typeof preparar>>) {
 const client = new MongoClient(MONGO_URI, { serverSelectionTimeoutMS: 5000 });
 try {
   const db = client.db(DB);
-  if (!await db.collection('_copia_meta').findOne({ origen: 'weprodu_production_integration' }, { projection: { _id: 1 } })) {
+  if (!produccionConfirmada(DB) && !await db.collection('_copia_meta').findOne({ origen: 'weprodu_production_integration' }, { projection: { _id: 1 } })) {
     throw new Error('Falta el manifiesto de la copia.');
   }
   const orden = leerOrden();

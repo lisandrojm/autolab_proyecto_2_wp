@@ -1,5 +1,6 @@
 import { writeFileSync } from 'node:fs';
 import { MongoClient, type Db, type Document } from 'mongodb';
+import { baseNoPermitida } from './base-de-trabajo.mts';
 
 /*
   PROPUESTA DE TIPO DEL CATÁLOGO PARA LOS CONTRATOS QUE NO LO TIENEN (D3). SÓLO LEE.
@@ -29,7 +30,7 @@ import { MongoClient, type Db, type Document } from 'mongodb';
 */
 
 const { MONGO_URI, DB, SALIDA } = process.env;
-if (!MONGO_URI || !DB || DB === 'weprodu_production_integration' || process.argv.length > 2) {
+if (!MONGO_URI || !DB || baseNoPermitida(DB) || process.argv.length > 2) {
   console.error('Uso: MONGO_URI=… DB=weprodu_propuesta [SALIDA=../privado/propuesta.json] node proponer-tipos-contratos.mts');
   process.exit(1);
 }

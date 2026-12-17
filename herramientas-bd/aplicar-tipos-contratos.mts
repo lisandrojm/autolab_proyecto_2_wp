@@ -1,6 +1,7 @@
 import { exigirAntesDeExtraer } from './antes-de-extraer-contratos.mts';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { MongoClient, ObjectId, type Db } from 'mongodb';
+import { baseNoPermitida } from './base-de-trabajo.mts';
 
 /*
   APLICA LOS TIPOS DE CONTRATO APROBADOS (D3, `resoluciones/tipos-contratos.json`).
@@ -23,7 +24,7 @@ const args = process.argv.slice(2);
 const aplicar = args[0] === '--aplicar';
 const deshacer = args[0] === '--deshacer' ? args[1] : null;
 const usoValido = args.length === 0 || (aplicar && args.length === 1 && RESPALDO) || (deshacer && args.length === 2);
-if (!MONGO_URI || !DB || DB === 'weprodu_production_integration' || !usoValido) {
+if (!MONGO_URI || !DB || baseNoPermitida(DB) || !usoValido) {
   console.error('Uso: MONGO_URI=… DB=weprodu_propuesta node aplicar-tipos-contratos.mts [--aplicar (con RESPALDO=../privado/…json) | --deshacer <respaldo>]');
   process.exit(1);
 }

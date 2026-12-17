@@ -1,6 +1,7 @@
 import { exigirAntesDeExtraer } from './antes-de-extraer-contratos.mts';
 import { MongoClient, type Db } from 'mongodb';
 import { aplicarRenombre, decidir, estadoDelRenombre } from './renombrar-coleccion.mts';
+import { baseNoPermitida } from './base-de-trabajo.mts';
 
 /*
   ETAPA tipos-contratos-1 (D3, §9.2 punto 5 de la propuesta).
@@ -22,7 +23,7 @@ import { aplicarRenombre, decidir, estadoDelRenombre } from './renombrar-colecci
 
 const { MONGO_URI, DB } = process.env;
 const args = process.argv.slice(2);
-if (!MONGO_URI || !DB || DB === 'weprodu_production_integration' || args.some((a) => a !== '--aplicar')) {
+if (!MONGO_URI || !DB || baseNoPermitida(DB) || args.some((a) => a !== '--aplicar')) {
   console.error('Uso: MONGO_URI=… DB=weprodu_propuesta node migrar-tipos-contratos.mts [--aplicar]');
   process.exit(1);
 }
