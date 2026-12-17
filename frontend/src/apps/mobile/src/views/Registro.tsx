@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import { LoadingSpinner } from "../../../../components/ui/LoadingSpinner";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faLink, faPlus, faXmark, faSpinner, faCheck, faEnvelope, faCalendarAlt, faLayerGroup, faTrash } from "@fortawesome/free-solid-svg-icons";
+import { faLink, faPlus, faXmark, faSpinner, faCheck, faEnvelope, faCalendarAlt, faLayerGroup, faTrash, faCircleInfo } from "@fortawesome/free-solid-svg-icons";
 import { ViewType } from "../types";
 import SectionHeader from "../components/SectionHeader";
+import { ModalInfo } from "../components/ModalInfo";
 import AvisoNovedades from "../components/AvisoNovedades";
 import { useNovedades } from "../hooks/useNovedades";
 import { NOVEDAD_REGISTRO } from "../../../../api/personnel";
@@ -43,6 +44,7 @@ export default function Registro({ onNavigate }: RegistroProps) {
   const [detalle, setDetalle] = useState<DetalleRegistrado | null>(null);
   const [cargandoDetalle, setCargandoDetalle] = useState<string | null>(null);
   const [filtro, setFiltro] = useState<FiltroRegistrados>("todos");
+  const [verInfoRegistrados, setVerInfoRegistrados] = useState(false);
   /** Qué registro se está borrando: la fila se apaga mientras el server contesta. */
   const [borrando, setBorrando] = useState<string | null>(null);
   /** Cuáles son nuevos (hay un aviso sin leer que habla de ellos) y cómo marcarlos leídos. */
@@ -129,8 +131,21 @@ export default function Registro({ onNavigate }: RegistroProps) {
 
       <div className="px-4 pt-4">
         <AvisoNovedades tipos={[NOVEDAD_REGISTRO]} texto={(n) => (n === 1 ? "1 registro nuevo" : `${n} registros nuevos`)} />
-        <h3 className="mb-1 text-lg font-bold">Registrados</h3>
-        <p className="mb-4 text-xs text-slate-500 dark:text-slate-400">{hayDeEquipo ? "Personas que se registraron con tu link o con los de tus supervisores." : "Personas que se registraron con tu link."} Tocá una para ver cómo se registró. Con el + copiás el link para compartir.</p>
+        {/* La explicación va en la ⓘ, no en un párrafo bajo el título (17/12/2026, pedido del usuario). */}
+        <div className="mb-4 flex items-center gap-2">
+          <h3 className="text-lg font-bold">Registrados</h3>
+          <button type="button" onClick={() => setVerInfoRegistrados(true)} aria-label="Qué son los registrados" className="flex h-7 w-7 items-center justify-center rounded-full text-slate-500 transition-colors hover:text-slate-300 dark:text-slate-400">
+            <FontAwesomeIcon icon={faCircleInfo} className="h-4 w-4" />
+          </button>
+        </div>
+        {verInfoRegistrados && (
+          <ModalInfo
+            icono={faLink}
+            titulo="Registrados"
+            texto={`${hayDeEquipo ? "Personas que se registraron con tu link o con los de tus supervisores." : "Personas que se registraron con tu link."} Tocá una para ver cómo se registró. Con el + copiás el link para compartir.`}
+            onCerrar={() => setVerInfoRegistrados(false)}
+          />
+        )}
 
         {hayDeEquipo && (
           <div className="mb-4 grid grid-cols-3 gap-1 rounded-xl border border-slate-200 p-1 dark:border-slate-700">
