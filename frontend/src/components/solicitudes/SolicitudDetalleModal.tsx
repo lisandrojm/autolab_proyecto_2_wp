@@ -146,12 +146,17 @@ export const SolicitudDetalleModal: React.FC<Props> = ({ isOpen, onClose, solici
       // dibujaba encima del modal). Lo que abre desde acá (calificar, SweetAlert) va más arriba todavía.
       zIndex={60}
       title={
-        <span className="flex items-center gap-2">
+        /*
+          CON UN NOMBRE LARGO EL BADGE SE CORTABA (17/12/2026, pedido del usuario: «el badge de renovación no se ve»):
+          ahora baja de renglón en vez de quedar tapado por la X, y no se achica.
+        */
+        <span className="flex flex-wrap items-center gap-x-2 gap-y-1 whitespace-normal">
           {solicitud?.nombre || "Solicitud"}
-          {m.esRenovacion && <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300">Renovación</span>}
+          {m.esRenovacion && <span className="inline-flex shrink-0 items-center px-1.5 py-0.5 rounded-full text-[10px] font-bold uppercase bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300">Renovación</span>}
         </span>
       }
-      subtitle={`Solicitud de contratación · solicitada el ${formatFechaHoraSolicitud(solicitud?.creadaEl) || "N/A"}`}
+      // Corto, para que entre en el celular: el tipo (solicitud o renovación) ya lo dicen el título y el badge.
+      subtitle={`Solicitada el ${formatFechaHoraSolicitud(solicitud?.creadaEl) || "N/A"}`}
       footer={
         <div className="flex items-center justify-between gap-3">
           {estado === "pendiente" ? (
