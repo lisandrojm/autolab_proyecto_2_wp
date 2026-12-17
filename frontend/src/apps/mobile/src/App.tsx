@@ -20,6 +20,7 @@ import Notificaciones from "./views/Notificaciones";
 import Aprobaciones from "./views/Aprobaciones";
 import Campania from "./views/Campania";
 import Contratos from "./views/Contratos";
+import MisCompensatorios from "./views/MisCompensatorios";
 import PruebasPorVencer from "./views/PruebasPorVencer";
 import { useAuthStore } from "../../../stores/authStore";
 import { useThemeStore } from "../../../stores/themeStore";
@@ -163,6 +164,11 @@ function App() {
       // «Contratos» (29/11/2026): de cualquiera que entre a la app; «Solicitud de contratación», adentro, pide MOBILE_USERS.
       case "contratos":
         return <Contratos onNavigate={setCurrentView} puedeSolicitar={puede(MOBILE_USERS)} puedeVencimientos={puede(MOBILE_VENCIMIENTOS)} />;
+      // «Mis contratos» y «Mis compensatorios» (17/12/2026): tarjetas propias en el inicio, de cualquiera que entre a la app.
+      case "mis_contratos":
+        return <Contratos key="mis_contratos" onNavigate={setCurrentView} puedeSolicitar={false} soloMios />;
+      case "compensatorios":
+        return <MisCompensatorios onNavigate={setCurrentView} />;
       // «Vencimientos» (30/11/2026): tarjeta propia en Contratos. Es la misma pantalla de Solicitud de contratación
       // (ahí vive el formulario de la renovación), abierta directo en esa sección y volviendo a Contratos.
       case "vencimientos":

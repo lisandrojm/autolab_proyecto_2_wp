@@ -1,3 +1,4 @@
+import type React from "react";
 import { useCallback, useEffect, useState } from "react";
 import Swal from "sweetalert2";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
@@ -26,7 +27,7 @@ const COLOR_SEMAFORO: Record<string, string> = { rojo: "text-red-600", amarillo:
 
 const escapar = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
-export default function CompensatoriosEmpleado() {
+export default function CompensatoriosEmpleado({ sinModulo = null }: { /** Lo que se muestra si el tenant no usa el banco (en la pantalla propia, para no dejarla en blanco). */ sinModulo?: React.ReactNode } = {}) {
   const [banco, setBanco] = useState<BancoDePersona | null>(null);
   const [solicitudes, setSolicitudes] = useState<Solicitud[]>([]);
   const [cargando, setCargando] = useState(true);
@@ -69,7 +70,7 @@ export default function CompensatoriosEmpleado() {
   }, [fechas]);
 
   if (cargando) return <LoadingSpinner message="Cargando datos..." />;
-  if (!banco) return null;
+  if (!banco) return <>{sinModulo}</>;
 
   const { resumen, config } = banco;
   const minimo = format(addDays(new Date(), config.avisoMinimoDias), "yyyy-MM-dd");

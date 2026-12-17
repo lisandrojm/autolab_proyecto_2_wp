@@ -6,7 +6,7 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
   hace que la tarjeta y la pantalla se lean como la misma cosa; con íconos elegidos aparte, entrar a
   «Contratación» llevaba a una pantalla que arriba mostraba otro dibujo.
 */
-import { faArrowRight, faBell, faCalendar, faCircleCheck, faHourglassHalf, faLink, faShoppingCart, faSignOutAlt, faSitemap, faUmbrellaBeach, faUsers } from "@fortawesome/free-solid-svg-icons";
+import { faArrowRight, faBell, faCalendar, faCircleCheck, faFileContract, faHourglassHalf, faLink, faScaleBalanced, faShoppingCart, faSignOutAlt, faSitemap, faUmbrellaBeach, faUsers } from "@fortawesome/free-solid-svg-icons";
 import { ViewType } from "../types";
 import { useAuthStore } from "../../../../stores/authStore";
 import { salirDeLaApp } from "../utils/salirDeLaApp";
@@ -40,7 +40,11 @@ const MOSTRAR_NOTIFICACION_DESTACADA = false;
 // «Equipos» va después de Registro (06/12/2026): con Contratos y Registro, lo de su gente. También sigue en la barra de abajo.
 // «Aprobaciones» va después de Vacaciones: lo propio y, al lado, lo de su gente (15/11/2026).
 // «Elegí tus vacaciones» (campaña de goce, 15/11/2026) va justo antes de Vacaciones: es lo mismo, con fecha límite.
-const ORDEN_DE_TARJETAS: ViewType[] = ["contratos", "registro", "my_teams", "activity_logs", "orders", "campania", "vacations", "approvals"];
+/*
+  PRIMERO LO MÍO, DESPUÉS LO DE LA GENTE (17/12/2026, pedido del usuario: «ponerle Mis a las que son mías, para evitar
+  clicks»). Las tarjetas de la persona que inició sesión llevan «Mis» y van juntas arriba; las de gestión, después.
+*/
+const ORDEN_DE_TARJETAS: ViewType[] = ["campania", "vacations", "compensatorios", "orders", "mis_contratos", "contratos", "registro", "my_teams", "activity_logs", "approvals"];
 
 interface HomeProps {
   onNavigate: (view: ViewType) => void;
@@ -204,14 +208,14 @@ export default function Home({ onNavigate }: HomeProps) {
 
   const vacationsAction = {
     icon: faUmbrellaBeach,
-    title: "Vacaciones",
+    title: "Mis vacaciones",
     view: "vacations" as ViewType,
     disabled: false,
   };
 
   const ordersAction = {
     icon: faShoppingCart,
-    title: "Pedidos",
+    title: "Mis pedidos",
     view: "orders" as ViewType,
     disabled: false,
   };
@@ -278,7 +282,7 @@ export default function Home({ onNavigate }: HomeProps) {
   const conCampania = puede(MOBILE_VACATIONS) && !!campania?.pendienteDeAccion;
   if (conCampania) {
     // El globo de la esquina son sus DÍAS DE VACACIONES (los que tiene para elegir), no los que faltan para el plazo.
-    quickActions.push({ icon: faUmbrellaBeach, title: "Vacaciones", view: "campania" as ViewType, disabled: false, badge: badgeDeCampania(campania!), contador: campania!.diasDisponibles });
+    quickActions.push({ icon: faUmbrellaBeach, title: "Mis vacaciones", view: "campania" as ViewType, disabled: false, badge: badgeDeCampania(campania!), contador: campania!.diasDisponibles });
   }
 
   /*
@@ -292,8 +296,14 @@ export default function Home({ onNavigate }: HomeProps) {
     quickActions.push(vacacionesDeshabilitadas ? { ...accion, disabled: true } : accion);
   }
 
-  // «Contratos» es de todos los que usan la app (29/11/2026): adentro, «Solicitud de contratación» pide el permiso.
-  quickActions.push(userCreateAction);
+  /*
+    «MIS COMPENSATORIOS» (17/12/2026): tarjeta propia, como Vacaciones. Sin contrato vigente, apagada.
+    «MIS CONTRATOS» (17/12/2026): de todos, directo a los suyos. «Contratos» queda sólo para quien gestiona
+    (Solicitud de contratación o Vencimientos), y adentro ya no repite «Mis contratos».
+  */
+  quickActions.push({ icon: faScaleBalanced, title: "Mis compensatorios", view: "compensatorios" as ViewType, disabled: sinContrato });
+  quickActions.push({ icon: faFileContract, title: "Mis contratos", view: "mis_contratos" as ViewType, disabled: false });
+  if (puede(MOBILE_USERS) || puede(MOBILE_VENCIMIENTOS)) quickActions.push(userCreateAction);
 
   if (puede(MOBILE_TEAMS)) {
     quickActions.push({ icon: faSitemap, title: "Equipos", view: "my_teams" as ViewType, disabled: false });

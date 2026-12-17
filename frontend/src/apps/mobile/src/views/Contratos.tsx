@@ -68,9 +68,13 @@ const INFO =
 
 type Parte = "menu" | "mis";
 
-export default function Contratos({ onNavigate, puedeSolicitar, puedeVencimientos = false }: { onNavigate: (v: ViewType) => void; puedeSolicitar: boolean; /** Vencimientos tiene permiso propio (03/12/2026). */ puedeVencimientos?: boolean }) {
-  // Con alguna de las dos tarjetas de gestión se abre el menú; si no, directo en «Mis contratos».
-  const conMenu = puedeSolicitar || puedeVencimientos;
+export default function Contratos({ onNavigate, puedeSolicitar, puedeVencimientos = false, soloMios = false }: { onNavigate: (v: ViewType) => void; puedeSolicitar: boolean; /** Vencimientos tiene permiso propio (03/12/2026). */ puedeVencimientos?: boolean; /** «Mis contratos» desde su propia tarjeta del inicio (17/12/2026). */ soloMios?: boolean }) {
+  /*
+    «MIS CONTRATOS» TIENE TARJETA PROPIA (17/12/2026, pedido del usuario: «ponerle Mis a las que son mías, para evitar
+    clicks»). Con `soloMios` se abre directo en los de la persona y la flecha vuelve al inicio; la tarjeta «Contratos»
+    queda para la gestión (Solicitud y Vencimientos) y ya no repite «Mis contratos» adentro.
+  */
+  const conMenu = !soloMios && (puedeSolicitar || puedeVencimientos);
   const [parte, setParte] = useState<Parte>(conMenu ? "menu" : "mis");
   const [contratos, setContratos] = useState<MiContrato[] | null>(null);
   const [error, setError] = useState(false);
@@ -107,7 +111,7 @@ export default function Contratos({ onNavigate, puedeSolicitar, puedeVencimiento
 
   return (
     <div className="flex-1 pb-24">
-      <SectionHeader icon={parte === "mis" && conMenu ? faFileContract : faUsers} titulo={parte === "mis" && conMenu ? "Mis contratos" : "Contratos"} onBack={() => (parte === "mis" && conMenu ? setParte("menu") : onNavigate("home"))} info={INFO} />
+      <SectionHeader icon={parte === "mis" ? faFileContract : faUsers} titulo={parte === "mis" ? "Mis contratos" : "Contratos"} onBack={() => (parte === "mis" && conMenu ? setParte("menu") : onNavigate("home"))} info={INFO} />
 
       {parte === "menu" && (
         <div className="px-4 pt-4">
@@ -115,7 +119,6 @@ export default function Contratos({ onNavigate, puedeSolicitar, puedeVencimiento
             opciones={[
               ...(puedeSolicitar ? [{ id: "solicitud" as const, label: "Solicitud de contratación", icon: faUsers, contador: nuevas }] : []),
               ...(puedeVencimientos ? [{ id: "vencimientos" as const, label: "Vencimientos", icon: faCalendarAlt, contador: porVencer }] : []),
-              { id: "mis" as const, label: "Mis contratos", icon: faFileContract },
             ]}
             onElegir={elegir}
           />
