@@ -148,11 +148,12 @@ export const SolicitudDetalleModal: React.FC<Props> = ({ isOpen, onClose, solici
       title={
         /*
           CON UN NOMBRE LARGO EL BADGE SE CORTABA (17/12/2026, pedido del usuario: «el badge de renovación no se ve»):
-          ahora baja de renglón en vez de quedar tapado por la X, y no se achica.
+          va arriba del nombre, en su propio renglón, y no se achica.
         */
-        <span className="flex flex-wrap items-center gap-x-2 gap-y-1 whitespace-normal">
+        <span className="flex flex-col items-start gap-1 whitespace-normal">
+          {/* El badge arriba del nombre, chico y con aire a los costados (17/12/2026, pedido del usuario). */}
+          {m.esRenovacion && <span className="inline-flex shrink-0 items-center rounded-full bg-emerald-100 px-2.5 py-0.5 text-[9px] font-bold uppercase leading-[14px] tracking-wider text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300">Renovación</span>}
           {solicitud?.nombre || "Solicitud"}
-          {m.esRenovacion && <span className="inline-flex shrink-0 items-center px-1.5 py-0.5 rounded-full text-[10px] font-bold uppercase bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300">Renovación</span>}
         </span>
       }
       // Corto, para que entre en el celular: el tipo (solicitud o renovación) ya lo dicen el título y el badge.
