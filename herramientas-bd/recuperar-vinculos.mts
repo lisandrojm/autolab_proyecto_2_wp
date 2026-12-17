@@ -14,9 +14,14 @@ import type { ObjectId } from 'mongodb';
   Todo por vínculo, en una transacción. No registra eventos de auditoría: no cambia ningún contrato, sólo
   vuelve a poner el vínculo que los contenía.
 
+  Se deja archivado como está, sin vínculo, si la persona o el proyecto ya no existen: no hay a qué
+  volver a vincularlo, y el contrato anulado se conserva en `contratos_anulados` y en `contratos`
+  (revisado el 17/12/2026: el único caso de la copia es un contrato huérfano que se anuló a propósito
+  porque su persona se había borrado). Se informa aparte, sin pedir revisión.
+
   Se deja para revisión manual (§9.2: «revisar manualmente tenant, persona o proyecto ambiguos») y no
   se toca:
-    - si el proyecto o la persona ya no existen, o son de otro tenant que el del archivo;
+    - si el proyecto o la persona son de otro tenant que el del archivo;
     - si ya hay otro vínculo para la misma persona y proyecto (§9.2 pide usarlo de destino y migrar las
       referencias; en la copia no hay ninguno, así que no está automatizado);
     - si las posiciones de sus anulados no son 0..n-1 (faltaría saber qué había en los huecos).
@@ -47,21 +52,41 @@ const s = (v: unknown) => (v == null ? '' : String(v));
 const borrados = (await db.collection('contratos_anulados').distinct('userProjectId', { vinculoEliminado: true })) as ObjectId[];
 const existen = new Set(((await db.collection('users_&_projects').find({ _id: { $in: borrados } }, { projection: { _id: 1 } }).toArray()) as any[]).map((v) => s(v._id)));
 
+/*
+  La persona se busca en el padrón (`personas`) y en las fichas que quedaron fuera de él
+  (`fichas_historicas`), porque este script corre después del corte de `users` (D8): la app ya no
+  escribe ahí y la colección se retira. `users` sólo se consulta si todavía existe.
+*/
+const colecciones = new Set((await db.listCollections({}, { nameOnly: true }).toArray()).map((c) => c.name));
+const fuentesDePersona = ['personas', 'fichas_historicas', 'users'].filter((c) => colecciones.has(c));
+if (!colecciones.has('personas') && !colecciones.has('users')) throw new Error('No hay dónde buscar a las personas: faltan `personas` y `users`.');
+async function buscarPersona(_id: unknown) {
+  for (const c of fuentesDePersona) {
+    const p = await db.collection(c).findOne({ _id: _id as any }, { projection: { tenantId: 1 } });
+    if (p) return p;
+  }
+  return null;
+}
+
+type Caso = { userProjectId: string; motivo: string; projectId: string; userId: string; anulados: number };
 const recuperar: { id: ObjectId; vinculo: Record<string, any>; anulados: any[] }[] = [];
-const revisar: { userProjectId: string; motivo: string; projectId: string; userId: string; anulados: number }[] = [];
+const revisar: Caso[] = [];
+const archivados: Caso[] = [];
 for (const id of borrados) {
   if (existen.has(s(id))) continue;
   const anulados = ((await db.collection('contratos_anulados').find({ userProjectId: id }).sort({ posicion: 1 }).toArray()) as any[]);
   const a = anulados[0];
-  const caso = (motivo: string) => revisar.push({ userProjectId: s(id), motivo, projectId: s(a.projectId), userId: s(a.userId), anulados: anulados.length });
+  const datos = (motivo: string): Caso => ({ userProjectId: s(id), motivo, projectId: s(a.projectId), userId: s(a.userId), anulados: anulados.length });
+  const caso = (motivo: string) => revisar.push(datos(motivo));
+  const sinDestino = (motivo: string) => archivados.push(datos(motivo));
   const tenant = s(a.tenantId);
   if (anulados.some((x) => s(x.projectId) !== s(a.projectId) || s(x.userId) !== s(a.userId))) { caso('sus anulados no coinciden en persona o proyecto'); continue; }
   const [proyecto, persona]: any[] = await Promise.all([
     db.collection('projects').findOne({ _id: a.projectId }, { projection: { tenantId: 1, name: 1 } }),
-    db.collection('users').findOne({ _id: a.userId }, { projection: { tenantId: 1 } }),
+    buscarPersona(a.userId),
   ]);
-  if (!proyecto) { caso('el proyecto ya no existe'); continue; }
-  if (!persona) { caso('la persona ya no existe'); continue; }
+  if (!proyecto) { sinDestino('el proyecto ya no existe'); continue; }
+  if (!persona) { sinDestino('la persona ya no existe'); continue; }
   if (tenant && (s(proyecto.tenantId) !== tenant || s(persona.tenantId) !== tenant)) { caso('el proyecto o la persona son de otro tenant'); continue; }
   const otro: any = await db.collection('users_&_projects').findOne({ projectId: a.projectId, userId: a.userId }, { projection: { _id: 1 } });
   if (otro) { caso(`ya hay otro vínculo para la misma persona y proyecto (${s(otro._id)})`); continue; }
@@ -90,6 +115,8 @@ for (const id of borrados) {
 console.log(`${aplicar ? 'APLICA' : 'SIMULA'} en ${DB}: ${borrados.length} vínculos borrados en el archivo, ${borrados.length - existen.size} sin vínculo.`);
 console.log(`  se recuperan: ${recuperar.length}`);
 for (const r of recuperar) console.log(`    ${s(r.id)}: ${r.anulados.length} anulado(s), inactivo desde ${r.vinculo.inactivoDesde.toISOString().slice(0, 10)}`);
+console.log(`  quedan archivados, sin vínculo: ${archivados.length}`);
+for (const r of archivados) console.log(`    ${r.userProjectId}: ${r.motivo} (proyecto ${r.projectId}, persona ${r.userId}, ${r.anulados} anulado(s))`);
 console.log(`  revisión manual: ${revisar.length}`);
 for (const r of revisar) console.log(`    ${r.userProjectId}: ${r.motivo} (proyecto ${r.projectId}, persona ${r.userId}, ${r.anulados} anulado(s))`);
 
