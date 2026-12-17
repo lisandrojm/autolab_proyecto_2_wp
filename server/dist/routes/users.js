@@ -3016,7 +3016,13 @@ const consultarDirectorio = async (tenantObjectId, status) => {
             "contracts.hora_inicio contracts.hora_fin contracts.areaId contracts.shiftId contracts.areaShiftAssignments " +
             "contracts.nombre_contrato contracts.tipo_contrato_id contracts.estadoContrato " +
             // La modalidad (Presencial/Remoto/Híbrido) para el filtro «Modalidad» de Reportes (25/11/2026); vacía = la por defecto.
-            "contracts.nombre_modalidad",
+            "contracts.nombre_modalidad " +
+            /*
+              LO QUE USA EL EXCEL «REPORTE NOVEDADES» (17/12/2026): el rol empresa del contrato de cada día, y para
+              reconocer el franco trabajado (anexo del contrato vigente o tipo «Es franco trabajado») el tipo por id, el
+              contrato padre y los días sueltos. Sin estos campos el Rol empresa salía «-» para todos.
+            */
+            "contracts.nombre_rol_frame contracts.rol_frame_id contracts.contrato_id contracts.contratoPadreKey contracts.fechas_trabajadas",
     })
         .sort({ firstName: 1, lastName: 1 })
         .lean();
