@@ -1,3 +1,4 @@
+import { esResponsableEnSesion } from "../../../../utils/responsableProyecto";
 import { useEffect, useMemo, useState } from "react";
 import { LoadingSpinner } from "../../../../components/ui/LoadingSpinner";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
@@ -30,7 +31,7 @@ interface MyTeamsProps {
  * orden, mismos nombres y mismos números, para que un supervisor vea en la app exactamente lo que
  * después ve en el escritorio.
  *
- *   · Supervisor  — es el responsable del proyecto (`metadata.responsableId` = su id de FRAME), así que
+ *   · Supervisor  — es el responsable del proyecto (`responsableUsuarioId`), así que
  *                   ve todas las áreas y turnos, y además quiénes del equipo no tienen área.
  *   · Coordinador — ve las combinaciones área/turno que tiene asignadas (`coordinatorAssignments`).
  *
@@ -140,12 +141,10 @@ export default function MyTeams({ onNavigate }: MyTeamsProps) {
 
   /*
     Quién soy, para reconocer mis asignaciones. Mismos datos que usa Novedades (`isMyAssignment`): los
-    ids del usuario y del perfil y, de respaldo, el email. El id de FRAME (`metadata.id`) es el que
-    guarda `responsableId`: con el `_id` no matchearía nunca.
+    ids del usuario y del perfil y, de respaldo, el email.
   */
   const misIds = useMemo(() => new Set([(user as any)?.id, (user as any)?._id, profile?.userId, profile?._id].filter(Boolean).map(String)), [user, profile]);
   const miEmail = String(user?.email || profile?.email || "").toLowerCase();
-  const miIdFrame = (profile as any)?.metadata?.id ?? (user as any)?.metadata?.id;
 
   /** Los proyectos donde tengo algo a cargo, con qué: todas sus áreas si lo superviso, o lo que coordino. */
   const equipos = useMemo(() => {
@@ -157,7 +156,7 @@ export default function MyTeams({ onNavigate }: MyTeamsProps) {
 
     return proyectos
       .map((p) => {
-        const supervisa = miIdFrame != null && p.metadata?.responsableId != null && String(p.metadata.responsableId) === String(miIdFrame);
+        const supervisa = esResponsableEnSesion(p, user, profile);
         const coordinaciones = (p.coordinatorAssignments || []).filter(esMia);
 
         /*
@@ -237,7 +236,7 @@ export default function MyTeams({ onNavigate }: MyTeamsProps) {
       })
       .filter((e) => e.areas.length > 0 || e.areasDeSupervisores.length > 0)
       .sort((a, b) => a.proyecto.name.localeCompare(b.proyecto.name));
-  }, [proyectos, areas, turnos, misIds, miEmail, miIdFrame, user, sedesCatalogo]);
+  }, [proyectos, areas, turnos, misIds, miEmail, profile, user, sedesCatalogo]);
 
   /*
     Con un solo proyecto no hay nada que elegir: queda seleccionado. Con varios no se elige ninguno por

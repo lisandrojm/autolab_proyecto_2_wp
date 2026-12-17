@@ -23,6 +23,7 @@ import { InfoModal } from '../components/ui/InfoModal';
 import { SearchAndFilters } from '../components/ui/SearchAndFilters';
 import { EmptyState } from '../components/ui/EmptyState';
 import { LoadingSpinner } from '../components/ui/LoadingSpinner';
+import { AccesoPlataforma, estadoAcceso } from '../components/users/AccesoPlataforma';
 import { UserCard } from '../components/users/UserCard';
 import { UserFormModal } from '../components/users/UserFormModal';
 import { Card } from '../components/ui/Card';
@@ -199,7 +200,7 @@ export const UsersPage: React.FC = () => {
 
   const helpEntry = getHelp(HELP_KEY);
 
-  // view modal (solo lectura)
+  // Detalle de la ficha y acciones de acceso
   const [viewOpen, setViewOpen] = useState(false);
   const [viewUser, setViewUser] = useState<User | null>(null);
   const [viewActiveTab, setViewActiveTab] = useState<ModalTab>('general');
@@ -735,6 +736,8 @@ export const UsersPage: React.FC = () => {
 
         // 3. APPLY SERVER RESPONSE DIRECTLY
         setUsers(response.users);
+        // El alta de una cuenta también puede sumar roles a la ficha abierta.
+        setViewUser(actual => actual && (response.users.find(u => u._id === actual._id) ?? actual));
         setTotalUsers(response.pagination.total);
         setTotalPages(response.pagination.pages);
         setHasLoaded(true);
@@ -1097,14 +1100,14 @@ export const UsersPage: React.FC = () => {
                   },
                   variant: 'secondary',
                 } as const,
-                {
+                ...(viewUser?.tieneCuenta === false ? [] : [{
                   label: 'Cambiar contraseña',
                   onClick: () => {
                     if (viewUser) openPassword(viewUser);
                     closeView();
                   },
                   variant: 'ghost',
-                } as const,
+                } as const]),
               ]
             : []),
           {
@@ -1164,6 +1167,10 @@ export const UsersPage: React.FC = () => {
                       <span className={`inline-flex items-center rounded-md px-2 py-1 text-xs font-bold uppercase ${viewUser.metadata?.activo ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'}`}>{viewUser.metadata?.activo ? 'Activo' : 'Inactivo'}</span>
                     </div>
                   </div>
+
+                  {canManage && estadoAcceso(viewUser) && (
+                    <AccesoPlataforma key={viewUser._id} user={viewUser} onCambio={() => fetchUsers({ silent: true })} />
+                  )}
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-y-6 gap-x-4">
                     {/* Basic Info */}
@@ -2092,6 +2099,7 @@ export const UsersPage: React.FC = () => {
                   <UserCard
                     key={user._id}
                     user={user}
+                    estadoAcceso={canManage ? estadoAcceso(user) : undefined}
                     allProjects={allProjects}
                     allClients={allClients}
                     vacations={allVacations}
@@ -2128,14 +2136,14 @@ export const UsersPage: React.FC = () => {
                               },
                               title: 'Editar',
                             },
-                            {
+                            ...(user.tieneCuenta === false ? [] : [{
                               icon: faKey,
-                              onClick: (e) => {
+                              onClick: (e: React.MouseEvent) => {
                                 e.stopPropagation();
                                 openPassword(user);
                               },
                               title: 'Password',
-                            },
+                            }]),
                             ...(!user.metadata?.isSolicitud
                               ? [
                                   {
@@ -2388,6 +2396,9 @@ export const UsersPage: React.FC = () => {
                       <td className="py-4 px-6">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span className={`text-[10px] font-bold px-2 py-1 rounded uppercase ${user.metadata?.activo ? 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-300' : 'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-300'}`}>{user.metadata?.activo ? 'Activo' : 'Inactivo'}</span>
+                          {canManage && estadoAcceso(user) && (
+                            <span className="text-xs text-blue-700 dark:text-blue-300">{estadoAcceso(user)}</span>
+                          )}
                           {/* Sin CUIT/CUIL argentino: sus contratos van por el circuito "Sin CUIT". */}
                           {noPoseeCuit(user.metadata?.cuit, user.metadata?.sinCuit) && (
                             <span title="No tiene CUIT/CUIL argentino: sus contratos van por el circuito Sin CUIT" className="text-[10px] font-bold px-2 py-1 rounded uppercase border border-dashed bg-violet-100 text-violet-800 border-violet-500 dark:bg-violet-500/25 dark:text-violet-200 dark:border-violet-400">

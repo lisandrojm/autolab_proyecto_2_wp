@@ -1,3 +1,4 @@
+import { esResponsable } from "../../utils/responsableProyecto";
 import React, { useEffect, useMemo, useState } from "react";
 import { DndContext, DragEndEvent, DragOverlay, DragStartEvent, PointerSensor, useDraggable, useDroppable, useSensor, useSensors } from "@dnd-kit/core";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
@@ -28,7 +29,7 @@ import { sedesDelForm } from "../../utils/sedesProyecto";
  *   Coordinador  — tiene un área y un turno a cargo.
  *   Colaborador  — trabaja en un área.
  *
- * Se lee de lo que ya existe: `project.metadata.responsableId`, `project.coordinatorAssignments` y
+ * Se lee de lo que ya existe: `project.responsableUsuarioId`, `project.coordinatorAssignments` y
  * `project.teamConfig[].areaShiftAssignments`. No hay un modelo nuevo de jerarquía: la jerarquía ES
  * eso, sólo que hasta ahora no se veía junta.
  *
@@ -242,18 +243,10 @@ export const TeamJerarquiaTab: React.FC<Props> = ({ project, teamMembers, allAre
     };
   }, [project._id, project.areasConfig, project.teamConfig, project.coordinatorAssignments]);
 
-  /**
-   * El supervisor del proyecto.
-   *
-   * `metadata.responsableId` NO es un ObjectId: es el id numérico que viene de FRAME, y se corresponde
-   * con `User.metadata.id`. Es el mismo vínculo que resuelve `alcanceDeResponsable` en el server; un
-   * match contra `_id` no encontraría nunca nada.
-   */
-  const supervisor = useMemo(() => {
-    const idFrame = (project.metadata as any)?.responsableId;
-    if (idFrame == null) return null;
-    return teamMembers.find((u) => String((u.metadata as any)?.id ?? "") === String(idFrame)) || null;
-  }, [project.metadata, teamMembers]);
+  const supervisor = useMemo(
+    () => teamMembers.find((u) => esResponsable(project, u._id, u.metadata?.id)) || null,
+    [project, teamMembers],
+  );
 
   /**
    * La pantalla, agrupada por área.

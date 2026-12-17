@@ -2950,8 +2950,7 @@ router.get("/eligible-responsables", requireTenant, authenticateToken, async (re
       tenantId: req.tenantObjectId,
       "metadata.activo": true,
       roles: { $in: rolesCoordinadores },
-      // Sin id de FRAME no hay forma de guardarlo como responsable (`metadata.responsableId`): no se ofrece.
-      "metadata.id": { $exists: true, $ne: null },
+      // El selector usa el ID de la cuenta, también para quien no tiene legajo en FRAME.
     })
       .select("firstName lastName email metadata isProjectResponsible")
       .populate("roles", "name")
@@ -3630,8 +3629,18 @@ router.get("/:id/acceso", requireTenant, authenticateToken, requirePermission("a
       res.status(404).json({ error: "User not found" });
       return;
     }
-    const cuenta = await Usuario.findOne({ _id: req.params.id, tenantId: req.tenantObjectId }).select("email activo lastLoginAt roles").populate("roles", "name").lean();
-    res.json({ tieneCuenta: !!cuenta, cuenta: cuenta ? { email: cuenta.email, activo: cuenta.activo, lastLoginAt: cuenta.lastLoginAt ?? null, roles: (cuenta.roles as any[]).map((r) => r?.name).filter(Boolean) } : null });
+    const filtro = { _id: req.params.id, tenantId: req.tenantObjectId };
+    const [persona, cuenta] = await Promise.all([
+      Persona.exists(filtro),
+      Usuario.findOne(filtro).select("email activo lastLoginAt roles isSystem").populate("roles", "name").lean(),
+    ]);
+    res.json({
+      esPersona: !!persona,
+      tieneCuenta: !!cuenta,
+      isSystem: cuenta?.isSystem === true,
+      propia: new Types.ObjectId(req.params.id).equals(req.user!.userId),
+      cuenta: cuenta ? { email: cuenta.email, activo: cuenta.activo, lastLoginAt: cuenta.lastLoginAt ?? null, roles: (cuenta.roles as any[]).map((r) => r?.name).filter(Boolean) } : null,
+    });
   } catch (error) {
     console.error("Get acceso error:", error);
     res.status(500).json({ error: "Internal server error" });
@@ -3641,6 +3650,10 @@ router.get("/:id/acceso", requireTenant, authenticateToken, requirePermission("a
 router.post("/:id/acceso", requireTenant, authenticateToken, requirePermission("admin_users:view"), async (req: AuthenticatedRequest & TenantRequest, res) => {
   try {
     const { email, password } = habilitarAccesoSchema.parse(req.body ?? {});
+    if (Types.ObjectId.isValid(req.params.id) && await Usuario.exists({ _id: req.params.id, tenantId: req.tenantObjectId, isSystem: true })) {
+      res.status(409).json({ error: "La cuenta de sistema está protegida.", codigo: "cuenta_sistema" });
+      return;
+    }
     const resultado = await habilitarAcceso({ tenantId: req.tenantObjectId!, fichaId: req.params.id, email, password });
     res.status(resultado.creada ? 201 : 200).json(resultado);
   } catch (error) {
@@ -3663,8 +3676,12 @@ router.delete("/:id/acceso", requireTenant, authenticateToken, requirePermission
       res.status(404).json({ error: "User not found" });
       return;
     }
-    if (String(req.params.id) === String(req.user!.userId)) {
+    if (new Types.ObjectId(req.params.id).equals(req.user!.userId)) {
       res.status(409).json({ error: "No se puede cortar el acceso de la propia cuenta.", codigo: "propia_cuenta" });
+      return;
+    }
+    if (await Usuario.exists({ _id: req.params.id, tenantId: req.tenantObjectId, isSystem: true })) {
+      res.status(409).json({ error: "La cuenta de sistema está protegida.", codigo: "cuenta_sistema" });
       return;
     }
     const existia = await cambiarAcceso(req.params.id, req.tenantObjectId!, false);

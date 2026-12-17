@@ -1,3 +1,4 @@
+import { esResponsableEnSesion } from "../../../../utils/responsableProyecto";
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { LoadingSpinner } from "../../../../components/ui/LoadingSpinner";
 import { ChipValoracionDelProyecto, useValoraciones } from "../../../../components/proyectos/ChipValoracion";
@@ -121,7 +122,7 @@ export default function Proyectos({ onNavigate }: { onNavigate?: (view: ViewType
         return esFechaBajaVigente(c.fecha_baja_contrato);
       }) || matchedContracts[0];
 
-    const isResponsable = Number(proj.metadata?.responsableId) === Number(perfil?.metadata?.id);
+    const isResponsable = esResponsableEnSesion(proj, user, profile);
 
     const shiftNames: string[] = [];
     const detailedShifts: any[] = [];
@@ -360,6 +361,7 @@ export default function Proyectos({ onNavigate }: { onNavigate?: (view: ViewType
           const info = getProjectDetails({
             ...base,
             ...resumen,
+            responsableUsuarioId: base.responsableUsuarioId ?? resumen.responsableUsuarioId,
             teamConfig: base.teamConfig || resumen.teamConfig,
             coordinatorAssignments: base.coordinatorAssignments || resumen.coordinatorAssignments,
           })!;
@@ -367,7 +369,7 @@ export default function Proyectos({ onNavigate }: { onNavigate?: (view: ViewType
         })
         .sort((a, b) => a.info.name.localeCompare(b.info.name)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [entradas, completos, proyectoPorId, profile, allAreas, allShifts],
+    [entradas, completos, proyectoPorId, profile, user, allAreas, allShifts],
   );
 
   /*

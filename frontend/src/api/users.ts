@@ -261,9 +261,20 @@ export interface UserProjectMetadata {
   contracts: Contract[];
 }
 
+export interface AccesoCuenta {
+  esPersona: boolean;
+  propia: boolean;
+  isSystem: boolean;
+  tieneCuenta: boolean;
+  cuenta: { email: string; activo: boolean; lastLoginAt: string | null; roles: string[] } | null;
+}
+
 export interface User {
   _id: string;
   email: string;
+  tieneCuenta?: boolean;
+  accesoActivo?: boolean;
+  historica?: boolean;
   /** La antigüedad según ARCA (Documentos → Antigüedad ARCA), si la persona está ahí. `null` si no. */
   antiguedadArca?: AntiguedadArcaResumen | null;
   firstName?: string;
@@ -349,6 +360,7 @@ export interface User {
   contractCount?: number;
   lastContractIndex?: number;
   metadata?: {
+    id?: number;
     projects?: UserProjectMetadata[];
     documento?: string;
     fullName?: string;
@@ -619,6 +631,9 @@ function normalizeUser(raw: any): User {
     createdAt: String(raw?.createdAt ?? ""),
     updatedAt: String(raw?.updatedAt ?? ""),
     isSystem: !!raw?.isSystem,
+    tieneCuenta: typeof raw?.tieneCuenta === "boolean" ? raw.tieneCuenta : undefined,
+    accesoActivo: typeof raw?.accesoActivo === "boolean" ? raw.accesoActivo : undefined,
+    historica: raw?.historica === true,
     isProjectResponsible: !!raw?.isProjectResponsible,
     externalInfo: raw?.externalInfo,
     // Los manda el listado en modo tabla de equipo; en el resto vienen `undefined` (ver el tipo).
@@ -822,6 +837,21 @@ class UsersAPI {
 
   async updatePassword(id: string, password: string): Promise<void> {
     await axios.patch(`/users/${id}/password`, { password }, { headers: this.getHeaders() });
+  }
+
+  async acceso(id: string): Promise<AccesoCuenta> {
+    const { data } = await axios.get(`/users/${id}/acceso`, { headers: this.getHeaders() });
+    return data;
+  }
+
+  async habilitarAcceso(id: string, datos: { email?: string; password?: string }): Promise<void> {
+    await axios.post(`/users/${id}/acceso`, datos, { headers: this.getHeaders() });
+    emitUsersChanged("update", id);
+  }
+
+  async cortarAcceso(id: string): Promise<void> {
+    await axios.delete(`/users/${id}/acceso`, { headers: this.getHeaders() });
+    emitUsersChanged("update", id);
   }
 
   /** Confirma que la cuenta bancaria fue creada y los datos cargados (plataforma + banco). */

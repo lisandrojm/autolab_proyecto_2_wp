@@ -79,13 +79,23 @@ describe("fase 2: una sola regla para leer", () => {
   it("el rol de hoy: el del EQUIPO del proyecto donde rige el contrato, no el del contrato ni el de otro proyecto", async () => {
     const { rolDelMiembroHoy, rolDelMiembro } = await import("./configDelEquipo.js");
     const vinculos = [
-      { nombre_rol_frame: "Peinador", contracts: [{ fecha_alta_contrato: "2026-10-30", fecha_baja_contrato: "2026-10-30", nombre_rol_frame: "Maquillador" }] },
-      { nombre_rol_frame: "Asistente", contracts: [{ fecha_alta_contrato: "01/01/2026", fecha_baja_contrato: "31/12/2025", nombre_rol_frame: "Asistente" }] },
+      { nombre_rol_frame: "Peinador", contracts: [{ estadoContrato: "VIGENTE", fecha_alta_contrato: "2026-10-30", fecha_baja_contrato: "2026-10-30", nombre_rol_frame: "Maquillador" }] },
+      { nombre_rol_frame: "Asistente", contracts: [{ estadoContrato: "FINALIZADO", fecha_alta_contrato: "01/01/2025", fecha_baja_contrato: "31/12/2025", nombre_rol_frame: "Asistente" }] },
     ];
     assert.equal(rolDelMiembroHoy(vinculos, "2026-10-30"), "Peinador");
     // Terminada la jornada, no cambia a otro rol de contrato: queda el del equipo con rol.
     assert.equal(rolDelMiembroHoy(vinculos, "2026-11-02"), "Asistente");
     assert.equal(rolDelMiembro("Sin rol frame", "Maquillador"), "Maquillador");
+  });
+  it("una jornada sin estado vigente no decide el rol aunque sus fechas incluyan hoy", async () => {
+    const { rolDelMiembroHoy } = await import("./configDelEquipo.js");
+    for (const estadoContrato of [undefined, "SIN_DETERMINAR", "FINALIZADO", "ANULADO"]) {
+      const vinculos = [
+        { nombre_rol_frame: "Peinador", contracts: [{ estadoContrato, fecha_alta_contrato: "2026-10-30", fecha_baja_contrato: "2026-10-30" }] },
+        { nombre_rol_frame: "Asistente", contracts: [] },
+      ];
+      assert.equal(rolDelMiembroHoy(vinculos, "2026-10-30"), "Asistente", String(estadoContrato));
+    }
   });
   it("las asignaciones: la fila del equipo aunque esté vacía; el contrato sólo sin fila", async () => {
     const { asignacionesDelMiembro } = await import("../utils/areaTurno.js");

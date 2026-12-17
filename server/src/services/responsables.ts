@@ -1,7 +1,6 @@
 import { Types } from "mongoose";
 import { Persona } from "../models/Persona.js";
 import { Usuario } from "../models/Usuario.js";
-import { habilitarAccesoPorInvitacion } from "./cuentas.js";
 
 /**
  * ═══════════════════════════════════════════════════════════════════════
@@ -12,11 +11,13 @@ import { habilitarAccesoPorInvitacion } from "./cuentas.js";
  * «Coordinador del Proyecto» del formulario). Antes se guardaba sólo `metadata.responsableId`, el
  * legajo de FRAME, y cada lector tenía que pasar por la ficha para saber de quién era.
  *
- * El formulario y la importación de FRAME siguen mandando el legajo, y el proyecto lo sigue guardando.
- * De ahí se resuelve la cuenta: la persona del tenant con ese legajo, si hay una sola, y su cuenta.
+ * El formulario elige la cuenta. La importación de FRAME y los clientes anteriores todavía pueden
+ * enviar el legajo; de ahí se resuelve la persona del tenant y su cuenta.
  */
 
 export class ErrorDeResponsable extends Error {}
+
+const SIN_CUENTA = "El coordinador elegido no tiene cuenta en este tenant. Habilitá su acceso desde Usuarios antes de asignarlo.";
 
 const legajoValido = (legajo: unknown) => {
   const n = Number(legajo);
@@ -36,22 +37,46 @@ export async function cuentaDeLegajo(tenantId: unknown, legajo: unknown): Promis
 }
 
 /**
- * La cuenta que se guarda como responsable al crear o editar un proyecto, a partir del legajo que manda
- * el formulario.
+ * La cuenta que se guarda como responsable cuando el pedido trae el legajo de FRAME en lugar de la
+ * cuenta (pantallas anteriores al selector por cuenta).
  *
- * Si la persona todavía no tiene cuenta, se le habilita: es quien aprueba y sigue el proyecto desde la
- * app, como en cualquier invitación a algo que se responde ahí (decisión del 10/12/2026). Un acceso
- * cortado a propósito no se reabre: queda como responsable con el acceso cortado.
+ * Coordinar exige una cuenta previa (decisión del 17/12/2026): si la persona no la tiene, se rechaza
+ * igual que al elegir por cuenta, y el acceso se habilita a propósito desde Usuarios. Antes se
+ * habilitaba solo, con la regla de las invitaciones.
  */
 export async function responsableParaGuardar(tenantId: Types.ObjectId, legajo: unknown): Promise<Types.ObjectId> {
   const { personaId, cuentaId } = await cuentaDeLegajo(tenantId, legajo);
   if (cuentaId) return cuentaId;
   if (!personaId) throw new ErrorDeResponsable("El coordinador elegido no existe en el sistema.");
-  const resumen = await habilitarAccesoPorInvitacion(tenantId, [personaId]);
-  if (resumen.sinAccesoIds.length) {
-    throw new ErrorDeResponsable(`El coordinador elegido no puede tener cuenta (${Object.keys(resumen.sinAcceso).join(", ")}): revisá su ficha antes de asignarlo.`);
+  throw new ErrorDeResponsable(SIN_CUENTA);
+}
+
+/** Valida la cuenta elegida y carga su legajo, sólo si existe, para los consumidores de FRAME. */
+export async function responsableDesdeCuenta(tenantId: Types.ObjectId, usuarioId: string) {
+  if (!Types.ObjectId.isValid(usuarioId)) throw new ErrorDeResponsable("La cuenta elegida no es válida.");
+  const cuenta = await Usuario.findOne({ tenantId, _id: usuarioId }).select("personaId").lean();
+  if (!cuenta) throw new ErrorDeResponsable(SIN_CUENTA);
+  const persona = cuenta.personaId
+    ? await Persona.findOne({ tenantId, _id: cuenta.personaId }).select("legajoFrame").lean()
+    : null;
+  return { usuarioId: cuenta._id as Types.ObjectId, legajo: legajoValido(persona?.legajoFrame) ?? undefined };
+}
+
+/**
+ * Los supervisores de área y turno se eligen entre cuentas. Una asignación histórica puede
+ * conservarse o quitarse aunque ya no tenga cuenta; las nuevas requieren una cuenta del tenant.
+ */
+export async function validarNuevosSupervisores(
+  tenantId: Types.ObjectId,
+  nuevas: { userId?: unknown }[],
+  anteriores: { userId?: unknown }[] = [],
+) {
+  const existentes = new Set(anteriores.map((a) => String(a.userId)));
+  const ids = [...new Set(nuevas.map((a) => String(a.userId)))].filter((id) => !existentes.has(id));
+  if (!ids.length) return;
+  if (ids.some((id) => !Types.ObjectId.isValid(id))) throw new ErrorDeResponsable("Hay un supervisor de área o turno inválido.");
+  const cuentas = await Usuario.countDocuments({ tenantId, _id: { $in: ids } });
+  if (cuentas !== ids.length) {
+    throw new ErrorDeResponsable("Cada nuevo supervisor de área o turno debe tener una cuenta en este tenant. Revisá su acceso desde Usuarios.");
   }
-  const creada = await Usuario.findOne({ tenantId, personaId }).select("_id").lean();
-  if (!creada) throw new ErrorDeResponsable("No se pudo habilitar la cuenta del coordinador elegido.");
-  return creada._id as Types.ObjectId;
 }

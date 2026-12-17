@@ -1,5 +1,8 @@
+import { nombreCoordinador } from "../components/proyectos/BadgeCoordinador";
+import { SelectorResponsable } from "../components/proyectos/SelectorResponsable";
+import { seleccionResponsable, type ResponsableElegible } from "../utils/responsableProyecto";
 import React, { useEffect, useMemo, useState } from "react";
-import { idOpcional, nombreCentroCosto } from '../utils/centroCosto';
+import { nombreCentroCosto } from '../utils/centroCosto';
 import { SelectorCentroCosto } from '../components/proyectos/SelectorCentroCosto';
 import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { projectsAPI, Project, Client } from "../api/projects";
@@ -62,7 +65,7 @@ export const ProjectDetailPage: React.FC = () => {
   const [availableShifts, setAvailableShifts] = useState<Shift[]>([]);
   const [availableAreas, setAvailableAreas] = useState<Area[]>([]);
   const [availableSedes, setAvailableSedes] = useState<any[]>([]);
-  const [availableCoordinators, setAvailableCoordinators] = useState<any[]>([]);
+  const [availableCoordinators, setAvailableCoordinators] = useState<ResponsableElegible[]>([]);
   const [companies, setCompanies] = useState<Company[]>([]);
   
   // modales de áreas
@@ -106,7 +109,6 @@ export const ProjectDetailPage: React.FC = () => {
       centroCostoEmpresaTangoId: undefined as number | undefined,
       sedeId: undefined as number | undefined,
       sedeIds: [] as number[],
-      responsableId: undefined as number | undefined,
       clienteId: undefined as number | undefined,
     },
   });
@@ -158,7 +160,6 @@ export const ProjectDetailPage: React.FC = () => {
           centroCostoEmpresaTangoId: (data.metadata as any)?.centroCostoEmpresaTangoId,
           sedeId: data.metadata?.sedeId,
           sedeIds: sedesDelForm(data.metadata),
-          responsableId: data.metadata?.responsableId,
           clienteId: data.metadata?.clienteId,
         },
       });
@@ -237,9 +238,12 @@ export const ProjectDetailPage: React.FC = () => {
   // La valoración va aparte de `projectForm`: es un modo (automática / fijada) y lo que se manda al
   // guardar depende de cómo estaba (ver `cambiosDeValoracion`).
   const [valoracionElegida, setValoracionElegida] = useState("");
+  const [cuentaElegida, setCuentaElegida] = useState<string>();
+  const { valor: valorResponsable, responsableUsuarioId } = seleccionResponsable(project, cuentaElegida);
 
   const openEditProject = () => {
     if (!project) return;
+    setCuentaElegida(undefined);
     setValoracionElegida(valorInicialValoracion(project));
     setModalMode("editProject");
     setShowModal(true);
@@ -293,7 +297,7 @@ export const ProjectDetailPage: React.FC = () => {
   const submitEditProject = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!project) return;
-    if (!projectForm.metadata?.responsableId) {
+    if (!valorResponsable) {
       sweetAlert.error("Datos incompletos", "El coordinador del proyecto es obligatorio");
       return;
     }
@@ -305,6 +309,7 @@ export const ProjectDetailPage: React.FC = () => {
     try {
       const payload = {
         ...projectForm,
+        responsableUsuarioId,
         objectives: projectForm.objectives.filter((o) => o.trim()),
         areasConfig: projectForm.areasConfig,
         // Vacío = `null` (sin presupuesto), que NO es 0. El server recalcula la valoración con esto.
@@ -599,17 +604,7 @@ export const ProjectDetailPage: React.FC = () => {
                       <FontAwesomeIcon icon={faInfoCircle} />
                     </button>
                   </label>
-                  <select
-                    className="input-field py-2.5"
-                    required
-                    value={projectForm.metadata?.responsableId || ""}
-                    onChange={(e) => setProjectForm(p => ({ ...p, metadata: { ...p.metadata, responsableId: idOpcional(e.target.value) } }))}
-                  >
-                    <option value="">Seleccionar del sistema...</option>
-                    {availableCoordinators.map(c => (
-                      <option key={c._id} value={c.metadata?.id}>{c.firstName} {c.lastName}</option>
-                    ))}
-                  </select>
+                  <SelectorResponsable proyecto={project} elegibles={availableCoordinators} valor={valorResponsable} onCambio={setCuentaElegida} />
                 </div>
 
 
@@ -877,7 +872,7 @@ export const ProjectDetailPage: React.FC = () => {
                     {/* Responsable */}
                     <div className="flex flex-col gap-1">
                       <span className="text-[10px] font-bold text-gray-400 dark:text-gray-500 uppercase tracking-widest">Coordinador del Proyecto</span>
-                      <span className="text-sm font-semibold text-gray-800 dark:text-gray-200">{project.metadataResolutions?.responsable ? `${project.metadataResolutions.responsable.firstName} ${project.metadataResolutions.responsable.lastName || ""}` : project.metadata?.responsableId ? `ID: ${project.metadata.responsableId}` : "—"}</span>
+                      <span className="text-sm font-semibold text-gray-800 dark:text-gray-200">{nombreCoordinador(project) || "—"}</span>
                     </div>
 
                     {/* Sede */}

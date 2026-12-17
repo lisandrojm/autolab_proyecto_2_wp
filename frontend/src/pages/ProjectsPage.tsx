@@ -1,11 +1,13 @@
+import { SelectorResponsable } from "../components/proyectos/SelectorResponsable";
+import { seleccionResponsable, type ResponsableElegible } from "../utils/responsableProyecto";
 import React, { useEffect, useState, useMemo } from 'react';
 import { useThemeStore } from '../stores/themeStore';
 import { badgesDeValoracion, ChipValoracionDelProyecto, idValoracionDe, useValoraciones } from '../components/proyectos/ChipValoracion';
 import { CampoValoracion, cambiosDeValoracion, valorInicialValoracion } from '../components/proyectos/CampoValoracion';
 import { ValoracionesPorRol } from '../components/proyectos/ValoracionesPorRol';
-import { BadgeCoordinador } from '../components/proyectos/BadgeCoordinador';
+import { BadgeCoordinador, nombreCoordinador } from '../components/proyectos/BadgeCoordinador';
 import { RotuloConInfo } from '../components/proyectos/RotuloConInfo';
-import { nombreCentroCosto, idOpcional, CLASE_BADGE_CENTRO_COSTO } from '../utils/centroCosto';
+import { nombreCentroCosto, CLASE_BADGE_CENTRO_COSTO } from '../utils/centroCosto';
 import { SelectorCentroCosto } from '../components/proyectos/SelectorCentroCosto';
 import { fuzzyMatch } from '../utils/searchHelpers';
 import { BloqueEstado } from '../components/ui/BloqueEstado';
@@ -68,10 +70,12 @@ export const ProjectsPage: React.FC = () => {
   // Aparte de `formData`: no es un campo más del proyecto sino un modo (automática / fijada), y lo
   // que se manda al guardar depende de cómo estaba (ver `cambiosDeValoracion`).
   const [valoracionElegida, setValoracionElegida] = useState('');
+  const [cuentaElegida, setCuentaElegida] = useState<string>();
+  const { valor: valorResponsable, responsableUsuarioId } = seleccionResponsable(editingProject, cuentaElegida);
   const [creating, setCreating] = useState(false);
   const [selectedClientId, setSelectedClientIdLocal] = useState('');
   const [availableSedes, setAvailableSedes] = useState<any[]>([]);
-  const [availableCoordinators, setAvailableCoordinators] = useState<any[]>([]);
+  const [availableCoordinators, setAvailableCoordinators] = useState<ResponsableElegible[]>([]);
   const [availableShifts, setAvailableShifts] = useState<Shift[]>([]);
   const [availableAreas, setAvailableAreas] = useState<Area[]>([]);
   const [formData, setFormData] = useState({
@@ -93,7 +97,6 @@ export const ProjectsPage: React.FC = () => {
       centroCostoEmpresaTangoId: undefined as number | undefined,
       sedeId: undefined as number | undefined,
       sedeIds: [] as number[],
-      responsableId: undefined as number | undefined,
     },
   });
 
@@ -225,6 +228,7 @@ export const ProjectsPage: React.FC = () => {
     setModalMode('create');
     setEditingProject(null);
     setSelectedClientIdLocal('');
+    setCuentaElegida(undefined);
     setValoracionElegida('');
     setFormData({
       name: '',
@@ -243,7 +247,6 @@ export const ProjectsPage: React.FC = () => {
         centroCostoEmpresaTangoId: undefined,
         sedeId: undefined,
         sedeIds: [],
-        responsableId: undefined,
       },
     });
     setShowCreateModal(true);
@@ -256,6 +259,7 @@ export const ProjectsPage: React.FC = () => {
     setEditingProject(project);
     const cId = typeof project.clientId === 'object' ? project.clientId._id : project.clientId;
     setSelectedClientIdLocal(cId || '');
+    setCuentaElegida(undefined);
     setValoracionElegida(valorInicialValoracion(project));
     setFormData({
       name: project.name || '',
@@ -278,7 +282,6 @@ export const ProjectsPage: React.FC = () => {
         centroCostoEmpresaTangoId: (project.metadata as any)?.centroCostoEmpresaTangoId,
         sedeId: project.metadata?.sedeId,
         sedeIds: sedesDelForm(project.metadata),
-        responsableId: project.metadata?.responsableId,
       },
     });
     setShowCreateModal(true);
@@ -308,7 +311,7 @@ export const ProjectsPage: React.FC = () => {
       sweetAlert.error('Error', 'Seleccioná un cliente para el proyecto');
       return;
     }
-    if (!formData.metadata?.responsableId) {
+    if (!valorResponsable) {
       sweetAlert.error('Datos incompletos', 'El coordinador del proyecto es obligatorio');
       return;
     }
@@ -336,6 +339,7 @@ export const ProjectsPage: React.FC = () => {
       if (modalMode === 'edit' && editingProject) {
         await projectsAPI.updateProject(editingProject._id, {
           ...formData,
+          responsableUsuarioId,
           margen: formData.margen.trim() === '' ? null : Number(formData.margen),
           ...cambiosDeValoracion(valoracionElegida, editingProject),
         } as any);
@@ -343,6 +347,7 @@ export const ProjectsPage: React.FC = () => {
       } else {
         await projectsAPI.createProject(selectedClientId, {
           ...formData,
+          responsableUsuarioId,
           margen: formData.margen.trim() === '' ? null : Number(formData.margen),
           ...cambiosDeValoracion(valoracionElegida),
         } as any);
@@ -701,7 +706,7 @@ export const ProjectsPage: React.FC = () => {
                     </td>
                     <td className="px-6 py-4">
                       <div className="flex flex-col">
-                        <span className="text-sm font-medium text-gray-900 dark:text-gray-100">{project.metadataResolutions?.responsable ? `${project.metadataResolutions.responsable.firstName} ${project.metadataResolutions.responsable.lastName || ''}` : project.metadata?.responsableId ? `ID: ${project.metadata.responsableId}` : '-'}</span>
+                        <span className="text-sm font-medium text-gray-900 dark:text-gray-100">{nombreCoordinador(project) || '-'}</span>
                       </div>
                     </td>
                     <td className="px-6 py-4 text-sm text-gray-500 dark:text-gray-500">{new Date(project.createdAt).toLocaleDateString()}</td>
@@ -832,14 +837,7 @@ export const ProjectsPage: React.FC = () => {
                   <FontAwesomeIcon icon={faInfoCircle} />
                 </button>
               </label>
-              <select className="input-field py-2.5" required value={formData.metadata?.responsableId || ''} onChange={(e) => setFormData((p) => ({ ...p, metadata: { ...p.metadata, responsableId: idOpcional(e.target.value) } }))}>
-                <option value="">Seleccionar del sistema...</option>
-                {availableCoordinators.map((c) => (
-                  <option key={c._id} value={c.metadata?.id}>
-                    {c.firstName} {c.lastName}
-                  </option>
-                ))}
-              </select>
+              <SelectorResponsable proyecto={editingProject} elegibles={availableCoordinators} valor={valorResponsable} onCambio={setCuentaElegida} />
             </div>
 
             <CampoValoracion className="pt-2" valoraciones={valoraciones} valor={valoracionElegida} onChange={setValoracionElegida} proyecto={modalMode === 'edit' ? editingProject : null} margen={formData.margen} onMargen={(v) => setFormData((p) => ({ ...p, margen: v }))} />

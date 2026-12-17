@@ -51,6 +51,7 @@ export interface ContratosDesalineados {
 
 export interface Project {
   _id: string;
+  responsableUsuarioId?: string;
 
   /** ← ahora viaja como OBJETO, no como tenantId string */
   tenant?: TenantRef;
@@ -299,6 +300,7 @@ function normalizeProject(raw: any): Project {
   return {
     _id: String(raw?._id ?? ""),
     tenant: normalizeTenant(raw),
+    responsableUsuarioId: raw?.responsableUsuarioId?._id ?? raw?.responsableUsuarioId ?? undefined,
     clientId: raw?.clientId && typeof raw.clientId === "object" ? { _id: String(raw.clientId._id ?? raw.clientId.id ?? ""), name: raw.clientId.name } : String(raw?.clientId ?? ""),
     contratoEmpresas: Array.isArray(raw?.contratoEmpresas) ? raw.contratoEmpresas.map((e: any) => String(e?._id ?? e)) : [],
     releaseEmpresas: Array.isArray(raw?.releaseEmpresas) ? raw.releaseEmpresas.map((e: any) => String(e?._id ?? e)) : [],
@@ -503,6 +505,7 @@ class ProjectsAPI {
    async createProject(
     clientId: string,
     data: {
+      responsableUsuarioId?: string;
       name: string;
       description?: string;
       objectives?: string[];
@@ -595,6 +598,7 @@ class ProjectsAPI {
   async updateProject(
     projectId: string,
     data: {
+      responsableUsuarioId?: string;
       name?: string;
       description?: string;
       objectives?: string[];

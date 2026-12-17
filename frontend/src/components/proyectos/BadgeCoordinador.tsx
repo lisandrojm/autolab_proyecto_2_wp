@@ -3,7 +3,7 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faUserTie } from "@fortawesome/free-solid-svg-icons";
 
 /*
-  EL COORDINADOR DEL PROYECTO (`metadata.responsableId`, resuelto por el server en
+  EL COORDINADOR DEL PROYECTO (`responsableUsuarioId`, resuelto por el server en
   `metadataResolutions.responsable`), como badge en las tarjetas de proyecto: la de Proyectos y la de
   los proyectos de un cliente. Mismo bloque en las dos para que se lean igual.
 
@@ -14,7 +14,8 @@ export const nombreCoordinador = (project: any): string => {
   const r = project?.metadataResolutions?.responsable;
   const nombre = r ? r.name || `${r.firstName || ""} ${r.lastName || ""}`.trim() : "";
   if (nombre) return nombre;
-  return project?.metadata?.responsableId ? `ID: ${project.metadata.responsableId}` : "";
+  const id = project?.responsableUsuarioId || project?.metadata?.responsableId;
+  return id ? `ID: ${id}` : "";
 };
 
 export const BadgeCoordinador: React.FC<{ project: any; className?: string }> = ({ project, className = "" }) => {

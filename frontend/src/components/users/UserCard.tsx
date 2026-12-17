@@ -1,3 +1,4 @@
+import { esResponsable } from "../../utils/responsableProyecto";
 import React from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faUser, faUsers, faUserShield, faLayerGroup, faUserTie, faUserGraduate, faClock, faBuilding, faIdCard, faBriefcase, faFileContract, faUmbrellaBeach, faChevronDown, faChevronUp, faLock, faInfoCircle, faBell, faTriangleExclamation, faFileInvoice, faCircleCheck, faStar } from "@fortawesome/free-solid-svg-icons";
@@ -18,6 +19,7 @@ import { ResumenCalificacion } from "../../api/calificaciones";
 import { CalificacionPromedio } from "../calificaciones/Estrellas";
 
 interface UserCardProps {
+  estadoAcceso?: string;
   user: User;
   allProjects: Project[];
   allClients: Client[];
@@ -41,7 +43,7 @@ interface UserCardProps {
   actions?: {
     icon: any;
     title: string;
-    onClick: () => void;
+    onClick: (event: React.MouseEvent) => void;
     className?: string;
   }[];
   /**
@@ -52,7 +54,7 @@ interface UserCardProps {
   onCalificar?: () => void;
 }
 
-export const UserCard: React.FC<UserCardProps> = ({ user, allProjects, allClients, vacations = [], projectContext, userConfig, userLookup, allRoleFrames = [], onClick, actions, seleccionado, seleccionable = true, motivoNoSeleccionable, onToggleSeleccion, calificacion, onCalificar }) => {
+export const UserCard: React.FC<UserCardProps> = ({ user, estadoAcceso, allProjects, allClients, vacations = [], projectContext, userConfig, userLookup, allRoleFrames = [], onClick, actions, seleccionado, seleccionable = true, motivoNoSeleccionable, onToggleSeleccion, calificacion, onCalificar }) => {
   const [vacationModalOpen, setVacationModalOpen] = React.useState(false);
   const [selectedVacationUser, setSelectedVacationUser] = React.useState<{ id: string; name: string } | null>(null);
 
@@ -307,6 +309,7 @@ export const UserCard: React.FC<UserCardProps> = ({ user, allProjects, allClient
           // crear una tarjeta aparte (el detalle, con el proyecto, va en la sección Proyectos).
           ...(solicitudesPendientes.length > 0 ? [{ text: `⚠ ${solicitudesPendientes.length} solicitud${solicitudesPendientes.length > 1 ? "es" : ""} de alta`, variant: "warning" as const }] : []),
           { text: user.metadata?.activo ? "Activo" : "Inactivo", variant: user.metadata?.activo ? "green" : "destructive" },
+          ...(estadoAcceso ? [{ text: estadoAcceso, variant: "blue" as const }] : []),
           // Sin CUIT/CUIL argentino: sus contratos van por el circuito "Sin CUIT" (el trámite de
           // ARCA queda pendiente). Mismo criterio y mismo estilo que el badge de Contratos.
           ...(noPoseeCuit(user.metadata?.cuit, user.metadata?.sinCuit)
@@ -475,9 +478,7 @@ export const UserCard: React.FC<UserCardProps> = ({ user, allProjects, allClient
           Rol/es de Sistema
         </label>
         {(() => {
-          const projectRespId = projectContext?.metadata?.responsableId;
-          const userMetaId = user.metadata?.id;
-          const isReallyResponsable = projectRespId && userMetaId && Number(projectRespId) === Number(userMetaId);
+          const isReallyResponsable = esResponsable(projectContext, user._id, user.metadata?.id);
 
           // El rol llamado "Responsable de Proyecto" sigue existiendo y sigue dando permisos de
           // plataforma; lo que ya no da es la elegibilidad, que es el tilde de la ficha. Si la persona

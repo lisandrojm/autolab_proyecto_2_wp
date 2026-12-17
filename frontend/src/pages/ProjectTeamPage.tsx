@@ -1,3 +1,4 @@
+import { esResponsable } from "../utils/responsableProyecto";
 import React, { useEffect, useState, useMemo, useRef } from 'react';
 import { bandejaPorClave } from '../config/bandejasContratacion';
 import { valoracionesDeCategoria } from '@compartido/valoracionesDeCategoria';
@@ -3425,9 +3426,7 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                   )}
                 </div>
                 {(() => {
-                  const projectRespId = project?.metadata?.responsableId;
-                  const userMetaId = user.metadata?.id;
-                  const isReallyResponsable = projectRespId && userMetaId && Number(projectRespId) === Number(userMetaId);
+                  const isReallyResponsable = esResponsable(project, user._id, user.metadata?.id);
 
                   if (isReallyResponsable) {
                     return <span className="w-fit text-[10px] px-2 py-0.5 rounded font-medium border whitespace-nowrap border-green-500/30 text-green-700 bg-green-50 dark:bg-green-900/20 dark:text-green-400">Coordinador del Proyecto</span>;
@@ -3743,9 +3742,7 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
         */}
         <td className="px-4 py-3">
           {(() => {
-            const respId = project?.metadata?.responsableId;
-            const userMetaId = (user.metadata as any)?.id;
-            const esSupervisor = respId != null && userMetaId != null && Number(respId) === Number(userMetaId);
+            const esSupervisor = esResponsable(project, user._id, user.metadata?.id);
             if (!esSupervisor) return <span className="text-xs text-gray-400">—</span>;
 
             const areasPorCoordinador = new Map<string, Map<string, string>>();

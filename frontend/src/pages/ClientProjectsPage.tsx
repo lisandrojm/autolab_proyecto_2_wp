@@ -1,9 +1,11 @@
+import { SelectorResponsable } from "../components/proyectos/SelectorResponsable";
+import { seleccionResponsable, type ResponsableElegible } from "../utils/responsableProyecto";
 import React, { useEffect, useMemo, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 // Si necesitás i18n, usá: import { useTranslation } from "react-i18next";
 import { useAuthStore } from '../stores/authStore';
 import { projectsAPI, Project } from '../api/projects';
-import { nombreCentroCosto, idOpcional } from '../utils/centroCosto';
+import { nombreCentroCosto } from '../utils/centroCosto';
 import { SelectorCentroCosto } from '../components/proyectos/SelectorCentroCosto';
 import { companiesAPI, Company } from '../api/companies';
 import { shiftsAPI, Shift } from '../api/shifts';
@@ -20,7 +22,7 @@ import { LoadingSpinner } from '../components/ui/LoadingSpinner';
 import { InfoModal } from '../components/ui/InfoModal';
 import { ConveniosDelProyecto, precargarConvenios } from '../components/proyectos/ConveniosDelProyecto';
 import { SedesDelProyecto } from '../components/proyectos/SedesDelProyecto';
-import { BadgeCoordinador } from '../components/proyectos/BadgeCoordinador';
+import { BadgeCoordinador, nombreCoordinador } from '../components/proyectos/BadgeCoordinador';
 import { ConfiguracionPorArea, sedesDelProyectoConNombre, nombreDeSede } from '../components/proyectos/ConfiguracionPorArea';
 import { CompanyMultiSelect } from '../components/CompanyMultiSelect';
 import { sedesDelForm, nombresDeSedes, sedesParaElForm } from '../utils/sedesProyecto';
@@ -50,7 +52,7 @@ export const ClientProjectsPage: React.FC = () => {
   const [availableShifts, setAvailableShifts] = useState<Shift[]>([]);
   const [availableAreas, setAvailableAreas] = useState<Area[]>([]);
   const [availableSedes, setAvailableSedes] = useState<any[]>([]);
-  const [availableCoordinators, setAvailableCoordinators] = useState<any[]>([]);
+  const [availableCoordinators, setAvailableCoordinators] = useState<ResponsableElegible[]>([]);
   const [companies, setCompanies] = useState<Company[]>([]);
 
   // búsqueda, fechas y paginación
@@ -92,6 +94,8 @@ export const ClientProjectsPage: React.FC = () => {
   const valoraciones = useValoraciones();
   const temaOscuro = useThemeStore((st) => st.theme) === 'dark';
   const [valoracionElegida, setValoracionElegida] = useState('');
+  const [cuentaElegida, setCuentaElegida] = useState<string>();
+  const { valor: valorResponsable, responsableUsuarioId } = seleccionResponsable(editingProject, cuentaElegida);
 
   // form state
   const [formData, setFormData] = useState({
@@ -115,7 +119,6 @@ export const ClientProjectsPage: React.FC = () => {
       centroCostoEmpresaTangoId: undefined as number | undefined,
       sedeId: undefined as number | undefined,
       sedeIds: [] as number[],
-      responsableId: undefined as number | undefined,
       clienteId: undefined as number | undefined,
     },
   });
@@ -232,6 +235,7 @@ export const ClientProjectsPage: React.FC = () => {
   const handleOpenCreate = () => {
     setModalMode('create');
     setEditingProject(null);
+    setCuentaElegida(undefined);
     setValoracionElegida('');
     setFormData({
       name: '',
@@ -253,7 +257,6 @@ export const ClientProjectsPage: React.FC = () => {
         centroCostoEmpresaTangoId: undefined,
         sedeId: undefined,
         sedeIds: [],
-        responsableId: undefined,
         clienteId: client?.externalId ? parseInt(client.externalId) : undefined,
       },
     });
@@ -278,6 +281,7 @@ export const ClientProjectsPage: React.FC = () => {
   const handleOpenEdit = (project: Project) => {
     setModalMode('edit');
     setEditingProject(project);
+    setCuentaElegida(undefined);
     setValoracionElegida(valorInicialValoracion(project));
     setFormData({
       name: project.name || '',
@@ -303,7 +307,6 @@ export const ClientProjectsPage: React.FC = () => {
         centroCostoEmpresaTangoId: (project.metadata as any)?.centroCostoEmpresaTangoId,
         sedeId: project.metadata?.sedeId,
         sedeIds: sedesDelForm(project.metadata),
-        responsableId: project.metadata?.responsableId,
         clienteId: project.metadata?.clienteId,
       },
     });
@@ -356,6 +359,7 @@ export const ClientProjectsPage: React.FC = () => {
 
       const data = {
         ...formData,
+        responsableUsuarioId,
         margen: formData.margen.trim() === '' ? null : Number(formData.margen),
       };
 
@@ -590,14 +594,7 @@ export const ClientProjectsPage: React.FC = () => {
                           <FontAwesomeIcon icon={faInfoCircle} />
                         </button>
                       </label>
-                      <select className="input-field py-2.5" required value={formData.metadata?.responsableId || ''} onChange={(e) => setFormData((p) => ({ ...p, metadata: { ...p.metadata, responsableId: idOpcional(e.target.value) } }))}>
-                        <option value="">Seleccionar del sistema...</option>
-                        {availableCoordinators.map((c) => (
-                          <option key={c._id} value={c.metadata?.id}>
-                            {c.firstName} {c.lastName}
-                          </option>
-                        ))}
-                      </select>
+                      <SelectorResponsable proyecto={editingProject} elegibles={availableCoordinators} valor={valorResponsable} onCambio={setCuentaElegida} />
                     </div>
 
                     <CampoValoracion className="pt-2" valoraciones={valoraciones} valor={valoracionElegida} onChange={setValoracionElegida} proyecto={modalMode === 'edit' ? editingProject : null} margen={formData.margen} onMargen={(v) => setFormData((p) => ({ ...p, margen: v }))} />
@@ -729,7 +726,7 @@ export const ClientProjectsPage: React.FC = () => {
                     </td>
                     <td className="px-6 py-4">
                       <div className="flex flex-col">
-                        <span className="text-sm font-medium text-gray-900 dark:text-gray-100">{p.metadataResolutions?.responsable ? `${p.metadataResolutions.responsable.firstName} ${p.metadataResolutions.responsable.lastName || ''}` : p.metadata?.responsableId ? `ID: ${p.metadata.responsableId}` : '-'}</span>
+                        <span className="text-sm font-medium text-gray-900 dark:text-gray-100">{nombreCoordinador(p) || '-'}</span>
                       </div>
                     </td>
                     <td className="px-6 py-4 text-sm text-gray-500 dark:text-gray-500">{new Date(p.createdAt).toLocaleDateString()}</td>

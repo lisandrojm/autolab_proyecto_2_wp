@@ -21,7 +21,7 @@ import { ContratoFrame } from "../models/ContratoFrame.js";
 import { User } from "../models/User.js";
 import { personasRelacionadas, personasRelacionadasPorProyecto, proyectosAlAlcance, proyectosEditables } from "../services/vinculos.js";
 import { actualizarCuentas, datosDeCuentas } from "../services/cuentas.js";
-import { ErrorDeResponsable, responsableParaGuardar } from "../services/responsables.js";
+import { ErrorDeResponsable, responsableDesdeCuenta, responsableParaGuardar, validarNuevosSupervisores } from "../services/responsables.js";
 import { Info } from "../models/Info.js";
 import { estadoDirectoAContratado } from "../services/contratadoDirecto.js";
 import { CentroCosto } from "../models/CentroCosto.js";
@@ -310,6 +310,7 @@ const zSedeId = z.coerce.number().int().positive().optional().nullable().transfo
 
 const createProjectSchema = z.object({
   name: z.string().min(1),
+  responsableUsuarioId: z.string().refine((id) => Types.ObjectId.isValid(id), "La cuenta del coordinador no es válida").optional(),
   description: z.string().optional().nullable(),
   status: z.enum(["active", "completed", "on_hold", "archived"]).optional(),
   startDate: z
@@ -364,7 +365,7 @@ const createProjectSchema = z.object({
     .nullable(),
   externalId: z.number().optional(),
   metadata: z.object({
-    responsableId: z.number({ required_error: "El responsable del proyecto es obligatorio" }),
+    responsableId: z.number().optional(),
     sedeId: z.number().optional().nullable(),
     // Varias sedes; la primera es la principal y se copia a `sedeId`.
     sedeIds: z.array(z.number()).optional().nullable(),
@@ -645,7 +646,7 @@ router.get("/miniprojects", requireTenant, authenticateToken, async (req: Authen
       _id: { $in: idList },
       tenantId: req.tenantObjectId,
     })
-      .select("name status clientId metadata")
+      .select("name status clientId metadata responsableUsuarioId")
       .populate("clientId", "name")
       .lean();
 
@@ -880,14 +881,21 @@ router.post("/clients/:clientId/projects", requireTenant, authenticateToken, req
     }
 
     /*
-      EL COORDINADOR ELEGIDO ES UNA CUENTA (D8). El formulario manda su legajo de FRAME
-      (`metadata.responsableId`), que el proyecto sigue guardando; de ahí sale la cuenta que se guarda en
-      `responsableUsuarioId` (`services/responsables.ts`). Queda relacionado con el proyecto por eso
-      mismo (`services/vinculos.ts`), sin anotarlo en ninguna lista.
+      El formulario elige la cuenta del coordinador (D8). Los clientes anteriores pueden seguir
+      enviando el legajo de FRAME. El coordinador queda relacionado con el proyecto por su cuenta,
+      sin anotarlo en ninguna lista (`services/vinculos.ts`).
     */
     let responsableUsuarioId: Types.ObjectId;
+    let legajoResponsable = data.metadata?.responsableId;
     try {
-      responsableUsuarioId = await responsableParaGuardar(req.tenantObjectId!, data.metadata?.responsableId);
+      await validarNuevosSupervisores(req.tenantObjectId!, data.coordinatorAssignments ?? []);
+      if (data.responsableUsuarioId) {
+        const responsable = await responsableDesdeCuenta(req.tenantObjectId!, data.responsableUsuarioId);
+        responsableUsuarioId = responsable.usuarioId;
+        legajoResponsable = responsable.legajo;
+      } else {
+        responsableUsuarioId = await responsableParaGuardar(req.tenantObjectId!, legajoResponsable);
+      }
     } catch (error) {
       if (!(error instanceof ErrorDeResponsable)) throw error;
       res.status(400).json({ error: error.message });
@@ -928,7 +936,7 @@ router.post("/clients/:clientId/projects", requireTenant, authenticateToken, req
       fechaInicio: project.startDate ? project.startDate.toISOString() : "",
       fechaFin: project.endDate ? project.endDate.toISOString() : "",
       activo: project.status === "active",
-      responsableId: data.metadata?.responsableId,
+      responsableId: legajoResponsable,
       // Varias sedes; la principal (la primera) también en `sedeId`.
       sedeId: sedesPedidas(data.metadata)?.sedeId as number,
       sedeIds: sedesPedidas(data.metadata)?.sedeIds,
@@ -1426,23 +1434,34 @@ router.patch("/projects/:projectId", requireTenant, authenticateToken, requireAn
       return;
     }
 
-    // Otro coordinador: su cuenta pasa a ser la responsable (D8, `services/responsables.ts`).
-    const legajoNuevo = (updateData as any).metadata?.responsableId;
+    // Un cambio explícito de cuenta prevalece sobre el legajo que mandaban los formularios anteriores.
+    const legajoPedido = updateData.metadata?.responsableId;
+    let legajoResponsable = currentProject.metadata?.responsableId;
     let responsableNuevo: Types.ObjectId | null = null;
-    if (legajoNuevo !== undefined && (Number(legajoNuevo) !== Number(currentProject.metadata?.responsableId) || !currentProject.responsableUsuarioId)) {
-      try {
-        responsableNuevo = await responsableParaGuardar(req.tenantObjectId!, legajoNuevo);
-      } catch (error) {
-        if (!(error instanceof ErrorDeResponsable)) throw error;
-        res.status(400).json({ error: error.message });
-        return;
+    try {
+      if (updateData.coordinatorAssignments) {
+        await validarNuevosSupervisores(req.tenantObjectId!, updateData.coordinatorAssignments, currentProject.coordinatorAssignments);
       }
+      if (updateData.responsableUsuarioId) {
+        if (String(currentProject.responsableUsuarioId) !== updateData.responsableUsuarioId) {
+          const responsable = await responsableDesdeCuenta(req.tenantObjectId!, updateData.responsableUsuarioId);
+          responsableNuevo = responsable.usuarioId;
+          legajoResponsable = responsable.legajo;
+        }
+      } else if (legajoPedido !== undefined && (Number(legajoPedido) !== Number(legajoResponsable) || !currentProject.responsableUsuarioId)) {
+        responsableNuevo = await responsableParaGuardar(req.tenantObjectId!, legajoPedido);
+        legajoResponsable = legajoPedido;
+      }
+    } catch (error) {
+      if (!(error instanceof ErrorDeResponsable)) throw error;
+      res.status(400).json({ error: error.message });
+      return;
     }
 
     /*
       El equipo ya no se edita acá: `assignedUsers` y el `projectIds` de cada persona eran copias de la
       relación, que sale de los vínculos (D1). Un coordinador nuevo queda relacionado con el proyecto por
-      su legajo (`services/vinculos.ts`), sin anotarlo en ninguna lista.
+      su cuenta (`services/vinculos.ts`), sin anotarlo en ninguna lista.
     */
 
     // El margen de antes: si cambia, la valoración vuelve al cálculo automático (ver abajo).
@@ -1455,7 +1474,13 @@ router.patch("/projects/:projectId", requireTenant, authenticateToken, requireAn
     const ventanaAntes = updateData.vacationConfig !== undefined ? await ventanaDelProyecto(req.tenantObjectId!, (currentProject as any).toObject().vacationConfig) : null;
 
     // Apply updates to currentProject
-    Object.assign(currentProject, updateData);
+    const { responsableUsuarioId: _responsablePedido, metadata: metadataPedida, ...otrosCambios } = updateData;
+    const metadataAnterior = currentProject.toObject().metadata;
+    Object.assign(currentProject, otrosCambios);
+    if (metadataPedida) {
+      // Un PATCH parcial de metadata debe conservar los datos que no fueron enviados.
+      currentProject.metadata = { ...metadataAnterior, ...metadataPedida } as typeof currentProject.metadata;
+    }
 
     /*
       QUIEN QUEDA COMO SUPERVISOR DE UN ÁREA/TURNO PASA A TENER EL ROL SUPERVISOR. Elegirlo acá es
@@ -1476,6 +1501,9 @@ router.patch("/projects/:projectId", requireTenant, authenticateToken, requireAn
       currentProject.metadata = {} as any;
     }
 
+    if (responsableNuevo) currentProject.responsableUsuarioId = responsableNuevo;
+    currentProject.metadata.responsableId = legajoResponsable;
+
     if (updateData.externalId !== undefined) currentProject.metadata.id = updateData.externalId;
     if (updateData.name) currentProject.metadata.nombre = updateData.name;
     if (updateData.description !== undefined) currentProject.metadata.descripcion = updateData.description || "";
@@ -1484,8 +1512,6 @@ router.patch("/projects/:projectId", requireTenant, authenticateToken, requireAn
     if (updateData.status) currentProject.metadata.activo = updateData.status === "active";
 
     if (updateData.metadata) {
-      if (updateData.metadata.responsableId !== undefined) currentProject.metadata.responsableId = updateData.metadata.responsableId;
-      if (responsableNuevo) currentProject.responsableUsuarioId = responsableNuevo;
       const pedidas = sedesPedidas(updateData.metadata);
       if (pedidas) {
         currentProject.metadata.sedeId = pedidas.sedeId as any;

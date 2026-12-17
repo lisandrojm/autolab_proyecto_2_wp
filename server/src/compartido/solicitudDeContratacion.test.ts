@@ -209,9 +209,24 @@ const casos: { nombre: string; f: Formulario; c: Contexto }[] = [
 
 for (const { nombre, f, c } of casos) {
   test(`mismo payload que el formulario original: ${nombre}`, () => {
-    assert.deepStrictEqual(armarPayloadDeSolicitud(datosDelFormulario(f, c), { ahora: T }), payloadComoAntes(f, c, T));
+    const original = payloadComoAntes(f, c, T);
+    // El campo se agregó después de congelar la referencia. Sin elección se omite en el JSON.
+    assert.deepStrictEqual(armarPayloadDeSolicitud(datosDelFormulario(f, c), { ahora: T }), {
+      ...original,
+      metadata: { ...original.metadata, modalidadId: undefined },
+    });
   });
 }
+
+test("la modalidad elegida viaja en la solicitud y dejarla vacía conserva el valor por defecto", () => {
+  const datos = datosDelFormulario(plazoFijo, ctx);
+  const original = armarPayloadDeSolicitud(datos, { ahora: T });
+  assert.deepStrictEqual(armarPayloadDeSolicitud({ ...datos, modalidadId: "" }, { ahora: T }), original);
+  assert.deepStrictEqual(armarPayloadDeSolicitud({ ...datos, modalidadId: "remoto" }, { ahora: T }), {
+    ...original,
+    metadata: { ...original.metadata, modalidadId: "remoto" },
+  });
+});
 
 test("el sufijo del alta masiva sólo cambia el email provisorio", () => {
   const individual = armarPayloadDeSolicitud(datosDelFormulario(plazoFijo, ctx), { ahora: T });

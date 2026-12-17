@@ -1,3 +1,4 @@
+import { esResponsableEnSesion } from "../../../../utils/responsableProyecto";
 import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { claveFilaArea, sedeDe, sedePrincipalDe } from "@compartido/areaTurno";
 import { valoracionesDeCategoria } from "@compartido/valoracionesDeCategoria";
@@ -985,14 +986,13 @@ export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ is
   /*
     QUIÉN ELIGE ENTRE TODAS LAS ÁREAS Y TURNOS DEL PROYECTO, aunque además supervise algunas.
 
-    El coordinador del proyecto (el responsable, `metadata.responsableId` = su id de FRAME) contrata
+    El coordinador del proyecto (la cuenta indicada en `responsableUsuarioId`) contrata
     para cualquier área, y lo mismo quien tiene la capacidad de serlo (`PROJECT_SUPERVISOR`). Antes
     alcanzaba con tener UNA área/turno a cargo en el proyecto para que la lista se redujera a esas:
     quien es las dos cosas —responsable y a cargo de un turno— no podía pedir un alta para otra área.
     Sólo quien supervisa áreas y turnos, sin nada más, sigue viendo únicamente las suyas.
   */
-  const idFrameMio = (profile as any)?.metadata?.id ?? (yo as any)?.metadata?.id;
-  const esResponsableDelProyecto = idFrameMio != null && (proyectoElegido as any)?.metadata?.responsableId != null && String((proyectoElegido as any).metadata.responsableId) === String(idFrameMio);
+  const esResponsableDelProyecto = esResponsableEnSesion(proyectoElegido, yo, profile);
   const veTodoElProyecto = esResponsableDelProyecto || (yo?.permissions || []).includes(PROJECT_SUPERVISOR);
   const coordinaEnElProyecto = !veTodoElProyecto && coordinacionesEnProyecto.length > 0;
 

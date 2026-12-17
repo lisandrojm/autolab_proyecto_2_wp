@@ -4,7 +4,8 @@ export interface IProjectMetadata {
   id: number;
   nombre: string;
   descripcion: string;
-  responsableId: number;
+  /** Legajo de FRAME, si existe. Se conserva para las importaciones y datos históricos. */
+  responsableId?: number;
   clienteId: number;
   fechaInicio: string;
   fechaFin: string;
@@ -139,8 +140,8 @@ export interface IProject extends Document {
   updatedAt: Date;
   /**
    * El responsable del proyecto (el «Coordinador del Proyecto» del formulario): una cuenta de `usuarios`
-   * del mismo tenant (D8). Reemplaza a `metadata.responsableId`, el legajo de FRAME, que se sigue
-   * escribiendo mientras el formulario y FRAME lo usen. Lo carga `herramientas-bd/migrar-responsables.mts`.
+   * del mismo tenant (D8). El legajo de FRAME queda como dato auxiliar de compatibilidad y puede
+   * estar ausente. Lo carga `herramientas-bd/migrar-responsables.mts` para los proyectos anteriores.
    */
   responsableUsuarioId: Types.ObjectId | null;
   assignedUsers: Types.ObjectId[];
@@ -322,7 +323,7 @@ const projectSchema = new Schema<IProject>(
       id: { type: Number },
       nombre: { type: String },
       descripcion: { type: String },
-      responsableId: { type: Number, required: true },
+      responsableId: { type: Number },
       clienteId: { type: Number },
       fechaInicio: { type: String },
       fechaFin: { type: String },
