@@ -26,6 +26,7 @@ import { useAuthStore } from "../../../stores/authStore";
 import { useThemeStore } from "../../../stores/themeStore";
 import { usePermisoInactivo } from "../../../stores/permisosInactivosStore";
 import { useNotifications } from "./hooks/useNotifications";
+import { useAvisoCampania, textoAvisoCampania } from "./hooks/avisoCampania";
 import { useRefrescoEnFoco } from "./hooks/useRefrescoEnFoco";
 // Una tarjeta = un permiso. El porqué y la contraparte del server están en ese módulo.
 import { MOBILE_ACTIVITY_COMPLIANCE, MOBILE_ACTIVITY_LOGS, MOBILE_APPROVALS, MOBILE_HIRING_TEMPLATES, MOBILE_ORDERS, MOBILE_REGISTRO, MOBILE_TEAMS, MOBILE_USERS, MOBILE_VACATIONS, MOBILE_VENCIMIENTOS, MOBILE_PRUEBAS } from "../../../utils/permisosMobile";
@@ -58,7 +59,10 @@ function App() {
     rechazar, reabrir una solicitud— pasa con la app ya abierta, y sin este refresco el número recién
     cambiaba la próxima vez que alguien la cerrara y la volviera a abrir.
   */
-  const { unreadCount, ensureLoaded, refetch } = useNotifications();
+  const { unreadCount: avisosSinLeer, ensureLoaded, refetch } = useNotifications();
+  // El recordatorio de la campaña suma uno a la campanita mientras haya vacaciones para pedir (17/12/2026).
+  const conAvisoCampania = !!textoAvisoCampania(useAvisoCampania((e) => e.campania));
+  const unreadCount = avisosSinLeer + (conAvisoCampania ? 1 : 0);
   useEffect(() => {
     ensureLoaded();
     // eslint-disable-next-line react-hooks/exhaustive-deps

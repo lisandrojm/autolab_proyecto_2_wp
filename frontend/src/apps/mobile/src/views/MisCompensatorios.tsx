@@ -18,6 +18,7 @@ export default function MisCompensatorios({ onNavigate }: { onNavigate: (v: View
       <SectionHeader icon={faScaleBalanced} titulo="Compensatorios" onBack={() => onNavigate("home")} info={INFO} />
       <div className="px-4 pt-4">
         <CompensatoriosEmpleado
+          sinTitulo
           sinModulo={
             <div className="flex flex-col items-center rounded-xl border bg-slate-50 p-10 text-center dark:border-slate-700 dark:bg-slate-800/50">
               <FontAwesomeIcon icon={faScaleBalanced} className="mb-3 h-10 w-10 text-slate-300" />

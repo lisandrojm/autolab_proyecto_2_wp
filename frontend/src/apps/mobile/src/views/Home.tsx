@@ -6,26 +6,24 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
   hace que la tarjeta y la pantalla se lean como la misma cosa; con íconos elegidos aparte, entrar a
   «Contratación» llevaba a una pantalla que arriba mostraba otro dibujo.
 */
-import { faArrowRight, faBell, faBriefcase, faCalendar, faCircleCheck, faFileContract, faHourglassHalf, faLink, faScaleBalanced, faShoppingCart, faSignOutAlt, faSitemap, faUmbrellaBeach, faUser, faUsers } from "@fortawesome/free-solid-svg-icons";
+import { faArrowLeft, faBell, faBriefcase, faCalendar, faCircleCheck, faFileContract, faHourglassHalf, faLink, faScaleBalanced, faShoppingCart, faSignOutAlt, faSitemap, faUmbrellaBeach, faUser, faUsers } from "@fortawesome/free-solid-svg-icons";
 import { ViewType } from "../types";
 import { useAuthStore } from "../../../../stores/authStore";
 import { salirDeLaApp } from "../utils/salirDeLaApp";
 import { useNotifications } from "../hooks/useNotifications";
 import { useRefrescoEnFoco } from "../hooks/useRefrescoEnFoco";
 import UserHeader from "../components/UserHeader";
-import SectionHeader from "../components/SectionHeader";
 import { useProfile } from "../hooks/useProfile";
+import { useAvisoCampania } from "../hooks/avisoCampania";
 import { usePermisoInactivo } from "../../../../stores/permisosInactivosStore";
 import { NOVEDADES_CONTRATACION, NOVEDAD_REGISTRO, ProfileData } from "../../../../api/personnel";
 import { contratosPorVencerAPI } from "../../../../api/contratosPorVencer";
 import { pruebasPorVencerAPI } from "../../../../api/pruebasPorVencer";
 // Una tarjeta = un permiso. El porqué y la contraparte del server están en ese módulo.
-import { MOBILE_ACTIVITY_COMPLIANCE, MOBILE_ACTIVITY_LOGS, MOBILE_APPROVALS, MOBILE_ORDERS, MOBILE_PRUEBAS, MOBILE_REGISTRO, MOBILE_TEAMS, MOBILE_USERS, MOBILE_VACATIONS, MOBILE_VENCIMIENTOS } from "../../../../utils/permisosMobile";
+import { PROJECT_COORDINATOR, PROJECT_SUPERVISOR, MOBILE_ACTIVITY_COMPLIANCE, MOBILE_ACTIVITY_LOGS, MOBILE_APPROVALS, MOBILE_ORDERS, MOBILE_PRUEBAS, MOBILE_REGISTRO, MOBILE_TEAMS, MOBILE_USERS, MOBILE_VACATIONS, MOBILE_VENCIMIENTOS } from "../../../../utils/permisosMobile";
 import { vacationsAPI } from "../../../../api/vacations";
 import { campaniasVacacionesAPI, type MiInvitacion } from "../../../../api/campaniasVacaciones";
 import { OTORGADOS } from "@compartido/vacaciones/campania";
-import { diasHasta, fechaCorta } from "@compartido/planVacaciones/fechas";
-import { hoyISO } from "../../../../utils/contratoVigencia";
 import { esFechaBajaVigente } from "../../../../utils/contratoVigencia";
 import { LoadingSpinner } from "../../../../components/ui/LoadingSpinner";
 
@@ -160,7 +158,10 @@ export default function Home({ onNavigate }: HomeProps) {
     if (!(user?.permissions || []).includes(MOBILE_VACATIONS)) return;
     campaniasVacacionesAPI
       .mia()
-      .then(setCampania)
+      .then((c) => {
+        setCampania(c);
+        useAvisoCampania.setState({ campania: c }); // para la campanita y «Avisos»
+      })
       .catch(() => undefined)
       .finally(() => setCampaniaRespondio(true));
   }, [user]);
@@ -396,8 +397,15 @@ export default function Home({ onNavigate }: HomeProps) {
   const esPersonal = (a: any) => VISTAS_PERSONALES.includes(a.view as ViewType);
   const personales = acciones.filter(esPersonal);
   const deGestion = acciones.filter((a) => !esPersonal(a));
-  const conEntrada = deGestion.length > 0 && personales.length > 0;
-  const seccionVisible: Seccion = !conEntrada ? (deGestion.length ? "gestion" : "personal") : seccion;
+  /*
+    SÓLO SUPERVISORES Y COORDINADORES DIVIDEN (17/12/2026, pedido del usuario): el colaborador no tiene gestión y entra
+    directo a lo suyo, aunque algún permiso suelto le diera una tarjeta de gestión. Se mira la capacidad del rol, como
+    la etiqueta del encabezado (`UserHeader`), no el nombre del rol.
+  */
+  const permisosCrudos = user?.permissions || [];
+  const esJefe = permisosCrudos.includes(PROJECT_SUPERVISOR) || permisosCrudos.includes(PROJECT_COORDINATOR);
+  const conEntrada = esJefe && deGestion.length > 0 && personales.length > 0;
+  const seccionVisible: Seccion = !conEntrada ? (esJefe && !personales.length ? "gestion" : "personal") : seccion;
   // Lo nuevo de adentro se suma en la tarjeta de entrada, así no queda escondido.
   const nuevosDe = (lista: any[]) => lista.reduce((t, a) => t + (a.disabled ? 0 : a.nuevos || 0), 0);
   const entradas = [
@@ -457,40 +465,18 @@ export default function Home({ onNavigate }: HomeProps) {
         <LoadingSpinner />
       )}
 
-      {/*
-        «TENÉS 21 DÍAS PARA PEDIR TUS VACACIONES» (28/11/2026, pedido del usuario): un aviso arriba de las tarjetas,
-        como el de novedades de contratación. Está mientras la persona puede proponer (`puedeProponer`: en plazo y
-        con el turno abierto); cuando manda la propuesta deja de poder, y el aviso se va solo. Tocarlo abre la campaña.
-      */}
-      {!cargando && puede(MOBILE_VACATIONS) && campania?.puedeProponer && campania.diasDisponibles > 0 && (
-        <button type="button" onClick={() => onNavigate("campania" as ViewType)} className="mx-4 mt-4 flex w-[calc(100%-2rem)] items-center justify-between gap-3 rounded-xl border border-orange-300 bg-orange-50 px-3 py-2.5 text-left active:scale-[0.99] dark:border-orange-900 dark:bg-orange-950/30">
-          <span className="flex min-w-0 items-center gap-2 text-xs font-bold text-orange-700 dark:text-orange-300">
-            <FontAwesomeIcon icon={faBell} className="h-3.5 w-3.5 shrink-0" />
-            <span>
-              {/*
-                LOS DÍAS QUE QUEDAN HASTA LA FECHA LÍMITE (03/12/2026, pedido del usuario). Decía «Tenés 31 días» con los
-                días de vacaciones de la persona, y se leía como el plazo: el 03/12 con límite el 18/12 son 15.
-              */}
-              {(() => {
-                const limite = String(campania.campania.fechaLimite || "").slice(0, 10);
-                const n = limite ? diasHasta(hoyISO(), limite) : NaN;
-                if (!Number.isFinite(n)) return "Ya podés pedir tus vacaciones";
-                if (n <= 0) return `Hoy es el último día para pedir tus vacaciones (${fechaCorta(limite)})`;
-                return `Te ${n === 1 ? "queda 1 día" : `quedan ${n} días`} para pedir tus vacaciones, hasta el ${fechaCorta(limite)}`;
-              })()}
-            </span>
-          </span>
-          <span className="flex shrink-0 items-center gap-1.5 rounded-lg border border-orange-300 px-2 py-1 text-[11px] font-bold text-orange-700 dark:border-orange-800 dark:text-orange-300">
-            Pedir <FontAwesomeIcon icon={faArrowRight} className="h-3 w-3" />
-          </span>
-        </button>
-      )}
+      {/* El recordatorio de la campaña se mudó a la campanita (17/12/2026): ver `hooks/avisoCampania`. */}
 
       {/* GRID */}
+      {/*
+        SIN SEGUNDO ENCABEZADO (17/12/2026, pedido del usuario: «es horrible ese doble header»). Adentro de una sección,
+        una línea chica con la flecha y el nombre, debajo del encabezado de la persona.
+      */}
       {!cargando && conEntrada && seccionVisible !== null && (
-        <div className="-mb-2 mt-2">
-          <SectionHeader icon={seccionVisible === "gestion" ? faBriefcase : faUser} titulo={seccionVisible === "gestion" ? "Gestión" : "Personal"} onBack={() => elegirSeccion(null)} info={seccionVisible === "gestion" ? "Lo de tu gente: contrataciones, registro, equipos, novedades y aprobaciones." : "Lo tuyo: tus vacaciones, compensatorios, pedidos y contratos."} />
-        </div>
+        <button type="button" onClick={() => elegirSeccion(null)} className="mx-4 mt-4 flex items-center gap-2 text-sm font-bold text-slate-600 active:opacity-70 dark:text-slate-300">
+          <FontAwesomeIcon icon={faArrowLeft} className="h-3.5 w-3.5" />
+          {seccionVisible === "gestion" ? "Gestión" : "Personal"}
+        </button>
       )}
       {!cargando && (
       <div className={`grid grid-cols-2 gap-3 p-4`}>
@@ -517,7 +503,7 @@ export default function Home({ onNavigate }: HomeProps) {
                 lado y la grilla se veía desparramada— y `items-center` mantiene el contenido centrado
                 cuando un título ocupa dos renglones.
               */
-              className={`relative flex min-h-[68px] items-center gap-2.5 rounded-xl border p-4 text-left shadow-sm transition-transform
+              className={`relative flex min-h-[84px] flex-col items-center justify-center gap-2 rounded-xl border px-3.5 py-3.5 text-center shadow-sm transition-transform
                 ${action.disabled ? "opacity-40 cursor-not-allowed bg-slate-200 dark:bg-slate-800 border-slate-300 dark:border-slate-600" : "bg-white hover:scale-[1.02] active:scale-[0.98] dark:bg-slate-900/70 border-slate-200 dark:border-slate-600"}`}
             >
               {/*
@@ -527,10 +513,15 @@ export default function Home({ onNavigate }: HomeProps) {
                 izquierda se lee como parte del mismo bloque. Más grande, o arriba en su propia fila,
                 se vuelve el elemento principal de una tarjeta cuyo dato es el nombre.
               */}
-              <FontAwesomeIcon icon={action.icon} className={`h-4 w-4 shrink-0 ${action.disabled ? "text-slate-400 dark:text-slate-500" : "text-primary"}`} />
+              {/*
+                ÍCONO ARRIBA Y NOMBRE ABAJO, CENTRADOS (17/12/2026, pedido del usuario: «que Compensatorios no se corte»). Al lado
+                del ícono el nombre perdía casi la mitad del ancho y las palabras largas se partían; abajo tiene la
+                tarjeta entera. El globo va en la esquina, a la altura del ícono, y ya no le quita lugar al nombre.
+              */}
+              <FontAwesomeIcon icon={action.icon} className={`h-5 w-5 shrink-0 ${action.disabled ? "text-slate-400 dark:text-slate-500" : "text-primary"}`} />
               {/* Con contador, el título deja libre la esquina: si no, un nombre largo le pasa por debajo. */}
-              <div className="min-w-0 flex-1">
-                <h2 className={`min-w-0 break-words text-[15px] font-bold leading-tight sm:text-base text-slate-900 dark:text-slate-100 ${(action as any).badge || (action as any).nuevos > 0 || (action as any).contador > 0 ? "pr-5" : ""}`}>{action.title}</h2>
+              <div className="w-full min-w-0">
+                <h2 className="min-w-0 text-[15px] font-bold leading-tight sm:text-base text-slate-900 dark:text-slate-100">{action.title}</h2>
                 {/* Un renglón que dice qué hay que hacer y hasta cuándo (la campaña de goce): en ámbar cuando apura. */}
                 {(action as any).subtitulo && (
                   <p className={`mt-0.5 whitespace-pre-line text-[11px] leading-snug ${(action as any).subtitulo.urgente ? "font-semibold text-amber-700 dark:text-amber-300" : "text-slate-500 dark:text-slate-400"}`}>{(action as any).subtitulo.texto}</p>

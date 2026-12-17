@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faBell, faCalendarAlt, faCheck, faChevronRight, faCircleCheck, faCircleInfo, faClock, faFilePdf, faHourglassHalf, faPen, faPlus, faTrash, faTriangleExclamation, faUmbrellaBeach } from "@fortawesome/free-solid-svg-icons";
+import { faCalendarAlt, faCheck, faChevronRight, faCircleCheck, faCircleInfo, faClock, faFilePdf, faHourglassHalf, faPen, faPlus, faTrash, faTriangleExclamation, faUmbrellaBeach } from "@fortawesome/free-solid-svg-icons";
 import { LoadingSpinner } from "../../../../components/ui/LoadingSpinner";
 import { campaniasVacacionesAPI, errorDeCampania, type MiInvitacion, type Tramo } from "../../../../api/campaniasVacaciones";
 import { fechaCorta } from "@compartido/planVacaciones/fechas";
@@ -377,33 +377,38 @@ export default function Campania({ onNavigate }: { onNavigate: (view: ViewType) 
         quedan 19 días». Cuando ya no hay plazo para elegir, el aviso no está.
         Con todo pedido, «0 días» no dice nada y el saldo está en «Saldo y Solicitudes»: no va (11/12/2026, pedido del usuario).
       */}
-      {!(paso === "C" && datos.diasDisponibles === 0) && (
-      <div className={`mx-4 mt-4 ${caja.replace("p-4", "px-4 py-2")}`}>
-        <div className="flex items-center justify-between gap-2">
-          <p className="flex min-w-0 items-baseline gap-2">
-            <span className="truncate text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400">{nombreDelPeriodo(c.nombre)}</span>
-            <span className="shrink-0 text-base font-bold text-slate-900 dark:text-slate-100">
-              {datos.diasDisponibles} {datos.diasDisponibles === 1 ? "día" : "días"}
-            </span>
-          </p>
-          <button type="button" onClick={() => setVerInvitacion(true)} aria-label="Qué te toca y hasta cuándo" className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-slate-400 active:bg-slate-100 dark:active:bg-slate-800">
-            <FontAwesomeIcon icon={faCircleInfo} className="h-4 w-4" />
-          </button>
-        </div>
-      </div>
-      )}
-      {avisoDelPlazo(pantalla, datos.diasParaLaFechaLimite) && (
-        <div className="mx-4 mt-3 flex items-start gap-2 rounded-xl border border-orange-300 bg-orange-50 px-3 py-2.5 text-xs text-orange-700 dark:border-orange-900 dark:bg-orange-950/30 dark:text-orange-300">
-          <FontAwesomeIcon icon={faBell} className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-          <span>
-            <span className="font-bold">{avisoDelPlazo(pantalla, datos.diasParaLaFechaLimite)}</span>
-            {/* Qué pasa si no las pide (09/12/2026, pedido del usuario); los días de aviso son los de la campaña. */}
-            <span className="mt-0.5 block">
-              Si no las pedís hasta esa fecha, la empresa te va a asignar los días y te los va a avisar con al menos {c.avisoMinimoDias || 30} días de anticipación.
-            </span>
-          </span>
-        </div>
-      )}
+      {/*
+        UNA SOLA CAJA DEBAJO DEL ENCABEZADO (17/12/2026, pedido del usuario: «simplificar el header como Notificaciones»).
+        El período con sus días y, debajo, el plazo en una línea; antes el plazo iba en su propia caja naranja con
+        campanita, que ahora es el aviso de la campanita de la barra (`hooks/avisoCampania`).
+      */}
+      {(() => {
+        const plazo = avisoDelPlazo(pantalla, datos.diasParaLaFechaLimite);
+        const conPeriodo = !(paso === "C" && datos.diasDisponibles === 0);
+        if (!conPeriodo && !plazo) return null;
+        return (
+          <div className={`mx-4 mt-4 ${caja.replace("p-4", "px-4 py-2")}`}>
+            {conPeriodo && (
+            <div className="flex items-center justify-between gap-2">
+              <p className="flex min-w-0 items-baseline gap-2">
+                <span className="truncate text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400">{nombreDelPeriodo(c.nombre)}</span>
+                <span className="shrink-0 text-base font-bold text-slate-900 dark:text-slate-100">
+                  {datos.diasDisponibles} {datos.diasDisponibles === 1 ? "día" : "días"}
+                </span>
+              </p>
+              <button type="button" onClick={() => setVerInvitacion(true)} aria-label="Qué te toca y hasta cuándo" className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-slate-400 active:bg-slate-100 dark:active:bg-slate-800">
+                <FontAwesomeIcon icon={faCircleInfo} className="h-4 w-4" />
+              </button>
+            </div>
+            )}
+            {plazo && (
+              <p className={`text-xs text-orange-700 dark:text-orange-300 ${conPeriodo ? "mt-1 border-t border-slate-100 pt-1.5 dark:border-slate-800" : ""}`}>
+                <span className="font-bold">{plazo}.</span> Si no las pedís hasta esa fecha, la empresa te va a asignar los días y te los va a avisar con al menos {c.avisoMinimoDias || 30} días de anticipación.
+              </p>
+            )}
+          </div>
+        );
+      })()}
 
       {/* ───────── A: invitada ───────── */}
       {paso === "A" && (

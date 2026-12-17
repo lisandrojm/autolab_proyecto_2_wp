@@ -23,6 +23,7 @@ export interface OpcionDeMenu<T extends string> {
   disabled?: boolean;
 }
 
+// Ícono arriba y nombre abajo, centrados, igual que las tarjetas del inicio (17/12/2026, pedido del usuario).
 export default function MenuDeTarjetas<T extends string>({ opciones, onElegir, className = "" }: { opciones: OpcionDeMenu<T>[]; onElegir: (id: T) => void; className?: string }) {
   return (
     <div className={`grid grid-cols-2 gap-3 ${className}`}>
@@ -32,11 +33,11 @@ export default function MenuDeTarjetas<T extends string>({ opciones, onElegir, c
           type="button"
           disabled={o.disabled}
           onClick={() => !o.disabled && onElegir(o.id)}
-          className={`relative flex min-h-[68px] items-center gap-2 rounded-xl border p-4 text-left shadow-sm transition-transform ${o.disabled ? "cursor-not-allowed border-slate-300 bg-slate-200 opacity-40 dark:border-slate-600 dark:bg-slate-800" : "border-slate-200 bg-white hover:scale-[1.02] active:scale-[0.98] dark:border-slate-600 dark:bg-slate-900/70"}`}
+          className={`relative flex min-h-[84px] flex-col items-center justify-center gap-2 rounded-xl border px-3.5 py-3.5 text-center shadow-sm transition-transform ${o.disabled ? "cursor-not-allowed border-slate-300 bg-slate-200 opacity-40 dark:border-slate-600 dark:bg-slate-800" : "border-slate-200 bg-white hover:scale-[1.02] active:scale-[0.98] dark:border-slate-600 dark:bg-slate-900/70"}`}
         >
-          <FontAwesomeIcon icon={o.icon} className={`h-3 w-3 shrink-0 ${o.disabled ? "text-slate-400 dark:text-slate-500" : "text-primary"}`} />
-          <div className="min-w-0">
-            <h2 className="break-words text-[15px] font-bold leading-tight text-slate-900 dark:text-slate-100">{o.label}</h2>
+          <FontAwesomeIcon icon={o.icon} className={`h-5 w-5 shrink-0 ${o.disabled ? "text-slate-400 dark:text-slate-500" : "text-primary"}`} />
+          <div className="w-full min-w-0">
+            <h2 className="text-[15px] font-bold leading-tight text-slate-900 dark:text-slate-100">{o.label}</h2>
             {o.subtitulo && <p className="mt-0.5 text-[11px] font-medium leading-tight text-slate-500 dark:text-slate-400">{o.subtitulo}</p>}
           </div>
           {!!o.contador && (

@@ -27,7 +27,7 @@ const COLOR_SEMAFORO: Record<string, string> = { rojo: "text-red-600", amarillo:
 
 const escapar = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
-export default function CompensatoriosEmpleado({ sinModulo = null }: { /** Lo que se muestra si el tenant no usa el banco (en la pantalla propia, para no dejarla en blanco). */ sinModulo?: React.ReactNode } = {}) {
+export default function CompensatoriosEmpleado({ sinModulo = null, sinTitulo = false }: { /** Lo que se muestra si el tenant no usa el banco (en la pantalla propia, para no dejarla en blanco). */ sinModulo?: React.ReactNode; /** En su pantalla propia el título ya está en el encabezado: no se repite (17/12/2026). */ sinTitulo?: boolean } = {}) {
   const [banco, setBanco] = useState<BancoDePersona | null>(null);
   const [solicitudes, setSolicitudes] = useState<Solicitud[]>([]);
   const [cargando, setCargando] = useState(true);
@@ -146,6 +146,7 @@ export default function CompensatoriosEmpleado({ sinModulo = null }: { /** Lo qu
 
   return (
     <div className="bg-white dark:bg-slate-900/70 rounded-xl p-4 border border-slate-200 dark:border-slate-700">
+      {!sinTitulo && (
       <div className="flex items-center justify-between mb-3">
         <h3 className="font-bold text-lg text-slate-900 dark:text-slate-100 flex items-center gap-2">
           <FontAwesomeIcon icon={faScaleBalanced} className="w-4 h-4 text-blue-500" /> Compensatorios
@@ -154,6 +155,7 @@ export default function CompensatoriosEmpleado({ sinModulo = null }: { /** Lo qu
           ⓘ
         </button>
       </div>
+      )}
 
       <div className="flex items-baseline justify-around mb-3">
         <div className="text-center">
