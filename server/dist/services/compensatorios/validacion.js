@@ -1,8 +1,7 @@
 import { Types } from "mongoose";
 import { MovimientoCompensatorio } from "../../models/MovimientoCompensatorio.js";
-import { ConfigCompensatorios } from "../../models/ConfigCompensatorios.js";
 import { Request } from "../../models/Request.js";
-import { vencimientoDe } from "../../compartido/compensatorios/reglas.js";
+import { resolverVencimiento } from "./campanias.js";
 import { ErrorCompensatorio, oid } from "./banco.js";
 import { anularMovimiento, registrarSalida, saldarDeudas } from "./ledger.js";
 import { sincronizarNovedad } from "./desdeNovedades.js";
@@ -114,14 +113,13 @@ export async function altaManual(tenantId, a, quien) {
         throw new ErrorCompensatorio("La cantidad va en días o medios días, distinta de 0.");
     if (a.cantidad < 0)
         return registrarSalida({ tenantId, userId: a.userId, tipo: "MANUAL_ADJUSTMENT", dias: -a.cantidad, fecha: a.fecha, projectId: a.projectId, creadoPor: quien, comentario: a.comentario.trim() });
-    const config = await ConfigCompensatorios.getOrCreateDefault(tenantId);
     const mov = await MovimientoCompensatorio.create({
         tenantId,
         userId: oid(a.userId),
         tipo: "MANUAL_ADJUSTMENT",
         cantidad: a.cantidad,
         fechaOrigen: a.fecha,
-        vencimiento: vencimientoDe(a.fecha, config.vencimiento),
+        vencimiento: (await resolverVencimiento(tenantId))(a.fecha),
         estado: "AVAILABLE",
         projectId: a.projectId && Types.ObjectId.isValid(a.projectId) ? oid(a.projectId) : null,
         validadoPor: oid(quien),

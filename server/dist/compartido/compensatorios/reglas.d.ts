@@ -51,6 +51,26 @@ export declare function diasEntre(desde: string, hasta: string): number;
 export declare function diaDeLaSemana(iso: string): number;
 /** El vencimiento de lo generado en `fechaOrigen`: el día/mes de la regla del año siguiente (31/03 por defecto). */
 export declare function vencimientoDe(fechaOrigen: string, regla?: ReglaVencimiento): string;
+/**
+ * CAMPAÑAS DE COMPENSATORIOS (17/12/2026): lo ganado entre `desde` y `hasta` vence en la `fechaLimite` de la
+ * campaña lanzada en vez del 31/03 de la regla. Si hubiera dos que cubren el mismo día (no debería: al lanzar se
+ * valida que no se pisen), gana la que vence después.
+ */
+export interface PlazoDeCampania {
+    desde: string;
+    hasta: string;
+    fechaLimite: string;
+}
+export declare function campaniaDe<T extends PlazoDeCampania>(fechaOrigen: string, campanias: T[]): T | null;
+export declare function vencimientoConCampanias(fechaOrigen: string, regla: ReglaVencimiento | undefined, campanias: PlazoDeCampania[]): string;
+/** ¿Se pisan dos períodos? (bordes incluidos) */
+export declare const sePisan: (a: {
+    desde: string;
+    hasta: string;
+}, b: {
+    desde: string;
+    hasta: string;
+}) => boolean;
 /** Desde cuándo se puede tomar lo generado en `fechaOrigen`: el lunes de la semana siguiente. */
 export declare function usableDesde(fechaOrigen: string): string;
 export declare const esLote: (m: Pick<MovimientoBase, "cantidad" | "tipo">) => boolean;

@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { asignarFIFO, lotesConRestante, lotesParaVencer, resumenDe, saldoDe, usableDesde, vencimientoDe } from "./reglas.js";
+import { asignarFIFO, campaniaDe, lotesConRestante, lotesParaVencer, resumenDe, saldoDe, sePisan, usableDesde, vencimientoConCampanias, vencimientoDe } from "./reglas.js";
 const lote = (id, fechaOrigen, cantidad = 1, extra = {}) => ({
     _id: id,
     tipo: "HOLIDAY_WORKED",
@@ -82,5 +82,27 @@ describe("compensatorios: resumen", () => {
         assert.equal(r.porValidar, 1);
         assert.equal(r.usados, 1);
         assert.equal(r.proximoVencimiento, "2027-03-31");
+    });
+});
+describe("compensatorios: campañas", () => {
+    const c = { desde: "2026-01-01", hasta: "2026-06-30", fechaLimite: "2026-09-30" };
+    it("lo ganado en el período vence en la fecha límite de la campaña", () => {
+        assert.equal(vencimientoConCampanias("2026-03-10", undefined, [c]), "2026-09-30");
+        assert.equal(vencimientoConCampanias("2026-01-01", undefined, [c]), "2026-09-30");
+        assert.equal(vencimientoConCampanias("2026-06-30", undefined, [c]), "2026-09-30");
+    });
+    it("fuera del período sigue la regla del tenant", () => {
+        assert.equal(vencimientoConCampanias("2026-07-01", undefined, [c]), "2027-03-31");
+        assert.equal(vencimientoConCampanias("2025-12-31", { dia: 30, mes: 4 }, [c]), "2026-04-30");
+        assert.equal(vencimientoConCampanias("2026-03-10", undefined, []), "2027-03-31");
+    });
+    it("si dos cubren el día, gana la que vence después", () => {
+        const otra = { desde: "2026-03-01", hasta: "2026-03-31", fechaLimite: "2026-12-31" };
+        assert.equal(campaniaDe("2026-03-10", [c, otra]), otra);
+        assert.equal(campaniaDe("2026-02-10", [c, otra]), c);
+    });
+    it("períodos que se pisan", () => {
+        assert.equal(sePisan(c, { desde: "2026-06-30", hasta: "2026-12-31" }), true);
+        assert.equal(sePisan(c, { desde: "2026-07-01", hasta: "2026-12-31" }), false);
     });
 });

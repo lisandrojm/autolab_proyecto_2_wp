@@ -60,6 +60,18 @@ export function vencimientoDe(fechaOrigen, regla = REGLA_VENCIMIENTO_POR_DEFECTO
     const dia = Math.min(ultimoDelMes, Math.max(1, regla.dia));
     return `${anio}-${String(mes).padStart(2, "0")}-${String(dia).padStart(2, "0")}`;
 }
+export function campaniaDe(fechaOrigen, campanias) {
+    let elegida = null;
+    for (const c of campanias)
+        if (c.desde <= fechaOrigen && fechaOrigen <= c.hasta && (!elegida || c.fechaLimite > elegida.fechaLimite))
+            elegida = c;
+    return elegida;
+}
+export function vencimientoConCampanias(fechaOrigen, regla, campanias) {
+    return campaniaDe(fechaOrigen, campanias)?.fechaLimite ?? vencimientoDe(fechaOrigen, regla);
+}
+/** ¿Se pisan dos períodos? (bordes incluidos) */
+export const sePisan = (a, b) => a.desde <= b.hasta && b.desde <= a.hasta;
 /** Desde cuándo se puede tomar lo generado en `fechaOrigen`: el lunes de la semana siguiente. */
 export function usableDesde(fechaOrigen) {
     const dow = diaDeLaSemana(fechaOrigen); // domingo = 0
