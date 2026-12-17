@@ -49,6 +49,7 @@ El compilador marca las escrituras sobre `User`; lo demás hay que buscarlo. Des
 ### 3. Despliegue
 
 - El frontend y el backend van **juntos**: el frontend nuevo elige al responsable por cuenta y el backend viejo no lo entiende.
+- **El backend compilado (`server/dist`) está commiteado** y en la rama es el de `main`, sin el código de la migración: hay que recompilarlo después de la última integración de `main` y antes de desplegar (paso 13b).
 - Si integrar en `main` dispara un despliegue automático, **no integrar antes de la ventana**: el código nuevo no anda sobre la base vieja, ni el viejo sobre la nueva.
 - Durante los pasos 0 a 13 la aplicación tiene que estar **detenida**, con sus tareas programadas, para que nadie escriba en los lugares viejos mientras se migra.
 - Tiempo: en el ensayo, los pasos con la aplicación detenida llevaron unos 6 minutos contra una Mongo local. Contra Atlas, con la latencia de red, prever al menos una hora de ventana.
@@ -89,7 +90,8 @@ umask 077                                    # los informes pueden tener datos p
 | 12a. Perfiles | `npx tsx absorber-perfiles.mts` → `--aplicar` | 84 perfiles absorbidos en sus personas. |
 | 12b. Corte de `users` | `npx tsx preparar-fichas.mts` → `--aplicar` | 0 conflictos; 34 fichas a `fichas_historicas`; la vista verifica 2.948 fichas sin repetidas. |
 | 12c. Sello | `node retirar-copias.mts --sellar` | «sellada»: la huella de `users` y `users_profiles` para el paso 16. |
-| 13. Índices | desde `server/`: `npx tsx src/scripts/sincronizarIndices.ts --crear` | Crea 34. Quedan 3 que reemplazan a otro con la misma clave (sólo con `--borrar`) y 10 que sobran: revisarlos con calma, no hace falta hacerlo en la ventana. |
+| 13. Índices | desde `server/`: `npx tsx src/scripts/sincronizarIndices.ts`, comparar con «Índices que se borran», y `--crear --borrar` | Crea 34, aplica 3 reemplazos y borra 10 que sobran. Después, la simulación da «Faltan 0 · sobran 0». |
+| 13b. Compilar el backend | desde `server/`: `npm run build` y commitear `server/dist`, como hace el equipo en sus commits `server-dist` | **Sin esto se despliega el compilado viejo**: el `server/dist` de la rama es el de `main` y no tiene el código de la migración. |
 | **14. Desplegar** | Frontend y backend nuevos, juntos. | Entrar con un administrador, un responsable y un colaborador; revisar usuarios, proyectos y su equipo, contratos, vacaciones, compensatorios, «Mis contratos». En el ensayo, 51 de 52 rutas respondieron bien (la otra no existe) y ninguna tardó más de medio segundo. |
 | 15. Vínculos borrados | `../server/node_modules/.bin/tsx recuperar-vinculos.mts` → `--aplicar` | **Después** del despliegue (el código viejo los vería activos). 8 recuperados inactivos; 1 queda archivado y 1 para revisión manual (ver «Casos conocidos»). |
 
@@ -97,6 +99,21 @@ umask 077                                    # los informes pueden tener datos p
 
 16. Con la aplicación nueva andando un tiempo: `node retirar-copias.mts --detalles` y después `--aplicar`. Antes de tocar nada verifica que la huella de `users` no cambió desde el paso 12c (si algo escribió ahí, frena: averiguar qué). Borra `projects.assignedUsers`, `clients.assignedUsers`, `clients.usuarios` y `usuarios.clientIds` con sus índices, y renombra `users` y `users_profiles` a `*_retirada`. En el ensayo: «aplicada y verificada», y la aplicación siguió respondiendo igual sin `users`.
 17. Cuando ya no se necesiten, borrar `users_retirada` y `users_profiles_retirada` con un respaldo previo ([README](../herramientas-bd/README.md#retirar-users-y-las-copias-viejas-etapa-6)).
+
+## Índices que se borran
+
+El paso 13 borra 10 índices que ningún esquema declara. Ninguno es único, así que borrarlos no quita ninguna regla de negocio; se revisó que ninguna consulta los use:
+
+| Colección | Índice | Por qué sobra |
+|---|---|---|
+| `clients`, `projects` | `assignedUsers_1` | Copias retiradas (D1, D2); si se corre después del paso 16, ya no están. |
+| `users_&_projects` | `contracts.fecha_baja_contrato_1`, `contracts.forma_pago_id_1`, `contracts.contratoKey_1` | Indexan el array de contratos, que ya no se consulta: los contratos se leen de `contratos`. |
+| `compensatorios_movimientos` | `tenantId_1_fecha_1`, `tenantId_1_userId_1_fecha_1` | De una versión anterior de compensatorios: el campo `fecha` pasó a ser `fechaOrigen`, que tiene su índice. |
+| `projects` | `centroCostoRef_1` | Ningún código usa `centroCostoRef`. |
+| `companies` | `tenantId_1_razonSocial_1` | `Company` no tiene `tenantId` (hay 3 empresas). |
+| `contratos-frame` | `externalId_1` | No se consulta por ese campo (hay 18 plantillas). |
+
+Los 3 reemplazos cambian un índice por otro de la misma clave, único y parcial: `categorias.legacyId`, `paises_residencia.data.id` y `tenants.integrations.dropbox.accountId`. En la copia no había duplicados que lo impidieran.
 
 ## Casos conocidos
 
