@@ -147,7 +147,7 @@ function App() {
       case "activity_logs":
         return puede(MOBILE_ACTIVITY_LOGS) || puede(MOBILE_ACTIVITY_COMPLIANCE) ? <Novedades onNavigate={setCurrentView} /> : inicio;
       case "user_history":
-        return puede(MOBILE_USERS) ? <UserHistory key={location.key} onNavigate={setCurrentView} pestanaInicial={pestanaContratacion as any} /> : inicio;
+        return puede(MOBILE_USERS) ? <UserHistory key={location.key} onNavigate={setCurrentView} pestanaInicial={pestanaContratacion as any} volverA={puede(MOBILE_VENCIMIENTOS) ? "contratos" : "home"} /> : inicio;
       case "my_teams":
         return puede(MOBILE_TEAMS) ? <MyTeams onNavigate={setCurrentView} /> : inicio;
       // Cumplimiento dejó de ser una pantalla propia: es una pestaña. Se conserva para que los avisos

@@ -76,9 +76,11 @@ interface UserHistoryProps {
   /** Con qué pestaña abre (al volver desde las pantallas de Plantillas). */
   pestanaInicial?: "historial" | "por_vencer" | "plantillas";
   onNavigate: (view: ViewType) => void;
+  /** Adónde vuelve la flecha desde el menú (o desde Enviados, cuando no hay menú): «contratos» o el inicio. */
+  volverA?: ViewType;
 }
 
-export default function UserHistory({ onNavigate, pestanaInicial }: UserHistoryProps) {
+export default function UserHistory({ onNavigate, pestanaInicial, volverA = "contratos" }: UserHistoryProps) {
   const { users, loading, refetch } = useUserHistory();
   const [showRegistrationModal, setShowRegistrationModal] = useState(false);
   const [editingUser, setEditingUser] = useState<User | null>(null);
@@ -112,7 +114,12 @@ export default function UserHistory({ onNavigate, pestanaInicial }: UserHistoryP
     Se piden al entrar y no al abrir la pestaña: el número va en la pestaña, y avisar es el punto.
   */
   /** «menu» = las tarjetas; las otras, adentro de una sección (la flecha vuelve al menú). */
-  const [pestana, setPestana] = useState<"menu" | "historial" | "por_vencer" | "plantillas">(pestanaInicial || "menu");
+  /*
+    SIN MENÚ CUANDO SÓLO HAY «ENVIADOS» (17/12/2026, pedido del usuario: «en Contratos debe mostrar directamente las
+    enviadas y el + para hacer una»). Sin «Plantilla de equipos», el menú tenía una sola tarjeta: se entra directo.
+  */
+  const soloEnviados = !puedePlantillas;
+  const [pestana, setPestana] = useState<"menu" | "historial" | "por_vencer" | "plantillas">(pestanaInicial || (soloEnviados ? "historial" : "menu"));
   const SECCIONES: { id: "historial" | "por_vencer" | "plantillas"; label: string; icon: typeof faClock }[] = [
     // Orden de las tarjetas: Enviados y Vencimientos arriba (en fila), Plantilla de equipos debajo.
     { id: "historial", label: "Enviados", icon: faClock },
@@ -701,7 +708,7 @@ export default function UserHistory({ onNavigate, pestanaInicial }: UserHistoryP
       <SectionHeader
         icon={pestana === "menu" ? faUsers : (SECCIONES.find((s) => s.id === pestana)?.icon ?? faUsers)}
         titulo={pestana === "menu" ? "Solicitud de Contratación" : (SECCIONES.find((s) => s.id === pestana)?.label ?? "Solicitud de Contratación")}
-        onBack={() => (pestana === "menu" || pestana === "por_vencer" ? onNavigate("contratos") : setPestana("menu"))}
+        onBack={() => (pestana === "menu" || pestana === "por_vencer" || (soloEnviados && pestana === "historial") ? onNavigate(volverA) : setPestana("menu"))}
         info={"Pedí altas de personal. Con el + cargás una solicitud con los datos de la persona, el área y el turno donde va a trabajar.\n\nLa solicitud queda pendiente hasta que la aprueben. En «Enviados» están las solicitudes de contratación con el estado de cada una —pendiente, aprobada, rechazada o cancelada—; tocá una para ver el detalle. Quiénes se registraron con tu link no son solicitudes: eso se mira en Registro.\n\nEn «Vencimientos» aparecen los contratos de tu gente que terminan: renovalos —sale una solicitud con la etiqueta Renovación— o dejalos vencer. Con «Filtrar» elegís con cuánta anticipación verlos (7, 15, 30, 45 o 60 días, y queda guardado) y por qué tipo de contrato."}
       />
 

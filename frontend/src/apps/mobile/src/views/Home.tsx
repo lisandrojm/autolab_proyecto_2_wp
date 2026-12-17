@@ -51,7 +51,7 @@ const MOSTRAR_NOTIFICACION_DESTACADA = false;
 */
 const VISTAS_PERSONALES: ViewType[] = ["campania", "vacations", "compensatorios", "orders", "mis_contratos"];
 const CLAVE_SECCION = "home.seccion";
-const ORDEN_DE_TARJETAS: ViewType[] = ["campania", "vacations", "compensatorios", "orders", "mis_contratos", "contratos", "registro", "my_teams", "activity_logs", "approvals"];
+const ORDEN_DE_TARJETAS: ViewType[] = ["campania", "vacations", "compensatorios", "orders", "mis_contratos", "contratos", "user_history", "registro", "my_teams", "activity_logs", "approvals"];
 
 interface HomeProps {
   onNavigate: (view: ViewType) => void;
@@ -250,7 +250,11 @@ export default function Home({ onNavigate }: HomeProps) {
       «CONTRATOS» PARA TODOS (29/11/2026, pedido del usuario): la tarjeta abre una pantalla con dos, «Solicitud de
       contratación» (la de siempre, con el permiso) y «Mis contratos» (los de la persona). Ver `views/Contratos`.
     */
-    view: "contratos" as ViewType,
+    /*
+      SIN VENCIMIENTOS, DIRECTO A «ENVIADOS» (17/12/2026, pedido del usuario): el menú de Contratos tenía una sola
+      tarjeta (Solicitud de contratación) y adentro otra (Enviados). Con Vencimientos, el menú sigue.
+    */
+    view: (puede(MOBILE_VENCIMIENTOS) ? "contratos" : "user_history") as ViewType,
     disabled: false,
     /*
       EL NÚMERO CUENTA TAMBIÉN LOS CONTRATOS POR VENCER.
