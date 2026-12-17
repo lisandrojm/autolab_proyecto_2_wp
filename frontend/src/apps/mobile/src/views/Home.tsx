@@ -440,7 +440,11 @@ export default function Home({ onNavigate }: HomeProps) {
           info={seccionVisible === "gestion" ? "Lo de tu gente: contrataciones, registro, equipos, novedades y aprobaciones." : "Lo tuyo: tus vacaciones, compensatorios, pedidos y contratos."}
         />
       ) : (
-      <div className="flex items-center justify-between px-4 pt-4">
+      /*
+        LA MISMA BARRA QUE LAS SECCIONES (17/12/2026, pedido del usuario): fondo, borde y alto de `SectionHeader`, con
+        el nombre y el rol de la persona en lugar del título.
+      */
+      <div className="sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-slate-800 bg-slate-50/90 px-4 py-4 backdrop-blur-sm dark:bg-slate-900/90">
         <UserHeader user={user} perfil={profile} />
 
         <div className="flex items-center gap-1">

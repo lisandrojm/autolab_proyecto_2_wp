@@ -64,15 +64,20 @@ export default function UserHeader({ user, perfil, className = "" }: UserHeaderP
         tiene las dos capacidades veía el encabezado partido de una forma distinta a la de su
         compañero. En dos filas fijas siempre se lee igual.
       */}
-      <div className="min-w-0">
-        <h2 className="truncate text-base font-bold leading-tight text-slate-900 dark:text-slate-100">{nombre}</h2>
-        <div className="mt-1 flex flex-wrap items-center gap-1.5">
+      {/*
+        EL ROL ARRIBA, CHICO, Y EL NOMBRE ABAJO (17/12/2026, pedido del usuario): entra en el mismo alto (h-10) que la
+        fila de cualquier `SectionHeader`, así el encabezado del inicio no cambia de altura respecto de Gestión,
+        Personal y el resto.
+      */}
+      <div className="flex h-10 min-w-0 flex-col justify-center">
+        <div className="flex flex-wrap items-center gap-1">
           {badgesDeJerarquia(user).map((b) => (
-            <span key={b.texto} className={`rounded border px-1 py-0.5 text-[9px] font-black uppercase tracking-wider ${b.clase}`}>
+            <span key={b.texto} className={`rounded border px-1 text-[8px] font-black uppercase leading-[12px] tracking-wider ${b.clase}`}>
               {b.texto}
             </span>
           ))}
         </div>
+        <h2 className="mt-0.5 truncate text-lg font-bold leading-tight text-slate-900 dark:text-slate-100">{nombre}</h2>
       </div>
     </div>
   );

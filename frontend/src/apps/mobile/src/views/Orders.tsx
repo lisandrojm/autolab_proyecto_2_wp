@@ -35,7 +35,7 @@ interface ContractDayRule {
   holiday: boolean;
 }
 
-const TIPO_COMPENSATORIO = "__compensatorio__";
+export const TIPO_COMPENSATORIO = "__compensatorio__";
 
 export default function Orders({ onNavigate, initialCategoryType, onIntentConsumed }: OrdersProps) {
   const { orders, loading, createOrder, updateOrderStatus, refetch } = useOrders();
@@ -98,7 +98,11 @@ export default function Orders({ onNavigate, initialCategoryType, onIntentConsum
           // Si venimos con un intent (ej: desde "Cambiar datos personales"), preseleccionamos
           // y bloqueamos ese tipo, y abrimos el formulario automáticamente.
           const forced = initialCategoryType ? sorted.find((c) => c.categoryType === initialCategoryType) : null;
-          if (forced) {
+          // Desde «Compensatorios › Solicitar compensatorio» (17/12/2026): el pedido de compensatorio, abierto.
+          if (initialCategoryType === TIPO_COMPENSATORIO) {
+            setSelectedCategoryId(TIPO_COMPENSATORIO);
+            setShowForm(true);
+          } else if (forced) {
             setSelectedCategoryId(forced._id);
             setLockCategory(true);
             setShowForm(true);
@@ -764,7 +768,7 @@ export default function Orders({ onNavigate, initialCategoryType, onIntentConsum
                       <option value={TIPO_COMPENSATORIO}>Compensatorio (tomarme un día a favor)</option>
                     </select>
                   </div>
-                  <CompensatoriosEmpleado />
+                  <CompensatoriosEmpleado modoPedido onListo={closeForm} />
                 </div>
               )}
               <form id="order-form" onSubmit={handleSubmit} className={`overflow-y-auto p-4 ${esCompensatorio ? "hidden" : ""}`}>

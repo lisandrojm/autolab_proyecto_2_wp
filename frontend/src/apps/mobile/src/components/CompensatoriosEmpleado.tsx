@@ -27,11 +27,30 @@ const COLOR_SEMAFORO: Record<string, string> = { rojo: "text-red-600", amarillo:
 
 const escapar = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
-export default function CompensatoriosEmpleado({ sinModulo = null, sinTitulo = false }: { /** Lo que se muestra si el tenant no usa el banco (en la pantalla propia, para no dejarla en blanco). */ sinModulo?: React.ReactNode; /** En su pantalla propia el título ya está en el encabezado: no se repite (17/12/2026). */ sinTitulo?: boolean } = {}) {
+/*
+  «SOLICITAR COMPENSATORIO» ES UN PEDIDO (17/12/2026, pedido del usuario: «debe ir al pedido de compensatorio directo,
+  que está dentro de los pedidos»). Con `onSolicitar`, el botón lleva ahí en vez de abrir el formulario en el lugar;
+  en Pedidos (`modoPedido`) el formulario arranca abierto y al mandar o cancelar se cierra el pedido (`onListo`).
+*/
+export default function CompensatoriosEmpleado({
+  sinModulo = null,
+  sinTitulo = false,
+  onSolicitar,
+  modoPedido = false,
+  onListo,
+}: {
+  /** Lo que se muestra si el tenant no usa el banco (en la pantalla propia, para no dejarla en blanco). */
+  sinModulo?: React.ReactNode;
+  /** En su pantalla propia el título ya está en el encabezado: no se repite (17/12/2026). */
+  sinTitulo?: boolean;
+  onSolicitar?: () => void;
+  modoPedido?: boolean;
+  onListo?: () => void;
+} = {}) {
   const [banco, setBanco] = useState<BancoDePersona | null>(null);
   const [solicitudes, setSolicitudes] = useState<Solicitud[]>([]);
   const [cargando, setCargando] = useState(true);
-  const [pidiendo, setPidiendo] = useState(false);
+  const [pidiendo, setPidiendo] = useState(modoPedido);
   const [fechas, setFechas] = useState<string[]>([]);
   const [revision, setRevision] = useState<Revision | null>(null);
   const [enviando, setEnviando] = useState(false);
@@ -98,6 +117,10 @@ export default function CompensatoriosEmpleado({ sinModulo = null, sinTitulo = f
       await compensatoriosAPI.solicitar(fechas, (r.value as string) || undefined);
       sweetAlert.success("Pedido enviado", "Lo aprueba tu supervisor y después el coordinador.");
       setFechas([]);
+      if (modoPedido) {
+        onListo?.();
+        return;
+      }
       setPidiendo(false);
       await cargar();
     } catch (e) {
@@ -190,7 +213,7 @@ export default function CompensatoriosEmpleado({ sinModulo = null, sinTitulo = f
 
       {!pidiendo ? (
         <button
-          onClick={() => setPidiendo(true)}
+          onClick={() => (onSolicitar ? onSolicitar() : setPidiendo(true))}
           disabled={resumen.saldo <= 0}
           className="w-full py-2.5 rounded-lg bg-blue-500 text-white font-semibold text-sm disabled:opacity-40 flex items-center justify-center gap-2"
         >
@@ -210,7 +233,7 @@ export default function CompensatoriosEmpleado({ sinModulo = null, sinTitulo = f
             </p>
           ))}
           <div className="flex gap-2">
-            <button onClick={() => { setPidiendo(false); setFechas([]); }} className="flex-1 py-2 rounded-lg border border-slate-300 dark:border-slate-600 text-sm">
+            <button onClick={() => { if (modoPedido) { onListo?.(); return; } setPidiendo(false); setFechas([]); }} className="flex-1 py-2 rounded-lg border border-slate-300 dark:border-slate-600 text-sm">
               Cancelar
             </button>
             <button onClick={enviar} disabled={!fechas.length || !!revision?.errores.length || enviando} className="flex-1 py-2 rounded-lg bg-emerald-500 text-white font-semibold text-sm disabled:opacity-40">

@@ -34,7 +34,6 @@ import { es } from 'date-fns/locale';
 import { StatusBadge } from '../../../../components/ui/StatusBadge';
 import { mapVacationStatusToStatusTypeForMobile, mapVacationSignatureStateToStatusType, isVacationInFinalState } from '../../../../utils/statusHelpers';
 import VacationDetailModal from '../components/VacationDetailModal';
-import CompensatoriosEmpleado from '../components/CompensatoriosEmpleado';
 import { VacationRequest } from '../../../../api/vacations';
 import { InfoModal } from '../../../../components/ui/InfoModal';
 import { calculateLCTVacationDays, calculateLCTDaysFromSeniority } from '../../../../utils/vacationLCT';
@@ -783,12 +782,33 @@ export default function Vacations({ onNavigate }: VacationsProps) {
           </div>
         )}
 
-        {/* BANCO DE COMPENSATORIOS (15/12/2026): saldo, vencimientos y pedidos; se oculta si el server no lo devuelve. */}
-        <CompensatoriosEmpleado />
+        {/* Los compensatorios salieron de acá (17/12/2026, pedido del usuario): tienen su tarjeta propia en Personal. */}
 
         {/* REQUESTS LIST (SIN CAMBIOS) */}
         <div>
           <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100 mb-4 mt-2">Mis Solicitudes</h3>
+
+          {/*
+            «SOLICITAR VACACIONES» COMO BOTÓN (17/12/2026, pedido del usuario): reemplaza el cartel flotante «Tus vacaciones
+            de la temporada se eligen desde Vacaciones» y el «+» redondo. Con la campaña en curso lleva a la campaña, donde
+            se eligen; fuera de ella abre el formulario de días sueltos, con las mismas condiciones que tenía el «+».
+          */}
+          {(() => {
+            const aLaCampania = enCampania || otroTramoDeCampania;
+            const apagado = !aLaCampania && (loading || hasActiveRequest || hasNoDays);
+            return (
+              <button
+                type="button"
+                onClick={aLaCampania ? () => onNavigate('campania') : abrirFormulario}
+                disabled={apagado}
+                className="mb-4 flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 py-3 text-sm font-bold text-white shadow-sm transition-transform active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <FontAwesomeIcon icon={faPlus} className="h-3.5 w-3.5" />
+                Solicitar vacaciones
+              </button>
+            );
+          })()}
+          {hasActiveRequest && !enCampania && !otroTramoDeCampania && <p className="-mt-2 mb-4 text-center text-xs text-slate-500 dark:text-slate-400">Ya tenés una solicitud en curso.</p>}
 
           <div className="space-y-3">
             {loading ? (
@@ -1304,21 +1324,6 @@ export default function Vacations({ onNavigate }: VacationsProps) {
         onRefresh={refetch}
       />
 
-      {/* PEDIR DÍAS SUELTOS (fuera de la campaña). Mientras la persona elige sus vacaciones de la temporada, no compite con «Solicitar vacaciones»: se la manda ahí. */}
-      {enCampania && !otroTramoDeCampania ? (
-        <div className="fixed bottom-24 z-10 w-full xl:w-1/2 left-1/2 -translate-x-1/2 px-4 pointer-events-none">
-          <button type="button" onClick={() => onNavigate('campania')} className="pointer-events-auto flex w-full items-center justify-between gap-2 rounded-xl border border-primary/40 bg-primary/10 px-4 py-3 text-left text-sm font-semibold text-primary shadow-lg backdrop-blur">
-            <span>Tus vacaciones de la temporada se eligen desde Vacaciones</span>
-            <FontAwesomeIcon icon={faChevronRight} className="h-3 w-3 shrink-0" />
-          </button>
-        </div>
-      ) : (
-        <div className="fixed bottom-24 z-10 w-full xl:w-1/2 left-1/2 -translate-x-1/2 flex justify-end px-6 pointer-events-none">
-          <button onClick={otroTramoDeCampania ? () => onNavigate('campania') : abrirFormulario} disabled={!otroTramoDeCampania && (loading || hasActiveRequest || hasNoDays)} className="pointer-events-auto flex items-center justify-center w-12 h-12 bg-blue-600 hover:bg-blue-700 text-white rounded-full shadow-xl transition-transform hover:scale-105 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed disabled:scale-100" title={otroTramoDeCampania ? 'Pedir otro tramo de la campaña' : hasActiveRequest ? 'Ya tenés una solicitud en curso' : hasNoDays ? 'Sin días disponibles' : 'Pedir días sueltos'} aria-label="Pedir días sueltos">
-            <FontAwesomeIcon icon={faPlus} className="w-6 h-6" />
-          </button>
-        </div>
-      )}
     </div>
   );
 }

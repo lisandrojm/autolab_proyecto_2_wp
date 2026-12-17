@@ -372,43 +372,25 @@ export default function Campania({ onNavigate }: { onNavigate: (view: ViewType) 
     <div className={`flex-1 ${paso === "B" ? "pb-44" : "pb-24"}`}>
       <SectionHeader icon={faUmbrellaBeach} titulo="Vacaciones" onBack={() => (paso === "B" ? setEligiendo(false) : onNavigate("home"))} info={INFO} />
       {/*
-        ARRIBA DE TODO, «2026/2027 · 21 DÍAS» (sin «Vacaciones» ni «Período») (29/11/2026, pedido del usuario), en todos los pasos; debajo, el
-        aviso con campanita (color de notificación) sólo con el plazo: «Tenés tiempo de solicitarlas hasta el 18/12 ·
-        quedan 19 días». Cuando ya no hay plazo para elegir, el aviso no está.
-        Con todo pedido, «0 días» no dice nada y el saldo está en «Saldo y Solicitudes»: no va (11/12/2026, pedido del usuario).
+        DEBAJO DEL ENCABEZADO, SÓLO «2026/2027 · 21 DÍAS» (17/12/2026, pedido del usuario: «toda la info en el info, no
+        en ese texto amarillo»). El plazo, la ventana y qué pasa si no las pide están en la ⓘ de la caja
+        (el `ModalInfo` del final, que ahora lo resume todo); el recordatorio del plazo, además, en la campanita (`hooks/avisoCampania`).
       */}
-      {/*
-        UNA SOLA CAJA DEBAJO DEL ENCABEZADO (17/12/2026, pedido del usuario: «simplificar el header como Notificaciones»).
-        El período con sus días y, debajo, el plazo en una línea; antes el plazo iba en su propia caja naranja con
-        campanita, que ahora es el aviso de la campanita de la barra (`hooks/avisoCampania`).
-      */}
-      {(() => {
-        const plazo = avisoDelPlazo(pantalla, datos.diasParaLaFechaLimite);
-        const conPeriodo = !(paso === "C" && datos.diasDisponibles === 0);
-        if (!conPeriodo && !plazo) return null;
-        return (
-          <div className={`mx-4 mt-4 ${caja.replace("p-4", "px-4 py-2")}`}>
-            {conPeriodo && (
-            <div className="flex items-center justify-between gap-2">
-              <p className="flex min-w-0 items-baseline gap-2">
-                <span className="truncate text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400">{nombreDelPeriodo(c.nombre)}</span>
-                <span className="shrink-0 text-base font-bold text-slate-900 dark:text-slate-100">
-                  {datos.diasDisponibles} {datos.diasDisponibles === 1 ? "día" : "días"}
-                </span>
-              </p>
-              <button type="button" onClick={() => setVerInvitacion(true)} aria-label="Qué te toca y hasta cuándo" className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-slate-400 active:bg-slate-100 dark:active:bg-slate-800">
-                <FontAwesomeIcon icon={faCircleInfo} className="h-4 w-4" />
-              </button>
-            </div>
-            )}
-            {plazo && (
-              <p className={`text-xs text-orange-700 dark:text-orange-300 ${conPeriodo ? "mt-1 border-t border-slate-100 pt-1.5 dark:border-slate-800" : ""}`}>
-                <span className="font-bold">{plazo}.</span> Si no las pedís hasta esa fecha, la empresa te va a asignar los días y te los va a avisar con al menos {c.avisoMinimoDias || 30} días de anticipación.
-              </p>
-            )}
-          </div>
-        );
-      })()}
+      {!(paso === "C" && datos.diasDisponibles === 0) && (
+        <div className={`mx-4 mt-4 ${caja.replace("p-4", "px-4 py-2")}`}>
+        <div className="flex items-center justify-between gap-2">
+          <p className="flex min-w-0 items-baseline gap-2">
+            <span className="truncate text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400">{nombreDelPeriodo(c.nombre)}</span>
+            <span className="shrink-0 text-base font-bold text-slate-900 dark:text-slate-100">
+              {datos.diasDisponibles} {datos.diasDisponibles === 1 ? "día" : "días"}
+            </span>
+          </p>
+          <button type="button" onClick={() => setVerInvitacion(true)} aria-label="Qué te toca y hasta cuándo" className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-slate-400 active:bg-slate-100 dark:active:bg-slate-800">
+            <FontAwesomeIcon icon={faCircleInfo} className="h-4 w-4" />
+          </button>
+        </div>
+        </div>
+      )}
 
       {/* ───────── A: invitada ───────── */}
       {paso === "A" && (
@@ -621,7 +603,24 @@ export default function Campania({ onNavigate }: { onNavigate: (view: ViewType) 
         </div>
       )}
 
-      {verInvitacion && <ModalInfo icono={faUmbrellaBeach} titulo={nombreDelPeriodo(c.nombre)} texto={parrafoDeInvitacion(pantalla)} onCerrar={() => setVerInvitacion(false)} />}
+      {verInvitacion && (
+        <ModalInfo
+          icono={faUmbrellaBeach}
+          titulo={nombreDelPeriodo(c.nombre)}
+          /*
+            TODO LO DE LA CAMPAÑA, RESUMIDO, EN UN SOLO LUGAR (17/12/2026, pedido del usuario): qué le toca, hasta cuándo
+            puede pedirlas y qué pasa si no lo hace. Antes la mitad iba en un texto naranja debajo del encabezado.
+          */
+          texto={[
+            parrafoDeInvitacion(pantalla).split(". Si no elegís")[0] + ".",
+            avisoDelPlazo(pantalla, datos.diasParaLaFechaLimite) ? `${avisoDelPlazo(pantalla, datos.diasParaLaFechaLimite)}.` : null,
+            `Si no las pedís a tiempo, la empresa te asigna los días y te avisa con al menos ${c.avisoMinimoDias || 30} días de anticipación.`,
+          ]
+            .filter(Boolean)
+            .join("\n\n")}
+          onCerrar={() => setVerInvitacion(false)}
+        />
+      )}
 
       {/* Ver la propuesta completa; se puede cancelar mientras nada esté aprobado, nunca editar. */}
       <VacationDetailModal
