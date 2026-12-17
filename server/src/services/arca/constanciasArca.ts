@@ -1,3 +1,4 @@
+import { enTandasParalelas } from "../../utils/enTandasParalelas.js";
 import { Types } from "mongoose";
 import UserProject from "../../models/UserProject.js";
 import { Project } from "../../models/Project.js";
@@ -817,7 +818,13 @@ export async function constanciasPorContrato(tenantObjectId: any, userProjectIds
   const ids = [...new Set(userProjectIds)].filter((id) => Types.ObjectId.isValid(id)).map((id) => new Types.ObjectId(id));
   const porContrato = new Map<string, ConstanciaEnPantalla>();
   if (ids.length === 0) return porContrato;
-  const docs = await ConstanciaArca.find({ tenantId: tenantObjectId, userProjectId: { $in: ids } }).select("-historial").sort({ updatedAt: 1 }).lean();
+  /*
+    Sólo los campos que usa `aPantalla`, y en tandas paralelas (17/12/2026): para el padrón entero eran 23 s por un
+    solo caño a Atlas. Las tandas van por asignación, así que las filas de un mismo contrato caen en la misma y el
+    orden por `updatedAt` (gana la última tocada) se respeta.
+  */
+  const CAMPOS = "clave cuil nombre userProjectId contractIndex empresaId empresaRazonSocial fechaAlta fechaBaja presentadaEl estado mismoDia tipoConstancia intentos proximoIntentoEl motivoRevision documento redescarga devueltaAlTramiteEl updatedAt";
+  const docs = await enTandasParalelas(ids, 200, (tanda) => ConstanciaArca.find({ tenantId: tenantObjectId, userProjectId: { $in: tanda } }).select(CAMPOS).sort({ updatedAt: 1 }).lean().exec() as Promise<any[]>);
   // Una fila devuelta al trámite (ARCA no mostraba la relación) no es un alta: el padrón la ve como «sin alta».
   for (const d of docs) if (!(d.estado === "requiere_revision" && (d as any).devueltaAlTramiteEl)) porContrato.set(`${d.userProjectId}:${d.contractIndex}`, aPantalla(d));
   return porContrato;

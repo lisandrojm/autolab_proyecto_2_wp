@@ -1,3 +1,4 @@
+import { enTandasParalelas } from "../utils/enTandasParalelas.js";
 import { Router, Response, NextFunction } from "express";
 import { claveAreaTurno, clavesDelMiembro, sedePrincipalDe } from "../compartido/areaTurno.js";
 import { z } from "zod";
@@ -1507,10 +1508,11 @@ router.get("/contracts-overview", requireTenant, authenticateToken, requirePermi
         .lean();
       idsBuscados = encontrados.map((u: any) => u._id);
     }
-    const membershipsRaw: any[] = await UserProject.aggregate([
+    // Por proyecto, en paralelo (17/12/2026): el padrón entero trae ~1500 vínculos con sus contratos por un solo caño a Atlas.
+    const membershipsRaw: any[] = await enTandasParalelas(projectIds as any[], Math.max(1, Math.ceil(projectIds.length / 20)), (tanda) => UserProject.aggregate([
       {
         $match: {
-          projectId: { $in: projectIds },
+          projectId: { $in: tanda },
           // Las personas buscadas y/o los vínculos de los códigos pedidos.
           ...(idsBuscados || codigos.length ? { $and: [{ $or: [{ userId: { $in: idsBuscados || [] } }, { _id: { $in: vinculosPorCodigo } }] }] } : {}),
           ...(nombresCrudosBandeja ? { "contracts.nombre_estado_empleado": { $in: nombresCrudosBandeja } } : {}),
@@ -1527,7 +1529,7 @@ router.get("/contracts-overview", requireTenant, authenticateToken, requirePermi
           c: { $map: { input: { $ifNull: ["$contracts", []] }, as: "x", in: camposContrato } },
         },
       },
-    ]);
+    ]).exec());
     const memberships: any[] = membershipsRaw.map((d: any) => ({
       _id: d._id,
       projectId: d.p,
@@ -1801,6 +1803,16 @@ router.get("/contracts-overview", requireTenant, authenticateToken, requirePermi
     // quien tiene 146), y de ahí se usaba uno: eran 8,6 s para 30 filas. El índice ya lo resolvió la
     // FASE 1, así que se le pide a Mongo justo ese elemento con un $switch por membership.
     const tFase2 = Date.now();
+    // Cuánto tarda cada paso de la fase 2 (17/12/2026): el padrón entero tardaba ~100 s y no se sabía dónde.
+    const pasos: string[] = [];
+    const medir = async <T,>(nombre: string, fn: () => Promise<T>): Promise<T> => {
+      const t = Date.now();
+      try {
+        return await fn();
+      } finally {
+        pasos.push(`${nombre} ${Date.now() - t}ms`);
+      }
+    };
     /*
       Clave `asignación:índice`, no sólo la asignación: en las bandejas una misma asignación puede
       traer varias filas (ver `DIAS_ATRAS_BANDEJA`). El $switch de abajo resuelve UN índice por
@@ -1843,8 +1855,9 @@ router.get("/contracts-overview", requireTenant, authenticateToken, requirePermi
       const ramas = [...idsPorIndice.entries()].map(([idx, lista]) => ({ case: { $in: ["$_id", lista] }, then: idx }));
       const indiceDelContrato: any = ramas.length > 0 ? { $switch: { branches: ramas, default: 0 } } : 0;
 
-      const docs: any[] = await UserProject.aggregate([
-        { $match: { _id: { $in: ids } } },
+      // En tandas paralelas: un solo $in con miles de ids pasa por una sola conexión a Atlas (ver `enTandasParalelas`).
+      const docs: any[] = await medir("contratos", () => enTandasParalelas(ids, 150, (tanda) => UserProject.aggregate([
+        { $match: { _id: { $in: tanda } } },
         {
           $project: {
             c: { $arrayElemAt: [{ $ifNull: ["$contracts", []] }, indiceDelContrato] },
@@ -1853,7 +1866,7 @@ router.get("/contracts-overview", requireTenant, authenticateToken, requirePermi
         // Sólo lo que la fila usa: el contrato entero trae textos de sueldo, observaciones y
         // valoraciones que acá no se miran (medido: 81 KB → 49 KB para 64 filas).
         { $project: PROYECCION_FILA_CONTRATO },
-      ]);
+      ]).exec()));
       docs.forEach((d: any) => contratoPorFila.set(claveFila(String(d._id), indicePrincipal.get(String(d._id)) ?? 0), d.c || {}));
 
       if (filasExtra.length > 0) {
@@ -1867,11 +1880,16 @@ router.get("/contracts-overview", requireTenant, authenticateToken, requirePermi
         const idsExtra = [...new Set(filasExtra.map((f) => f.id))].map((id) => new Types.ObjectId(id));
         const enumerados = { $map: { input: { $range: [0, { $size: { $ifNull: ["$contracts", []] } }] }, as: "i", in: { i: "$$i", c: { $arrayElemAt: ["$contracts", "$$i"] } } } };
         const soloBandeja = nombresCrudosBandeja ? { $filter: { input: enumerados, as: "p", cond: { $in: ["$$p.c.nombre_estado_empleado", nombresCrudosBandeja] } } } : enumerados;
-        const extras: any[] = await UserProject.aggregate([
-          { $match: { _id: { $in: idsExtra } } },
-          { $project: { cs: soloBandeja } },
-          { $project: { cs: { $map: { input: "$cs", as: "p", in: { i: "$$p.i", c: Object.fromEntries(CAMPOS_FILA_CONTRATO.map((k) => [k, `$$p.c.${k}`])) } } } } },
-        ]);
+        // En tandas chicas y paralelas: son las asignaciones con muchos contratos (58 s en una sola consulta, 17/12/2026).
+        const extras: any[] = await medir("extras", () =>
+          enTandasParalelas(idsExtra, 15, (tanda) =>
+            UserProject.aggregate([
+              { $match: { _id: { $in: tanda } } },
+              { $project: { cs: soloBandeja } },
+              { $project: { cs: { $map: { input: "$cs", as: "p", in: { i: "$$p.i", c: Object.fromEntries(CAMPOS_FILA_CONTRATO.map((k) => [k, `$$p.c.${k}`])) } } } } },
+            ]).exec(),
+          ),
+        );
         const porId = new Map<string, Map<number, any>>(extras.map((d: any) => [String(d._id), new Map((d.cs || []).map((p: any) => [Number(p.i), p.c || {}]))]));
         filasExtra.forEach((f) => contratoPorFila.set(claveFila(f.id, f.idx), porId.get(f.id)?.get(f.idx) || {}));
       }
@@ -1934,15 +1952,15 @@ router.get("/contracts-overview", requireTenant, authenticateToken, requirePermi
       .filter((q) => q.alta && Types.ObjectId.isValid(q.userId) && Types.ObjectId.isValid(q.upId));
     const idsProyectoPagina = [...new Set(pageRows.map((r: any) => String(r.projectId || "")).filter((id) => Types.ObjectId.isValid(id)))];
     await Promise.all([
-      (async () => {
+      medir("solicitudes", async () => {
         if (idsSolicitud.length === 0) return;
         const sols: any[] = await User.find({ tenantId: req.tenantObjectId, _id: { $in: idsSolicitud.map((id) => new Types.ObjectId(id)) } }).select("metadata.comentarios metadata.esRenovacion metadata.solicitudCreadaPor metadata.isReplacement metadata.replacedUserId metadata.motivoReemplazoId").lean();
         for (const s of sols) solicitudPorId.set(String(s._id), s.metadata || {});
         const [quienes, reemplazos] = await Promise.all([solicitantesDe(req.tenantObjectId as Types.ObjectId, sols), reemplazosDeSolicitudes(req.tenantObjectId as Types.ObjectId, sols)]);
         for (const [id, x] of reemplazos) reemplazoPorSolicitud.set(id, x);
         for (const s of sols) solicitantePorSolicitud.set(String(s._id), s.metadata?.solicitudCreadaPor ? quienes.get(String(s.metadata.solicitudCreadaPor)) || null : null);
-      })(),
-      (async () => {
+      }),
+      medir("ultimo", async () => {
         if (consultasUltimo.length === 0) return;
         try {
           const previos: any[] = await UserProject.aggregate([
@@ -1969,21 +1987,21 @@ router.get("/contracts-overview", requireTenant, authenticateToken, requirePermi
         } catch (e: any) {
           console.error("contracts-overview: no pude calcular el último contrato:", e?.message || e);
         }
-      })(),
-      (async () => {
+      }),
+      medir("centros", async () => {
         if (idsProyectoPagina.length === 0) return;
         const proyectos: any[] = await Project.find({ _id: { $in: idsProyectoPagina.map((id) => new Types.ObjectId(id)) } }).select("metadata.centroCostoId metadata.centroCostoEmpresaTangoId").lean();
         await resolverCentroCostoDeProyectos(proyectos);
         for (const p of proyectos) centroCostoPorProyecto.set(String(p._id), etiquetaCentroCostoDe(p));
-      })(),
-      (async () => {
+      }),
+      medir("constancias", async () => {
         if (!todosLosContratos || pageRows.length === 0) return;
         try {
           constanciaPorContrato = await constanciasPorContrato(req.tenantObjectId, pageRows.map((r: any) => String(r._id)));
         } catch (e: any) {
           console.error("contracts-overview: no pude leer las constancias de ARCA:", e?.message || e);
         }
-      })(),
+      }),
     ]);
 
     /*
@@ -2153,7 +2171,7 @@ router.get("/contracts-overview", requireTenant, authenticateToken, requirePermi
 
     // Deja a la vista dónde se va el tiempo (es la consulta más pesada de la app y depende del
     // ancho de banda contra Atlas, no del CPU): sin esto hay que adivinar si tarda por la fase 1 o la 2.
-    console.log(`[contracts-overview] fase1 ${msFase1}ms (${memberships.length} memberships) · fase2 ${Date.now() - tFase2}ms (${pageRows.length} filas) · total ${total}`);
+    console.log(`[contracts-overview] fase1 ${msFase1}ms (${memberships.length} memberships) · fase2 ${Date.now() - tFase2}ms (${pageRows.length} filas: ${pasos.join(", ")}) · total ${total}`);
 
     res.json({ rows: fullRows, total, page, totalPages, ...(busquedas.length ? { busquedasAplicadas: true } : {}), ...(codigos.length ? { codigosAplicados: true } : {}) });
   } catch (error) {

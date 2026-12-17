@@ -4548,6 +4548,8 @@ export const ContractBulkContratadosTab: React.FC<{
             if (llegoTodo || !vigente()) return;
             setRows(armar(primeros.rows, pendientes));
             setLoading(false);
+            // El número del menú («Listado (2327)») no espera la lista completa: el server ya dijo cuántos son (17/12/2026).
+            if (!filterClientId) onCount?.(primeros.total + pendientes.length);
             // Si entraron todos en el primer pedido no hay «resto» que esperar a la vista.
             setCompletando(primeros.total > primeros.rows.length);
           })
