@@ -4518,6 +4518,11 @@ export const ContractBulkContratadosTab: React.FC<{
     que se acaba de tocar. Si la lista completa ya está en el caché, llega en el momento y lo parcial ni se pide.
   */
   const [completando, setCompletando] = useState(false);
+  /*
+    LA LISTA COMPLETA NO LLEGÓ (17/12/2026, «si son 2327 sólo muestra dos páginas»): quedaban a la vista los primeros 50
+    sin ningún aviso, y la paginación decía «2 / 2». Ahora se dice y se puede volver a pedir.
+  */
+  const [faltaElResto, setFaltaElResto] = useState(false);
   const turnoDeCarga = useRef(0);
   const load = useCallback((force = false) => {
     if (force) invalidateRefCache(CONTRACTS_OVERVIEW_CACHE);
@@ -4525,6 +4530,7 @@ export const ContractBulkContratadosTab: React.FC<{
     const vigente = () => turno === turnoDeCarga.current;
     setLoading(true);
     setCompletando(false);
+    setFaltaElResto(false);
     const ambitoPedido = { clientId: filterClientId || undefined, };
     const base = { origen: 'sistema' as const, todosLosContratos: true, ...ambitoPedido };
     const estadoSolicitud = allEstados.find((e) => e.data?.esSolicitud)?.name || 'Solicitud pendiente';
@@ -4560,6 +4566,7 @@ export const ContractBulkContratadosTab: React.FC<{
       })
       .catch(() => {
         llegoTodo = true;
+        if (vigente()) setFaltaElResto(true);
       })
       .finally(() => {
         if (!vigente()) return;
@@ -4690,6 +4697,14 @@ export const ContractBulkContratadosTab: React.FC<{
         )
       ) : (
         <>
+        {faltaElResto && (
+          <p className="flex flex-wrap items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800 dark:border-red-900 dark:bg-red-900/20 dark:text-red-300">
+            No se pudo cargar la lista completa: se ven sólo los contratos más recientes, y los filtros, el orden y las cantidades miran sólo estas filas.
+            <button type="button" onClick={() => void load(true)} className="rounded-md border border-red-300 px-2 py-0.5 font-bold hover:bg-red-100 dark:border-red-800 dark:hover:bg-red-900/40">
+              Volver a intentar
+            </button>
+          </p>
+        )}
         {completando && (
           <p className="flex items-center gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-800 dark:border-blue-900 dark:bg-blue-900/20 dark:text-blue-300">
             <FontAwesomeIcon icon={faSpinner} spin className="h-3.5 w-3.5" />

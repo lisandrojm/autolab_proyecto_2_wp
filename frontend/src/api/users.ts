@@ -794,7 +794,9 @@ class UsersAPI {
       searchParams.append("dir", params.dir || "asc");
     }
 
-    const { data } = await axios.get(`/users/contracts-overview?${searchParams.toString()}`, { headers: this.getHeaders() });
+    // El padrón entero (miles de filas) tarda más que los 60 s de siempre con una base lenta: se cortaba y el Listado
+    // quedaba con los primeros 50 (17/12/2026). Los pedidos grandes esperan hasta 5 minutos.
+    const { data } = await axios.get(`/users/contracts-overview?${searchParams.toString()}`, { headers: this.getHeaders(), ...((params.limit || 0) > 1000 ? { timeout: 300000 } : {}) });
     return {
       busquedasAplicadas: !!data?.busquedasAplicadas,
       codigosAplicados: !!data?.codigosAplicados,
