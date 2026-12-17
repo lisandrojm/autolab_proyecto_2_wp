@@ -6,7 +6,7 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
   hace que la tarjeta y la pantalla se lean como la misma cosa; con íconos elegidos aparte, entrar a
   «Contratación» llevaba a una pantalla que arriba mostraba otro dibujo.
 */
-import { faBell, faBriefcase, faCalendar, faCircleCheck, faFileContract, faHourglassHalf, faLink, faScaleBalanced, faShoppingCart, faSignOutAlt, faSitemap, faUmbrellaBeach, faUser, faUsers } from "@fortawesome/free-solid-svg-icons";
+import { faBell, faBriefcase, faCalendar, faCircleCheck, faHourglassHalf, faLink, faScaleBalanced, faShoppingCart, faSignOutAlt, faSitemap, faUmbrellaBeach, faUser, faUsers } from "@fortawesome/free-solid-svg-icons";
 import { ViewType } from "../types";
 import { useAuthStore } from "../../../../stores/authStore";
 import { salirDeLaApp } from "../utils/salirDeLaApp";
@@ -319,11 +319,11 @@ export default function Home({ onNavigate }: HomeProps) {
 
   /*
     «MIS COMPENSATORIOS» (17/12/2026): tarjeta propia, como Vacaciones. Sin contrato vigente, apagada.
-    «MIS CONTRATOS» (17/12/2026): de todos, directo a los suyos. «Contratos» queda sólo para quien gestiona
-    (Solicitud de contratación o Vencimientos), y adentro ya no repite «Mis contratos».
+    SIN TARJETA DE CONTRATOS PROPIOS (17/12/2026, pedido del usuario: «sacar Contratos de Personal»). La vista
+    `mis_contratos` sigue existiendo; cada proyecto de la persona, con su contrato, está en «Proyectos» de la barra.
+    «Contratación» queda sólo para quien gestiona (Solicitud de contratación o Vencimientos).
   */
   quickActions.push({ icon: faScaleBalanced, title: "Compensatorios", view: "compensatorios" as ViewType, disabled: sinContrato });
-  quickActions.push({ icon: faFileContract, title: "Contratos", view: "mis_contratos" as ViewType, disabled: false });
   if (puede(MOBILE_USERS) || puede(MOBILE_VENCIMIENTOS)) quickActions.push(userCreateAction);
 
   if (puede(MOBILE_TEAMS)) {
