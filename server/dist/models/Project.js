@@ -109,6 +109,19 @@ const projectSchema = new Schema({
         fechaAlta: { type: String },
         sedeId: { type: Number },
         sedeIds: { type: [Number], default: undefined },
+        horariosPorSede: {
+            type: [
+                new Schema({
+                    sedeId: { type: Number, required: true },
+                    shiftId: { type: Schema.Types.ObjectId, ref: "Shift", required: true },
+                    startTime: { type: String, required: true },
+                    endTime: { type: String, required: true },
+                    // Días en que vale (0 = domingo … 6). Sin días = los del turno que ninguna otra fila nombra.
+                    dias: { type: [Number], default: undefined },
+                }, { _id: false }),
+            ],
+            default: undefined,
+        },
         activo: { type: Boolean },
         centroCostoId: { type: Number },
         centroCostoEmpresaTangoId: { type: Number },

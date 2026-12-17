@@ -19,13 +19,17 @@ import Registro from "./views/Registro";
 import Notificaciones from "./views/Notificaciones";
 import Aprobaciones from "./views/Aprobaciones";
 import Campania from "./views/Campania";
+import Contratos from "./views/Contratos";
+import MisCompensatorios from "./views/MisCompensatorios";
+import PruebasPorVencer from "./views/PruebasPorVencer";
 import { useAuthStore } from "../../../stores/authStore";
 import { useThemeStore } from "../../../stores/themeStore";
 import { usePermisoInactivo } from "../../../stores/permisosInactivosStore";
 import { useNotifications } from "./hooks/useNotifications";
+import { useAvisoCampania, textoAvisoCampania } from "./hooks/avisoCampania";
 import { useRefrescoEnFoco } from "./hooks/useRefrescoEnFoco";
 // Una tarjeta = un permiso. El porqué y la contraparte del server están en ese módulo.
-import { MOBILE_ACTIVITY_COMPLIANCE, MOBILE_ACTIVITY_LOGS, MOBILE_APPROVALS, MOBILE_HIRING_TEMPLATES, MOBILE_ORDERS, MOBILE_REGISTRO, MOBILE_TEAMS, MOBILE_USERS, MOBILE_VACATIONS } from "../../../utils/permisosMobile";
+import { MOBILE_ACTIVITY_COMPLIANCE, MOBILE_ACTIVITY_LOGS, MOBILE_APPROVALS, MOBILE_HIRING_TEMPLATES, MOBILE_ORDERS, MOBILE_REGISTRO, MOBILE_TEAMS, MOBILE_USERS, MOBILE_VACATIONS, MOBILE_VENCIMIENTOS, MOBILE_PRUEBAS } from "../../../utils/permisosMobile";
 
 function App() {
   const [currentView, setCurrentView] = useState<ViewType>("home");
@@ -55,7 +59,10 @@ function App() {
     rechazar, reabrir una solicitud— pasa con la app ya abierta, y sin este refresco el número recién
     cambiaba la próxima vez que alguien la cerrara y la volviera a abrir.
   */
-  const { unreadCount, ensureLoaded, refetch } = useNotifications();
+  const { unreadCount: avisosSinLeer, ensureLoaded, refetch } = useNotifications();
+  // El recordatorio de la campaña suma uno a la campanita mientras haya vacaciones para pedir (17/12/2026).
+  const conAvisoCampania = !!textoAvisoCampania(useAvisoCampania((e) => e.campania));
+  const unreadCount = avisosSinLeer + (conAvisoCampania ? 1 : 0);
   useEffect(() => {
     ensureLoaded();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -152,9 +159,28 @@ function App() {
       // Las vacaciones de su gente que esperan su aprobación (supervisor y coordinador, 15/11/2026).
       case "approvals":
         return puede(MOBILE_APPROVALS) ? <Aprobaciones onNavigate={setCurrentView} /> : inicio;
+      // Desde Vacaciones (10/12/2026): directo a «Aprobaciones · Vacaciones», sin pasar por el menú, y vuelve a Vacaciones.
+      case "approvals_vacaciones":
+        return puede(MOBILE_APPROVALS) ? <Aprobaciones onNavigate={setCurrentView} soloVacaciones volverA="campania" /> : inicio;
       // «Elegí tus vacaciones»: la campaña de goce (15/11/2026), con el mismo permiso que Vacaciones.
       case "campania":
         return puede(MOBILE_VACATIONS) ? <Campania onNavigate={setCurrentView} /> : inicio;
+      // «Contratos» (29/11/2026): de cualquiera que entre a la app; «Solicitud de contratación», adentro, pide MOBILE_USERS.
+      case "contratos":
+        return <Contratos onNavigate={setCurrentView} puedeSolicitar={puede(MOBILE_USERS)} puedeVencimientos={puede(MOBILE_VENCIMIENTOS)} />;
+      // «Mis contratos» y «Mis compensatorios» (17/12/2026): tarjetas propias en el inicio, de cualquiera que entre a la app.
+      case "mis_contratos":
+        return <Contratos key="mis_contratos" onNavigate={setCurrentView} puedeSolicitar={false} soloMios />;
+      case "compensatorios":
+        return <MisCompensatorios onNavigate={setCurrentView} />;
+      // «Vencimientos» (30/11/2026): tarjeta propia en Contratos. Es la misma pantalla de Solicitud de contratación
+      // (ahí vive el formulario de la renovación), abierta directo en esa sección y volviendo a Contratos.
+      case "vencimientos":
+        // Con su propio permiso desde el 03/12/2026 (antes, el de Contratación).
+        return puede(MOBILE_VENCIMIENTOS) ? <UserHistory key="vencimientos" onNavigate={setCurrentView} pestanaInicial="por_vencer" /> : inicio;
+      // «Pruebas por vencer» (29/11/2026): qué ve cada uno lo decide el server (supervisor, coordinador, Admin).
+      case "pruebas":
+        return puede(MOBILE_PRUEBAS) ? <PruebasPorVencer onNavigate={setCurrentView} /> : inicio;
       // Las notificaciones son de cualquiera que entre a la app: avisan sobre lo que ya puede ver.
       case "notifications":
         return <Notificaciones onNavigate={setCurrentView} />;

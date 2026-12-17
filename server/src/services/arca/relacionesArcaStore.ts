@@ -1,5 +1,5 @@
 import { Types } from "mongoose";
-import { RelacionLaboralArca, type OrigenRelacionArca } from "../../models/RelacionLaboralArca.js";
+import { RelacionLaboralArca, type ExclusionDeAntiguedad, type OrigenRelacionArca } from "../../models/RelacionLaboralArca.js";
 import { AntiguedadArca } from "../../models/AntiguedadArca.js";
 import type { RelacionLaboralTxt } from "../../compartido/arca/relacionesLaboralesTxt.js";
 import { aplicaBaja, ganaLaNueva, unaPorClave, type ModoCarga } from "../../utils/versionRelacionArca.js";
@@ -56,6 +56,8 @@ export async function guardarRelaciones(o: {
   ahora?: Date;
   /** Cuenta qué haría, sin escribir. */
   dryRun?: boolean;
+  /** El mes de la consulta de la sincronización ("YYYY-MM"): se anota en `mesesIngreso` de cada relación que vino (ver el modelo). */
+  mesIngreso?: string;
 }): Promise<ResultadoGuardado> {
   const ahora = o.ahora || new Date();
   const res: ResultadoGuardado = { nuevas: 0, actualizadas: 0, bajasAplicadas: 0, sinCambios: 0, conservadas: 0, cuilsTocados: new Set() };
@@ -76,10 +78,13 @@ export async function guardarRelaciones(o: {
   for (const [k, f] of candidatas) {
     const existente = existentes.get(k);
     const version = existente ? { fechaFin: isoDe(existente.fechaFin) } : null;
-    if (version && !ganaLaNueva(version, f, o.modo)) { res.conservadas++; continue; }
+    const filtro = { tenantId: o.tenantId, empleadoraCuit: o.empleadoraCuit, cuil: f.cuil, fechaInicio: fechaUtc(f.fechaInicio) };
+    // Aunque no cambie nada, vino en la consulta de ese mes: se anota el mes (no cuenta como cambio).
+    const anotarMes = () => { if (o.mesIngreso) ops.push({ updateOne: { filter: filtro, update: { $addToSet: { mesesIngreso: o.mesIngreso } } } }); };
+    if (version && !ganaLaNueva(version, f, o.modo)) { res.conservadas++; anotarMes(); continue; }
     if (version) {
       const igual = isoDe(existente.fechaFin) === f.fechaFin && CAMPOS_CONTENIDO.every((c) => (existente[c] ?? null) === (f[c] ?? null) || (existente[c] === "" && f[c] === null));
-      if (igual) { res.sinCambios++; continue; }
+      if (igual) { res.sinCambios++; anotarMes(); continue; }
       res.actualizadas++;
       if (aplicaBaja(version, f)) res.bajasAplicadas++;
     } else {
@@ -96,8 +101,8 @@ export async function guardarRelaciones(o: {
     for (const c of CAMPOS_CONTENIDO) set[c] = f[c];
     ops.push({
       updateOne: {
-        filter: { tenantId: o.tenantId, empleadoraCuit: o.empleadoraCuit, cuil: f.cuil, fechaInicio: fechaUtc(f.fechaInicio) },
-        update: { $set: set },
+        filter: filtro,
+        update: { $set: set, ...(o.mesIngreso ? { $addToSet: { mesesIngreso: o.mesIngreso } } : {}) },
         upsert: true,
       },
     });
@@ -108,14 +113,15 @@ export async function guardarRelaciones(o: {
 
 /**
  * Recalcula `AntiguedadArca` para esos CUIL (una fila por empleadora + la global), con el «hoy» que
- * se le pasa. Devuelve cuántas filas escribió. Si un CUIL ya no tiene relaciones, borra sus filas.
+ * se le pasa. Devuelve cuántas filas escribió. Si un CUIL ya no tiene relaciones (que cuenten), borra
+ * sus filas. Las relaciones marcadas `excluidaDeAntiguedad` no entran al cálculo (ver el modelo).
  */
 export async function recalcularAntiguedad(tenantId: Types.ObjectId, cuils: Iterable<string>, hoy: string, dryRun = false): Promise<number> {
   const lista = [...new Set(cuils)];
   let escritas = 0;
   const calculadoEl = new Date();
   for (const lote of enLotes(lista, LOTE_IN)) {
-    const docs: any[] = await RelacionLaboralArca.find({ tenantId, cuil: { $in: lote } }).select("cuil empleadoraCuit fechaInicio fechaFin apellidoNombre").lean();
+    const docs: any[] = await RelacionLaboralArca.find({ tenantId, cuil: { $in: lote }, excluidaDeAntiguedad: null }).select("cuil empleadoraCuit fechaInicio fechaFin apellidoNombre").lean();
     const porCuil = new Map<string, RelacionParaAntiguedad[]>();
     for (const d of docs) {
       if (!porCuil.has(d.cuil)) porCuil.set(d.cuil, []);
@@ -155,6 +161,33 @@ export async function recalcularAntiguedad(tenantId: Types.ObjectId, cuils: Iter
     if (!dryRun && ops.length) await AntiguedadArca.bulkWrite(ops, { ordered: false });
   }
   return escritas;
+}
+
+export class RelacionArcaNoEncontrada extends Error {}
+
+/**
+ * Marca o desmarca una relación como EXCLUIDA de la antigüedad y recalcula a la persona en el acto (ver el
+ * modelo). `excluir: true` necesita motivo; `false` vuelve a contarla. Devuelve la relación como quedó.
+ * Escribe sólo ese campo: el contenido de ARCA no se toca.
+ */
+export async function excluirRelacionDeAntiguedad(o: {
+  tenantId: Types.ObjectId;
+  relacionId: Types.ObjectId;
+  excluir: boolean;
+  motivo?: string;
+  por?: Types.ObjectId | null;
+  porNombre?: string;
+  hoy: string;
+}): Promise<{ cuil: string; excluidaDeAntiguedad: ExclusionDeAntiguedad | null }> {
+  const motivo = String(o.motivo || "").trim();
+  if (o.excluir && !motivo) throw new Error("Falta el motivo de la exclusión.");
+  const marca: ExclusionDeAntiguedad | null = o.excluir ? { el: new Date(), por: o.por ?? null, porNombre: o.porNombre || "", motivo } : null;
+  const r: any = await RelacionLaboralArca.findOneAndUpdate({ _id: o.relacionId, tenantId: o.tenantId }, { $set: { excluidaDeAntiguedad: marca } }, { new: true })
+    .select("cuil excluidaDeAntiguedad")
+    .lean();
+  if (!r) throw new RelacionArcaNoEncontrada("No hay ninguna relación de ARCA con ese id en este tenant.");
+  await recalcularAntiguedad(o.tenantId, [r.cuil], o.hoy);
+  return { cuil: r.cuil, excluidaDeAntiguedad: r.excluidaDeAntiguedad ?? null };
 }
 
 /**

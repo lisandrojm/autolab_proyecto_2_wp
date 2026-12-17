@@ -170,7 +170,8 @@ describe("el default rinde el nombre de siempre", () => {
   it("todos empiezan por centro de costo y proyecto, y terminan en la empleadora y el código", () => {
     for (const tipo of TIPOS_NOMENCLATURA.filter((t) => t !== "ReciboSueldo")) {
       const p = PATRON_POR_DEFECTO[tipo];
-      assert.ok(p.startsWith("{{centroDeCosto}}_{{proyecto}}_"), `${tipo} no arranca con el centro de costo y el proyecto: ${p}`);
+      // Vacaciones va sin el proyecto desde el 11/12/2026: el centro de costo ya lo identifica.
+      assert.ok(p.startsWith(tipo === "Vacacion" ? "{{centroDeCosto}}_{{apellido}}_" : "{{centroDeCosto}}_{{proyecto}}_"), `${tipo} no arranca con el centro de costo y el proyecto: ${p}`);
       // La empleadora al final, y después solo el código único del documento.
       assert.ok(p.endsWith("Empresa-{{empresaCuit}}_{{codigo}}"), `${tipo} no termina con la empleadora y el código: ${p}`);
       // `{{nombres}}` salió del default: con el apellido y el CUIL alcanza para saber de quién es, y

@@ -56,6 +56,8 @@ export interface IParteNovedades extends Document {
   comments?: string;
   attendance: Types.DocumentArray<any>;
   submittedAt: Date;
+  /** Las ediciones de filas hechas desde el panel: quién, cuándo y qué cambió (ver PATCH /:id/asistencia/:filaId). */
+  edicionesPanel?: { filaId: Types.ObjectId; employeeId?: Types.ObjectId; por: Types.ObjectId; nombre: string; at: Date; cambios: Record<string, unknown> }[];
 }
 
 const parteSchema = new Schema<IParteNovedades>(
@@ -77,6 +79,27 @@ const parteSchema = new Schema<IParteNovedades>(
     comments: { type: String },
     attendance: [attendanceRecordSchema],
     submittedAt: { type: Date, default: Date.now },
+    /*
+      QUIÉN EDITÓ UNA FILA DESDE EL PANEL (16/12/2026). Va en el parte y no en la fila porque el PUT (la app
+      al reguardar) reescribe `attendance` entero y se llevaría el dato puesto. Se reconoce la fila por su
+      _id o, si la app la regeneró, por el empleado.
+    */
+    edicionesPanel: {
+      type: [
+        new Schema(
+          {
+            filaId: { type: Schema.Types.ObjectId },
+            employeeId: { type: Schema.Types.ObjectId },
+            por: { type: Schema.Types.ObjectId, ref: "User" },
+            nombre: { type: String },
+            at: { type: Date, default: Date.now },
+            cambios: { type: Schema.Types.Mixed },
+          },
+          { _id: false },
+        ),
+      ],
+      default: undefined,
+    },
   },
   { timestamps: true, collection: "partes_novedades" },
 );

@@ -22,6 +22,30 @@
  *
  * Funciones puras: las usan el server (para decidir) y la bandeja del admin (para mostrar).
  */
+/** El nivel más alto que alcanza a la persona: por su rol o por lo que es en algún proyecto activo. */
+export function nivelDeQuienPide(o) {
+    if (o.esCoordinador)
+        return "coordinador";
+    if (o.esSupervisor)
+        return "supervisor";
+    return "colaborador";
+}
+/** ¿Ese nivel de la jerarquía interviene en lo que pide alguien de este nivel? */
+export function nivelCorresponde(quienPide, nivel) {
+    if (quienPide === "coordinador")
+        return false;
+    if (quienPide === "supervisor")
+        return nivel === "coordinador";
+    return true;
+}
+/** Vacía los niveles que no le corresponden a quien pide: el coordinador va directo al admin, el supervisor saltea el suyo. */
+export function recortarSegunQuienPide(proyectos, quienPide) {
+    return proyectos.map((p) => ({
+        ...p,
+        supervisores: nivelCorresponde(quienPide, "supervisor") ? p.supervisores : [],
+        coordinadores: nivelCorresponde(quienPide, "coordinador") ? p.coordinadores : [],
+    }));
+}
 const str = (x) => (x == null ? "" : String(x));
 /** Todos los que pueden aprobar un nivel, sumando los proyectos, sin repetir. */
 export function aprobadoresDe(cadena, nivel) {
@@ -68,9 +92,12 @@ export function puedeAprobarEtapa(v, userId) {
 }
 /** ¿Es coordinador de alguno de los proyectos de la cadena? (para ver lo que espera al supervisor y recordárselo). */
 export const esCoordinadorDeLaCadena = (v, userId) => aprobadoresDe(v.cadena, "coordinador").includes(str(userId));
+/** `no_corresponde` (08/12/2026): quien pide está por encima de ese nivel (un supervisor no pasa por otro supervisor). */
 export function estadoDeNivel(v, nivel) {
     if (v.aprobaciones?.[nivel])
         return "aprobado";
+    if (!nivelCorresponde(v.cadena?.nivelDeQuienPide, nivel))
+        return "no_corresponde";
     if (aprobadoresDe(v.cadena, nivel).length === 0)
         return "sin_nadie";
     const etapa = etapaDe(v);
@@ -79,4 +106,27 @@ export function estadoDeNivel(v, nivel) {
     if (etapa === "supervisor" && nivel === "coordinador")
         return "esperando";
     return "no_intervino";
+}
+/**
+ * QUIÉNES VAN A REVISAR LO QUE PIDE LA PERSONA (08/12/2026, pedido del usuario: el cartel «¿Enviar tu propuesta?»
+ * decía siempre «tu supervisor, tu coordinador y RR.HH.»). Sale de la MISMA cadena que se arma al crear la
+ * solicitud (`cadenaDeAprobacion`, ya recortada según quién pide y sin los niveles vacíos):
+ *   · Colaborador: supervisor, coordinador y RR.HH.
+ *   · Supervisor: coordinador y RR.HH.
+ *   · Coordinador: sólo RR.HH.
+ * Un nivel sin nadie asignado en ningún proyecto no se nombra, porque se saltea. RR.HH. (el admin) aprueba siempre.
+ */
+export function quienesRevisan(cadena) {
+    const proyectos = cadena?.proyectos || [];
+    const niveles = [];
+    if (proyectos.some((p) => (p.supervisores || []).length > 0))
+        niveles.push("supervisor");
+    if (proyectos.some((p) => (p.coordinadores || []).length > 0))
+        niveles.push("coordinador");
+    return niveles;
+}
+/** «tu supervisor, tu coordinador y RR.HH.» / «tu coordinador y RR.HH.» / «RR.HH.» */
+export function textoDeQuienesRevisan(niveles) {
+    const partes = [...(niveles || []).map((n) => `tu ${n}`), "RR.HH."];
+    return partes.length === 1 ? partes[0] : `${partes.slice(0, -1).join(", ")} y ${partes[partes.length - 1]}`;
 }

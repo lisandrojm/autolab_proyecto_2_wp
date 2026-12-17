@@ -1,3 +1,4 @@
+import { soloSeleccionables } from "@compartido/proyectoSeleccionable";
 import React, { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
@@ -81,7 +82,9 @@ export const ProjectHeaderSelector: React.FC<ProjectHeaderSelectorProps> = ({ on
           else if (data.docs) projectsList = data.docs;
           else if (data.data) projectsList = data.data; // Handle generic pagination if needed
 
-          setProjects(projectsList || []);
+          // Sólo proyectos activos (07/12/2026, pedido del usuario): ver compartido/proyectoSeleccionable.
+          projectsList = soloSeleccionables(Array.isArray(projectsList) ? projectsList : []);
+          setProjects(projectsList);
 
           // Auto-select first project if available and none selected
           if (projectsList && projectsList.length > 0 && !selectedProject) {

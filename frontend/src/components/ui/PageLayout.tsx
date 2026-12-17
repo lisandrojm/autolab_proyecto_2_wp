@@ -113,6 +113,11 @@ interface PageLayoutProps {
    * medida que mantener.
    */
   stickySearchAndFilters?: boolean;
+  /**
+   * Una barra de pestañas que agrupa páginas (06/12/2026: las de «Contratos», ver `PestanasContratos`). Va DENTRO del
+   * encabezado fijo, debajo del título: siempre a la vista, y su alto entra en `--wp-sticky-top` sin medir nada.
+   */
+  pestanas?: React.ReactNode;
   postFaIconSecondary?: FaIconProps;
   postSearchTitle?: React.ReactNode;
   postSearchActions?: React.ReactNode;
@@ -130,7 +135,7 @@ const BADGE_CLASSES: Record<BadgeVariant, string> = {
   info: 'bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-300',
 };
 
-export const PageLayout: React.FC<PageLayoutProps> = ({ title, subtitle, badge, badgeSecondary, badgeTertiary, badgeState, titleBadge, infoModal, showInfoIcon = false, shouldShowInfo, children, headerActions, headerBack, onBack, sinVolver = false, avatar, faIcon, faIconSecondary, clientMiniAvatar, preSearchContent, preSearchTitle, preSearchActions, searchAndFilters, stickySearchAndFilters = false, postFaIconSecondary, postSearchTitle, postSearchActions, postSearchAndFilters, modal, viewModal, itemCount }) => {
+export const PageLayout: React.FC<PageLayoutProps> = ({ title, subtitle, badge, badgeSecondary, badgeTertiary, badgeState, titleBadge, infoModal, showInfoIcon = false, shouldShowInfo, children, headerActions, headerBack, onBack, sinVolver = false, avatar, faIcon, faIconSecondary, clientMiniAvatar, preSearchContent, preSearchTitle, preSearchActions, searchAndFilters, stickySearchAndFilters = false, pestanas, postFaIconSecondary, postSearchTitle, postSearchActions, postSearchAndFilters, modal, viewModal, itemCount }) => {
   const shouldShowInfoButton = shouldShowInfo ?? (!!infoModal || showInfoIcon || !!subtitle);
 
   /**
@@ -295,6 +300,7 @@ export const PageLayout: React.FC<PageLayoutProps> = ({ title, subtitle, badge, 
                 <div className="shrink-0">{headerActions}</div>
               </div>
             </div>
+            {pestanas && <div className="pb-0">{pestanas}</div>}
             {stickySearchAndFilters && searchAndFilters && <div className="pb-4">{searchAndFilters}</div>}
           </div>
 

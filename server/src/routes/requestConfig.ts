@@ -3,6 +3,7 @@ import { RequestConfig } from "../models/RequestConfig.js";
 import { authenticateToken, AuthenticatedRequest } from "../middleware/auth.js";
 import { requireTenant, TenantRequest } from "../middleware/tenant.js";
 import { ActivityLogGeneralConfig } from "../models/ActivityLogGeneralConfig.js";
+import { validarDias } from "../compartido/diasPermitidos.js";
 
 const router = Router();
 
@@ -23,13 +24,11 @@ router.get("/settings", async (req: AuthenticatedRequest & TenantRequest, res) =
 router.put("/settings", async (req: AuthenticatedRequest & TenantRequest, res) => {
   try {
     const { allowedPastDays, allowedEditPastDays } = req.body;
-
-    if (allowedPastDays !== undefined && (typeof allowedPastDays !== "number" || allowedPastDays < 1)) {
-      return res.status(400).json({ error: "allowedPastDays must be a positive number" });
-    }
-    if (allowedEditPastDays !== undefined && (typeof allowedEditPastDays !== "number" || allowedEditPastDays < 1)) {
-      return res.status(400).json({ error: "allowedEditPastDays must be a positive number" });
-    }
+    // «Libre» (-1) o un entero de 1 a 365: ver `compartido/diasPermitidos.ts`.
+    const errorCarga = allowedPastDays !== undefined ? validarDias(allowedPastDays) : null;
+    if (errorCarga) return res.status(400).json({ error: `allowedPastDays ${errorCarga}` });
+    const errorEdicion = allowedEditPastDays !== undefined ? validarDias(allowedEditPastDays) : null;
+    if (errorEdicion) return res.status(400).json({ error: `allowedEditPastDays ${errorEdicion}` });
 
     /*
       Cada campo se escribe SÓLO si vino.

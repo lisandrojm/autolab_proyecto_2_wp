@@ -118,6 +118,22 @@ export interface IUserMetadata {
     tipoDeCuentaBancaria?: string | null;
     nroDeCuentaBancaria?: string | null;
     aliasBancario?: string | null;
+    /** A nombre de quién se cobra (13/12/2026): la cuenta propia, la de un tercero o las dos. Ver `compartido/cuentasDeTerceros.ts`. */
+    cobraEn?: "propia" | "tercero" | "ambas" | null;
+    /** Quienes facturan y cobran por la persona, con su CUIT (la llave de la factura) y sus datos bancarios. */
+    cuentasDeTerceros?: Array<{
+        nombre: string;
+        cuit: string;
+        vinculo?: string;
+        email?: string;
+        tipoEntidadFinanciera?: string;
+        bancoId?: number | null;
+        tipoDeCuentaBancaria?: string;
+        cbu?: string;
+        aliasBancario?: string;
+        nroDeCuentaBancaria?: string;
+        creadaEl?: Date;
+    }> | null;
     email?: string;
     estadoId?: number | null;
     inHouse?: boolean | null;
@@ -321,6 +337,8 @@ export interface IUser extends Document {
     lastLoginAt?: Date;
     hireDate: Date;
     extraVacationDays: number;
+    /** Su total anual sale de «Días Empresa» (antigüedad de todas las empresas sumada) y no de la empresa de cómputo (10/12/2026). */
+    usarDiasEmpresa?: boolean;
     carryOverVacationDays: number;
     createdAt: Date;
     updatedAt: Date;

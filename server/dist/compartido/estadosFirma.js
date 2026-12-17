@@ -11,6 +11,8 @@
 export function tipoEnviaAFirmar(t) {
     if (!t)
         return true;
+    if (t.seSumaAVigente)
+        return false;
     if (t.requiereFirma !== false)
         return true;
     if (t.requiereFirmaRelease !== false)
@@ -37,6 +39,9 @@ export function tipoEnviaAFirmar(t) {
 export function quedaContratadoAlCrearse(tipo, tipoImpositivo) {
     if (!tipo)
         return false;
+    // Un agregado al contrato vigente (16/12/2026) no tiene trámite propio: el alta en ARCA es la del vigente.
+    if (tipo.seSumaAVigente)
+        return true;
     if (tipoImpositivo === "alta_temprana_afip")
         return false;
     if (tipoImpositivo === "constancia_cuit" && tipoValidaCuit(tipo))

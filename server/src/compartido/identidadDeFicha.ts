@@ -36,6 +36,8 @@ export const CAMPOS_PERSONALES_AGREGADOS = [
   "sinCuit", "osPrepaga", "tipoEntidadFinanciera", "solicitaCreacionCuenta", "sinBancoMotivo", "sinBancoDetalle",
   "cuentaBancariaConfirmada", "cuentaBancariaConfirmadaAt", "solicitaCambioCuenta", "cambioCuentaConfirmada",
   "cambioCuentaConfirmadaAt",
+  // A nombre de quién se cobra y las cuentas de terceros (13/12/2026, ver `compartido/cuentasDeTerceros.ts`).
+  "cobraEn", "cuentasDeTerceros",
 ];
 
 type Doc = Record<string, any>;

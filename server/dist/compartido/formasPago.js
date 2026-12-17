@@ -1,11 +1,4 @@
-/**
- * FORMAS DE PAGO (27/10/2026): Efectivo, Transferencia bancaria, Cheque… Catálogo propio (Configuración →
- * Formas de pago). Cada tipo de contrato dice con cuál o cuáles se paga (`formasPagoIds`; por defecto
- * Transferencia bancaria). No se elige por persona. Si todas piden datos bancarios, el alta los exige.
- *
- * Las reglas viven acá, compartidas: el server las hace cumplir y el formulario las usa para no ofrecer
- * lo que después se rechaza. Sin dependencias (se importa desde el front con `@compartido`).
- */
+import { cobraEnDe, hayTerceroConCuenta } from "./cuentasDeTerceros.js";
 export const NOMBRE_MIN = 3;
 export const NOMBRE_MAX = 50;
 export const DESCRIPCION_MAX = 200;
@@ -103,9 +96,17 @@ export function formasDelTipo(todas, tipo) {
     const elegidas = new Set([...ids(tipo?.formasPagoIds), ...(tipo?.formaPagoDefaultId != null && String(tipo.formaPagoDefaultId) ? [String(tipo.formaPagoDefaultId)] : [])]);
     return ordenarFormas(todas.filter((f) => elegidas.has(String(f._id))));
 }
-/** Datos bancarios de la persona (`User.metadata`) que pide una forma con `requiereDatosBancarios`. */
+/**
+ * Datos bancarios de la persona (`User.metadata`) que pide una forma con `requiereDatosBancarios`.
+ * Una cuenta de tercero completa también sirve (13/12/2026, ver `cuentasDeTerceros.ts`): si se cobra en la de un
+ * tercero, no hace falta la propia.
+ */
 export function faltanDatosBancarios(metadata) {
     const m = metadata || {};
+    if (hayTerceroConCuenta(m))
+        return [];
+    if (cobraEnDe(m) === "tercero")
+        return ["una cuenta de tercero completa (entidad y CBU o alias)"];
     const faltan = [];
     if (!String(m.cbu ?? "").trim() && !String(m.aliasBancario ?? "").trim())
         faltan.push("CBU o alias");

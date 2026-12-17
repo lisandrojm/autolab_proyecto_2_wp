@@ -35,6 +35,7 @@ const tenantSchema = new Schema({
         language: { type: String, default: "en" },
         features: [{ type: String }],
         registroDiasLinkMovil: { type: Number, default: 7, min: 1, max: 365 },
+        calificacionesEstrellas: { type: Schema.Types.Mixed, default: undefined },
     },
     integrations: {
         dropbox: {
@@ -122,6 +123,23 @@ const tenantSchema = new Schema({
                 auditoria: { el: { type: Date }, totales: { type: Schema.Types.Mixed } },
                 // Bajas ARCA: conteos por situación, la foto de la corrida de las 06:00 y los movimientos entre corridas.
                 bajasArca: { actual: { type: Schema.Types.Mixed }, corrida: { type: Schema.Types.Mixed }, movimientos: { type: [Schema.Types.Mixed], default: undefined } },
+            },
+        },
+        // Declarados a propósito (el esquema es `strict`): las automatizaciones de contratación (27/11/2026).
+        automatizacionesContratacion: {
+            generacionDocumentos: {
+                activa: { type: Boolean, default: false },
+                cadaMinutos: { type: Number },
+                ultimaCorridaAt: { type: Date, default: null },
+                ultimaCorrida: { type: Schema.Types.Mixed },
+                ultimoError: { type: String },
+            },
+            validacionCuit: {
+                activa: { type: Boolean, default: false },
+                cadaMinutos: { type: Number },
+                ultimaCorridaAt: { type: Date, default: null },
+                ultimaCorrida: { type: Schema.Types.Mixed },
+                ultimoError: { type: String },
             },
         },
         dropboxSign: {

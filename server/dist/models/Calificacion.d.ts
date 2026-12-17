@@ -18,7 +18,7 @@ import mongoose, { Types } from "mongoose";
  *  - `usuarios`: en la lista de Usuarios del escritorio, en cualquier momento y por cualquier motivo.
  *  - `solicitud_renovacion`: en el escritorio, al revisar una solicitud de renovación.
  */
-export declare const ESTRELLAS_VALIDAS: readonly [1, 2, 4, 5];
+export declare const ESTRELLAS_VALIDAS: readonly [1, 2, 3, 4, 5];
 export declare const ORIGENES_CALIFICACION: readonly ["fin_contrato", "equipos", "usuarios", "solicitud_renovacion"];
 export type OrigenCalificacion = (typeof ORIGENES_CALIFICACION)[number];
 export interface ICalificacion {

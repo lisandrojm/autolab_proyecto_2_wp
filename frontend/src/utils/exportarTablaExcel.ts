@@ -5,7 +5,8 @@
  * export por pantalla (son más de cien tablas, cada una con sus columnas), se lee la tabla YA DIBUJADA y
  * se arma la planilla con lo que el usuario está viendo: mismas columnas, mismo orden, mismos filtros.
  *
- * Consecuencia: sale lo que está dibujado. En una tabla paginada, la página que se está mirando.
+ * Consecuencia: sale lo que está dibujado. Una tabla paginada dibuja todas sus filas para esto y vuelve a su
+ * página (`components/ui/useTodasLasFilas.ts`): la lectura tiene que seguir siendo sincrónica, ver `exportarTablaAExcel`.
  *
  * Qué se lee de cada celda:
  *  · El texto, con un salto de línea entre bloques (nombre arriba, aclaración abajo).
@@ -178,7 +179,9 @@ function tituloDeLaTabla(tabla: HTMLElement): string {
 
 /** Arma el .xlsx con la tabla y lo descarga. Devuelve cuántas filas de datos salieron. */
 export async function exportarTablaAExcel(tabla: HTMLTableElement, nombre?: string): Promise<number> {
+  // ANTES de cualquier `await`: en una paginada la tabla completa está dibujada sólo durante esta llamada.
   const { filas, filasDeEncabezado, combinadas } = leerTabla(tabla);
+  const titulo = nombre || tituloDeLaTabla(tabla);
   // La librería pesa: se baja recién cuando alguien exporta.
   const XLSX = await import("xlsx");
   const hoja = XLSX.utils.aoa_to_sheet(filas);
@@ -189,7 +192,7 @@ export async function exportarTablaAExcel(tabla: HTMLTableElement, nombre?: stri
   }));
   const libro = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(libro, hoja, "Datos");
-  const base = nombreDeArchivo(nombre || tituloDeLaTabla(tabla)) || "tabla";
+  const base = nombreDeArchivo(titulo) || "tabla";
   const hoy = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Argentina/Buenos_Aires" }).format(new Date());
   XLSX.writeFile(libro, `${base}-${hoy}.xlsx`);
   return Math.max(0, filas.length - filasDeEncabezado);

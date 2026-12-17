@@ -1,3 +1,4 @@
+import { diaDeLaSemana } from '../utils/orderHelpers';
 import { useState, useEffect, useMemo } from 'react';
 import { LoadingSpinner } from "../../../../components/ui/LoadingSpinner";
 import Swal from 'sweetalert2';
@@ -24,6 +25,8 @@ import { ViewType } from '../types';
 import SectionHeader from '../components/SectionHeader';
 import { useVacations } from '../hooks/useVacations';
 import { fechaPermitida, rangoPermitido, textoDeVentana } from '@compartido/ventanaGoce';
+import { avisoDeAnticipacion, errorDeAnticipacion } from '@compartido/vacaciones/anticipacion';
+import { fechaCorta } from '@compartido/planVacaciones/fechas';
 import { useProfile } from '../hooks/useProfile';
 import { sweetAlert } from '../utils/sweetAlert';
 import { format, startOfMonth, endOfMonth, startOfWeek, endOfWeek, eachDayOfInterval, addMonths, subMonths, isSameMonth, isSameDay, parseISO, isWithinInterval, isBefore, isAfter, addDays, subDays, isMonday, isSunday, isFriday, isSaturday, differenceInYears, differenceInDays } from 'date-fns';
@@ -31,11 +34,13 @@ import { es } from 'date-fns/locale';
 import { StatusBadge } from '../../../../components/ui/StatusBadge';
 import { mapVacationStatusToStatusTypeForMobile, mapVacationSignatureStateToStatusType, isVacationInFinalState } from '../../../../utils/statusHelpers';
 import VacationDetailModal from '../components/VacationDetailModal';
+import CompensatoriosEmpleado from '../components/CompensatoriosEmpleado';
 import { VacationRequest } from '../../../../api/vacations';
 import { InfoModal } from '../../../../components/ui/InfoModal';
 import { calculateLCTVacationDays, calculateLCTDaysFromSeniority } from '../../../../utils/vacationLCT';
 import { vacationConfigAPI, VacationConfig } from '../../../../api/vacationConfig';
 import { fechaDeCalendario } from "../../../../utils/fechas";
+import { campaniasVacacionesAPI, type MiInvitacion } from '../../../../api/campaniasVacaciones';
 
 // Helper to parse date string as local date (ignoring time/timezone)
 const getLocalDate = (dateString: string) => {
@@ -68,6 +73,28 @@ export default function Vacations({ onNavigate }: VacationsProps) {
   const [showDetailModal, setShowDetailModal] = useState(false);
   // Nuevo estado para el modal de información/ayuda
   const [showInfoModal, setShowInfoModal] = useState(false);
+  // El detalle contable del saldo (total anual, LCT, beneficio, arrastre), plegado (27/11/2026).
+  const [verDetalle, setVerDetalle] = useState(false);
+  /*
+    LA CAMPAÑA DE LA TEMPORADA (27/11/2026): mientras la persona puede elegir sus vacaciones en «Vacaciones»
+    (campaña de goce), acá no se piden días sueltos: los dos caminos consumen el mismo saldo y la propuesta de la
+    campaña reparte TODOS los días, así que un pedido suelto en el medio la desarma. El botón se reemplaza por el
+    atajo a la campaña.
+  */
+  const [campania, setCampania] = useState<MiInvitacion | null>(null);
+  useEffect(() => {
+    campaniasVacacionesAPI
+      .mia()
+      .then(setCampania)
+      .catch(() => setCampania(null));
+  }, []);
+  const enCampania = !!campania?.puedeProponer;
+  /*
+    OTRO TRAMO DE LA CAMPAÑA (09/12/2026, pedido del usuario): con la propuesta enviada y días que quedan, el server
+    vuelve a dar `puedeProponer`, y el «+» lleva a la campaña: la misma pantalla y las mismas reglas que la primera,
+    no el formulario de días sueltos.
+  */
+  const otroTramoDeCampania = enCampania && campania?.invitacion?.estado === 'propuso_fechas';
   const [showPendingInfoModal, setShowPendingInfoModal] = useState(false);
   const [showSignatureInfoModal, setShowSignatureInfoModal] = useState(false);
   const [showProfileInfoModal, setShowProfileInfoModal] = useState(false);
@@ -84,6 +111,68 @@ export default function Vacations({ onNavigate }: VacationsProps) {
     };
     fetchConfig();
   }, []);
+
+  /*
+    ANTICIPACIÓN PARA PEDIR (08/12/2026, pedido del usuario: «que sea un aviso con un SweetAlert para la gente»). La
+    regla es la del server (`compartido/vacaciones/anticipacion.ts`): según el día del pedido, con escalones por fecha.
+    · Al abrir el formulario, un aviso con lo que rige hoy, la primera fecha que puede pedir y lo que viene (una vez
+      por día, y de nuevo si la regla cambia).
+    · Si toca un inicio demasiado cercano, otro aviso que dice por qué y desde cuándo. El server frena igual.
+  */
+  const hoyAR = useMemo(() => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(new Date()), []);
+  const avisoAnticipacion = useMemo(() => avisoDeAnticipacion(hoyAR, globalConfig?.anticipacionEscalones as any, globalConfig?.anticipacionMinimaDias), [hoyAR, globalConfig]);
+  const diasTexto = (n: number) => `${n} ${n === 1 ? 'día' : 'días'}`;
+
+  const mostrarAvisoAnticipacion = () => {
+    const a = avisoAnticipacion;
+    if (!a) return Promise.resolve();
+    const hoy =
+      a.dias > 0
+        ? `<p>Hoy las vacaciones se piden con al menos <b>${diasTexto(a.dias)} de anticipación</b>.</p><p class="mt-2">La primera fecha de inicio que podés pedir es el <b>${fechaCorta(a.primera)}</b>.</p>`
+        : `<p>Hoy podés pedir vacaciones para cualquier fecha.</p>`;
+    const proximos = a.proximos.length
+      ? `<p class="mt-3 font-semibold">Más adelante</p><ul class="mt-1 space-y-1">${a.proximos.map((p) => `<li>Desde el ${fechaCorta(p.desde)}: ${p.dias > 0 ? `${diasTexto(p.dias)} de anticipación` : 'sin anticipación mínima'}.</li>`).join('')}</ul><p class="mt-3">Si ya sabés cuándo querés salir, pedilas cuanto antes.</p>`
+      : '';
+    return Swal.fire({
+      icon: 'info',
+      title: 'Anticipación para pedir vacaciones',
+      html: `<div class="text-sm text-left text-slate-600 dark:text-slate-300">${hoy}${proximos}</div>`,
+      confirmButtonText: 'Entendido',
+      confirmButtonColor: '#3b82f6',
+      customClass: { popup: 'mobile-swal-popup', title: 'mobile-swal-title' },
+    });
+  };
+
+  const avisarFaltaAnticipacion = (texto: string) =>
+    Swal.fire({
+      icon: 'warning',
+      title: 'Falta anticipación',
+      text: texto,
+      confirmButtonText: 'Entendido',
+      confirmButtonColor: '#3b82f6',
+      customClass: { popup: 'mobile-swal-popup', title: 'mobile-swal-title' },
+    });
+
+  const abrirFormulario = async () => {
+    if (avisoAnticipacion) {
+      const clave = `aviso-anticipacion-vacaciones:${avisoAnticipacion.firma}`;
+      let visto = false;
+      try {
+        visto = localStorage.getItem(clave) === hoyAR;
+      } catch {
+        /* sin almacenamiento: se muestra siempre */
+      }
+      if (!visto) {
+        await mostrarAvisoAnticipacion();
+        try {
+          localStorage.setItem(clave, hoyAR);
+        } catch {
+          /* idem */
+        }
+      }
+    }
+    setShowForm(true);
+  };
 
   /* Días Corridos Rule calculation */
   const applyConsecutiveDaysRule = useMemo(() => {
@@ -148,7 +237,8 @@ export default function Vacations({ onNavigate }: VacationsProps) {
   const carryOver = profile?.carryOverVacationDays || 0;
   const isArrastreEnabled = globalConfig?.permiteArrastre ?? false;
   const calculatedTotal = saldo ? saldo.totalAnnual : lctDays + (globalConfig?.diasBeneficio || 0) + (profile?.extraVacationDays || 0) + (isArrastreEnabled ? carryOver : 0);
-  const calculatedAvailable = calculatedTotal - (availableDays?.used || 0) - (availableDays?.pending || 0);
+  // Con «Días Empresa» forzado (10/12/2026) los disponibles no salen del total anual: manda el server.
+  const calculatedAvailable = typeof saldo?.disponibles === 'number' ? saldo.disponibles : calculatedTotal - (availableDays?.used || 0) - (availableDays?.pending || 0);
 
   const hasNoDays = calculatedAvailable <= 0;
 
@@ -302,6 +392,11 @@ export default function Vacations({ onNavigate }: VacationsProps) {
       sweetAlert.error('Fuera del período', `Las vacaciones solo pueden solicitarse ${textoVentanaGoce}. Elegí un período que termine dentro de esas fechas.`);
       return;
     }
+    const faltaAnticipacion = errorDeAnticipacion(hoyAR, startDate, globalConfig?.anticipacionEscalones as any, globalConfig?.anticipacionMinimaDias);
+    if (faltaAnticipacion) {
+      await avisarFaltaAnticipacion(faltaAnticipacion);
+      return;
+    }
 
     try {
       setSubmitting(true);
@@ -328,7 +423,9 @@ export default function Vacations({ onNavigate }: VacationsProps) {
     } catch (error: any) {
       console.error('Error creating vacation:', error);
       const errorMessage = error.response?.data?.error || 'No se pudo crear la solicitud. Intenta nuevamente.';
-      await sweetAlert.error('Error', errorMessage);
+      // El server frena la anticipación con su propio texto (la regla pudo cambiar con la pantalla abierta).
+      if (/anticipación/i.test(errorMessage)) await avisarFaltaAnticipacion(errorMessage);
+      else await sweetAlert.error('Error', errorMessage);
     } finally {
       setSubmitting(false);
     }
@@ -409,6 +506,15 @@ export default function Vacations({ onNavigate }: VacationsProps) {
     // Fallback check - button should be disabled, but guard anyway
     if (isOccupied(day) || !fechaPermitida(formattedDate, ventanaGoce)) {
       return;
+    }
+    // Un inicio antes de la primera fecha posible: el aviso, no la selección. (Un fin siempre cae después de un
+    // inicio válido, así que esto sólo frena lo que sería un inicio.)
+    if (avisoAnticipacion && formattedDate < avisoAnticipacion.primera) {
+      const texto = errorDeAnticipacion(hoyAR, formattedDate, globalConfig?.anticipacionEscalones as any, globalConfig?.anticipacionMinimaDias);
+      if (texto) {
+        await avisarFaltaAnticipacion(texto);
+        return;
+      }
     }
 
     let newStart = startDate;
@@ -551,7 +657,7 @@ export default function Vacations({ onNavigate }: VacationsProps) {
                 <FontAwesomeIcon icon={faCheckCircle} className="w-5 h-5 text-green-600 dark:text-green-400 mt-0.5" />
                 <div className="flex-1">
                   <p className="text-sm font-semibold text-green-800 dark:text-green-300">
-                    Vacaciones Entregadas: {format(getLocalDate(v.startDate), 'd MMM', { locale: es })} - {format(getLocalDate(v.endDate), 'd MMM', { locale: es })}
+                    Vacaciones Entregadas: {diaDeLaSemana(getLocalDate(v.startDate))}{format(getLocalDate(v.startDate), 'd MMM', { locale: es })} - {diaDeLaSemana(getLocalDate(v.endDate))}{format(getLocalDate(v.endDate), 'd MMM', { locale: es })}
                   </p>
                   <p className="text-xs text-green-700 dark:text-green-400 mt-1">
                     Regreso: <span className="font-bold capitalize">{format(returnDate, "EEEE d 'de' MMMM", { locale: es })}</span>
@@ -577,62 +683,58 @@ export default function Vacations({ onNavigate }: VacationsProps) {
           </div>
 
           <div className="dark:bg-slate-900 rounded p-4">
-            {/* NUEVA FILA DE SALDO PRINCIPAL: Corridos vs. Hábiles */}
-            <div className="flex flex-col justify-between items-center mb-4 border-b border-slate-200 dark:border-slate-800 pb-3">
-              <div className="flex items-center justify-between mb-2">
-                <h4 className="text-sm font-semibold uppercase text-slate-700 dark:text-slate-200 mr-2">Días Disponibles</h4>
-                {/* Botón de Ayuda movido aquí */}
-                <button onClick={() => setShowInfoModal(true)} className="text-slate-400 hover:text-slate-600 transition-colors p-1">
-                  <FontAwesomeIcon icon={faInfoCircle} className="w-4 h-4" />
+            {/* LO QUE LA PERSONA NECESITA (27/11/2026): disponibles, pendientes y gozados; lo contable, en «Ver detalle». Spinner mientras carga: nunca ceros. */}
+            {loading ? (
+              <LoadingSpinner message="Cargando datos..." />
+            ) : (
+              <>
+                <div className="flex items-center justify-between mb-2">
+                  <h4 className="text-sm font-semibold uppercase text-slate-700 dark:text-slate-200 mr-2">Días Disponibles</h4>
+                  <button onClick={() => setShowInfoModal(true)} className="text-slate-400 hover:text-slate-600 transition-colors p-1" aria-label="Qué significa cada número">
+                    <FontAwesomeIcon icon={faInfoCircle} className="w-4 h-4" />
+                  </button>
+                </div>
+                <div className="flex items-baseline w-full justify-around">
+                  <div className="text-center">
+                    <p className="text-xs text-slate-400 mb-1">Disponibles</p>
+                    <p className="text-3xl font-extrabold text-blue-500">{calculatedAvailable}</p>
+                  </div>
+                  <div className="text-center">
+                    <p className="text-xs text-slate-400 mb-1">Pendientes</p>
+                    <p className="text-2xl font-bold text-yellow-500">{availableDays?.pending ?? 0}</p>
+                  </div>
+                  <div className="text-center">
+                    <p className="text-xs text-slate-400 mb-1">Gozados</p>
+                    <p className="text-2xl font-bold text-slate-700 dark:text-slate-200">{availableDays?.used || 0}</p>
+                  </div>
+                </div>
+                <button type="button" onClick={() => setVerDetalle(!verDetalle)} className="mt-3 w-full text-center text-xs font-semibold text-primary">
+                  {verDetalle ? 'Ocultar detalle' : 'Ver detalle'}
                 </button>
-              </div>
-              <div className="flex items-baseline gap-4k w-full justify-around">
-                {/* Días Corridos (Saldo Contable, el más grande) */}
-                <div className="text-center">
-                  <p className="text-xs text-slate-400">Total Anual</p>
-                  <p className="text-3xl font-extrabold text-blue-500">{calculatedTotal}</p>
-                </div>
-                {/* Disponibles */}
-                <div className="text-center">
-                  <p className="text-xs text-slate-400 mb-1">Disponibles</p>
-                  <p className="text-2xl font-bold text-blue-500">{calculatedAvailable}</p>
-                </div>
-                {/* Pendientes */}
-                <div className="text-center">
-                  <p className="text-xs text-slate-400 mb-1">Pendientes</p>
-                  <p className="text-2xl font-bold text-yellow-500">{availableDays?.pending ?? '-'}</p>
-                </div>
-              </div>
-            </div>
-
-            {/* BALANCE DE DÍAS (Fila única 4 columnas o 2x2 para mobile) - BALANCE Contable y Uso */}
-            <div className={`grid grid-cols-2 ${isArrastreEnabled ? 'sm:grid-cols-4' : 'sm:grid-cols-3'} gap-y-4 gap-x-2 text-center`}>
-              {/* LCT */}
-              <div className="bg-white dark:bg-slate-800/50 p-2 rounded-lg border border-slate-100 dark:border-slate-700">
-                <p className="text-xs text-slate-400 mb-1">Por Ley (LCT)</p>
-                <p className="text-lg font-bold text-slate-700 dark:text-slate-200">{lctDays}</p>
-              </div>
-
-              {/* Beneficio */}
-              <div className="bg-white dark:bg-slate-800/50 p-2 rounded-lg border border-slate-100 dark:border-slate-700">
-                <p className="text-xs text-slate-400 mb-1">Beneficio</p>
-                <p className="text-lg font-bold text-blue-500">{(globalConfig?.diasBeneficio || 0) + (profile?.extraVacationDays || 0)}</p>
-              </div>
-
-              {/* Arrastre - Solo visible si está habilitado */}
-              {isArrastreEnabled && (
-                <div className="bg-white dark:bg-slate-800/50 p-2 rounded-lg border border-slate-100 dark:border-slate-700">
-                  <p className="text-xs text-slate-400 mb-1">Arrastre</p>
-                  <p className="text-lg font-bold text-gray-500">{carryOver}</p>
-                </div>
-              )}
-
-              {/* Gozados */}
-              <div className="bg-white dark:bg-slate-800/50 p-2 rounded-lg border border-slate-100 dark:border-slate-700">
-                <p className="text-xs text-slate-400 mb-1">Gozados</p>
-                <p className="text-lg font-bold">{availableDays?.used || 0}</p>
-              </div>
-            </div>
+                {verDetalle && (
+                  <div className={`mt-3 grid grid-cols-2 ${isArrastreEnabled ? 'sm:grid-cols-4' : 'sm:grid-cols-3'} gap-y-3 gap-x-2 text-center border-t border-slate-200 dark:border-slate-800 pt-3`}>
+                    <div className="bg-white dark:bg-slate-800/50 p-2 rounded-lg border border-slate-100 dark:border-slate-700">
+                      <p className="text-xs text-slate-400 mb-1">Total anual</p>
+                      <p className="text-lg font-bold text-blue-500">{calculatedTotal}</p>
+                    </div>
+                    <div className="bg-white dark:bg-slate-800/50 p-2 rounded-lg border border-slate-100 dark:border-slate-700">
+                      <p className="text-xs text-slate-400 mb-1">Por Ley (LCT)</p>
+                      <p className="text-lg font-bold text-slate-700 dark:text-slate-200">{lctDays}</p>
+                    </div>
+                    <div className="bg-white dark:bg-slate-800/50 p-2 rounded-lg border border-slate-100 dark:border-slate-700">
+                      <p className="text-xs text-slate-400 mb-1">Beneficio</p>
+                      <p className="text-lg font-bold text-blue-500">{(globalConfig?.diasBeneficio || 0) + (profile?.extraVacationDays || 0)}</p>
+                    </div>
+                    {isArrastreEnabled && (
+                      <div className="bg-white dark:bg-slate-800/50 p-2 rounded-lg border border-slate-100 dark:border-slate-700">
+                        <p className="text-xs text-slate-400 mb-1">Arrastre</p>
+                        <p className="text-lg font-bold text-gray-500">{carryOver}</p>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </>
+            )}
           </div>
         </div>
 
@@ -641,18 +743,19 @@ export default function Vacations({ onNavigate }: VacationsProps) {
           <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
             <div className="bg-white dark:bg-slate-900 w-full max-w-lg rounded-xl shadow-xl overflow-hidden" onClick={(e) => e.stopPropagation()}>
               <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex justify-between items-center bg-slate-50 dark:bg-slate-800/50">
-                <h3 className="font-bold text-lg text-slate-900 dark:text-white">Nueva Solicitud</h3>
+                <h3 className="font-bold text-lg text-slate-900 dark:text-white">Pedir días sueltos</h3>
                 <button onClick={() => setShowForm(false)} className="w-8 h-8 flex items-center justify-center rounded hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors">
                   <FontAwesomeIcon icon={faTimes} className="text-slate-500 dark:text-slate-400" />
                 </button>
               </div>
 
               <form onSubmit={handleSubmit} className="p-4 space-y-4">
+                <p className="text-xs text-slate-500 dark:text-slate-400">Un pedido suelto, fuera de la campaña de la temporada. Lo aprueban tu supervisor, tu coordinador y RR.HH., y después se firma.</p>
                 <div>
                   <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">Fechas</label>
                   {textoVentanaGoce && <p className="text-xs text-slate-500 dark:text-slate-400 -mt-1 mb-2">Podés solicitar vacaciones {textoVentanaGoce}.</p>}
                   <div onClick={() => !hasNoDays && setCalendarOpen('start')} className={`relative ${hasNoDays ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'}`}>
-                    <input type="text" value={startDate && endDate ? `Desde ${format(getLocalDate(startDate), 'dd/MM/yyyy')} Hasta ${format(getLocalDate(endDate), 'dd/MM/yyyy')}` : startDate ? `Desde ${format(getLocalDate(startDate), 'dd/MM/yyyy')} ...` : ''} readOnly disabled={hasNoDays} placeholder="Seleccionar rango de fechas" className="w-full rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-4 py-2 text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-primary/50 focus:outline-none cursor-pointer disabled:cursor-not-allowed" />
+                    <input type="text" value={startDate && endDate ? `Desde ${diaDeLaSemana(getLocalDate(startDate))}${format(getLocalDate(startDate), 'dd/MM/yyyy')} Hasta ${diaDeLaSemana(getLocalDate(endDate))}${format(getLocalDate(endDate), 'dd/MM/yyyy')}` : startDate ? `Desde ${diaDeLaSemana(getLocalDate(startDate))}${format(getLocalDate(startDate), 'dd/MM/yyyy')} ...` : ''} readOnly disabled={hasNoDays} placeholder="Seleccionar rango de fechas" className="w-full rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-4 py-2 text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-primary/50 focus:outline-none cursor-pointer disabled:cursor-not-allowed" />
                     <FontAwesomeIcon icon={faCalendar} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400" />
                   </div>
                 </div>
@@ -680,6 +783,9 @@ export default function Vacations({ onNavigate }: VacationsProps) {
           </div>
         )}
 
+        {/* BANCO DE COMPENSATORIOS (15/12/2026): saldo, vencimientos y pedidos; se oculta si el server no lo devuelve. */}
+        <CompensatoriosEmpleado />
+
         {/* REQUESTS LIST (SIN CAMBIOS) */}
         <div>
           <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100 mb-4 mt-2">Mis Solicitudes</h3>
@@ -697,21 +803,21 @@ export default function Vacations({ onNavigate }: VacationsProps) {
                           <div className="flex items-center gap-2 flex-wrap">
                             <span className="inline-block px-2 py-0.5 text-[12px] text-gray-400 dark:text-gray-400 bg-blue-50 dark:bg-gray-600/20 rounded">{vacation.vacationNumber || vacation._id.slice(-6).toUpperCase()}</span>
                             <StatusBadge type={mapVacationStatusToStatusTypeForMobile(vacation.status)} size="sm" />
-                            <StatusBadge type={mapVacationSignatureStateToStatusType(vacation)} size="sm" overrideStyle={isVacationInFinalState(vacation.status)} />
+                            <StatusBadge type={mapVacationSignatureStateToStatusType(vacation)} size="sm" overrideStyle={isVacationInFinalState(vacation.status)} firma={{ entidad: "vacacion", estadoFirmaId: (vacation as any).estadoFirmaId }} />
                           </div>
                         </div>
 
                         <div className="flex items-center w-full">
                           <div className="flex flex-wrap gap-1.5">
                             <span className="inline-flex items-center px-2.5 py-0.5 rounded text-sm font-medium bg-gray-50 dark:bg-gray-600/50">
-                              {format(getLocalDate(vacation.startDate), 'd MMM', { locale: es })} - {format(getLocalDate(vacation.endDate), 'd MMM', { locale: es })}
+                              {diaDeLaSemana(getLocalDate(vacation.startDate))}{format(getLocalDate(vacation.startDate), 'd MMM', { locale: es })} - {diaDeLaSemana(getLocalDate(vacation.endDate))}{format(getLocalDate(vacation.endDate), 'd MMM', { locale: es })}
                             </span>
                             <span className="inline-flex items-center px-2 py-0.5 rounded text-sm bg-gray-50 dark:bg-gray-600/20 text-slate-700 dark:text-slate-300">{vacation.daysRequested} días</span>
                           </div>
                         </div>
                       </div>
 
-                      <p className="text-xs text-slate-400">{format(parseISO(vacation.createdAt), 'dd/MM/yyyy')}</p>
+                      <p className="text-xs text-slate-400">{diaDeLaSemana(parseISO(vacation.createdAt))}{format(parseISO(vacation.createdAt), 'dd/MM/yyyy')}</p>
                     </div>
                   </div>
                 </div>
@@ -809,6 +915,8 @@ export default function Vacations({ onNavigate }: VacationsProps) {
                   // Fuera de la ventana anual de goce (la validación dura es del server; acá se evita el intento).
                   const fueraDeVentana = !fechaPermitida(format(day, 'yyyy-MM-dd'), ventanaGoce);
                   const isDisabled = isPast || isExceedingLimit || isOccupiedDay || fueraDeVentana;
+                  // Antes de la primera fecha que hoy se puede pedir: se ve apagado pero se puede tocar, y sale el aviso.
+                  const faltaAnticipacionDia = !isDisabled && !!avisoAnticipacion && format(day, 'yyyy-MM-dd') < avisoAnticipacion.primera;
 
                   const isSelected = isStart || isEnd || isInRange;
                   const isSuggested = !isSelected && !isDisabled && !isOccupiedDay && suggestedEndDate && calendarOpen === 'end' && startDate && isAfter(day, parseISO(startDate)) && (isBefore(day, suggestedEndDate) || isSameDay(day, suggestedEndDate));
@@ -850,6 +958,8 @@ export default function Vacations({ onNavigate }: VacationsProps) {
                     else classes += ' border-l-transparent rounded-l-none';
                     if (isEnd || isSun) classes += ' border-r-blue-800 dark:border-r-blue-400 rounded-r-lg';
                     else classes += ' border-r-transparent rounded-r-none';
+                  } else if (faltaAnticipacionDia) {
+                    classes += ' text-slate-400 dark:text-slate-500 bg-amber-50/60 dark:bg-amber-900/10 rounded';
                   } else if (isSuggested) {
                     classes += ' bg-transparent text-sky-600 dark:text-white rounded';
                     classes += ' border border-blue-500 border-dashed';
@@ -868,6 +978,8 @@ export default function Vacations({ onNavigate }: VacationsProps) {
                     dayTitle = `Fuera del período: se pueden pedir ${textoVentanaGoce}`;
                   } else if (isExceedingLimit) {
                     dayTitle = 'Excede límite de días';
+                  } else if (faltaAnticipacionDia && avisoAnticipacion) {
+                    dayTitle = `Falta anticipación: podés empezar desde el ${fechaCorta(avisoAnticipacion.primera)}`;
                   }
 
                   return (
@@ -1192,13 +1304,21 @@ export default function Vacations({ onNavigate }: VacationsProps) {
         onRefresh={refetch}
       />
 
-      {/* Floating Action Button for New Request */}
-      {/* Floating Action Button for New Request */}
-      <div className="fixed bottom-24 z-10 w-full xl:w-1/2 left-1/2 -translate-x-1/2 flex justify-end px-6 pointer-events-none">
-        <button onClick={() => setShowForm(true)} disabled={loading || hasActiveRequest || hasNoDays} className="pointer-events-auto flex items-center justify-center w-12 h-12 bg-blue-600 hover:bg-blue-700 text-white rounded-full shadow-xl transition-transform hover:scale-105 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed disabled:scale-100" title={hasActiveRequest ? 'Ya tienes una solicitud en curso' : hasNoDays ? 'Sin días disponibles' : 'Nueva Solicitud'}>
-          <FontAwesomeIcon icon={faPlus} className="w-6 h-6" />
-        </button>
-      </div>
+      {/* PEDIR DÍAS SUELTOS (fuera de la campaña). Mientras la persona elige sus vacaciones de la temporada, no compite con «Solicitar vacaciones»: se la manda ahí. */}
+      {enCampania && !otroTramoDeCampania ? (
+        <div className="fixed bottom-24 z-10 w-full xl:w-1/2 left-1/2 -translate-x-1/2 px-4 pointer-events-none">
+          <button type="button" onClick={() => onNavigate('campania')} className="pointer-events-auto flex w-full items-center justify-between gap-2 rounded-xl border border-primary/40 bg-primary/10 px-4 py-3 text-left text-sm font-semibold text-primary shadow-lg backdrop-blur">
+            <span>Tus vacaciones de la temporada se eligen desde Vacaciones</span>
+            <FontAwesomeIcon icon={faChevronRight} className="h-3 w-3 shrink-0" />
+          </button>
+        </div>
+      ) : (
+        <div className="fixed bottom-24 z-10 w-full xl:w-1/2 left-1/2 -translate-x-1/2 flex justify-end px-6 pointer-events-none">
+          <button onClick={otroTramoDeCampania ? () => onNavigate('campania') : abrirFormulario} disabled={!otroTramoDeCampania && (loading || hasActiveRequest || hasNoDays)} className="pointer-events-auto flex items-center justify-center w-12 h-12 bg-blue-600 hover:bg-blue-700 text-white rounded-full shadow-xl transition-transform hover:scale-105 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed disabled:scale-100" title={otroTramoDeCampania ? 'Pedir otro tramo de la campaña' : hasActiveRequest ? 'Ya tenés una solicitud en curso' : hasNoDays ? 'Sin días disponibles' : 'Pedir días sueltos'} aria-label="Pedir días sueltos">
+            <FontAwesomeIcon icon={faPlus} className="w-6 h-6" />
+          </button>
+        </div>
+      )}
     </div>
   );
 }

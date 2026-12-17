@@ -19,6 +19,8 @@ export interface Campania {
   minDiasPorTramo: number;
   /** En qué días de la semana puede empezar un tramo (0 = domingo). Vacío = cualquier día. */
   diasDeInicio?: number[];
+  /** Con cuántos días de anticipación pide la persona (0 = desde mañana); null = la de la configuración (campañas viejas). */
+  anticipacionPersonaDias?: number | null;
   fechaLimite?: string | null;
   /** Los tipos del catálogo que invita (vacío = todos los habilitados). Se elige en borrador. */
   tiposContratoInvitar?: string[];
@@ -66,6 +68,7 @@ export interface VacacionDeTramo {
   endDate: string;
   daysRequested: number;
   pdfPreAprobacionUrl?: string;
+  requiresSignature?: boolean;
   signatureStatus?: string;
 }
 
@@ -76,6 +79,8 @@ export interface Invitacion {
   nombre: string;
   diasDisponibles: number;
   diasCorridos: boolean;
+  /** «Elige libre» (10/12/2026): cualquier día de inicio, con los módulos de la campaña, sólo para esta persona. */
+  eleccionLibre?: boolean;
   fechaLimite: string;
   estado: EstadoInvitacion;
   estadoVisible: EstadoVisible;
@@ -103,7 +108,44 @@ export interface Invitacion {
   /** Los proyectos a los que está asignada, con el código del centro de costo, y sus clientes. */
   proyectos?: { nombre: string; centroCosto: string; cliente: string }[];
   clientes?: string[];
+  /** Sus roles empresa (los de la ficha). */
+  roles?: string[];
+  /** Su CUIT (el de la ficha), sin formato; vacío si no está cargado. */
+  cuit?: string;
+  /** De qué se componen sus días hoy (llega aparte del tablero, con el tipo de contrato). */
+  dias?: ComposicionDeDias;
+  /** Área, turno, supervisor/es y coordinador en cada proyecto con contrato vigente (llega aparte del tablero). */
+  equipo?: EquipoDeLaPersona[];
   alertas: Alerta[];
+}
+
+/** De qué se componen los días de la persona: ley (de la empresa de cómputo) + Días Extra + beneficio + arrastre. */
+export interface ComposicionDeDias {
+  ley: number;
+  empresa: string;
+  extra: number;
+  beneficio: number;
+  arrastre: number;
+  total: number;
+  tomados: number;
+  pendientes: number;
+  disponibles: number;
+  ajusteManual: boolean;
+}
+
+/** Una combinación área × turno de la persona en un proyecto, con quién la supervisa y quién coordina el proyecto. */
+export interface EquipoDeLaPersona {
+  proyecto: string;
+  area: string;
+  /** La sede de la fila del área (la fila sin sede se nombra con la principal del proyecto), o "". */
+  sede: string;
+  /** El área tiene varias sedes y la persona no está en ninguna («falta sede»). */
+  faltaSede?: boolean;
+  turno: string;
+  /** «06:00 - 12:00», o "". */
+  horario: string;
+  supervisores: string[];
+  coordinador: string;
 }
 
 export interface Tablero {
@@ -112,12 +154,14 @@ export interface Tablero {
   conteos: Partial<Record<EstadoVisible, number>>;
   alertas: Alerta[];
   hoy: string;
+  /** Otra campaña ya lanzada en la temporada: un borrador no se puede lanzar mientras tanto (07/12/2026). */
+  otraLanzada?: { _id: string; nombre: string } | null;
 }
 
 /** Lo que ve la persona en «Elegí tus vacaciones». */
 export interface MiInvitacion {
   invitacion: Omit<Invitacion, "estadoVisible" | "etiquetaEstado" | "alertas" | "historial">;
-  campania: { _id: string; nombre: string; anio: number; ventanaDesde: string; ventanaHasta: string; avisoMinimoDias: number; minDiasPorTramo: number; diasDeInicio?: number[]; fechaLimite: string };
+  campania: { _id: string; nombre: string; anio: number; ventanaDesde: string; ventanaHasta: string; avisoMinimoDias: number; minDiasPorTramo: number; diasDeInicio?: number[]; /** Feriados de la ventana (YYYY-MM-DD): un inicio que cae feriado pasa al día hábil siguiente. */ feriados?: string[]; /** Anticipación para lo que elige la persona (0 = desde mañana). */ anticipacionDias?: number; fechaLimite: string };
   estadoVisible: EstadoVisible;
   diasDisponibles: number;
   diasParaLaFechaLimite: number;
@@ -125,6 +169,8 @@ export interface MiInvitacion {
   /** Si tiene que esperar su turno (eligen primero las más antiguas de su rol): desde cuándo y cuántas tiene adelante. */
   turno?: EstadoDelTurno | null;
   primerInicioPosible: string;
+  /** Los niveles que revisan su propuesta antes de RR.HH., según su lugar en la jerarquía; null si el server no lo sabe. */
+  revisan?: ("supervisor" | "coordinador")[] | null;
   vacaciones: VacacionDeTramo[];
   pendienteDeAccion: boolean;
   hoy: string;
@@ -137,8 +183,19 @@ class CampaniasVacacionesAPI {
     const { data } = await axios.get(BASE);
     return data;
   }
-  async crear(nombre?: string): Promise<{ campania: Campania; alertas: Alerta[] }> {
-    const { data } = await axios.post(BASE, { nombre });
+  /** Un borrador nuevo; con `copiarDe`, con los parámetros de esa campaña en vez de los de la configuración (07/12/2026). */
+  async crear(nombre?: string, copiarDe?: string | null): Promise<{ campania: Campania; alertas: Alerta[] }> {
+    const { data } = await axios.post(BASE, { nombre, copiarDe: copiarDe || undefined });
+    return data;
+  }
+  /** El tipo de contrato que cuenta para la campaña de cada invitada (aparte del tablero: es lo lento; el server lo guarda 10 min). */
+  async tiposDeContrato(id: string): Promise<{ tipos: Record<string, { id: string; nombre: string; empresa: string } | null>; dias?: Record<string, ComposicionDeDias> }> {
+    const { data } = await axios.get(`${BASE}/${id}/tipos-de-contrato`, { timeout: 3 * 60 * 1000 });
+    return data;
+  }
+  /** Área, turno, supervisor y coordinador de cada invitada (aparte del tablero). */
+  async equipo(id: string): Promise<{ equipo: Record<string, EquipoDeLaPersona[]> }> {
+    const { data } = await axios.get(`${BASE}/${id}/equipo`, { timeout: 2 * 60 * 1000 });
     return data;
   }
   async tablero(id: string): Promise<Tablero> {
@@ -185,6 +242,38 @@ class CampaniasVacacionesAPI {
     const { data } = await axios.post(`${BASE}/${id}/tipos-contrato`, o);
     return data;
   }
+  /**
+   * Resetear una campaña lanzada a como estaba recién lanzada (14/12/2026). `enSeco`: sólo la cuenta. Quien tiene algo
+   * aprobado o entregado de la campaña no se toca (`respetadas`).
+   */
+  async resetearCampania(id: string, enSeco = false, confirmarNombre?: string): Promise<{ campania: string; personas: number; seResetean: number; seRespetan: number; respetadas: string[]; solicitudesQueSeBorran: number; reseteada: boolean }> {
+    const { data } = await axios.post(`${BASE}/${id}/resetear`, confirmarNombre ? { confirmarNombre } : {}, { params: enSeco ? { enSeco: "true" } : {} });
+    return data;
+  }
+  /** Resetear a una persona (14/12/2026): vuelve a «Invitado» desde cero. `enSeco`: sólo la cuenta. */
+  async resetearInvitacion(id: string, invId: string, enSeco = false, incluirOtorgadas = false): Promise<{ nombre: string; solicitudesQueSeBorran: number; otorgadas: string[]; reseteada: boolean }> {
+    const { data } = await axios.post(`${BASE}/${id}/invitaciones/${invId}/resetear`, incluirOtorgadas ? { incluirOtorgadas: true } : {}, { params: enSeco ? { enSeco: "true" } : {} });
+    return data;
+  }
+  /** Eliminar la campaña con todas sus vacaciones (07/12/2026). `enSeco`: sólo cuenta qué se borraría. */
+  async eliminarCampania(id: string, enSeco = false, confirmarNombre?: string): Promise<{ campania: string; estado: string; invitaciones: number; vacaciones: number; personasConVacaciones: number; porEstado: Record<string, number>; eliminada: boolean }> {
+    // Una lanzada o cerrada se confirma con su nombre; un borrador, no (07/12/2026).
+    const { data } = await axios.delete(`${BASE}/${id}`, { params: enSeco ? { enSeco: "true" } : {}, data: confirmarNombre ? { confirmarNombre } : undefined });
+    return data;
+  }
+
+  /** La anticipación de la campaña (07/12/2026): 0 = desde mañana. */
+  async cambiarAnticipacion(id: string, dias: number): Promise<{ anticipacionDias: number; aplicado: boolean }> {
+    const { data } = await axios.put(`${BASE}/${id}/anticipacion`, { dias });
+    return data;
+  }
+
+  /** La ventana de la campaña (07/12/2026), en borrador o lanzada. */
+  async cambiarVentana(id: string, ventana: { desde: string; hasta: string }): Promise<{ ventana: { desde: string; hasta: string }; aplicado: boolean }> {
+    const { data } = await axios.put(`${BASE}/${id}/ventana`, ventana);
+    return data;
+  }
+
   /** Los días de la semana en que puede empezar un tramo (borrador o lanzada). Vacío = cualquier día. */
   async cambiarDiasDeInicio(id: string, diasDeInicio: number[]): Promise<{ diasDeInicio: number[]; aplicado: boolean }> {
     const { data } = await axios.put(`${BASE}/${id}/dias-de-inicio`, { diasDeInicio });
@@ -198,6 +287,16 @@ class CampaniasVacacionesAPI {
   /** Borra el registro entero de una persona en la campaña (invitación, acuse, historial). Sólo sin solicitudes vivas. */
   async eliminarInvitacion(id: string, invId: string): Promise<{ eliminada: boolean; nombre: string; campania: string; estado: string }> {
     const { data } = await axios.delete(`${BASE}/${id}/invitaciones/${invId}`);
+    return data;
+  }
+  /** Resetea el recibo de la invitación (vuelve a «No») y le reenvía el aviso. Sólo mientras todavía puede elegir. */
+  async resetearAcuse(id: string, invId: string): Promise<{ reseteado: boolean; nombre: string }> {
+    const { data } = await axios.post(`${BASE}/${id}/invitaciones/${invId}/resetear-acuse`);
+    return data;
+  }
+  /** Prende o apaga «Elige libre» de una persona: cualquier día de inicio, con los módulos de la campaña. */
+  async cambiarEleccionLibre(id: string, invId: string, eleccionLibre: boolean): Promise<{ eleccionLibre: boolean; aplicado: boolean }> {
+    const { data } = await axios.put(`${BASE}/${id}/invitaciones/${invId}/eleccion-libre`, { eleccionLibre });
     return data;
   }
   async cerrar(id: string): Promise<Campania> {

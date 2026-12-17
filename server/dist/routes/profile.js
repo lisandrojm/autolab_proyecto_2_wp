@@ -1,3 +1,5 @@
+import { conHorarioDelProyecto } from '../compartido/horarioTurno.js';
+import { sedeDeLaFila, sedePrincipalDe } from '../compartido/areaTurno.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import { UserProfile } from '../models/UserProfile.js';
@@ -7,7 +9,8 @@ import { authenticateToken } from '../middleware/auth.js';
 import { requireTenant } from '../middleware/tenant.js';
 import { antiguedadArcaPorCuil } from '../services/arca/relacionesArcaStore.js';
 import { saldosDeVacaciones } from '../services/vacaciones/saldos.js';
-import { esContratoVigente, hoyArgentina } from '../utils/contratoVigencia.js';
+import { esContratoAnulado, esContratoVigente, hoyArgentina } from '../utils/contratoVigencia.js';
+import { estadoDeMiContrato, fechaDeSolicitud, fechaDelContrato, ordenarMisContratos } from '../compartido/misContratos.js';
 import { cargarCatalogoDeTipos, lectorDeTiposDeContrato, tiposSinVacacionesDe } from '../services/vacaciones/tiposDeContrato.js';
 const router = Router();
 router.use(requireTenant, authenticateToken);
@@ -38,7 +41,7 @@ router.get('/', async (req, res) => {
                 populate: [
                     {
                         path: 'projectId',
-                        select: 'name status clientId',
+                        select: 'name status clientId metadata.sedeIds metadata.sedeId metadata.horariosPorSede',
                         populate: { path: 'clientId', select: 'name' },
                     },
                     {
@@ -51,7 +54,7 @@ router.get('/', async (req, res) => {
                     },
                     {
                         path: 'contracts.areaShiftAssignments.shiftIds',
-                        select: 'name startTime endTime',
+                        select: 'name startTime endTime days horariosPorSede',
                     },
                     {
                         path: 'areaId',
@@ -121,7 +124,8 @@ router.get('/', async (req, res) => {
                 console.error('Error fetching roles:', roleError);
             }
         }
-        const extraVacationDays = user?.extraVacationDays || 0;
+        // Los Días Extra son de la campaña del año (11/12/2026): salen del saldo, más abajo.
+        let extraVacationDays = 0;
         const carryOverVacationDays = user?.carryOverVacationDays || 0;
         // Explicitly send projectIds for frontend selectors
         const projectIds = user?.projectIds?.map((id) => id.toString()) || [];
@@ -176,6 +180,19 @@ router.get('/', async (req, res) => {
             projectDates: Array.from(userProjectDates),
         };
         const metadata = user?.metadata ? user.metadata.toObject() : undefined;
+        // El horario de cada turno de sus contratos es el de ESE proyecto en la sede de la asignación (04/12/2026).
+        for (const up of (metadata?.projects || [])) {
+            const proyecto = up?.projectId && typeof up.projectId === 'object' ? up.projectId : null;
+            if (!proyecto)
+                continue;
+            for (const c of up.contracts || []) {
+                for (const asa of c?.areaShiftAssignments || []) {
+                    if (!Array.isArray(asa?.shiftIds))
+                        continue;
+                    asa.shiftIds = asa.shiftIds.map((t) => (t && typeof t === 'object' && t._id ? conHorarioDelProyecto(t, proyecto, sedeDeLaFila(asa, sedePrincipalDe(proyecto.metadata))) : t));
+                }
+            }
+        }
         if (metadata && metadata.projects && Array.isArray(metadata.projects)) {
             metadata.projects.forEach((up) => {
                 // Enrich Project Name if missing
@@ -242,8 +259,9 @@ router.get('/', async (req, res) => {
         try {
             const anio = Number(hoyArgentina().slice(0, 4));
             const [s] = await saldosDeVacaciones(req.tenantId, req.tenantObjectId, anio, { userIds: [String(user._id)] });
+            extraVacationDays = s?.extraVacationDays || 0;
             if (s)
-                saldoVacaciones = { anio, totalAnnual: s.display.totalAnnual, calculado: s.calculated.totalAnnual, diasLey: s.antiguedad.diasLey, antiguedad: s.seniority, empresaComputo: s.antiguedad.empresaComputo, sumaEntreEmpresas: s.antiguedad.sumaEntreEmpresas };
+                saldoVacaciones = { anio, totalAnnual: s.display.totalAnnual, disponibles: s.display.available, usaDiasEmpresa: !!(s.usarDiasEmpresa && s.diasEmpresa), calculado: s.calculated.totalAnnual, diasLey: s.antiguedad.diasLey, antiguedad: s.seniority, empresaComputo: s.antiguedad.empresaComputo, sumaEntreEmpresas: s.antiguedad.sumaEntreEmpresas };
         }
         catch (e) {
             console.error("[PERFIL] No se pudo calcular el saldo de vacaciones:", e?.message || e);
@@ -298,6 +316,73 @@ router.put('/photo', async (req, res) => {
         res.status(500).json({ error: 'Internal server error' });
     }
 });
+/*
+  «MIS CONTRATOS» (29/11/2026, pedido del usuario): todos los contratos de la persona logueada, en todos sus proyectos
+  del tenant —también los que ya no rigen, que `GET /profile` filtra—, con el tipo del catálogo y si está vigente.
+  La regla de vigente y el orden están en `compartido/misContratos.ts`.
+*/
+router.get('/contratos', async (req, res) => {
+    try {
+        const user = await User.findById(req.user.userId)
+            .select('metadata.projects')
+            .populate({
+            path: 'metadata.projects',
+            populate: [
+                { path: 'projectId', select: 'name clientId tenantId', populate: { path: 'clientId', select: 'name' } },
+                { path: 'contracts.areaId', select: 'name' },
+                { path: 'contracts.empresaContratoId', select: 'razonSocial' },
+            ],
+        })
+            .lean();
+        const hoy = hoyArgentina();
+        const cat = await cargarCatalogoDeTipos();
+        const tipoDe = await lectorDeTiposDeContrato(cat);
+        const nombreDelTipo = new Map(cat.tipos.map((t) => [t._id, t.name]));
+        const tenant = String(req.tenantObjectId || '');
+        const contratos = [];
+        for (const up of (user?.metadata?.projects || [])) {
+            if (!up || typeof up !== 'object' || !up.projectId)
+                continue;
+            if (up.projectId.tenantId && tenant && String(up.projectId.tenantId) !== tenant)
+                continue;
+            for (const c of (Array.isArray(up.contracts) ? up.contracts : [])) {
+                if (!c || esContratoAnulado(c))
+                    continue;
+                const alta = fechaDelContrato(c.fecha_alta_contrato);
+                const baja = fechaDelContrato(c.fecha_baja_contrato);
+                const idTipo = tipoDe(c);
+                contratos.push({
+                    id: String(c._id || `${up._id}-${alta}`),
+                    proyecto: String(up.nombre_proyecto || up.projectId.name || ''),
+                    cliente: String(up.nombre_cliente || up.projectId.clientId?.name || ''),
+                    tipo: String((idTipo && nombreDelTipo.get(idTipo)) || c.nombre_contrato || ''),
+                    empresa: String(c.empresaContratoId?.razonSocial || c.nombre_empresa_contrato || ''),
+                    rol: String(c.nombre_rol_frame || up.nombre_rol_frame || ''),
+                    area: String(c.nombre_area || c.areaId?.name || ''),
+                    alta,
+                    baja,
+                    ...estadoDeMiContrato({ estadoContrato: c.estadoContrato, alta, baja }, hoy),
+                    // El detalle del modal (sin sueldos ni valoración).
+                    turno: String(c.nombre_turno || ''),
+                    horario: c.hora_inicio && c.hora_fin ? `${c.hora_inicio} a ${c.hora_fin}` : '',
+                    sede: String(c.nombre_sede || up.nombre_sede || ''),
+                    modalidad: String(c.nombre_modalidad || ''),
+                    diasSemana: Array.isArray(c.dias_semana) ? c.dias_semana.map(Number).filter((d) => d >= 0 && d <= 6) : [],
+                    diasRotativos: !!c.dias_rotativos,
+                    jornadas: Number(c.cantidad_jornadas_laborales) > 0 ? Number(c.cantidad_jornadas_laborales) : null,
+                    reemplazo: !!c.reemplazo,
+                    cargado: fechaDelContrato(c.fecha_carga),
+                    solicitado: fechaDeSolicitud(c.solicitudId),
+                });
+            }
+        }
+        res.json({ contratos: ordenarMisContratos(contratos) });
+    }
+    catch (e) {
+        console.error('Error en /profile/contratos:', e);
+        res.status(500).json({ error: 'No se pudieron cargar tus contratos' });
+    }
+});
 router.get('/stats', async (req, res) => {
     try {
         const userId = req.user.userId;
@@ -324,7 +409,7 @@ router.get('/stats', async (req, res) => {
                 },
                 {
                     path: 'contracts.areaShiftAssignments.shiftIds',
-                    select: 'name startTime endTime',
+                    select: 'name startTime endTime days horariosPorSede',
                 },
                 {
                     path: 'areaId',
@@ -394,7 +479,8 @@ router.get('/stats', async (req, res) => {
         // If no contracts found (calculatedTotalDays === 0), fallback to User virtual (hireDate based)
         const baseLawDays = calculatedTotalDays > 0 ? lawDays : user?.vacationDays?.lawDays || 14;
         // Add Extras and CarryOver
-        const extraDays = user?.extraVacationDays || 0;
+        const { lectorDeDiasPorCampania } = await import('../services/vacaciones/diasPorCampania.js');
+        const extraDays = user ? (await lectorDeDiasPorCampania(tenantId, new Date().getFullYear(), [user._id])).de(user).diasExtra : 0;
         const carryOverDays = user?.carryOverVacationDays || 0;
         const annualDays = baseLawDays + extraDays + carryOverDays;
         console.log(`Stats for user ${user.email}: Seniority Days (Calc): ${calculatedTotalDays}, Projected: ${projectedTotalDays}, LawDays: ${baseLawDays}, Annual: ${annualDays}`);

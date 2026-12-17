@@ -19,8 +19,26 @@ export interface ConfigCampania {
      * nueva lo copia; en una lanzada se cambia desde «Editar».
      */
     diasDeInicio: number[];
+    /**
+     * ANTICIPACIÓN MÍNIMA PARA LO QUE ELIGE LA PERSONA (06/12/2026, pedido del usuario: «tienen que avisar como mínimo
+     * 1 mes antes»). Prendida, cada tramo que propone la persona empieza `anticipacionPersonaDias` días después de hoy
+     * o más; apagada, desde mañana (lo de siempre). Es un interruptor porque a veces la que se atrasa es la empresa
+     * («en este caso nos atrasamos nosotros»). Desde el 07/12/2026 es lo que COPIA cada campaña nueva
+     * (`anticipacionPersonaDias` de la campaña), y en la que corre se cambia desde «Editar».
+     */
+    anticipacionPersona: boolean;
+    anticipacionPersonaDias: number;
+    /**
+     * LA VENTANA QUE PROPONE UNA CAMPAÑA NUEVA (07/12/2026, pedido del usuario: «siempre proponer desde el 1/10 al 30/04
+     * del otro año»), en "MM-DD" sin año: si `inicio` > `fin`, cruza el año. Antes salía de Ventana Anual. Cada campaña
+     * guarda sus fechas y se cambian desde «Editar» (`cambiarVentana`).
+     */
+    ventanaInicio: string;
+    ventanaFin: string;
 }
 export declare const CONFIG_CAMPANIA_POR_DEFECTO: ConfigCampania;
+/** Los días de anticipación que rigen hoy para lo que elige la persona (0 = apagado: desde mañana). */
+export declare const anticipacionDeLaPersona: (cfg: Pick<ConfigCampania, "anticipacionPersona" | "anticipacionPersonaDias"> | null | undefined) => number;
 /** Los días de la semana, como los da `getUTCDay` (0 = domingo). */
 export declare const DIAS_DE_LA_SEMANA: readonly ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
 /**
@@ -30,8 +48,12 @@ export declare const DIAS_DE_LA_SEMANA: readonly ["domingo", "lunes", "martes", 
 export declare function normalizarDiasDeInicio(v: unknown): number[];
 /** «cualquier día», «los lunes», «los lunes o viernes», «los lunes, miércoles o viernes». */
 export declare function textoDiasDeInicio(dias: number[] | null | undefined): string;
-/** ¿Puede empezar ese día? Sin días configurados, siempre. */
-export declare const puedeEmpezar: (desde: string, dias: number[] | null | undefined) => boolean;
+/** El primer día hábil (ni feriado ni fin de semana) DESPUÉS de `desde`. */
+export declare function siguienteDiaHabil(desde: string, feriados?: Iterable<string> | null): string;
+/** ¿Puede empezar ese día? Sin días configurados, siempre. Con `feriados`, corre el inicio que cae feriado (ver arriba). */
+export declare const puedeEmpezar: (desde: string, dias: number[] | null | undefined, feriados?: Iterable<string> | null) => boolean;
+/** La regla del feriado para los avisos: «Si el lunes es feriado, empiezan el día hábil siguiente (…)». Vacío sin días de inicio. */
+export declare function textoSiCaeFeriado(dias: number[] | null | undefined): string;
 /**
  * Qué pasa si la persona no elige, y cómo asigna la empresa. Son constantes y no configuración: NO hay
  * otra opción. En particular, no existe «pagar en lugar de gozar» (art. 156: sólo al egreso).
@@ -40,6 +62,83 @@ export declare const ACCION_SI_NO_DEFINE: "empresaAsigna";
 export declare const ASIGNACION_POR_DEFECTO: "tramoUnico";
 /** Lee la configuración guardada tolerando lo que falte o venga mal: cada dato inválido cae al de por defecto. */
 export declare function normalizarConfigCampania(v: any): ConfigCampania;
+/**
+ * ¿Se puede poner esta ventana a una campaña? (07/12/2026, «Editar»). Fechas YYYY-MM-DD, `desde` antes que `hasta`,
+ * que no haya terminado y de hasta un año. Vacío = está bien.
+ */
+export declare function errorDeVentanaDeCampania(v: {
+    desde: string;
+    hasta: string;
+}, hoy: string): string;
+export type EstadoCampania = "borrador" | "lanzada" | "cerrada";
+export interface CampaniaDeLaTemporada {
+    _id?: unknown;
+    anio: number;
+    nombre: string;
+    estado: EstadoCampania;
+    createdAt?: string | Date;
+}
+/** El nombre por defecto de la campaña de una temporada: «Vacaciones 2026/27». */
+export declare const nombrePorDefecto: (anio: number) => string;
+/** `base` si está libre en la temporada; si no, «base (2)», «base (3)»… Las cerradas no cuentan. */
+export declare function nombreLibre(base: string, anio: number, existentes: CampaniaDeLaTemporada[]): string;
+/** ¿Se puede usar este nombre en la temporada? Vacío = sí. */
+export declare function errorDeNombreDeCampania(nombre: string, anio: number, existentes: CampaniaDeLaTemporada[], propia?: {
+    _id?: unknown;
+} | null): string;
+/** La OTRA campaña lanzada de la temporada, que no deja lanzar ésta; null si no hay. */
+export declare function lanzadaQueBloquea(c: {
+    _id?: unknown;
+    anio: number;
+}, existentes: CampaniaDeLaTemporada[]): CampaniaDeLaTemporada | null;
+export declare const textoLanzadaQueBloquea: (anio: number, otra: {
+    nombre: string;
+}) => string;
+/**
+ * ¿Se puede eliminar? Un borrador, siempre (no tiene invitaciones ni vacaciones). Una lanzada o cerrada se borra CON
+ * todas sus vacaciones (06/12/2026, pedido del usuario), así que hay que confirmarlo escribiendo su nombre. Vacío = sí.
+ */
+export declare function errorAlEliminarCampania(c: {
+    nombre: string;
+    estado: EstadoCampania;
+}, confirmarNombre?: string | null): string;
+/**
+ * RESETEAR UNA CAMPAÑA (14/12/2026): sólo lanzada, y escribiendo su nombre (vuelve a cero lo que eligió la gente).
+ * QUIÉN SE RESPETA: quien tiene una vacación de la campaña aprobada o entregada (otorgada, firmada o tomada) no se toca.
+ */
+export declare function errorAlResetearCampania(c: {
+    nombre: string;
+    estado: EstadoCampania;
+}, confirmarNombre?: string | null): string;
+export declare const ESTADOS_QUE_SE_RESPETAN_AL_RESETEAR: string[];
+export declare const seRespetaAlResetear: (estadosDeSusVacaciones: string[]) => boolean;
+/** Los parámetros que se copian a un borrador nuevo «a partir de» otra campaña. Nunca invitaciones ni fecha límite. */
+export declare function parametrosParaCopiar(origen: {
+    anio: number;
+    ventanaDesde: string;
+    ventanaHasta: string;
+    plazoParaDefinirDias: number;
+    avisoMinimoDias: number;
+    minDiasPorTramo: number;
+    diasDeInicio?: number[] | null;
+    tiposContratoInvitar?: unknown;
+    anticipacionPersonaDias?: number | null;
+}): {
+    anio: number;
+    ventanaDesde: string;
+    ventanaHasta: string;
+    plazoParaDefinirDias: number;
+    avisoMinimoDias: number;
+    minDiasPorTramo: number;
+    diasDeInicio: number[];
+    tiposContratoInvitar: string[];
+    anticipacionPersonaDias: number;
+};
+/** La lista: la lanzada primero, después los borradores y al final las cerradas; dentro de cada grupo, la más nueva primero. */
+export declare function ordenarCampanias<T extends {
+    estado: EstadoCampania;
+    createdAt?: string | Date;
+}>(lista: T[]): T[];
 /**
  * A QUIÉN SE INVITA, POR TIPO DE CONTRATO (16/11/2026). La campaña puede limitarse a ciertos tipos de
  * contrato. Lo que se mira de cada persona es UN contrato: el vigente en su EMPRESA DE CÓMPUTO (la
@@ -116,8 +215,9 @@ export declare const primerInicioPosible: (hoy: string, avisoDias: number) => st
  * EL PRIMER DÍA QUE PUEDE PROPONER LA PERSONA (23/11/2026, regla del usuario): mañana. El aviso de `avisoMinimoDias`
  * no corre para lo que elige ella —«la aprobación no tiene que ser 30 días antes»—: corre sólo cuando vence el plazo
  * y la empresa le asigna las fechas (`validarOtorgamiento` con `porLaEmpresa`).
+ * Con la anticipación de la persona prendida (06/12/2026, `anticipacionDeLaPersona`), `hoy` + esos días.
  */
-export declare const primerInicioPropuesto: (hoy: string) => string;
+export declare const primerInicioPropuesto: (hoy: string, anticipacionDias?: number) => string;
 export interface Alerta {
     nivel: "error" | "aviso";
     codigo: string;
@@ -147,10 +247,12 @@ export declare function alertasDeLanzamiento(o: {
  *    empresa es ese acuerdo), EN ORDEN DE FECHA cada tramo lleva al menos `minPorTramo` días o, si quedan menos,
  *    todos los que quedan: sólo el último puede ser más corto. Con menos de `minPorTramo` días en total no se
  *    fracciona: van seguidos, en un solo tramo (23/11/2026).
- *  · La suma da los días disponibles: sin acumulación pactada (segunda etapa) no quedan días sueltos.
+ *  · NO HACE FALTA ELEGIR TODOS LOS DÍAS (28/11/2026, pedido del usuario: «no es una obligación»): se pueden
+ *    proponer algunos y el resto queda en el saldo. Lo que no se puede es pasarse (`sobran`). Como lo elegido
+ *    puede ser una parte, el mínimo por tramo rige también con un solo tramo (es fraccionar igual).
  * `erroresDePropuesta` los devuelve con código y tramo; `validarPropuesta`, sólo los mensajes (vacío = está bien).
  */
-export type CodigoErrorPropuesta = "sin_tramos" | "fechas" | "ventana" | "ventana_persona" | "ya_empezo" | "dia_inicio" | "no_fraccionar" | "minimo" | "resto_junto" | "se_pisan" | "faltan" | "sobran";
+export type CodigoErrorPropuesta = "sin_tramos" | "fechas" | "ventana" | "ventana_persona" | "ya_empezo" | "anticipacion" | "dia_inicio" | "no_fraccionar" | "minimo" | "resto_junto" | "modulo" | "se_pisan" | "faltan" | "sobran";
 /**
  * Un error de la propuesta, con a qué tramo apunta (24/11/2026): el calendario de la app muestra, mientras se
  * elige un tramo, sólo los errores de ese tramo. Los de la propuesta entera (`faltan`, `sobran`, `sin_tramos`)
@@ -175,6 +277,10 @@ export interface PropuestaAValidar {
     minPorTramo: number;
     diasCorridos: boolean;
     diasDeInicio?: number[] | null;
+    /** Los feriados (YYYY-MM-DD): un día de inicio feriado corre el inicio al día hábil siguiente (`puedeEmpezar`). */
+    feriados?: Iterable<string> | null;
+    /** Días de anticipación para lo que elige la persona (0 o nada = desde mañana): ver `anticipacionDeLaPersona`. */
+    anticipacionDias?: number;
 }
 export declare function erroresDePropuesta(o: PropuestaAValidar): ErrorPropuesta[];
 /** Los mensajes de `erroresDePropuesta`, en castellano; vacío = está bien. Es lo que valida el server. */
@@ -223,6 +329,7 @@ export declare function sugerirTramoUnico(o: {
     ventanaPersona?: VentanaEfectiva | null;
     bloqueadas?: Iterable<string>;
     diasDeInicio?: number[] | null;
+    feriados?: Iterable<string> | null;
 }): Tramo | null;
 export type EstadoInvitacion = "pendiente_de_invitar" | "invitado" | "acuso_recibo" | "propuso_fechas" | "rechazada" | "aprobado_notificado" | "vencido_sin_definir" | "asignado_por_empresa_notificado"
 /** Ya no le quedan días de ese año (los tomó por otra vía): no hay nada que otorgar. */

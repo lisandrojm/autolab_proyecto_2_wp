@@ -122,6 +122,10 @@ export interface IUserMetadata {
   tipoDeCuentaBancaria?: string | null;
   nroDeCuentaBancaria?: string | null;
   aliasBancario?: string | null;
+  /** A nombre de quién se cobra (13/12/2026): la cuenta propia, la de un tercero o las dos. Ver `compartido/cuentasDeTerceros.ts`. */
+  cobraEn?: "propia" | "tercero" | "ambas" | null;
+  /** Quienes facturan y cobran por la persona, con su CUIT (la llave de la factura) y sus datos bancarios. */
+  cuentasDeTerceros?: Array<{ nombre: string; cuit: string; vinculo?: string; email?: string; tipoEntidadFinanciera?: string; bancoId?: number | null; tipoDeCuentaBancaria?: string; cbu?: string; aliasBancario?: string; nroDeCuentaBancaria?: string; creadaEl?: Date }> | null;
   email?: string;
   estadoId?: number | null;
   inHouse?: boolean | null;
@@ -313,6 +317,8 @@ export interface IUser extends Document {
   lastLoginAt?: Date;
   hireDate: Date;
   extraVacationDays: number;
+  /** Su total anual sale de «Días Empresa» (antigüedad de todas las empresas sumada) y no de la empresa de cómputo (10/12/2026). */
+  usarDiasEmpresa?: boolean;
   carryOverVacationDays: number; // Días de arrastre de periodos anteriores
   createdAt: Date;
   updatedAt: Date;
@@ -351,6 +357,7 @@ const userSchema = new Schema<IUser>(
     },
     hireDate: { type: Date, required: true },
     extraVacationDays: { type: Number, default: 0 },
+    usarDiasEmpresa: { type: Boolean, default: false },
     carryOverVacationDays: { type: Number, default: 0 },
     lastLoginAt: { type: Date },
     isSystem: { type: Boolean, default: false },
@@ -397,6 +404,23 @@ const userSchema = new Schema<IUser>(
       tipoDeCuentaBancaria: String,
       nroDeCuentaBancaria: String,
       aliasBancario: String,
+      cobraEn: { type: String, enum: ["propia", "tercero", "ambas", null] },
+      cuentasDeTerceros: [
+        {
+          _id: false,
+          nombre: String,
+          cuit: String,
+          vinculo: String,
+          email: String,
+          tipoEntidadFinanciera: String,
+          bancoId: Number,
+          tipoDeCuentaBancaria: String,
+          cbu: String,
+          aliasBancario: String,
+          nroDeCuentaBancaria: String,
+          creadaEl: Date,
+        },
+      ],
       email: String,
       estadoId: Number,
       inHouse: Boolean,

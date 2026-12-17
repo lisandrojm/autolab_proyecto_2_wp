@@ -1,5 +1,6 @@
 import { Types } from "mongoose";
 import { Shift } from "../models/Shift.js";
+import { diasSegunSedes } from "./diasDeTurnos.js";
 /**
  * Asegura que un tenant tenga el turno Oficina configurado correctamente
  */
@@ -34,12 +35,13 @@ export async function ensureDefaultShifts(tenantId) {
         else {
             // 3. Create "Oficina" if neither exists
             console.log(`[ShiftInit] Creating ${name} shift for tenant: ${tid}`);
+            // Los días salen de las sedes (vale en todas): ver `compartido/diasDesdeSedes.ts`.
             shift = await Shift.create({
                 tenantId: tid,
                 name,
                 startTime: "09:00",
                 endTime: "17:00",
-                days: [1, 2, 3, 4, 5],
+                ...(await diasSegunSedes({ sedeIds: [], horariosPorSede: [] })),
                 order: 1,
                 isSystem: true,
             });

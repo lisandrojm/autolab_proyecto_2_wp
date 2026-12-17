@@ -78,6 +78,7 @@ export const AVAILABLE_PERMISSIONS: Record<string, PermissionModule> = {
       "admin_orders:view",
       "admin_projects:view",
       "admin_vacations:view",
+      "admin_compensatorios:view",
       "admin_users:view",
       "admin_areas:view",
       "config_shifts:view",
@@ -123,6 +124,7 @@ export const AVAILABLE_PERMISSIONS: Record<string, PermissionModule> = {
       // el comentario de ese bloque y `ROLES_PATHS` en Navbar.tsx.
       "admin_roles:view",
       "config_vacations:view",
+      "config_compensatorios:view",
       // Import WP va último en el menú por ser temporal
       "admin_users_import:view",
     ],
@@ -171,6 +173,7 @@ export const MODULE_LABELS: Record<string, string> = {
   "admin_orders:view": "Pedidos",
   "admin_projects:view": "Proyectos",
   "admin_vacations:view": "Vacaciones",
+  "admin_compensatorios:view": "Banco de Compensatorios",
 
   // Configuración → ARCA
   "config_obras_sociales:view": "ARCA | Obras Sociales",
@@ -216,6 +219,7 @@ export const MODULE_LABELS: Record<string, string> = {
   "admin_roles_empresa:view": "Usuarios | Roles Empresa",
 
   "config_vacations:view": "Vacaciones",
+  "config_compensatorios:view": "Compensatorios",
   "admin_users_import:view": "Import WP",
 
   // App Mobile: una etiqueta por tarjeta de la pantalla de inicio de la app

@@ -23,7 +23,7 @@ export const LineaDeTiempoDelPlan: React.FC<{ plan: PlanVacaciones }> = ({ plan 
     const nombreDe = new Map(plan.equipo.map((m) => [m.userId, m.nombre]));
     // La misma clave que `claveDeGrupo` del server: área × turno (× sede) × rol.
     const claveDe = (g: { areaId: string; shiftId: string; sedeId?: number | null; rolFrameId: string | null; nombreRol: string }) => `${claveAreaTurno(g)}::${g.rolFrameId ? g.rolFrameId : `nombre:${g.nombreRol || ""}`}`;
-    const grupos = new DataSet(plan.grupos.map((g, i) => ({ id: g.clave, content: `<div class="plan-grupo"><b>${g.areaNombre}${g.sedeNombre ? ` · ${g.sedeNombre}` : ""}</b> › ${g.shiftNombre}<br/><span>${g.nombreRol} (${g.userIds.length})</span></div>`, order: i })));
+    const grupos = new DataSet(plan.grupos.map((g, i) => ({ id: g.clave, content: `<div class="plan-grupo"><b>${g.areaNombre}${g.sedeNombre ? ` · ${g.sedeNombre}` : ""}</b> › ${g.shiftNombre}${g.horario ? ` <span>${g.horario}</span>` : ""}<br/><span>${g.nombreRol} (${g.userIds.length})</span></div>`, order: i })));
     const items = new DataSet([
       ...plan.items
         .filter((i) => i.estado !== "cancelado")

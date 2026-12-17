@@ -1,22 +1,28 @@
 import { esResponsableEnSesion } from "../../../../utils/responsableProyecto";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { LoadingSpinner } from "../../../../components/ui/LoadingSpinner";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faSitemap, faLayerGroup, faChevronDown, faChevronRight, faUserTie, faUserShield, faSearch, faXmark, faFileContract, faCircleInfo, faLocationDot, faClock } from "@fortawesome/free-solid-svg-icons";
+import { faSitemap, faLayerGroup, faChevronDown, faChevronRight, faUserTie, faUserShield, faSearch, faXmark, faFileContract, faCircleInfo, faLocationDot, faClock, faArrowRightArrowLeft, faUserPlus, faPlus } from "@fortawesome/free-solid-svg-icons";
 import { ViewType } from "../types";
 import SectionHeader from "../components/SectionHeader";
 import MenuDeTarjetas, { type OpcionDeMenu } from "../components/MenuDeTarjetas";
 import ContratoMiembroModal from "../components/ContratoMiembroModal";
+import CambiarTurnoModal from "../components/CambiarTurnoModal";
+import AgregarPersonalModal from "../components/AgregarPersonalModal";
+import { UserRegistrationModal } from "../components/UserRegistrationModal";
+import { sweetAlert } from "../utils/sweetAlert";
 import ProyectoInfoModal from "../components/ProyectoInfoModal";
 import { BadgeCentroCosto, SelectorDeProyecto, etiquetaDeProyecto } from "../components/SelectorDeProyecto";
 import { useAuthStore } from "../../../../stores/authStore";
 import { useProfile } from "../hooks/useProfile";
 import { projectsAPI, Project, AreaShiftMember } from "../../../../api/projects";
+import { soloSeleccionables } from "@compartido/proyectoSeleccionable";
 import { areasAPI, Area } from "../../../../api/areas";
 import { shiftsAPI, Shift } from "../../../../api/shifts";
 import { claveOrdenTurno, etiquetaDeTurno, textoDeDias } from "../../../../utils/jerarquiaTurnos";
 import { infoAPI } from "../../../../api/info";
-import { claveAreaTurno, claveFilaArea, sedeDe, sedePrincipalDe } from "@compartido/areaTurno";
+import { claveAreaTurno, claveFilaArea, partirClaveFilaArea, sedeDe, sedePrincipalDe, turnoValeEnSede } from "@compartido/areaTurno";
+import { conHorarioDelProyecto, textoHorarioTurno } from "@compartido/horarioTurno";
 
 interface MyTeamsProps {
   onNavigate: (view: ViewType) => void;
@@ -27,16 +33,17 @@ interface MyTeamsProps {
  * MIS EQUIPOS: LA JERARQUÍA DEL PROYECTO, VISTA DESDE EL QUE MANDA
  * ═══════════════════════════════════════════════════════════════════════
  *
- * Es la pestaña Jerarquía de Gestionar Equipo (panel web) en el celular, y de sólo lectura: mismo
- * orden, mismos nombres y mismos números, para que un supervisor vea en la app exactamente lo que
- * después ve en el escritorio.
+ * Es la pestaña Jerarquía de Gestionar Equipo (panel web) en el celular: mismo orden, mismos nombres y
+ * mismos números, para que un supervisor vea en la app exactamente lo que después ve en el escritorio.
+ * Lo único que se toca desde acá es el TURNO de una persona (26/11/2026, ver `cambiarTurno`): sólo el
+ * coordinador del proyecto, dentro de la misma área, y con eso la persona pasa a otro supervisor.
  *
  *   · Supervisor  — es el responsable del proyecto (`responsableUsuarioId`), así que
  *                   ve todas las áreas y turnos, y además quiénes del equipo no tienen área.
  *   · Coordinador — ve las combinaciones área/turno que tiene asignadas (`coordinatorAssignments`).
  *
  * DOS TARJETAS PARA QUIEN COORDINA EL PROYECTO (26/11/2026): «Equipos que superviso», los que supervisa
- * directamente (sus filas de `coordinatorAssignments`), y «Supervisores a mi cargo»: el resto de las áreas
+ * directamente (sus filas de `coordinatorAssignments`), y «Equipos de supervisores a mi cargo»: el resto de las áreas
  * y turnos del proyecto, con quién supervisa cada turno. Antes veía el proyecto entero en una sola lista y
  * sus propios turnos quedaban mezclados con los de los demás.
  *
@@ -64,7 +71,7 @@ const chip = (ok: boolean) => `rounded px-1 py-0.5 text-[9px] font-bold uppercas
 /** Para buscar sin que importen tildes ni mayúsculas: «agustin» encuentra a «Agustín». */
 const normalizar = (t: string) => t.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
-interface TurnoACargo {
+export interface TurnoACargo {
   clave: string;
   shiftId: string;
   /** «Mañana», «Tarde»: sin el rango ni los días que suele traer el nombre guardado. */
@@ -74,9 +81,11 @@ interface TurnoACargo {
   orden: string;
   coordinadorId: string;
   coordinadorNombre: string;
+  /** El turno ya no vale en la sede de la fila (turnos por sede, 03/12/2026): quien está sigue, pero no es destino de un cambio. */
+  yaNoVale?: boolean;
 }
 
-interface AreaACargo {
+export interface AreaACargo {
   areaId: string;
   /** La fila de «Configuración por Área» (área + sede): la misma área puede estar una vez por sede. */
   filaKey: string;
@@ -109,9 +118,18 @@ export default function MyTeams({ onNavigate }: MyTeamsProps) {
   const [proyectoId, setProyectoId] = useState("");
   const [personas, setPersonas] = useState<AreaShiftMember[] | null>(null);
   const [abiertos, setAbiertosEstado] = useState<Set<string>>(new Set());
-  const [buscaSinArea, setBuscaSinArea] = useState("");
+  /** El buscador de colaboradores (03/12/2026): filtra todas las áreas y turnos de la parte elegida, y «Sin área asignada». */
+  const [busca, setBusca] = useState("");
   /** La persona cuyo contrato se está viendo (sólo el coordinador del proyecto; ver `tarjeta`). */
   const [contratoDe, setContratoDe] = useState<{ userId: string; nombre: string } | null>(null);
+  /** La persona a la que se le está cambiando el turno, con dónde está hoy (sólo el coordinador del proyecto). */
+  const [cambioDe, setCambioDe] = useState<{ persona: AreaShiftMember; area: AreaACargo; turno: TurnoACargo } | null>(null);
+  /** «Agregar personal» (06/12/2026): la ventana de búsqueda, y la persona a la que se le pide un contrato nuevo. */
+  /** Abierta: `turno` es el del «+» de un turno (queda elegido), o null desde «Agregar personal». */
+  const [agregando, setAgregando] = useState<{ turno: { filaKey: string; shiftId: string } | null } | null>(null);
+  const [nuevoContratoDe, setNuevoContratoDe] = useState<{ personaId: string; projectId: string; areaId?: string; shiftId?: string; sedeId?: number | null } | null>(null);
+  /** Sube para volver a pedir la lista de personas sin cambiar de proyecto (después de un cambio de turno). */
+  const [recarga, setRecarga] = useState(0);
   /** La ficha del proyecto (cliente, sede, centro de costo, empresas): la misma que el escritorio. */
   const [verInfoProyecto, setVerInfoProyecto] = useState(false);
   const [sedesCatalogo, setSedesCatalogo] = useState<Array<{ name?: string; data?: any }>>([]);
@@ -129,7 +147,8 @@ export default function MyTeams({ onNavigate }: MyTeamsProps) {
     Promise.all([projectsAPI.listAll(), areasAPI.listAll(), shiftsAPI.getAll()])
       .then(([ps, as, ss]) => {
         if (cancelado) return;
-        setProyectos(ps);
+        // Sólo proyectos activos (07/12/2026, pedido del usuario): ver compartido/proyectoSeleccionable.
+        setProyectos(soloSeleccionables(ps));
         setAreas(as);
         setTurnos(ss);
       })
@@ -201,7 +220,9 @@ export default function MyTeams({ onNavigate }: MyTeamsProps) {
                 turnos: [],
               } as AreaACargo);
             if (area.turnos.some((t) => t.shiftId === c.shiftId)) continue;
-            const turno = turnoPorId.get(c.shiftId);
+            // El horario es el que fija ESTE proyecto en la sede de la fila (`compartido/horarioTurno.ts`).
+            const delCatalogo = turnoPorId.get(c.shiftId);
+            const turno = delCatalogo ? conHorarioDelProyecto(delCatalogo, p, c.sedeId) : undefined;
             const clave = claveAreaTurno(c);
             const coord: any = (p.coordinatorAssignments || []).find((a: any) => claveAreaTurno(a) === clave)?.userId;
             area.turnos.push({
@@ -209,12 +230,13 @@ export default function MyTeams({ onNavigate }: MyTeamsProps) {
               clave,
               shiftId: c.shiftId,
               nombre: etiquetaDeTurno(turno?.name || "Turno"),
-              horario: turno?.startTime && turno?.endTime ? `${turno.startTime} a ${turno.endTime}` : "",
+              horario: textoHorarioTurno(turno, " a "),
               dias: textoDeDias(turno?.days),
               // El orden que se fijó en el admin (Turnos → Ordenar); a igual orden, por horario.
               orden: claveOrdenTurno(turno),
               coordinadorId: idDe(coord),
               coordinadorNombre: coord && typeof coord === "object" ? `${coord.firstName || ""} ${coord.lastName || ""}`.trim() : "",
+              yaNoVale: !!turno && !turnoValeEnSede(turno, c.sedeId ?? sedePrincipalDe(p.metadata)),
             });
             porArea.set(filaKey, area);
           }
@@ -252,9 +274,22 @@ export default function MyTeams({ onNavigate }: MyTeamsProps) {
   useEffect(() => {
     if (!proyectoId) return;
     setAbiertosEstado(leerAbiertos(proyectoId));
-    setBuscaSinArea("");
+    setBusca("");
+  }, [proyectoId]);
+
+  /*
+    La gente del proyecto. Al cambiar de proyecto la lista se vacía mientras llega la nueva; en una RECARGA
+    (después de cambiar a alguien de turno) se deja la vieja a la vista hasta que llega la nueva: si no, lo
+    abierto se cerraría y la pantalla saltaría para volver a lo mismo con una persona de lugar.
+  */
+  const proyectoCargado = useRef("");
+  useEffect(() => {
+    if (!proyectoId) return;
     let cancelado = false;
-    setPersonas(null);
+    if (proyectoCargado.current !== proyectoId) {
+      proyectoCargado.current = proyectoId;
+      setPersonas(null);
+    }
     projectsAPI
       .getProjectMembersStatus(proyectoId)
       .then((ms) => !cancelado && setPersonas(ms))
@@ -262,7 +297,7 @@ export default function MyTeams({ onNavigate }: MyTeamsProps) {
     return () => {
       cancelado = true;
     };
-  }, [proyectoId]);
+  }, [proyectoId, recarga]);
 
   /*
     Lo abierto se GUARDA AL TOCAR, no desde un efecto. Con un efecto, al cambiar de proyecto se escribía
@@ -344,23 +379,56 @@ export default function MyTeams({ onNavigate }: MyTeamsProps) {
   }, [equipo, personas, misIds]);
 
   /**
-   * El buscador de «Sin área asignada»: con más de cien personas la lista no se puede recorrer a ojo.
-   * Por nombre o email, sin importar tildes ni mayúsculas, y tiene que aparecer CADA palabra: «agus
-   * dell» encuentra a Agustín Dell'Orto aunque no se escriba el nombre completo.
+   * EL BUSCADOR (03/12/2026, antes sólo estaba en «Sin área asignada»). Por nombre o email, sin importar
+   * tildes ni mayúsculas, y tiene que aparecer CADA palabra: «agus dell» encuentra a Agustín Dell'Orto
+   * aunque no se escriba el nombre completo. Buscando, se abren solas las áreas y turnos donde hay alguien
+   * que coincide y se esconden los demás; al borrar, vuelve lo que estaba abierto.
    */
-  const sinAsignarFiltrados = useMemo(() => {
-    if (!sinAsignar) return [];
-    const palabras = normalizar(buscaSinArea).split(/\s+/).filter(Boolean);
-    if (palabras.length === 0) return sinAsignar;
-    return sinAsignar.filter((m) => {
-      const texto = normalizar(`${m.firstName || ""} ${m.lastName || ""} ${m.email || ""}`);
-      return palabras.every((palabra) => texto.includes(palabra));
-    });
-  }, [sinAsignar, buscaSinArea]);
+  const palabrasBusca = useMemo(() => normalizar(busca).split(/\s+/).filter(Boolean), [busca]);
+  const buscando = palabrasBusca.length > 0;
+  const coincide = (m: AreaShiftMember) => {
+    if (!buscando) return true;
+    const texto = normalizar(`${m.firstName || ""} ${m.lastName || ""} ${m.email || ""}`);
+    return palabrasBusca.every((palabra) => texto.includes(palabra));
+  };
+
+  const sinAsignarFiltrados = (sinAsignar || []).filter(coincide);
 
   const nombreDe = (m: AreaShiftMember) => `${m.firstName || ""} ${m.lastName || ""}`.trim() || m.email;
 
-  const tarjeta = (m: AreaShiftMember, esCoordinador: boolean) => (
+  /** Cuántos suman y cuántos hay en un turno: para las opciones de «Cambiar de turno». */
+  const cuentaDe = (clave: string) => {
+    const lista = porTurno.get(clave) || [];
+    return { suman: lista.filter((x) => x.cuenta).length, total: lista.length };
+  };
+
+  /*
+    CAMBIAR DE TURNO (26/11/2026). Sólo el coordinador del proyecto, y el server lo vuelve a controlar. Se
+    mueve dentro de la misma área (misma fila): el server escribe el equipo, el historial y el contrato que
+    rige, igual que la Jerarquía del panel. Con eso la persona pasa sola al supervisor del turno nuevo.
+    Después se vuelve a pedir la lista y se abre el turno de destino, para verla ahí.
+    Un 409 es «ya no está en ese turno» (otro la movió, cambió el contrato que rige): se recarga y listo.
+  */
+  const cambiarTurno = async (destino: TurnoACargo) => {
+    if (!cambioDe || !equipo) return;
+    const { persona, area, turno } = cambioDe;
+    try {
+      await projectsAPI.cambiarTurnoDeMiembro(equipo.proyecto._id, persona._id, { areaId: area.areaId, sedeId: partirClaveFilaArea(area.filaKey).sedeId, deShiftId: turno.shiftId, aShiftId: destino.shiftId });
+      setCambioDe(null);
+      setAbiertos(new Set([...abiertos, destino.clave]));
+      setRecarga((n) => n + 1);
+      sweetAlert.success(`${nombreDe(persona)} pasó a ${destino.nombre}`, destino.coordinadorNombre ? `Ahora está a cargo de ${destino.coordinadorNombre}.` : "Ese turno todavía no tiene supervisor.");
+    } catch (e: any) {
+      sweetAlert.error("No se pudo cambiar el turno", e?.response?.data?.error || "Probá de nuevo en un momento.");
+      if (e?.response?.status === 409) {
+        setCambioDe(null);
+        setRecarga((n) => n + 1);
+      }
+    }
+  };
+
+  /** `lugar`: el área y turno en que se muestra la tarjeta. Sin él (Sin área asignada) no hay de dónde cambiarla de turno. */
+  const tarjeta = (m: AreaShiftMember, esCoordinador: boolean, lugar?: { area: AreaACargo; turno: TurnoACargo }) => (
     <div
       key={m._id}
       className={`flex items-center gap-2 rounded-lg border px-3 py-2 ${m.cuenta ? "border-green-300 bg-green-50 dark:border-green-800/70 dark:bg-green-950/20" : "border-red-300 bg-red-50 dark:border-red-900/70 dark:bg-red-950/20"}`}
@@ -389,6 +457,23 @@ export default function MyTeams({ onNavigate }: MyTeamsProps) {
         EL CONTRATO, en sólo lectura. Sólo para el coordinador del proyecto (el responsable): trae sueldos,
         y quien supervisa áreas y turnos no lo ve. El server lo vuelve a controlar.
       */}
+      {/*
+        CAMBIAR DE TURNO: sólo el coordinador del proyecto (el server lo vuelve a controlar), y no sobre el
+        supervisor del turno: a ése lo mueve la Jerarquía, que además lo saca de supervisar. Con un solo
+        turno en el área no hay a dónde ir, y se dice.
+      */}
+      {equipo?.supervisa && lugar && !esCoordinador && (
+        <button
+          type="button"
+          onClick={() => setCambioDe({ persona: m, area: lugar.area, turno: lugar.turno })}
+          disabled={lugar.area.turnos.length < 2}
+          title={lugar.area.turnos.length < 2 ? "El área tiene un solo turno" : "Cambiar de turno"}
+          aria-label={`Cambiar de turno a ${nombreDe(m)}`}
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-blue-200 bg-white text-blue-600 active:bg-blue-50 disabled:opacity-40 dark:border-blue-900 dark:bg-slate-900 dark:text-blue-400 dark:active:bg-slate-800"
+        >
+          <FontAwesomeIcon icon={faArrowRightArrowLeft} className="h-4 w-4" />
+        </button>
+      )}
       {equipo?.supervisa && (
         <button
           type="button"
@@ -414,8 +499,9 @@ export default function MyTeams({ onNavigate }: MyTeamsProps) {
   const secciones = equipo
     ? equipo.supervisa
       ? [
-          { clave: "propias" as const, titulo: "Equipos que superviso", icono: faLayerGroup, vacio: "Sin turnos a cargo directo en este proyecto: los equipos están en «Supervisores a mi cargo».", areas: equipo.areas, conSupervisor: false },
-          { clave: "supervisores" as const, titulo: "Supervisores a mi cargo", icono: faUserTie, vacio: "Todos los turnos del proyecto están a cargo directo: no hay otros supervisores.", areas: equipo.areasDeSupervisores, conSupervisor: true },
+          { clave: "propias" as const, titulo: "Equipos que superviso", icono: faLayerGroup, vacio: "Sin turnos a cargo directo en este proyecto: los equipos están en «Equipos de supervisores a mi cargo».", areas: equipo.areas, conSupervisor: false },
+          // «Equipos de supervisores a mi cargo» (06/12/2026, pedido del usuario): son equipos, no la lista de supervisores.
+          { clave: "supervisores" as const, titulo: "Equipos de supervisores a mi cargo", icono: faUserTie, vacio: "Todos los turnos del proyecto están a cargo directo: no hay otros supervisores.", areas: equipo.areasDeSupervisores, conSupervisor: true },
         ]
       : [{ clave: "propias" as const, titulo: "", icono: faLayerGroup, vacio: "", areas: equipo.areas, conSupervisor: false }]
     : [];
@@ -435,6 +521,18 @@ export default function MyTeams({ onNavigate }: MyTeamsProps) {
   const opciones: OpcionDeMenu<Seccion>[] = secciones.map((sec) => ({ id: sec.clave, label: sec.titulo, icon: sec.icono, contador: sec.areas.length, disabled: sec.areas.length === 0 }));
   const opcionActiva = opciones.find((o) => o.id === elegida);
   const seccionesVisibles = conMenu ? secciones.filter((sec) => sec.clave === elegida) : secciones;
+  /** Para «Agregar personal»: TODAS las áreas del proyecto (las propias y las de los supervisores), una vez cada fila. */
+  const areasParaAgregar = useMemo(() => {
+    if (!equipo) return [] as AreaACargo[];
+    const porFila = new Map<string, AreaACargo>();
+    for (const a of [...equipo.areas, ...equipo.areasDeSupervisores]) {
+      const previa = porFila.get(a.filaKey);
+      if (!previa) porFila.set(a.filaKey, { ...a, turnos: [...a.turnos] });
+      else for (const t of a.turnos) if (!previa.turnos.some((x) => x.shiftId === t.shiftId)) previa.turnos.push(t);
+    }
+    return [...porFila.values()].map((a) => ({ ...a, turnos: a.turnos.sort((x, y) => x.orden.localeCompare(y.orden)) })).sort((a, b) => a.nombre.localeCompare(b.nombre) || a.sedeEtiqueta.localeCompare(b.sedeEtiqueta));
+  }, [equipo]);
+  const enElEquipo = useMemo(() => new Set((personas || []).map((p) => String(p._id))), [personas]);
   /** La misma fila puede estar en las dos secciones (mis turnos y los de los demás): lo abierto se recuerda por sección. */
   const claveDeArea = (seccion: string, a: AreaACargo) => `area::${seccion}::${a.filaKey}`;
 
@@ -446,7 +544,7 @@ export default function MyTeams({ onNavigate }: MyTeamsProps) {
         titulo={enMenu || !opcionActiva ? "Equipos" : opcionActiva.label}
         onBack={() => (enMenu || !conMenu ? onNavigate("home") : setElegida("menu"))}
         info={
-          "Las áreas y turnos que tenés a cargo, con la gente de cada uno: lo mismo que la Jerarquía del proyecto en el escritorio.\n\nSi coordinás el proyecto hay dos botones: los equipos que supervisás directamente y los de tus supervisores, cada área con sus turnos y quién supervisa cada uno.\n\nArranca todo cerrado. Cada área muestra sus turnos con cuántas personas suman sobre el total asignado (suman las activas con contrato vigente). Tocá un área para ver sus turnos, y un turno para ver quiénes lo integran.\n\nSi estás en más de un proyecto, elegí cuál ver."
+          "Las áreas y turnos que tenés a cargo, con la gente de cada uno: lo mismo que la Jerarquía del proyecto en el escritorio.\n\nSi coordinás el proyecto hay dos botones: los equipos que supervisás directamente y los de tus supervisores, cada área con sus turnos y quién supervisa cada uno. En «Equipos de supervisores a mi cargo», «Agregar personal» suma a alguien: con su contrato (eligiendo área y turno) o pidiéndole un contrato nuevo. El «+» de cada turno hace lo mismo con ese turno ya elegido.\n\nArranca todo cerrado. Cada área muestra sus turnos con cuántas personas suman sobre el total asignado (suman las activas con contrato vigente). Tocá un área para ver sus turnos, y un turno para ver quiénes lo integran.\n\nSi coordinás el proyecto, con las flechas de cada persona la cambiás de turno dentro de su área: pasa a estar a cargo del supervisor del turno nuevo.\n\nSi estás en más de un proyecto, elegí cuál ver."
         }
       />
 
@@ -498,6 +596,50 @@ export default function MyTeams({ onNavigate }: MyTeamsProps) {
 
                 {!enMenu && (
                   <>
+                  {/* El buscador: texto y no `search`, porque algunos navegadores le agregan su propia cruz y quedaban dos. Queda pegado debajo del encabezado al bajar (03/12/2026), como el de Vencimientos. */}
+                  <div className="sticky top-[73px] z-20 -mx-4 space-y-1 bg-slate-50/90 px-4 py-2 backdrop-blur-sm dark:bg-slate-900/90">
+                  <div className="relative">
+                    <FontAwesomeIcon icon={faSearch} className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                    <input
+                      type="text"
+                      enterKeyHint="search"
+                      autoComplete="off"
+                      value={busca}
+                      onChange={(e) => setBusca(e.target.value)}
+                      placeholder="Buscar colaborador por nombre o email"
+                      aria-label="Buscar colaborador"
+                      className="w-full rounded-lg border border-slate-300 bg-white py-2 pl-9 pr-9 text-sm text-slate-900 placeholder:text-slate-400 dark:border-slate-600 dark:bg-slate-800 dark:text-white"
+                    />
+                    {busca && (
+                      <button type="button" onClick={() => setBusca("")} aria-label="Limpiar búsqueda" className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded text-slate-400 hover:text-slate-600 dark:hover:text-slate-200">
+                        <FontAwesomeIcon icon={faXmark} className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+                  {buscando && personas !== null && (() => {
+                    // Cada persona una vez, aunque esté en varios turnos.
+                    const ids = new Set<string>();
+                    for (const sec of seccionesVisibles) for (const a of sec.areas) for (const t of a.turnos) for (const m of porTurno.get(t.clave) || []) if (coincide(m)) ids.add(String(m._id));
+                    if (sinAsignar && elegida === "supervisores") for (const m of sinAsignarFiltrados) ids.add(String(m._id));
+                    return (
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                        {ids.size === 0 ? `Nadie coincide con «${busca.trim()}».` : `${ids.size} ${ids.size === 1 ? "colaborador coincide" : "colaboradores coinciden"} con «${busca.trim()}».`}
+                      </p>
+                    );
+                  })()}
+                  </div>
+
+                  {/*
+                    AGREGAR PERSONAL (06/12/2026, pedido del usuario): el coordinador del proyecto suma gente desde acá, con su
+                    contrato o pidiéndole uno nuevo (ver `AgregarPersonalModal`).
+                  */}
+                  {equipo.supervisa && elegida === "supervisores" && (
+                    <button type="button" onClick={() => setAgregando({ turno: null })} className="flex w-full items-center justify-center gap-2 rounded-xl border border-blue-300 bg-blue-50 px-3 py-2.5 text-sm font-bold text-blue-700 active:bg-blue-100 dark:border-blue-800 dark:bg-blue-900/20 dark:text-blue-300 dark:active:bg-blue-900/40">
+                      <FontAwesomeIcon icon={faUserPlus} className="h-4 w-4" />
+                      Agregar personal
+                    </button>
+                  )}
+
                   {/* Abrir o cerrar todo de una vez. */}
                   <div className="flex items-center justify-end gap-2 text-xs font-semibold">
                     <button
@@ -518,7 +660,10 @@ export default function MyTeams({ onNavigate }: MyTeamsProps) {
                     <div key={sec.clave} className="space-y-4">
                       {sec.titulo && sec.areas.length === 0 && <p className="rounded-xl border border-dashed border-slate-300 p-3 text-xs italic text-slate-500 dark:border-slate-600 dark:text-slate-400">{sec.vacio}</p>}
                       {sec.areas.map((a) => {
-                        const areaAbierta = abiertos.has(claveDeArea(sec.clave, a));
+                        // Buscando: sólo los turnos con alguien que coincide, y el área abierta; sin ninguno, el área no se muestra.
+                        const turnosVisibles = buscando ? a.turnos.filter((t) => (porTurno.get(t.clave) || []).some(coincide)) : a.turnos;
+                        if (buscando && turnosVisibles.length === 0) return null;
+                        const areaAbierta = buscando || abiertos.has(claveDeArea(sec.clave, a));
                         return (
                           <section key={a.filaKey} className="rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-700 dark:bg-slate-900/60">
                             <button
@@ -552,7 +697,7 @@ export default function MyTeams({ onNavigate }: MyTeamsProps) {
                                     return (
                                       <span key={t.clave} className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">
                                         {t.nombre}
-                                        {/* En «Supervisores a tu cargo», quién lleva cada turno, a la vista sin abrir nada. */}
+                                        {/* En «Equipos de supervisores a mi cargo», quién lleva cada turno, a la vista sin abrir nada. */}
                                         {sec.conSupervisor && <span className="text-amber-700 dark:text-amber-300"> · {t.coordinadorNombre || "Sin supervisor"}</span>}
                                         {personas !== null && (
                                           <>
@@ -570,14 +715,18 @@ export default function MyTeams({ onNavigate }: MyTeamsProps) {
 
                             {areaAbierta && (
                               <div className="space-y-2">
-                                {a.turnos.map((t) => {
+                                {turnosVisibles.map((t) => {
                                   const lista = porTurno.get(t.clave) || [];
                                   const suman = lista.filter((m) => m.cuenta).sort((x, y) => nombreDe(x).localeCompare(nombreDe(y)));
                                   const noSuman = lista.filter((m) => !m.cuenta).sort((x, y) => nombreDe(x).localeCompare(nombreDe(y)));
-                                  const abierto = abiertos.has(t.clave);
+                                  // Los números del turno son siempre de todos; buscando, las tarjetas son sólo las que coinciden.
+                                  const sumanVisibles = suman.filter(coincide);
+                                  const noSumanVisibles = noSuman.filter(coincide);
+                                  const abierto = buscando || abiertos.has(t.clave);
                                   return (
                                     <div key={t.clave} className="rounded-lg border border-slate-200 dark:border-slate-700">
-                                      <button type="button" onClick={() => alternar(t.clave)} aria-expanded={abierto} className="flex w-full items-start gap-2 px-3 py-2 text-left">
+                                      <div className="flex items-start">
+                                      <button type="button" onClick={() => alternar(t.clave)} aria-expanded={abierto} className="flex min-w-0 flex-1 items-start gap-2 px-3 py-2 text-left">
                                         <FontAwesomeIcon icon={abierto ? faChevronDown : faChevronRight} className="mt-1 h-3 w-3 shrink-0 text-slate-400" />
                                         <div className="min-w-0 flex-1">
                                           <div className="flex flex-wrap items-baseline gap-x-2">
@@ -602,6 +751,23 @@ export default function MyTeams({ onNavigate }: MyTeamsProps) {
                                           </div>
                                         </div>
                                       </button>
+                                      {/*
+                                        «+» DEL TURNO (06/12/2026, pedido del usuario): sumar a alguien directo a este turno, con su
+                                        contrato o uno nuevo; la ventana abre con el área y el turno ya elegidos. Sólo el coordinador.
+                                      */}
+                                      {equipo.supervisa && (
+                                        <button
+                                          type="button"
+                                          onClick={() => setAgregando({ turno: { filaKey: a.filaKey, shiftId: t.shiftId } })}
+                                          aria-label={`Agregar personal a ${t.nombre}`}
+                                          title={`Agregar personal a ${t.nombre}`}
+                                          // Redondo, azul y con sombra: el mismo «+» flotante de Solicitud de Contratación, pero dentro del turno.
+                                          className="m-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-blue-600 text-white shadow-xl transition-transform hover:bg-blue-700 hover:scale-105 active:scale-95"
+                                        >
+                                          <FontAwesomeIcon icon={faPlus} className="h-5 w-5" />
+                                        </button>
+                                      )}
+                                      </div>
 
                                       {abierto && personas !== null && (
                                         <div className="space-y-1.5 border-t border-slate-200 p-3 dark:border-slate-700">
@@ -609,6 +775,7 @@ export default function MyTeams({ onNavigate }: MyTeamsProps) {
                                             <p className="text-center text-xs italic text-slate-400">No hay personas asignadas a este turno.</p>
                                           ) : (
                                             <>
+                                              {!buscando && (
                                               <p className="rounded-lg border border-green-200 bg-green-50 px-2 py-1.5 text-[11px] text-green-800 dark:border-green-800 dark:bg-green-900/20 dark:text-green-300">
                                                 <strong>{suman.length}</strong> {suman.length === 1 ? "persona activa" : "personas activas"} con contrato vigente
                                                 {noSuman.length > 0 && (
@@ -618,11 +785,12 @@ export default function MyTeams({ onNavigate }: MyTeamsProps) {
                                                   </>
                                                 )}
                                               </p>
-                                              {suman.map((m) => tarjeta(m, m._id === t.coordinadorId))}
-                                              {noSuman.length > 0 && (
+                                              )}
+                                              {sumanVisibles.map((m) => tarjeta(m, m._id === t.coordinadorId, { area: a, turno: t }))}
+                                              {noSumanVisibles.length > 0 && (
                                                 <>
                                                   <p className="pt-2 text-[10px] font-black uppercase tracking-widest text-red-600 dark:text-red-400">No suman al total ({noSuman.length})</p>
-                                                  {noSuman.map((m) => tarjeta(m, m._id === t.coordinadorId))}
+                                                  {noSumanVisibles.map((m) => tarjeta(m, m._id === t.coordinadorId, { area: a, turno: t }))}
                                                 </>
                                               )}
                                             </>
@@ -641,42 +809,19 @@ export default function MyTeams({ onNavigate }: MyTeamsProps) {
                   ))}
 
                   {/* Los que no están en ningún turno: sólo el supervisor los ve, es quien los acomoda. */}
-                  {sinAsignar && elegida === "supervisores" && (
+                  {sinAsignar && elegida === "supervisores" && (!buscando || sinAsignarFiltrados.length > 0) && (
                     <div className="rounded-xl border border-dashed border-slate-300 p-3 dark:border-slate-600">
                       <button type="button" onClick={() => alternar("sin-asignar")} aria-expanded={abiertos.has("sin-asignar")} className="flex w-full items-center gap-2 text-left">
-                        <FontAwesomeIcon icon={abiertos.has("sin-asignar") ? faChevronDown : faChevronRight} className="h-3 w-3 text-slate-400" />
+                        <FontAwesomeIcon icon={buscando || abiertos.has("sin-asignar") ? faChevronDown : faChevronRight} className="h-3 w-3 text-slate-400" />
                         <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">Sin área asignada ({sinAsignar.length})</span>
                       </button>
-                      {abiertos.has("sin-asignar") &&
+                      {(buscando || abiertos.has("sin-asignar")) &&
                         (sinAsignar.length === 0 ? (
                           <p className="mt-2 text-xs italic text-slate-400">Todo el equipo está ubicado.</p>
                         ) : (
                           <div className="mt-2 space-y-2">
-                            {/* Texto y no `search`: algunos navegadores le agregan su propia cruz y quedaban dos. */}
-                            <div className="relative">
-                              <FontAwesomeIcon icon={faSearch} className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-                              <input
-                                type="text"
-                                enterKeyHint="search"
-                                autoComplete="off"
-                                value={buscaSinArea}
-                                onChange={(e) => setBuscaSinArea(e.target.value)}
-                                placeholder="Buscar por nombre o email"
-                                className="w-full rounded-lg border border-slate-300 bg-white py-2 pl-9 pr-9 text-sm text-slate-900 placeholder:text-slate-400 dark:border-slate-600 dark:bg-slate-800 dark:text-white"
-                              />
-                              {buscaSinArea && (
-                                <button type="button" onClick={() => setBuscaSinArea("")} aria-label="Limpiar búsqueda" className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded text-slate-400 hover:text-slate-600 dark:hover:text-slate-200">
-                                  <FontAwesomeIcon icon={faXmark} className="h-3.5 w-3.5" />
-                                </button>
-                              )}
-                            </div>
-                            {buscaSinArea.trim() && (
-                              <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                                {sinAsignarFiltrados.length} de {sinAsignar.length}
-                              </p>
-                            )}
                             {sinAsignarFiltrados.length === 0 ? (
-                              <p className="py-3 text-center text-xs italic text-slate-400">Nadie coincide con «{buscaSinArea.trim()}».</p>
+                              <p className="py-3 text-center text-xs italic text-slate-400">Nadie coincide con «{busca.trim()}».</p>
                             ) : (
                               <div className="space-y-1.5">{sinAsignarFiltrados.map((m) => tarjeta(m, false))}</div>
                             )}
@@ -693,6 +838,45 @@ export default function MyTeams({ onNavigate }: MyTeamsProps) {
       </div>
 
       <ContratoMiembroModal isOpen={!!contratoDe && !!equipo} onClose={() => setContratoDe(null)} projectId={equipo?.proyecto._id || ""} userId={contratoDe?.userId || ""} nombre={contratoDe?.nombre || ""} />
+
+      {/* `key`: cada apertura arranca sin turno elegido. */}
+      {cambioDe && equipo && (
+        <CambiarTurnoModal key={`${cambioDe.persona._id}::${cambioDe.turno.clave}`} isOpen onClose={() => setCambioDe(null)} persona={nombreDe(cambioDe.persona)} area={cambioDe.area} turnoActual={cambioDe.turno} cuentaDe={cuentaDe} onConfirmar={cambiarTurno} />
+      )}
+
+      {equipo && (
+        <AgregarPersonalModal
+          isOpen={!!agregando}
+          onClose={() => setAgregando(null)}
+          turnoFijo={agregando?.turno ?? null}
+          proyecto={equipo.proyecto}
+          areas={areasParaAgregar}
+          enElEquipo={enElEquipo}
+          onAgregado={(clave) => {
+            setAgregando(null);
+            // Se abre el turno donde quedó (y su área), para verla ahí; sin área, «Sin área asignada».
+            const area = clave ? areasParaAgregar.find((a) => a.turnos.some((t) => t.clave === clave)) : null;
+            const extra = clave ? [clave, ...(area ? [claveDeArea("supervisores", area)] : [])] : ["sin-asignar"];
+            setAbiertos(new Set([...abiertos, ...extra]));
+            setRecarga((n) => n + 1);
+          }}
+          onNuevoContrato={(persona, turno) => {
+            setAgregando(null);
+            setNuevoContratoDe({ personaId: persona._id, projectId: equipo.proyecto._id, ...(turno || {}) });
+          }}
+        />
+      )}
+
+      {/* «Nuevo contrato» desde Agregar personal: la Solicitud de Contratación con la persona y el proyecto ya elegidos. */}
+      <UserRegistrationModal
+        isOpen={!!nuevoContratoDe}
+        onClose={() => setNuevoContratoDe(null)}
+        inicial={nuevoContratoDe}
+        onSuccess={() => {
+          setNuevoContratoDe(null);
+          setRecarga((n) => n + 1);
+        }}
+      />
 
       <ProyectoInfoModal isOpen={verInfoProyecto && !!equipo} onClose={() => setVerInfoProyecto(false)} proyecto={equipo?.proyecto || null} supervisorNombre={equipo?.supervisorNombre || ""} areas={areasDelProyecto} />
     </div>

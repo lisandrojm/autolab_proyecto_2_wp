@@ -217,7 +217,8 @@ export const PATRON_POR_DEFECTO: Record<TipoNomenclatura, string> = (() => {
     ConstanciaCUIT: deContrato,
     Documentacion: deContrato,
     Pedido: "{{centroDeCosto}}_{{proyecto}}_{{apellido}}_{{tipo}}_{{numero}}_{{fecha}}_{{cuit}}_{{email}}_Empresa-{{empresaCuit}}_{{codigo}}",
-    Vacacion: "{{centroDeCosto}}_{{proyecto}}_{{apellido}}_{{tipo}}_{{numero}}_{{anio}}_{{cuit}}_{{email}}_Empresa-{{empresaCuit}}_{{codigo}}",
+    // Sin {{proyecto}} (11/12/2026, pedido del usuario): el centro de costo ya identifica al proyecto.
+    Vacacion: "{{centroDeCosto}}_{{apellido}}_{{tipo}}_{{numero}}_{{anio}}_{{cuit}}_{{email}}_Empresa-{{empresaCuit}}_{{codigo}}",
   };
 })();
 

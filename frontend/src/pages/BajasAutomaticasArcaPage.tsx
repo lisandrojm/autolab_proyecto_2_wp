@@ -7,6 +7,7 @@ import { LoadingSpinner } from "../components/ui/LoadingSpinner";
 import { sweetAlert } from "../utils/sweetAlert";
 import { arcaOperacionesAPI, type CorridaBajasAutomaticas, type EstadoBajasAutomaticas, type ModoBajasAutomaticas } from "../api/arcaOperaciones";
 
+import { tituloDeContratos } from "../config/bandejasContratacion";
 /*
   A.R.C.A BAJAS AUTOMÁTICAS (22/11/2026): PRESENTA EN ARCA LO QUE SE CERRÓ EN WEPRODU. Va en Automatizaciones y
   archivo, al lado de Altas Automáticas y Descargas Automáticas, con la misma estructura: el interruptor (acá, tres
@@ -125,7 +126,7 @@ export const BajasAutomaticasArcaPage: React.FC = () => {
 
   return (
     <PageLayout
-      title="A.R.C.A Bajas Automáticas"
+      title={tituloDeContratos("A.R.C.A Bajas Automáticas")}
       subtitle="Presenta en ARCA lo que se cerró en WeProdu: las bajas de los contratos terminados, con el motivo cargado en el contrato."
       faIcon={{ icon: faRobot }}
       infoModal={{

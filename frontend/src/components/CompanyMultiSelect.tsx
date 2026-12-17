@@ -33,6 +33,9 @@ export const CompanyMultiSelect: React.FC<CompanyMultiSelectProps> = ({ companie
     placeholder="Elegí una o más empresas…"
     placeholderBusqueda="Buscar empresa..."
     vacio={emptyLabel}
+    // Con varias, la primera es la de por defecto (06/12/2026, pedido del usuario): la traen los contratos nuevos y la
+    // usan los documentos cuando el contrato no tiene una elegida. La estrella pasa otra adelante.
+    principal="por defecto"
   />
 );
 

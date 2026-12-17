@@ -2,7 +2,7 @@ import React, { useMemo, useState, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import { format, startOfMonth, endOfMonth, isWithinInterval, parseISO, eachDayOfInterval } from "date-fns";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faFileExport, faCalendar, faBriefcase, faUser, faClock, faUserSlash, faMoneyBillWave, faSearch, faFileContract, faTimes, faIdBadge, faCalendarDays, faHourglassHalf, faDollarSign, faClipboardList, faLocationDot, faStar, faFileExcel, faCircleInfo, faChartSimple, faFileLines, faChevronLeft, faChevronRight, faFilter, faSpinner, faLayerGroup, faTableList } from "@fortawesome/free-solid-svg-icons";
+import { faCalendar, faBriefcase, faUser, faClock, faUserSlash, faMoneyBillWave, faSearch, faFileContract, faTimes, faIdBadge, faCalendarDays, faHourglassHalf, faDollarSign, faClipboardList, faLocationDot, faStar, faFileExcel, faCircleInfo, faChartSimple, faFileLines, faChevronLeft, faChevronRight, faFilter, faSpinner, faLayerGroup, faTableList } from "@fortawesome/free-solid-svg-icons";
 import { Modal } from "../../ui/Modal";
 import { SelectorBadges } from "../../ui/SelectorBadges";
 import { User, UserProjectMetadata } from "../../../api/users";
@@ -21,10 +21,12 @@ import { ANCHOS_GLOSARIO, filasGlosarioExtras } from "../../../utils/hojaGlosari
 import { hojasDelConsolidado, nombreDelConsolidado } from "../../../utils/consolidadoNovedadesXlsx";
 import { periodosDeLiquidacion } from "../../../utils/periodoLiquidacion";
 import * as XLSX from "xlsx";
+import { sweetAlert } from "../../../utils/sweetAlert";
 import { usePuedeAbrir } from "../../../hooks/usePuedeAbrir";
 import { fechaDeCalendario } from "../../../utils/fechas";
 import { PlanillaJornalerosModal } from "../../solicitudes/PlanillaJornalerosModal";
 import { modalidadesApi } from "../../../api/modalidades";
+import { contratosAPI } from "../../../api/contratos";
 
 
 interface NewsReportsModalProps {
@@ -72,6 +74,9 @@ interface EmployeeStats {
   contractType?: string;
   contractAlta?: string;
   contractBaja?: string;
+  contractEstado?: string;
+  /** Todos los contratos de la fila, para decir en el Detalle Diario cuál regía CADA día (03/12/2026). */
+  contratosDeLaFila?: any[];
   /**
    * LAS ÁREAS Y LOS TURNOS EN QUE ESTA FILA TRABAJÓ EL PERÍODO.
    *
@@ -127,6 +132,13 @@ interface EmployeeStats {
        */
       nota?: string;
       comentarioParte?: string;
+      /** El horario de ESE día según el parte (las columnas Entrada/Salida del detalle de la novedad). */
+      entradaTurno?: string;
+      salidaTurno?: string;
+      /** Quién lo cubrió ese día, si faltó. */
+      reemplazo?: string;
+      /** El parte lo cargó como «Otros Presentes» (motivo con «adicional»). */
+      otroPresente?: boolean;
     }
   >;
 }
@@ -206,6 +218,56 @@ const isActiveContract = (contract: any, periodStart?: Date, periodEnd?: Date) =
     return today >= altaDate && today <= bajaDate;
   }
   return today >= altaDate;
+};
+
+/*
+  EL CONTRATO DE CADA DÍA PARA EL DETALLE DIARIO (03/12/2026, pedido del usuario: tipo de contrato, fecha in y fecha
+  out antes del Estado). De los que cubren ese día (sin anulados), gana el indeterminado y después el de alta más
+  reciente: la misma preferencia que `getContratoActivo`, pero mirando ESE día y no hoy.
+*/
+const isoDeFecha = (f: string | undefined | null): string => {
+  const t = String(f || "").trim();
+  if (/^\d{4}-\d{2}-\d{2}/.test(t)) return t.slice(0, 10);
+  const m = t.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  return m ? `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}` : "";
+};
+const fechaParaExcel = (f: string | undefined | null): string => {
+  const iso = isoDeFecha(f);
+  return iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : "";
+};
+const contratoDelDia = (contratos: any[] | undefined, dia: string): any | null => {
+  const delDia = (contratos || []).filter((c) => {
+    if (String(c?.estadoContrato || "").toUpperCase() === "ANULADO") return false;
+    const alta = isoDeFecha(c?.fecha_alta_contrato);
+    const baja = isoDeFecha(c?.fecha_baja_contrato);
+    return !!alta && alta <= dia && (!baja || baja >= dia);
+  });
+  if (delDia.length === 0) return null;
+  return [...delDia].sort((a, b) => {
+    const ta = isoDeFecha(a.fecha_baja_contrato) ? 1 : 0;
+    const tb = isoDeFecha(b.fecha_baja_contrato) ? 1 : 0;
+    if (ta !== tb) return ta - tb;
+    return isoDeFecha(b.fecha_alta_contrato).localeCompare(isoDeFecha(a.fecha_alta_contrato));
+  })[0];
+};
+
+/** El contrato cubre ese día: vigente (alta ≤ día ≤ baja, no anulado) y, si es por días sueltos, ese día está en la lista. */
+const contratoCubreElDia = (c: any, dia: string): boolean => {
+  if (String(c?.estadoContrato || "").toUpperCase() === "ANULADO") return false;
+  const alta = isoDeFecha(c?.fecha_alta_contrato);
+  const baja = isoDeFecha(c?.fecha_baja_contrato);
+  if (!alta || alta > dia || (baja && baja < dia)) return false;
+  const fechas: string[] = Array.isArray(c?.fechas_trabajadas) ? c.fechas_trabajadas.map((f: string) => isoDeFecha(f)).filter(Boolean) : [];
+  return fechas.length === 0 || fechas.includes(dia);
+};
+/** Horas entre dos «HH:mm» (cruza la medianoche si la salida es menor). 0 si falta alguna. */
+const horasEntre = (desde?: string | null, hasta?: string | null): number => {
+  const a = String(desde || "").match(/^(\d{1,2}):(\d{2})/);
+  const b = String(hasta || "").match(/^(\d{1,2}):(\d{2})/);
+  if (!a || !b) return 0;
+  let min = Number(b[1]) * 60 + Number(b[2]) - (Number(a[1]) * 60 + Number(a[2]));
+  if (min <= 0) min += 24 * 60;
+  return Number((min / 60).toFixed(2));
 };
 
 const getActiveContractForDate = (contracts: any[], dateStr: string) => {
@@ -850,6 +912,8 @@ export const NewsReportsModal: React.FC<NewsReportsModalProps> = ({ isOpen, onCl
     lo escribió distinto en el contrato, eso es lo que se firmó.
   */
   const [tiposContratoCatalogo, setTiposContratoCatalogo] = useState<InfoItem[]>([]);
+  /** Los tipos de contrato (modelo Contrato) con sus marcas: «se suma a un contrato vigente» y «es franco trabajado». */
+  const [tiposContratoMarcas, setTiposContratoMarcas] = useState<{ _id: string; name: string; data?: { seSumaAVigente?: boolean; esFrancoTrabajado?: boolean } }[]>([]);
   const [sedesCatalogo, setSedesCatalogo] = useState<InfoItem[]>([]);
   const [categoriasCatalogo, setCategoriasCatalogo] = useState<{ _id: string; name: string; data?: { id?: number } }[]>([]);
   const [rolesCatalogo, setRolesCatalogo] = useState<{ _id: string; name: string; data?: { id?: number } }[]>([]);
@@ -871,6 +935,7 @@ export const NewsReportsModal: React.FC<NewsReportsModalProps> = ({ isOpen, onCl
       este modal vive dentro de Novedades y la mayoría de las veces no se abre.
     */
     void infoAPI.listByType("contrato").then(setTiposContratoCatalogo).catch(() => setTiposContratoCatalogo([]));
+    void contratosAPI.list().then((c: any) => setTiposContratoMarcas(c || [])).catch(() => setTiposContratoMarcas([]));
     void infoAPI.listByType("sede").then(setSedesCatalogo).catch(() => setSedesCatalogo([]));
     void categoriaSatAPI.list().then((c: any) => setCategoriasCatalogo(c)).catch(() => setCategoriasCatalogo([]));
     void roleFrameAPI.list().then((r: any) => setRolesCatalogo(r)).catch(() => setRolesCatalogo([]));
@@ -1194,6 +1259,7 @@ export const NewsReportsModal: React.FC<NewsReportsModalProps> = ({ isOpen, onCl
         let contractType = "";
         let contractAlta = "";
         let contractBaja = "";
+        let contractEstado = "";
 
         if (targetList.length > 0) {
           // El que RIGE, no el último cargado: entre los vigentes gana el tiempo indeterminado, y
@@ -1214,6 +1280,7 @@ export const NewsReportsModal: React.FC<NewsReportsModalProps> = ({ isOpen, onCl
           contractType = last.nombre_contrato || nombreTipoPorId.get(String(last.tipo_contrato_id ?? "")) || "";
           contractAlta = last.fecha_alta_contrato || "";
           contractBaja = last.fecha_baja_contrato || "";
+          contractEstado = last.estadoContrato || "";
 
           // REVISED: Calculate overlap days instead of taking static value
           cantidadJornadasLaborales = countContractOverlaps(targetList);
@@ -1246,6 +1313,8 @@ export const NewsReportsModal: React.FC<NewsReportsModalProps> = ({ isOpen, onCl
           contractType,
           contractAlta,
           contractBaja,
+          contractEstado,
+          contratosDeLaFila: allContracts,
           /* De los MISMOS contratos que el resto de la fila (ver `areaTurnoDeContratos`), igual que
              la columna Horario Base: son varios cuando la persona trabaja en dos áreas o turnos. */
           ...areaTurnoDeFila(userIdStr, projectId, targetList),
@@ -1345,6 +1414,7 @@ export const NewsReportsModal: React.FC<NewsReportsModalProps> = ({ isOpen, onCl
           let contractType = "";
           let contractAlta = "";
           let contractBaja = "";
+          let contractEstado = "";
 
           if (targets.length > 0) {
             // Ídem: el que rige, no el último del array (ver arriba).
@@ -1358,6 +1428,7 @@ export const NewsReportsModal: React.FC<NewsReportsModalProps> = ({ isOpen, onCl
           contractType = last.nombre_contrato || nombreTipoPorId.get(String(last.tipo_contrato_id ?? "")) || "";
             contractAlta = last.fecha_alta_contrato || "";
             contractBaja = last.fecha_baja_contrato || "";
+            contractEstado = last.estadoContrato || "";
 
             // REVISED: Calculate overlap days
             cantidadJornadasLaborales = countContractOverlaps(targets);
@@ -1391,6 +1462,8 @@ export const NewsReportsModal: React.FC<NewsReportsModalProps> = ({ isOpen, onCl
             contractType,
             contractAlta,
             contractBaja,
+            contractEstado,
+            contratosDeLaFila: matchContracts,
             // Ídem arriba: esta rama también crea filas, así que también tiene que traerlos.
             ...areaTurnoDeFila(empIdStr, report.projectIdRaw, targets),
             dailyAttendance: {},
@@ -1520,6 +1593,10 @@ export const NewsReportsModal: React.FC<NewsReportsModalProps> = ({ isOpen, onCl
           pct: pct || (h100 > 0 ? glossary.pct100 : glossary.pct50),
           entryTime: record.overtimeEntryTime,
           exitTime: record.overtimeExitTime,
+          entradaTurno: sumarAlDia(stats.dailyAttendance[dateKey]?.entradaTurno, record.scheduleInTime || ""),
+          salidaTurno: sumarAlDia(stats.dailyAttendance[dateKey]?.salidaTurno, record.scheduleOutTime || ""),
+          reemplazo: sumarAlDia(stats.dailyAttendance[dateKey]?.reemplazo, (record.replacementName || "").trim()),
+          otroPresente: !!(record.absenceReason || "").toLowerCase().includes("adicional") || !!stats.dailyAttendance[dateKey]?.otroPresente,
         };
 
         stats.overtimeHours += ot;
@@ -1959,80 +2036,6 @@ export const NewsReportsModal: React.FC<NewsReportsModalProps> = ({ isOpen, onCl
     return hoja;
   };
 
-  const handleExport = () => {
-    const headers = ["Empleado", "Tipo de Contrato", "Sueldo Jornada", "Sueldo Mano", "Precio Hora", "Hora Base Ex.", "Hora 50% Ex.", "Hora 100% Ex.", "Jornadas", "Proyectos", "Áreas", "Turnos", "Días Presente", "Ausencias", "Detalle Ausencias", "Hs. 50%", "Hs. 100%", "Detalle Hs. Extras", "Monto Extras", "Monto Total", "Observaciones", "Comentarios del parte"];
-    const rows = statsByEmployee.map((s) => {
-      const salaryDivisor = glossary.salaryDivisorPercentage || 150;
-      const baseHour = s.sueldoMano / salaryDivisor;
-      const vExtra50 = baseHour * (1 + glossary.pct50 / 100);
-      const vExtra100 = baseHour * (1 + glossary.pct100 / 100);
-      const m50 = s.overtime50 * vExtra50;
-      const normalHora = s.sueldoJornada / s.contractHoursPerDay;
-      const m100 = s.overtime100 * vExtra100;
-      const otDetail = s.overtimeEntries
-        .map((e) => {
-          if ((e.h50 || 0) > 0 || (e.h100 || 0) > 0) {
-            const parts: string[] = [];
-            if ((e.h100 || 0) > 0) parts.push(`+${e.h100}h (100%)`);
-            if ((e.h50 || 0) > 0) parts.push(`+${e.h50}h (50%)`);
-            return `${e.date}: ${e.schedule} [${parts.join(" / ")}]`;
-          }
-          return `${e.date} (${e.pct}%): ${e.schedule}`;
-        })
-        .join("; ");
-      const salaryMonto = s.sueldoJornada * (s.cantidadJornadasLaborales - s.absences);
-      return [
-        `"${s.employeeName}"`,
-        // Va segundo, pegado al nombre: contesta "¿y este cómo cobra?" antes de mirar la plata.
-        `"${s.contractType || ""}"`,
-        s.sueldoJornada,
-        s.sueldoMano,
-        normalHora.toFixed(2),
-        baseHour.toFixed(2),
-        vExtra50.toFixed(2),
-        vExtra100.toFixed(2),
-        s.cantidadJornadasLaborales,
-        `"${s.rowProjectName}"`,
-        /* En dos columnas y no en una como la pantalla: en una planilla cada una se filtra y se
-           ordena sola, y «Técnica | Noche (18:00 - 00:00)» en una sola celda no deja hacer ninguna
-           de las dos. */
-        `"${s.areas.join(", ")}"`,
-        `"${s.turnos.join(", ")}"`,
-        s.daysPresent,
-        s.absences,
-        `"${Object.entries(s.absenceDetails)
-          .map(([r, c]) => `${r}: ${c}`)
-          .join("; ")}"`,
-        s.overtime50,
-        s.overtime100,
-        `"${otDetail}"`,
-        (m50 + m100).toFixed(2),
-        (salaryMonto + m50 + m100).toFixed(2),
-        /* Al final y no al lado del nombre: son texto largo y en el medio empujan fuera de la
-           pantalla las columnas que se leen de un vistazo. */
-        `"${comentariosDelPeriodo(s, "nota").replace(/"/g, '""')}"`,
-        `"${comentariosDelPeriodo(s, "comentarioParte").replace(/"/g, '""')}"`,
-      ];
-    });
-
-    const csvIntro = [
-      `"Fecha Desde","${dateFrom}"`,
-      `"Fecha Hasta","${dateTo}"`,
-      "", // Empty line
-    ];
-    const csvContent = "\uFEFF" + [...csvIntro, headers.join(","), ...rows.map((r) => r.join(","))].join("\n");
-    // ... rest same
-    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.setAttribute("href", url);
-    link.setAttribute("download", `reporte_novedades_${dateFrom}_a_${dateTo}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-  };
-
   const handleExportXLS = () => {
     const headers = ["Empleado", "Tipo de Contrato", "Sueldo Jornada", "Sueldo Mano", "Precio Hora", "Hora Base Ex.", "Hora 50% Ex.", "Hora 100% Ex.", "Jornadas", "Proyectos", "Áreas", "Turnos", "Días Presente", "Ausencias", "Detalle Ausencias", "Hs. 50%", "Hs. 100%", "Detalle Hs. Extras", "Monto Extras", "Monto Total", "Observaciones", "Comentarios del parte"];
 
@@ -2068,7 +2071,7 @@ export const NewsReportsModal: React.FC<NewsReportsModalProps> = ({ isOpen, onCl
         Number(vExtra100.toFixed(2)),
         s.cantidadJornadasLaborales,
         s.rowProjectName,
-        // Ídem el CSV: área y turno en columnas separadas, para que la planilla pueda filtrarlas.
+        // Área y turno en columnas separadas, para que la planilla pueda filtrarlas.
         s.areas.join(", "),
         s.turnos.join(", "),
         s.daysPresent,
@@ -2081,7 +2084,7 @@ export const NewsReportsModal: React.FC<NewsReportsModalProps> = ({ isOpen, onCl
         otDetail,
         Number((m50 + m100).toFixed(2)),
         Number((salaryMonto + m50 + m100).toFixed(2)),
-        // Ídem el CSV: al final, que es donde el texto largo no estorba.
+        // Al final, que es donde el texto largo no estorba.
         comentariosDelPeriodo(s, "nota"),
         comentariosDelPeriodo(s, "comentarioParte"),
       ];
@@ -2153,7 +2156,8 @@ export const NewsReportsModal: React.FC<NewsReportsModalProps> = ({ isOpen, onCl
     // un día mixto (05:30-12:30 sobre un turno de 06:00 a 12:00: media hora al 100% antes de las 06:00 y
     // media al 50% después de las 12:00) salía como «1 h al 50%».
     // Orden pedido: primero cuándo entró y salió, después el total y cómo se reparte.
-    const headers = ["Empleado", "Proyecto", "Área", "Turno", "Fecha", "Día", "Estado", "Motivo", "H. Entrada OT", "H. Salida OT", "Hs Extras Total", "Hs 50%", "Hs 100%", "Observación", "Comentario del parte"];
+    // Tipo de contrato, Fecha In y Fecha Out antes del Estado (03/12/2026): los del contrato que regía ESE día.
+    const headers = ["Empleado", "Proyecto", "Área", "Turno", "Fecha", "Día", "Tipo de contrato", "Fecha In", "Fecha Out", "Estado", "Motivo", "H. Entrada OT", "H. Salida OT", "Hs Extras Total", "Hs 50%", "Hs 100%", "Observación", "Comentario del parte"];
     const rows: any[] = [];
 
     statsByEmployee.forEach((s) => {
@@ -2162,7 +2166,9 @@ export const NewsReportsModal: React.FC<NewsReportsModalProps> = ({ isOpen, onCl
         const attendance = s.dailyAttendance[dateKey];
         const shortDay = daysMap[format(date, "EEEE")] || format(date, "eee");
 
-        rows.push([s.employeeName, s.rowProjectName || "S/P", attendance?.area || "-", attendance?.turno || "-", format(date, "dd/MM/yyyy"), shortDay, attendance ? (attendance.status === "present" ? "Presente" : attendance.status === "absent" ? "Ausente" : "Tardanza") : "Sin Registro", attendance?.reason || "-", attendance?.entryTime || "-", attendance?.exitTime || "-", attendance?.overtimeHours || 0, attendance?.h50 || 0, attendance?.h100 || 0, attendance?.nota || "-", attendance?.comentarioParte || "-"]);
+        const contrato = contratoDelDia(s.contratosDeLaFila, dateKey);
+        const tipoContrato = contrato ? contrato.nombre_contrato || nombreTipoPorId.get(String(contrato.tipo_contrato_id ?? "")) || "-" : "Sin contrato";
+        rows.push([s.employeeName, s.rowProjectName || "S/P", attendance?.area || "-", attendance?.turno || "-", format(date, "dd/MM/yyyy"), shortDay, tipoContrato, contrato ? fechaParaExcel(contrato.fecha_alta_contrato) || "-" : "-", contrato ? fechaParaExcel(contrato.fecha_baja_contrato) || "Sin baja" : "-", attendance ? (attendance.status === "present" ? "Presente" : attendance.status === "absent" ? "Ausente" : "Tardanza") : "Sin Registro", attendance?.reason || "-", attendance?.entryTime || "-", attendance?.exitTime || "-", attendance?.overtimeHours || 0, attendance?.h50 || 0, attendance?.h100 || 0, attendance?.nota || "-", attendance?.comentarioParte || "-"]);
       });
       // Add divider row between employees
       rows.push(Array(headers.length).fill(""));
@@ -2175,13 +2181,155 @@ export const NewsReportsModal: React.FC<NewsReportsModalProps> = ({ isOpen, onCl
 
     // Styling
     // Los dos de texto libre, anchos: si no, Excel los muestra cortados y hay que abrir cada celda.
-    const colWidths = [25, 20, 18, 26, 12, 8, 12, 25, 12, 12, 14, 9, 9, 40, 40];
+    const colWidths = [25, 20, 18, 26, 12, 8, 24, 11, 11, 12, 25, 12, 12, 14, 9, 9, 40, 40];
     ws["!cols"] = colWidths.map((w) => ({ wch: w }));
 
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, "Detalle Diario");
     XLSX.utils.book_append_sheet(wb, hojaGlosario(), "Glosario");
     XLSX.writeFile(wb, `detalle_diario_consolidado_${dateFrom}_a_${dateTo}.xlsx`);
+  };
+
+  /*
+    EL EXCEL «NOVEDADES» (10/12/2026): lo mismo que muestra el detalle de una novedad (Presente, Motivo,
+    Área, Entrada, Salida, Hs. Exts., Entrada/Salida Exts., Reemplazo), de todo el período y por persona.
+
+    «Por persona» va como el Detalle Diario —una persona debajo de la otra, separadas por una fila en
+    blanco— pero sólo con los días que tienen parte: un día sin parte no tiene nada de esto para mostrar.
+    «Consolidado» es una fila por persona con los totales de esas mismas columnas.
+  */
+  const handleExportNovedades = () => {
+    if (statsByEmployee.length === 0) return;
+    const diaCorto = ["Dom", "Lun", "Mar", "Mie", "Jue", "Vie", "Sab"];
+    const esPresente = (st: string) => st === "present" || st === "late";
+    const motivoDelDia = (d: EmployeeStats["dailyAttendance"][string]) => (!esPresente(d.status) ? d.reason || "Ausente" : d.otroPresente ? "Otros Presentes" : d.status === "late" ? "Tardanza" : "-");
+
+    /*
+      EL CONTRATO QUE SE SUMA AL VIGENTE (16/12/2026): el día de franco trabajado es un contrato aparte
+      (tipo con «Se suma a un contrato vigente»), pero se liquida con el contrato que la persona ya tiene.
+      Por eso no hace fila propia: en la fila de la persona se marca «Franco trabajado» y sus horas, y el
+      «Rol empresa» es el del contrato vigente, nunca el del agregado.
+      El tipo se reconoce por `contrato_id`; los contratos viejos sin él, por el nombre.
+    */
+    const marcasPorId = new Map(tiposContratoMarcas.map((t) => [String(t._id), t.data || {}]));
+    const marcasPorNombre = new Map(tiposContratoMarcas.map((t) => [String(t.name || "").trim().toUpperCase(), t.data || {}]));
+    const marcasDe = (c: any) => marcasPorId.get(String(c?.contrato_id ?? "")) || marcasPorNombre.get(String(c?.nombre_contrato || "").trim().toUpperCase()) || {};
+    const esAgregado = (c: any) => !!c?.contratoPadreKey || !!marcasDe(c).seSumaAVigente;
+    const esDeFranco = (c: any) => esAgregado(c) || !!marcasDe(c).esFrancoTrabajado;
+    const rolDe = (c: any) => (c ? c.nombre_rol_frame || nombresPorId.rol.get(String(c.rol_frame_id ?? "")) || "" : "");
+
+    const encabezadoPersona = ["Colaborador", "Proyecto", "Rol empresa", "Fecha", "Día", "Presente", "Motivo", "Área", "Turno", "Entrada", "Salida", "Hs. Exts.", "Hs 50%", "Hs 100%", "Franco trabajado", "Hs franco", "Entrada Exts.", "Salida Exts.", "Reemplazo", "Observación"];
+    const filasPersona: any[][] = [];
+    const consolidado: any[][] = [];
+    const tot = { dias: 0, presentes: 0, ausentes: 0, otros: 0, cubiertas: 0, hs: 0, h50: 0, h100: 0, francos: 0, hsFranco: 0 };
+
+    statsByEmployee.forEach((s) => {
+      const dias = Object.keys(s.dailyAttendance).filter((k) => k >= dateFrom && k <= dateTo).sort();
+      if (dias.length === 0) return;
+      const c = { presentes: 0, ausentes: 0, otros: 0, cubiertas: 0, hs: 0, h50: 0, h100: 0, francos: 0, hsFranco: 0 };
+      const motivos: Record<string, number> = {};
+      const contratosVigentes = (s.contratosDeLaFila || []).filter((x) => !esAgregado(x));
+      const contratosDeFranco = (s.contratosDeLaFila || []).filter(esDeFranco);
+      const roles: string[] = [];
+      dias.forEach((k) => {
+        const d = s.dailyAttendance[k];
+        const presente = esPresente(d.status);
+        const rol = rolDe(contratoDelDia(contratosVigentes, k));
+        if (rol && !roles.includes(rol)) roles.push(rol);
+        const franco = presente ? contratosDeFranco.find((x) => contratoCubreElDia(x, k)) : undefined;
+        const hsFranco = franco ? horasEntre(franco.hora_inicio, franco.hora_fin) || horasEntre(d.entradaTurno, d.salidaTurno) : 0;
+        if (franco) {
+          c.francos++;
+          c.hsFranco += hsFranco;
+        }
+        if (presente) c.presentes++;
+        else {
+          c.ausentes++;
+          motivos[d.reason || "Ausente"] = (motivos[d.reason || "Ausente"] || 0) + 1;
+          if (d.reemplazo) c.cubiertas++;
+        }
+        if (d.otroPresente) c.otros++;
+        c.hs += d.overtimeHours || 0;
+        c.h50 += d.h50 || 0;
+        c.h100 += d.h100 || 0;
+        const fecha = parseISO(k + "T00:00:00");
+        filasPersona.push([
+          s.employeeName,
+          s.rowProjectName || "S/P",
+          rol || "-",
+          format(fecha, "dd/MM/yyyy"),
+          diaCorto[fecha.getDay()],
+          presente ? "Sí" : "No",
+          motivoDelDia(d),
+          d.area || "-",
+          d.turno || d.horario || "-",
+          d.entradaTurno || "-",
+          d.salidaTurno || "-",
+          d.overtimeHours || 0,
+          d.h50 || 0,
+          d.h100 || 0,
+          franco ? "Sí" : "-",
+          franco ? hsFranco : 0,
+          d.entryTime || "-",
+          d.exitTime || "-",
+          d.reemplazo || (presente ? "-" : "Sin reemplazo"),
+          d.nota || "",
+        ]);
+      });
+      filasPersona.push(Array(encabezadoPersona.length).fill(""));
+      consolidado.push([
+        s.employeeName,
+        s.rowProjectName || "S/P",
+        roles.join(", ") || rolDe(contratoDelDia(contratosVigentes, dateTo)) || "-",
+        s.areas.join(", ") || "-",
+        s.turnos.join(", ") || "-",
+        dias.length,
+        c.presentes,
+        c.ausentes,
+        Object.entries(motivos).map(([m, n]) => `${m}: ${n}`).join("; "),
+        c.cubiertas,
+        c.ausentes - c.cubiertas,
+        c.otros,
+        Number(c.hs.toFixed(2)),
+        Number(c.h50.toFixed(2)),
+        Number(c.h100.toFixed(2)),
+        c.francos,
+        Number(c.hsFranco.toFixed(2)),
+      ]);
+      tot.dias += dias.length;
+      tot.presentes += c.presentes;
+      tot.ausentes += c.ausentes;
+      tot.otros += c.otros;
+      tot.cubiertas += c.cubiertas;
+      tot.hs += c.hs;
+      tot.h50 += c.h50;
+      tot.h100 += c.h100;
+      tot.francos += c.francos;
+      tot.hsFranco += c.hsFranco;
+    });
+    if (consolidado.length === 0) {
+      sweetAlert.info("Sin novedades", "Nadie de la tabla tiene partes en el período.");
+      return;
+    }
+
+    const encabezadoConsolidado = ["Colaborador", "Proyecto", "Rol empresa", "Áreas", "Turnos", "Días con parte", "Presentes", "Ausentes", "Detalle ausencias", "Ausencias con reemplazo", "Ausencias sin reemplazo", "Otros Presentes", "Hs. Exts.", "Hs 50%", "Hs 100%", "Francos trabajados", "Hs franco"];
+    consolidado.push([`TOTALES (${consolidado.length} personas)`, "", "", "", "", tot.dias, tot.presentes, tot.ausentes, "", tot.cubiertas, tot.ausentes - tot.cubiertas, tot.otros, Number(tot.hs.toFixed(2)), Number(tot.h50.toFixed(2)), Number(tot.h100.toFixed(2)), tot.francos, Number(tot.hsFranco.toFixed(2))]);
+
+    const periodo = `${dateFrom.split("-").reverse().join("/")} al ${dateTo.split("-").reverse().join("/")}`;
+    const intro = (titulo: string) => [[titulo], ["Período:", periodo], ["Exportado el:", format(new Date(), "dd/MM/yyyy HH:mm")], []];
+
+    const hojaPersona = XLSX.utils.aoa_to_sheet([...intro("NOVEDADES POR PERSONA"), encabezadoPersona, ...filasPersona]);
+    hojaPersona["!cols"] = [28, 20, 24, 11, 6, 9, 22, 18, 26, 9, 9, 9, 8, 8, 10, 9, 12, 12, 28, 40].map((wch) => ({ wch }));
+    hojaPersona["!autofilter"] = { ref: XLSX.utils.encode_range({ s: { r: 4, c: 0 }, e: { r: 4 + filasPersona.length, c: encabezadoPersona.length - 1 } }) };
+
+    const hojaConsolidado = XLSX.utils.aoa_to_sheet([...intro("NOVEDADES CONSOLIDADO"), encabezadoConsolidado, ...consolidado]);
+    hojaConsolidado["!cols"] = [32, 20, 24, 20, 30, 10, 10, 10, 40, 12, 12, 10, 10, 9, 9, 10, 9].map((wch) => ({ wch }));
+    hojaConsolidado["!autofilter"] = { ref: XLSX.utils.encode_range({ s: { r: 4, c: 0 }, e: { r: 4 + consolidado.length - 1, c: encabezadoConsolidado.length - 1 } }) };
+
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, hojaPersona, "Por persona");
+    XLSX.utils.book_append_sheet(wb, hojaConsolidado, "Consolidado");
+    XLSX.writeFile(wb, `Novedades_${dateFrom}_a_${dateTo}.xlsx`);
   };
 
   /*
@@ -2266,10 +2414,6 @@ export const NewsReportsModal: React.FC<NewsReportsModalProps> = ({ isOpen, onCl
         footer={
           <div className="flex justify-end gap-2 w-full flex-wrap">
             {errorConsolidado && <span className="text-xs text-red-600 dark:text-red-400 self-center mr-auto">{errorConsolidado}</span>}
-            <button onClick={handleExport} disabled={statsByEmployee.length === 0} className="px-5 py-2 bg-gray-600 text-white rounded-lg hover:bg-gray-700 transition-colors flex items-center gap-2 text-sm font-semibold disabled:opacity-50 disabled:cursor-not-allowed shadow-sm">
-              <FontAwesomeIcon icon={faFileExport} />
-              Exportar CSV
-            </button>
             <button onClick={handleExportXLS} disabled={statsByEmployee.length === 0} className="px-5 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors flex items-center gap-2 text-sm font-semibold disabled:opacity-50 disabled:cursor-not-allowed shadow-sm">
               <FontAwesomeIcon icon={faFileExcel} />
               Exportar Consolidado Mes
@@ -2277,6 +2421,10 @@ export const NewsReportsModal: React.FC<NewsReportsModalProps> = ({ isOpen, onCl
             <button onClick={handleDailyExportXLS} disabled={statsByEmployee.length === 0} className="px-5 py-2 bg-green-600 dark:bg-green-700 text-white rounded-lg hover:bg-green-700 transition-colors flex items-center gap-2 text-sm font-semibold disabled:opacity-50 disabled:cursor-not-allowed shadow-sm">
               <FontAwesomeIcon icon={faClipboardList} />
               Exportar Detalle Diario
+            </button>
+            <button onClick={handleExportNovedades} disabled={statsByEmployee.length === 0} title="Lo que muestra el detalle de cada novedad, de todo el período: una pestaña por persona y día, y otra con el consolidado por persona" className="px-5 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition-colors flex items-center gap-2 text-sm font-semibold disabled:opacity-50 disabled:cursor-not-allowed shadow-sm">
+              <FontAwesomeIcon icon={faFileExcel} />
+              Novedades
             </button>
             {/*
               EL CONSOLIDADO EMPRESAS (20/11/2026): una hoja por empresa del contrato con las 34 columnas de la
@@ -3001,7 +3149,7 @@ export const NewsReportsModal: React.FC<NewsReportsModalProps> = ({ isOpen, onCl
                             <div className="flex items-center gap-2">
                               <div className="flex flex-col gap-0.5">
                                 {(() => {
-                                  const vigente = isContractVigente(s.contractAlta, s.contractBaja);
+                                  const vigente = isContractVigente(s.contractAlta, s.contractBaja, s.contractEstado);
                                   return <span className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] uppercase font-bold w-fit ${vigente ? "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400" : "bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400"}`}>{vigente ? "VIGENTE" : "NO VIGENTE"}</span>;
                                 })()}
                                 <span className="text-[10px] leading-tight text-gray-500 dark:text-gray-400">

@@ -53,6 +53,10 @@ export interface IVacation extends Document {
     preApprovedAt?: Date;
     requiresSignature?: boolean;
     signatureStatus?: "not_required" | "pending" | "sent" | "signed";
+    /** Estado de firma elegido dentro de su etapa (Estados de firma, 08/12/2026). Si no es de la etapa actual, no vale. */
+    estadoFirmaId?: Types.ObjectId | null;
+    /** Su documento entró a Dropbox Sign (Outbox → Pendbox → Requested signatures). Distingue «Envío de documentación» de «Firma pendiente». */
+    firmaEnCircuito?: boolean;
     signatureSentAt?: Date;
     signatureNotifiedAt?: Date;
     signedAt?: Date;
@@ -89,6 +93,7 @@ export interface IVacation extends Document {
             coordinadores: Types.ObjectId[];
         }[];
         calculadaAt?: Date;
+        nivelDeQuienPide?: "coordinador" | "supervisor" | "colaborador";
     };
     aprobaciones?: {
         supervisor?: {

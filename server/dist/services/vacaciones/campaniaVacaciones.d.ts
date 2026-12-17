@@ -7,8 +7,30 @@ export declare function cargarCampania(tid: Types.ObjectId, id: string): Promise
 }> & {
     __v: number;
 }>;
+/**
+ * LAS REGLAS DE ELECCIÓN QUE RIGEN PARA UNA PERSONA (10/12/2026): las de la campaña, salvo que el administrador le
+ * haya prendido «Elige libre» (`eleccionLibre`): entonces empieza cualquier día de la semana. El tramo mínimo y
+ * los módulos de la campaña le siguen rigiendo (10/12/2026, pedido del usuario), también en el calendario de la app.
+ * Todo lo que valida o arma tramos de la persona pasa por acá.
+ */
+export declare function reglasDeEleccion(c: {
+    minDiasPorTramo: number;
+    diasDeInicio?: number[] | null;
+}, inv: {
+    eleccionLibre?: boolean | null;
+}): {
+    minDiasPorTramo: number;
+    diasDeInicio: number[];
+};
+/**
+ * UN BORRADOR NUEVO. Desde el 07/12/2026 se pueden crear todos los que se quiera en una temporada, aunque haya una
+ * lanzada (sólo no se repite el nombre entre las no cerradas: sin nombre, «Vacaciones 2026/27», «… (2)», …). Con
+ * `copiarDe`, los parámetros (ventana, plazos, anticipación, días de inicio, tipos) salen de esa campaña y no de
+ * Configuración; nunca se copian invitaciones ni la fecha límite (se calcula al lanzar). No avisa a nadie.
+ */
 export declare function crearCampania(tid: Types.ObjectId, actorId: string, body: {
     nombre?: string;
+    copiarDe?: string | null;
 }): Promise<{
     campania: import("mongoose").Document<unknown, {}, ICampaniaVacaciones, {}, {}> & ICampaniaVacaciones & Required<{
         _id: Types.ObjectId;
@@ -25,6 +47,47 @@ export declare function tablero(tid: Types.ObjectId, id: string): Promise<{
     conteos: Record<string, number>;
     alertas: any[];
     hoy: string;
+    otraLanzada: {
+        _id: string;
+        nombre: string;
+    } | null;
+}>;
+/**
+ * DE QUÉ SE COMPONEN SUS DÍAS, HOY (29/11/2026, pedido del usuario): los de ley y de qué empresa, los Días Extra de la
+ * campaña, el beneficio y el arrastre; lo tomado y lo pendiente; y si el saldo tiene un ajuste manual. Sale del mismo
+ * saldo que el tipo de contrato, así que viaja con él.
+ */
+export interface ComposicionDeDias {
+    ley: number;
+    empresa: string;
+    extra: number;
+    beneficio: number;
+    arrastre: number;
+    total: number;
+    tomados: number;
+    pendientes: number;
+    disponibles: number;
+    ajusteManual: boolean;
+}
+type TiposYDias = {
+    tipos: Record<string, {
+        id: string;
+        nombre: string;
+        empresa: string;
+    } | null>;
+    dias: Record<string, ComposicionDeDias>;
+};
+/** Cambiaron los Días Extra o el Días Empresa: la próxima lectura del tablero los calcula de nuevo. */
+export declare function olvidarDiasDeLasCampanias(tid: string): void;
+export declare function tiposDeContratoDeLaCampania(tid: Types.ObjectId, id: string, refrescar?: boolean): Promise<TiposYDias>;
+/**
+ * ÁREA, TURNO, SUPERVISOR Y COORDINADOR DE CADA INVITADA (29/11/2026, pedido del usuario), aparte del tablero como
+ * el tipo de contrato: el tablero no espera por esto. `{ userId: [{ proyecto, area, turno, supervisores, coordinador }] }`.
+ */
+export declare function equipoDeLaCampania(tid: Types.ObjectId, id: string): Promise<{
+    equipo: {
+        [k: string]: import("./equipoDeLasPersonas.js").EquipoDeLaPersona[];
+    };
 }>;
 /**
  * LA VISTA PREVIA DEL BORRADOR: cuánta gente con días hay por tipo de contrato y qué tipos están
@@ -139,6 +202,30 @@ export declare function cambiarFechaLimite(tid: Types.ObjectId, id: string, nuev
     primeraAsignacion: string;
 }>;
 /**
+ * LA ANTICIPACIÓN DE ESTA CAMPAÑA (07/12/2026): con cuántos días pide la persona; 0 = desde mañana. Borrador o
+ * lanzada; vale para lo que se proponga desde ahora (lo ya propuesto no se toca). No avisa a nadie.
+ */
+export declare function cambiarAnticipacion(tid: Types.ObjectId, id: string, dias: unknown, actorId: string | null): Promise<{
+    anticipacionDias: number;
+    aplicado: boolean;
+}>;
+/**
+ * LA VENTANA DE LA CAMPAÑA (07/12/2026, pedido del usuario: «necesito editar la ventana de campaña»), en borrador o
+ * lanzada. Rige para lo que se proponga y se asigne desde ahora. En una lanzada no se puede dejar afuera nada ya
+ * propuesto, asignado u otorgado (se dice de quién), y el plazo para elegir más el aviso tienen que entrar. No avisa
+ * a nadie. La ventana de goce de cada persona (la de su área o proyecto, si tiene) sigue rigiendo aparte.
+ */
+export declare function cambiarVentana(tid: Types.ObjectId, id: string, body: {
+    desde?: unknown;
+    hasta?: unknown;
+}, actorId: string | null): Promise<{
+    ventana: {
+        desde: string;
+        hasta: string;
+    };
+    aplicado: boolean;
+}>;
+/**
  * LOS DÍAS DE LA SEMANA EN QUE PUEDE EMPEZAR UN TRAMO (23/11/2026), en borrador o lanzada. Vale para lo que se
  * proponga y se sugiera desde ahora: lo ya propuesto u otorgado no se toca. Vacío = cualquier día.
  */
@@ -179,6 +266,7 @@ export declare function miInvitacion(tid: Types.ObjectId, userId: string): Promi
                 fin: string;
             }[];
         };
+        eleccionLibre?: boolean;
         fechaLimite: string;
         estado: import("../../compartido/vacaciones/campania.js").EstadoInvitacion;
         invitadoAt?: Date;
@@ -228,15 +316,18 @@ export declare function miInvitacion(tid: Types.ObjectId, userId: string): Promi
         __v: number;
     };
     campania: {
+        eleccionLibre: boolean;
+        feriados: string[];
+        anticipacionDias: number;
+        fechaLimite: string;
+        minDiasPorTramo: number;
+        diasDeInicio: number[];
         _id: Types.ObjectId;
         nombre: string;
         anio: number;
         ventanaDesde: string;
         ventanaHasta: string;
         avisoMinimoDias: number;
-        minDiasPorTramo: number;
-        diasDeInicio: number[];
-        fechaLimite: string;
     };
     estadoVisible: import("../../compartido/vacaciones/campania.js").EstadoVisible;
     diasDisponibles: number;
@@ -245,6 +336,8 @@ export declare function miInvitacion(tid: Types.ObjectId, userId: string): Promi
     /** Su turno para elegir por antigüedad, si tiene: si ya se abrió, desde cuándo y cuántas espera. */
     turno: import("../../compartido/vacaciones/campania.js").EstadoDelTurno;
     primerInicioPosible: string;
+    /** Los niveles que revisan su propuesta antes de RR.HH. («supervisor», «coordinador»); null si no se pudo saber. */
+    revisan: any;
     vacaciones: (import("mongoose").FlattenMaps<IVacation> & Required<{
         _id: Types.ObjectId;
     }> & {
@@ -269,6 +362,7 @@ export declare function acusarInvitacion(tid: Types.ObjectId, userId: string): P
                 fin: string;
             }[];
         };
+        eleccionLibre?: boolean;
         fechaLimite: string;
         estado: import("../../compartido/vacaciones/campania.js").EstadoInvitacion;
         invitadoAt?: Date;
@@ -318,15 +412,18 @@ export declare function acusarInvitacion(tid: Types.ObjectId, userId: string): P
         __v: number;
     };
     campania: {
+        eleccionLibre: boolean;
+        feriados: string[];
+        anticipacionDias: number;
+        fechaLimite: string;
+        minDiasPorTramo: number;
+        diasDeInicio: number[];
         _id: Types.ObjectId;
         nombre: string;
         anio: number;
         ventanaDesde: string;
         ventanaHasta: string;
         avisoMinimoDias: number;
-        minDiasPorTramo: number;
-        diasDeInicio: number[];
-        fechaLimite: string;
     };
     estadoVisible: import("../../compartido/vacaciones/campania.js").EstadoVisible;
     diasDisponibles: number;
@@ -335,6 +432,8 @@ export declare function acusarInvitacion(tid: Types.ObjectId, userId: string): P
     /** Su turno para elegir por antigüedad, si tiene: si ya se abrió, desde cuándo y cuántas espera. */
     turno: import("../../compartido/vacaciones/campania.js").EstadoDelTurno;
     primerInicioPosible: string;
+    /** Los niveles que revisan su propuesta antes de RR.HH. («supervisor», «coordinador»); null si no se pudo saber. */
+    revisan: any;
     vacaciones: (import("mongoose").FlattenMaps<IVacation> & Required<{
         _id: Types.ObjectId;
     }> & {
@@ -344,8 +443,8 @@ export declare function acusarInvitacion(tid: Types.ObjectId, userId: string): P
     hoy: string;
 }>;
 /**
- * LA PROPUESTA: valida con las reglas de la campaña (ventana, aviso, tramo mínimo al fraccionar, que
- * sume todos los días) y crea una vacación por tramo, que sube por la jerarquía. Si una no se puede
+ * LA PROPUESTA: valida con las reglas de la campaña (ventana, aviso, tramo mínimo, que no se pase de los
+ * días; desde el 28/11/2026 no hace falta elegirlos todos) y crea una vacación por tramo, que sube por la jerarquía. Si una no se puede
  * crear (solapamiento con su equipo), no queda ninguna: se propone todo junto o nada.
  */
 export declare function proponerFechas(tid: Types.ObjectId, userId: string, tramos: Tramo[]): Promise<{
@@ -363,6 +462,7 @@ export declare function proponerFechas(tid: Types.ObjectId, userId: string, tram
                 fin: string;
             }[];
         };
+        eleccionLibre?: boolean;
         fechaLimite: string;
         estado: import("../../compartido/vacaciones/campania.js").EstadoInvitacion;
         invitadoAt?: Date;
@@ -412,15 +512,18 @@ export declare function proponerFechas(tid: Types.ObjectId, userId: string, tram
         __v: number;
     };
     campania: {
+        eleccionLibre: boolean;
+        feriados: string[];
+        anticipacionDias: number;
+        fechaLimite: string;
+        minDiasPorTramo: number;
+        diasDeInicio: number[];
         _id: Types.ObjectId;
         nombre: string;
         anio: number;
         ventanaDesde: string;
         ventanaHasta: string;
         avisoMinimoDias: number;
-        minDiasPorTramo: number;
-        diasDeInicio: number[];
-        fechaLimite: string;
     };
     estadoVisible: import("../../compartido/vacaciones/campania.js").EstadoVisible;
     diasDisponibles: number;
@@ -429,6 +532,8 @@ export declare function proponerFechas(tid: Types.ObjectId, userId: string, tram
     /** Su turno para elegir por antigüedad, si tiene: si ya se abrió, desde cuándo y cuántas espera. */
     turno: import("../../compartido/vacaciones/campania.js").EstadoDelTurno;
     primerInicioPosible: string;
+    /** Los niveles que revisan su propuesta antes de RR.HH. («supervisor», «coordinador»); null si no se pudo saber. */
+    revisan: any;
     vacaciones: (import("mongoose").FlattenMaps<IVacation> & Required<{
         _id: Types.ObjectId;
     }> & {
@@ -457,6 +562,7 @@ export declare function cancelarPropuesta(tid: Types.ObjectId, userId: string): 
                 fin: string;
             }[];
         };
+        eleccionLibre?: boolean;
         fechaLimite: string;
         estado: import("../../compartido/vacaciones/campania.js").EstadoInvitacion;
         invitadoAt?: Date;
@@ -506,15 +612,18 @@ export declare function cancelarPropuesta(tid: Types.ObjectId, userId: string): 
         __v: number;
     };
     campania: {
+        eleccionLibre: boolean;
+        feriados: string[];
+        anticipacionDias: number;
+        fechaLimite: string;
+        minDiasPorTramo: number;
+        diasDeInicio: number[];
         _id: Types.ObjectId;
         nombre: string;
         anio: number;
         ventanaDesde: string;
         ventanaHasta: string;
         avisoMinimoDias: number;
-        minDiasPorTramo: number;
-        diasDeInicio: number[];
-        fechaLimite: string;
     };
     estadoVisible: import("../../compartido/vacaciones/campania.js").EstadoVisible;
     diasDisponibles: number;
@@ -523,6 +632,8 @@ export declare function cancelarPropuesta(tid: Types.ObjectId, userId: string): 
     /** Su turno para elegir por antigüedad, si tiene: si ya se abrió, desde cuándo y cuántas espera. */
     turno: import("../../compartido/vacaciones/campania.js").EstadoDelTurno;
     primerInicioPosible: string;
+    /** Los niveles que revisan su propuesta antes de RR.HH. («supervisor», «coordinador»); null si no se pudo saber. */
+    revisan: any;
     vacaciones: (import("mongoose").FlattenMaps<IVacation> & Required<{
         _id: Types.ObjectId;
     }> & {
@@ -547,6 +658,7 @@ export declare function acusarOtorgamiento(tid: Types.ObjectId, userId: string):
                 fin: string;
             }[];
         };
+        eleccionLibre?: boolean;
         fechaLimite: string;
         estado: import("../../compartido/vacaciones/campania.js").EstadoInvitacion;
         invitadoAt?: Date;
@@ -596,15 +708,18 @@ export declare function acusarOtorgamiento(tid: Types.ObjectId, userId: string):
         __v: number;
     };
     campania: {
+        eleccionLibre: boolean;
+        feriados: string[];
+        anticipacionDias: number;
+        fechaLimite: string;
+        minDiasPorTramo: number;
+        diasDeInicio: number[];
         _id: Types.ObjectId;
         nombre: string;
         anio: number;
         ventanaDesde: string;
         ventanaHasta: string;
         avisoMinimoDias: number;
-        minDiasPorTramo: number;
-        diasDeInicio: number[];
-        fechaLimite: string;
     };
     estadoVisible: import("../../compartido/vacaciones/campania.js").EstadoVisible;
     diasDisponibles: number;
@@ -613,6 +728,8 @@ export declare function acusarOtorgamiento(tid: Types.ObjectId, userId: string):
     /** Su turno para elegir por antigüedad, si tiene: si ya se abrió, desde cuándo y cuántas espera. */
     turno: import("../../compartido/vacaciones/campania.js").EstadoDelTurno;
     primerInicioPosible: string;
+    /** Los niveles que revisan su propuesta antes de RR.HH. («supervisor», «coordinador»); null si no se pudo saber. */
+    revisan: any;
     vacaciones: (import("mongoose").FlattenMaps<IVacation> & Required<{
         _id: Types.ObjectId;
     }> & {
@@ -639,11 +756,86 @@ export declare function alSalirDeLaCampania(v: IVacation, motivo: string, porLaP
  * sin dueño. Primero se eliminan (o rechazan) esas solicitudes; al eliminar la última desde el admin, el registro
  * se borra solo (ver `alSalirDeLaCampania`).
  */
+/**
+ * ELIMINAR UNA CAMPAÑA ENTERA (07/12/2026, pedido del usuario: «que a todos se les borren las vacaciones que habían
+ * pedido en esta campaña inmediatamente»). En cualquier estado. Borra:
+ *  · TODAS las solicitudes de vacaciones de la campaña (pendientes, preaprobadas, aprobadas u otorgadas), y los días
+ *    que tenían reservados o tomados vuelven al saldo, igual que el tacho de Vacaciones;
+ *  · las invitaciones (acuses, propuestas, historial), así a nadie le queda la tarjeta en la app;
+ *  · la campaña.
+ * No avisa a nadie. Antes de borrar deja una copia de todo en `migraciones-respaldo/` del server, para poder
+ * reconstruirlo si fue un error. `enSeco`: sólo cuenta qué se borraría.
+ */
+export declare function eliminarCampania(tid: Types.ObjectId, id: string, actorId: string | null, opciones?: {
+    enSeco?: boolean;
+    confirmarNombre?: string | null;
+}): Promise<{
+    eliminada: boolean;
+    campania: string;
+    estado: import("../../models/CampaniaVacaciones.js").EstadoCampania;
+    invitaciones: number;
+    vacaciones: number;
+    personasConVacaciones: number;
+    porEstado: Record<string, number>;
+}>;
+/**
+ * RESETEAR UNA PERSONA (14/12/2026, pedido del usuario: «un botón de reset por persona»): lo mismo que el reseteo de
+ * la campaña, para una sola invitación. Misma regla: con vacaciones de la campaña aprobadas o entregadas no se
+ * resetea (primero se eliminan desde Vacaciones). Deja copia en `migraciones-respaldo/`. `enSeco`: sólo la cuenta.
+ */
+export declare function resetearInvitacion(tid: Types.ObjectId, campaniaId: string, invId: string, actorId: string | null, opciones?: {
+    enSeco?: boolean;
+    incluirOtorgadas?: boolean;
+}): Promise<{
+    nombre: string;
+    solicitudesQueSeBorran: number;
+    otorgadas: string[];
+    reseteada: boolean;
+}>;
+/**
+ * RESETEAR LA CAMPAÑA A COMO ESTABA RECIÉN LANZADA (14/12/2026, pedido del usuario: «resetear una campaña a valores
+ * predeterminados»; eligió «todo lo de las personas» y que se respeten las aprobadas). La configuración (ventana,
+ * aviso, tramo, días de inicio, tipos, fecha límite) NO se toca. A cada persona invitada:
+ *  · se le borran las solicitudes de la campaña que no están otorgadas (pendientes, preaprobadas, rechazadas,
+ *    canceladas) y lo que tenían reservado vuelve al saldo, como al eliminar la campaña;
+ *  · la invitación vuelve a «Invitado»: sin acuse, propuesta, asignación, aviso, recordatorios ni historial (queda
+ *    sólo el paso «reseteada»), con sus días recalculados;
+ *  · «Elige libre» apagado y Días extra de la campaña en 0 (en 0 y no vacío: vacío hereda el de la ficha);
+ *  · le vuelve a llegar el aviso de la invitación.
+ * QUIEN TIENE ALGO APROBADO O ENTREGADO de la campaña no se toca (ver `seRespetaAlResetear`), y se cuenta aparte.
+ * Las retiradas no se tocan. Antes deja una copia en `migraciones-respaldo/`. `enSeco`: sólo la cuenta.
+ */
+export declare function resetearCampania(tid: Types.ObjectId, id: string, actorId: string | null, opciones?: {
+    enSeco?: boolean;
+    confirmarNombre?: string | null;
+}): Promise<{
+    reseteada: boolean;
+    campania: string;
+    personas: number;
+    seResetean: number;
+    seRespetan: number;
+    respetadas: string[];
+    solicitudesQueSeBorran: number;
+}>;
 export declare function eliminarInvitacion(tid: Types.ObjectId, campaniaId: string, invId: string, actorId: string | null): Promise<{
     eliminada: boolean;
     nombre: string;
     campania: string;
     estado: import("../../compartido/vacaciones/campania.js").EstadoInvitacion;
+}>;
+/**
+ * RESETEAR EL RECIBO (28/11/2026, pedido del usuario): lo mismo que `scripts/deshacerAcuseInvitacion.ts`, desde el
+ * tablero. Mientras la persona todavía puede elegir («Invitado», «Acusó recibo», «Propuesta rechazada») se le borra
+ * el acuse —«Acusó recibo» vuelve a «Invitado»— y se le manda de nuevo el aviso de la invitación, así le vuelve la
+ * notificación. Con una propuesta hecha u otorgadas no: el acuse ya es parte de eso. Queda en el historial.
+ */
+export declare function resetearAcuse(tid: Types.ObjectId, campaniaId: string, invId: string, actorId: string | null): Promise<{
+    reseteado: boolean;
+    nombre: string;
+}>;
+export declare function cambiarEleccionLibre(tid: Types.ObjectId, campaniaId: string, invId: string, valor: unknown, actorId: string | null): Promise<{
+    eleccionLibre: boolean;
+    aplicado: boolean;
 }>;
 /**
  * Lo que hace el reloj en cada campaña lanzada: la fecha límite vencida pasa a «venció sin elegir» y se
@@ -653,3 +845,4 @@ export declare function barrerCampania(c: ICampaniaVacaciones): Promise<{
     vencidas: number;
     recordadas: number;
 }>;
+export {};

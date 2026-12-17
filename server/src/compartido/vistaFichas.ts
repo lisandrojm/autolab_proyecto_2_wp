@@ -25,6 +25,8 @@ export function vistaFichas() {
       accesoActivo: { $eq: ["$cuenta.activo", true] },
       areaId: "$perfil.areaId",
       extraVacationDays: { $ifNull: ["$perfil.extraVacationDays", 0] }, carryOverVacationDays: { $ifNull: ["$perfil.carryOverVacationDays", 0] },
+      // Lo que heredan las campañas anteriores a «Días Empresa por campaña» (11/12/2026, `diasPorCampania.ts`).
+      usarDiasEmpresa: { $ifNull: ["$perfil.usarDiasEmpresa", false] },
       metadata: { $mergeObjects: ["$perfil", {
         id: "$legajoFrame", nombre: "$nombre", apellido: "$apellido", fullName: nombre, cuit: "$cuit",
         email: "$emailContacto", activo: "$activo", sinCuit: "$sinCuit", isSolicitud: false,

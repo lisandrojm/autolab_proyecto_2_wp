@@ -40,6 +40,14 @@ export const MOBILE_REGISTRO = "mobile_registro:view"; // Registro: link de regi
  * las propias.
  */
 export const MOBILE_APPROVALS = "mobile_approvals:view";
+/** Vencimientos (03/12/2026): tarjeta de Contratos con los contratos de su gente que vencen o vencieron. Antes iba con Contratación. */
+export const MOBILE_VENCIMIENTOS = "mobile_vencimientos:view";
+/**
+ * Pruebas por vencer (06/12/2026, permiso propio a pedido del usuario: «que esté en Permisos todo lo que existe en
+ * mobile»). Antes la tarjeta la decidía sólo el server (módulo prendido y algo para mostrar, o ser Admin); ahora
+ * además hace falta el permiso. Lo que cada uno ve adentro lo sigue decidiendo el server (`alcancePorVencer`).
+ */
+export const MOBILE_PRUEBAS = "mobile_pruebas:view";
 
 /**
  * En el orden en que se muestran, tanto en el editor de roles como en la ficha del usuario.
@@ -53,16 +61,18 @@ export const MOBILE_APPROVALS = "mobile_approvals:view";
  * pantalla se abre mostrando únicamente esa pestaña.
  */
 export const MOBILE_ITEMS = [
-  { permiso: MOBILE_ACTIVITY_LOGS, label: "Cargar novedades", grupo: "Novedades", ayuda: "Abre la pantalla Novedades, en la pestaña Historial: carga la asistencia de las personas de sus áreas y turnos. Es del supervisor." },
+  { permiso: MOBILE_ACTIVITY_LOGS, label: "Novedades", grupo: "Novedades", ayuda: "La tarjeta Novedades, en la pestaña Historial: carga la asistencia de las personas de sus áreas y turnos. Es del supervisor." },
   // Ya no es una tarjeta propia del móvil: es la otra pestaña de Novedades, por eso va `dentroDe`.
-  { permiso: MOBILE_ACTIVITY_COMPLIANCE, label: "Cumplimiento de novedades", grupo: "Novedades", dentroDe: MOBILE_ACTIVITY_LOGS, ayuda: "Agrega a Novedades la pestaña Cumplimiento: quién envió las suyas y a quién le falta. Es del coordinador. Se puede dar solo: quien no carga novedades entra y ve únicamente esta pestaña." },
-  { permiso: MOBILE_TEAMS, label: "Mis equipos", grupo: "Equipo", ayuda: "Agrega «Equipos» a la barra de abajo de la app: las áreas y turnos que tiene a cargo, con su gente. Lo llevan las dos plantillas que trabajan con equipo, Supervisor y Coordinador." },
-  { permiso: MOBILE_USERS, label: "Contratación", grupo: "Contratación", ayuda: "Pedir altas de personal." },
+  { permiso: MOBILE_ACTIVITY_COMPLIANCE, label: "Cumplimiento", grupo: "Novedades", dentroDe: MOBILE_ACTIVITY_LOGS, ayuda: "Agrega a Novedades la pestaña Cumplimiento: quién envió las suyas y a quién le falta. Es del coordinador. Se puede dar solo: quien no carga novedades entra y ve únicamente esta pestaña." },
+  { permiso: MOBILE_TEAMS, label: "Equipos", grupo: "Equipos", ayuda: "Agrega «Equipos» a la app (en la barra de abajo y como tarjeta del inicio): las áreas y turnos que tiene a cargo, con su gente. Lo llevan las dos plantillas que trabajan con equipo, Supervisor y Coordinador." },
+  { permiso: MOBILE_USERS, label: "Solicitud de contratación", grupo: "Contratos", ayuda: "La tarjeta Solicitud de contratación de Contratos: pedir altas de personal. «Mis contratos» no lleva permiso: la ven todos." },
   // No es una tarjeta propia: es otra pestaña de Contratación, por eso va `dentroDe`.
-  { permiso: MOBILE_HIRING_TEMPLATES, label: "Plantillas de equipo", grupo: "Contratación", dentroDe: MOBILE_USERS, ayuda: "Agrega a Contratación la pestaña Plantillas: equipos fijos de personas con sus valores, que se contratan todos juntos (una solicitud por persona, iguales a las del alta individual)." },
-  { permiso: MOBILE_REGISTRO, label: "Registro", grupo: "Contratación", ayuda: "Compartir el link para que la gente se registre (vence según lo configurado en Usuarios → Link y se renueva solo) y ver, sin editar, quiénes se registraron." },
+  { permiso: MOBILE_HIRING_TEMPLATES, label: "Equipos (plantillas)", grupo: "Contratos", dentroDe: MOBILE_USERS, ayuda: "Agrega a Solicitud de contratación la pestaña Equipos (plantillas de equipo): equipos fijos de personas con sus valores, que se contratan todos juntos (una solicitud por persona, iguales a las del alta individual)." },
+  { permiso: MOBILE_VENCIMIENTOS, label: "Vencimientos", grupo: "Contratos", ayuda: "La tarjeta Vencimientos de Contratos: los contratos de su gente que vencen o ya vencieron, para renovarlos o dejarlos vencer. Renovar arma una solicitud: hace falta también Solicitud de contratación." },
+  { permiso: MOBILE_REGISTRO, label: "Registro", grupo: "Registro", ayuda: "La tarjeta Registro del inicio: compartir el link para que la gente se registre (vence según lo configurado en Usuarios → Link y se renueva solo) y ver, sin editar, quiénes se registraron." },
   { permiso: MOBILE_ORDERS, label: "Pedidos", grupo: "Personal", ayuda: "Sus propios pedidos." },
   { permiso: MOBILE_VACATIONS, label: "Vacaciones", grupo: "Personal", ayuda: "Sus propias vacaciones." },
+  { permiso: MOBILE_PRUEBAS, label: "Pruebas por vencer", grupo: "Contratos", ayuda: "La tarjeta Pruebas por vencer del inicio: los contratos a prueba de su gente que terminan la prueba, para decir si sigue o no sigue. El supervisor ve todo su proyecto; el coordinador, sus áreas y turnos; el Admin, además, las tareas de baja. Sólo aparece con el módulo prendido y algo para mostrar." },
   { permiso: MOBILE_APPROVALS, label: "Aprobaciones", grupo: "Aprobaciones", ayuda: "Aprobar las vacaciones de su gente. El supervisor aprueba lo de su área y turno; el coordinador, lo que ya aprobó el supervisor (y ve lo que el supervisor todavía no aprobó, para pedírselo). Después la aprueba el admin." },
 ];
 
@@ -98,8 +108,8 @@ export const CAPACIDAD_PERMISSIONS = CAPACIDAD_ITEMS.map((i) => i.permiso);
  */
 export const PLANTILLAS_ROL = [
   { nombre: "Colaborador", descripcion: "Carga lo suyo: pedidos y vacaciones.", permisos: [MOBILE_ORDERS, MOBILE_VACATIONS] },
-  { nombre: "Supervisor", descripcion: "Supervisa áreas y turnos, carga las novedades de su gente y aprueba sus vacaciones.", permisos: [MOBILE_ACTIVITY_LOGS, MOBILE_TEAMS, MOBILE_USERS, MOBILE_HIRING_TEMPLATES, MOBILE_REGISTRO, MOBILE_ORDERS, MOBILE_VACATIONS, MOBILE_APPROVALS, PROJECT_COORDINATOR] },
-  { nombre: "Coordinador", descripcion: "Coordina a los supervisores: sigue su cumplimiento, pide altas y aprueba lo que ellos aprobaron.", permisos: [MOBILE_ACTIVITY_COMPLIANCE, MOBILE_TEAMS, MOBILE_USERS, MOBILE_HIRING_TEMPLATES, MOBILE_REGISTRO, MOBILE_APPROVALS, PROJECT_SUPERVISOR] },
+  { nombre: "Supervisor", descripcion: "Supervisa áreas y turnos, carga las novedades de su gente y aprueba sus vacaciones.", permisos: [MOBILE_ACTIVITY_LOGS, MOBILE_TEAMS, MOBILE_USERS, MOBILE_VENCIMIENTOS, MOBILE_PRUEBAS, MOBILE_HIRING_TEMPLATES, MOBILE_REGISTRO, MOBILE_ORDERS, MOBILE_VACATIONS, MOBILE_APPROVALS, PROJECT_COORDINATOR] },
+  { nombre: "Coordinador", descripcion: "Coordina a los supervisores: sigue su cumplimiento, pide altas y aprueba lo que ellos aprobaron.", permisos: [MOBILE_ACTIVITY_COMPLIANCE, MOBILE_TEAMS, MOBILE_USERS, MOBILE_VENCIMIENTOS, MOBILE_PRUEBAS, MOBILE_HIRING_TEMPLATES, MOBILE_REGISTRO, MOBILE_APPROVALS, PROJECT_SUPERVISOR] },
 ];
 
 /**
@@ -109,10 +119,10 @@ export const PLANTILLAS_ROL = [
 export const avisosDeRol = (permisos: string[]): string[] => {
   const p = new Set(permisos);
   const avisos: string[] = [];
-  if (p.has(MOBILE_ACTIVITY_LOGS) && !p.has(PROJECT_COORDINATOR)) avisos.push("«Cargar novedades» sin «Supervisa áreas y turnos»: no va a tener áreas ni turnos donde cargarlas.");
-  if (p.has(PROJECT_COORDINATOR) && !p.has(MOBILE_ACTIVITY_LOGS)) avisos.push("«Supervisa áreas y turnos» sin «Cargar novedades»: puede quedar a cargo de turnos pero no va a poder cargar sus novedades, y aparecerán vencidas.");
-  if (p.has(MOBILE_ACTIVITY_COMPLIANCE) && !p.has(PROJECT_SUPERVISOR)) avisos.push("«Seguimiento de novedades» sin «Coordinador del Proyecto»: no va a tener supervisores que seguir.");
-  if (p.has(MOBILE_TEAMS) && !p.has(PROJECT_COORDINATOR) && !p.has(PROJECT_SUPERVISOR)) avisos.push("«Mis equipos» sin «Supervisa áreas y turnos» ni «Coordinador del Proyecto»: la pantalla va a estar vacía.");
+  if (p.has(MOBILE_ACTIVITY_LOGS) && !p.has(PROJECT_COORDINATOR)) avisos.push("«Novedades» sin «Supervisa áreas y turnos»: no va a tener áreas ni turnos donde cargarlas.");
+  if (p.has(PROJECT_COORDINATOR) && !p.has(MOBILE_ACTIVITY_LOGS)) avisos.push("«Supervisa áreas y turnos» sin «Novedades»: puede quedar a cargo de turnos pero no va a poder cargar sus novedades, y aparecerán vencidas.");
+  if (p.has(MOBILE_ACTIVITY_COMPLIANCE) && !p.has(PROJECT_SUPERVISOR)) avisos.push("«Cumplimiento» sin «Coordinador del Proyecto»: no va a tener supervisores que seguir.");
+  if (p.has(MOBILE_TEAMS) && !p.has(PROJECT_COORDINATOR) && !p.has(PROJECT_SUPERVISOR)) avisos.push("«Equipos» sin «Supervisa áreas y turnos» ni «Coordinador del Proyecto»: la pantalla va a estar vacía.");
   return avisos;
 };
 

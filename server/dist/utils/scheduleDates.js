@@ -1,14 +1,12 @@
+import { esSinLimite } from "../compartido/diasPermitidos.js";
 /**
- * Utilidades de fechas para el cálculo de "días esperados" de novedades.
- *
- * IMPORTANTE (timezone): las fechas de novedad se guardan como strings "YYYY-MM-DD".
- * NUNCA usar `new Date("YYYY-MM-DD")` para obtener el día de la semana (se parsea en UTC
- * y da off-by-one en zonas negativas como AR). Siempre construir la fecha en horario local
- * con `new Date(y, m-1, d)`, igual que hace el mobile (`day.getDay()`).
+ * Comportamiento (decisión de producto): intersectar con los días del turno.
+ * Los feriados NO se excluyen (04/12/2026, pedido del usuario): en un feriado se trabaja y se carga la
+ * novedad como cualquier día (la app sólo pasa las extras al 100%), así que Cumplimiento de supervisores
+ * tiene que mostrar ese día como esperado. Antes el 23/11 (Soberanía Nacional) quedaba en gris, sin estado.
  */
-/** Comportamiento (decisión de producto): intersectar con los días del turno y excluir feriados. */
 export const INTERSECT_SHIFT_DAYS = true;
-export const EXCLUDE_HOLIDAYS = true;
+export const EXCLUDE_HOLIDAYS = false;
 /** Día de la semana (0=Dom .. 6=Sáb) de un "YYYY-MM-DD", sin drift de timezone. */
 export function weekdayOf(dateStr) {
     const [y, m, d] = dateStr.split("-").map(Number);
@@ -53,7 +51,7 @@ export function holidayToDateStr(d) {
     return new Date(d).toISOString().slice(0, 10);
 }
 /**
- * Expande el schedule (∩ shiftDays − feriados) a fechas concretas dentro de [from, to],
+ * Expande el schedule (∩ shiftDays, − feriados sólo si EXCLUDE_HOLIDAYS) a fechas concretas dentro de [from, to],
  * sin días futuros. Mirror server-side de `isDayInFrequency` del mobile.
  */
 export function expandExpectedDates(opts) {
@@ -77,27 +75,24 @@ export function expandExpectedDates(opts) {
         return true;
     });
 }
-/**
- * Ventana de carga: los últimos `allowedPastDays` días ESPERADOS (según el schedule del
- * proyecto) contando hacia atrás desde hoy (hoy inclusive si es día esperado).
- *
- * Réplica exacta del criterio del mobile (`isDayAllowedForReporting`): la ventana NO son
- * N días corridos, son los últimos N días de reporte activos.
- */
 export function computeOpenWindow(opts) {
     const { scheduleType, scheduleDays, allowedPastDays } = opts;
     const out = new Set();
     const days = resolveScheduleDays(scheduleType, scheduleDays);
+    const hoy = opts.today || todayStr();
+    // «LIBRE» (30/11/2026): cualquier día esperado por el schedule, de hoy para atrás, sigue abierto.
+    if (days.length > 0 && esSinLimite(allowedPastDays))
+        return { ilimitada: true, has: (fecha) => fecha <= hoy && days.includes(weekdayOf(fecha)) };
     if (days.length === 0 || !allowedPastDays || allowedPastDays <= 0)
-        return out;
-    let cur = opts.today || todayStr();
+        return { ilimitada: false, has: () => false };
+    let cur = hoy;
     const maxSearch = Math.max(30, allowedPastDays * 10);
     for (let i = 0; i < maxSearch && out.size < allowedPastDays; i++) {
         if (days.includes(weekdayOf(cur)))
             out.add(cur);
         cur = addDaysStr(cur, -1);
     }
-    return out;
+    return { ilimitada: false, has: (fecha) => out.has(fecha) };
 }
 /** "YYYY-MM-DD" de hoy en horario local del server. */
 export function todayStr() {

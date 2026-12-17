@@ -4,10 +4,10 @@ import { faToggleOn, faMobileAlt, faUserShield, faBriefcase, faShieldHalved, faS
 import { PageLayout } from "../components/ui/PageLayout";
 import { LoadingSpinner } from "../components/ui/LoadingSpinner";
 import { useAuthStore } from "../stores/authStore";
-import { rolesAPI } from "../api/roles";
+import { rolesAPI, type Role } from "../api/roles";
 import { sweetAlert } from "../utils/sweetAlert";
 import { AVAILABLE_PERMISSIONS, MODULE_LABELS, SUPERADMIN_ONLY_PERMISSIONS } from "./RolesPage";
-import { MOBILE_GRUPOS, MOBILE_ITEMS } from "../utils/permisosMobile";
+import { MOBILE_GRUPOS, MOBILE_ITEMS, PROJECT_COORDINATOR, PROJECT_SUPERVISOR } from "../utils/permisosMobile";
 import { usePermisosInactivosStore } from "../stores/permisosInactivosStore";
 
 /**
@@ -29,7 +29,36 @@ interface ItemPermiso {
   permiso: string;
   label: string;
   ayuda?: string;
+  /** Es de la app: se elige si lo ve el coordinador, el supervisor o ambos (ver `QuienLoVe`). */
+  mobile?: boolean;
 }
+
+/*
+  QUIÉN LO VE EN LA APP: COORDINADOR, SUPERVISOR O AMBOS (03/12/2026, pedido del usuario). Cada función de la app
+  se le da o se le saca a los roles que coordinan proyectos (capacidad «Coordinador del Proyecto») y a los que
+  supervisan áreas y turnos («Supervisa áreas y turnos»), del tenant en el que se está. Se reconocen por la
+  capacidad y no por el nombre del rol. Es lo mismo que tildarlo en Usuarios → Roles, de una vez para los dos.
+*/
+/*
+  Tres switches por función (03/12/2026, «que sean switchs» y «agregar colaborador»). El Colaborador no tiene
+  capacidad: es el rol por defecto (el que recibe toda alta) o, si no hay, el que se llama así.
+*/
+const TIPOS_DE_ROL = [
+  { clave: "colaborador", label: "Colaborador", capacidad: null },
+  { clave: "coordinador", label: "Coordinador", capacidad: PROJECT_SUPERVISOR },
+  { clave: "supervisor", label: "Supervisor", capacidad: PROJECT_COORDINATOR },
+] as const;
+type TipoDeRol = (typeof TIPOS_DE_ROL)[number];
+
+/** Un switch chico con su nombre debajo: una columna por tipo de rol. */
+const SwitchRol: React.FC<{ label: string; estado: "si" | "no" | "algunos"; disabled?: boolean; titulo: string; onClick: () => void }> = ({ label, estado, disabled, titulo, onClick }) => (
+  <button type="button" onClick={onClick} disabled={disabled} aria-pressed={estado === "si"} title={titulo} className="flex w-20 shrink-0 flex-col items-center gap-1 disabled:opacity-40">
+    <span className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors ${estado === "si" ? "bg-blue-600" : estado === "algunos" ? "bg-blue-300 dark:bg-blue-800" : "bg-gray-300 dark:bg-gray-600"}`}>
+      <span className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${estado === "no" ? "translate-x-0.5" : "translate-x-4"}`} />
+    </span>
+    <span className={`text-[10px] font-semibold ${estado === "no" ? "text-gray-400" : "text-blue-700 dark:text-blue-300"}`}>{estado === "algunos" ? `${label} (algunos)` : label}</span>
+  </button>
+);
 
 interface GrupoPermisos {
   clave: string;
@@ -67,6 +96,50 @@ export const PermisosPage: React.FC = () => {
   const [inactivos, setInactivos] = useState<Set<string> | null>(null);
   const [guardando, setGuardando] = useState(false);
   const [busqueda, setBusqueda] = useState("");
+  /** Los roles del tenant, para «quién lo ve» en la app. `null` mientras carga. */
+  const [roles, setRoles] = useState<Role[] | null>(null);
+  const [guardandoRol, setGuardandoRol] = useState(false);
+  useEffect(() => {
+    if (!esSuperAdmin) return;
+    const cargar = () =>
+      rolesAPI
+        .listAll()
+        // El SuperAdmin ve los roles de todos los tenants: el de la plataforma no es de nadie de la app.
+        .then((rs) => setRoles(rs.filter((r) => r.tenant?.slug !== "superadmin")))
+        .catch(() => setRoles((prev) => prev ?? []));
+    cargar();
+    // Al volver a la pestaña se releen: un rol tocado en otro lado (Roles, un script) no queda viejo acá.
+    const alVolver = () => document.visibilityState === "visible" && cargar();
+    document.addEventListener("visibilitychange", alVolver);
+    return () => document.removeEventListener("visibilitychange", alVolver);
+  }, [esSuperAdmin]);
+  const rolesDe = (tipo: TipoDeRol | string | null) => {
+    const t = typeof tipo === "object" && tipo ? tipo : TIPOS_DE_ROL.find((x) => x.capacidad === tipo) || TIPOS_DE_ROL[0];
+    if (t.capacidad) return (roles || []).filter((r) => (r.permissions || []).includes(t.capacidad!));
+    const porDefecto = (roles || []).filter((r) => r.isDefault);
+    return porDefecto.length ? porDefecto : (roles || []).filter((r) => /^colaborador$/i.test(r.name.trim()));
+  };
+  /** Si los roles de ese tipo lo tienen: todos, ninguno o algunos. */
+  const estadoEn = (capacidad: string | null, permiso: string): "si" | "no" | "algunos" => {
+    const rs = rolesDe(capacidad);
+    const con = rs.filter((r) => r.permissions.includes(permiso)).length;
+    return con === 0 ? "no" : con === rs.length ? "si" : "algunos";
+  };
+  const alternarEnRoles = async (capacidad: string | null, permiso: string) => {
+    const rs = rolesDe(capacidad);
+    if (!rs.length) return;
+    const dar = estadoEn(capacidad, permiso) !== "si";
+    setGuardandoRol(true);
+    try {
+      const actualizados = await Promise.all(rs.map((r) => rolesAPI.update(r._id, { permissions: dar ? [...new Set([...r.permissions, permiso])] : r.permissions.filter((p) => p !== permiso) })));
+      const porId = new Map(actualizados.map((r) => [r._id, r]));
+      setRoles((prev) => (prev || []).map((r) => porId.get(r._id) || r));
+    } catch (error: any) {
+      sweetAlert.error("No se pudo guardar", error?.response?.data?.error || "Probá de nuevo en un momento.");
+    } finally {
+      setGuardandoRol(false);
+    }
+  };
 
   useEffect(() => {
     rolesAPI
@@ -95,7 +168,7 @@ export const PermisosPage: React.FC = () => {
       {
         titulo: "App Mobile",
         icono: faMobileAlt,
-        grupos: MOBILE_GRUPOS.map((grupo) => ({ clave: `mobile-${grupo}`, titulo: grupo, items: MOBILE_ITEMS.filter((i) => i.grupo === grupo).map((i) => ({ permiso: i.permiso, label: i.label, ayuda: i.ayuda })) })),
+        grupos: MOBILE_GRUPOS.map((grupo) => ({ clave: `mobile-${grupo}`, titulo: grupo, items: MOBILE_ITEMS.filter((i) => i.grupo === grupo).map((i) => ({ permiso: i.permiso, label: i.label, ayuda: i.ayuda, mobile: true })) })),
       },
       {
         titulo: "Proyectos",
@@ -216,13 +289,33 @@ export const PermisosPage: React.FC = () => {
                       {grupo.items.map((item) => {
                         const activo = !inactivos.has(item.permiso);
                         return (
-                          <div key={item.permiso} className="flex items-center justify-between gap-3 py-2">
-                            <div className="min-w-0">
+                          <div key={item.permiso} className="flex items-center gap-3 py-2">
+                            <div className="min-w-0 flex-1">
                               <p className={`text-sm ${activo ? "text-gray-800 dark:text-gray-200" : "text-gray-500 dark:text-gray-400"}`}>{item.label}</p>
                               {item.ayuda && <p className="text-xs text-gray-500 dark:text-gray-400">{item.ayuda}</p>}
                               <p className="font-mono text-[10px] text-gray-400">{item.permiso}</p>
                             </div>
-                            <Interruptor activo={activo} disabled={guardando} onClick={() => alternar(item.permiso)} titulo={activo ? "Desactivar: se ve en el menú y en la app, pero deshabilitado" : "Activar: los usuarios con este permiso van a poder usarlo"} />
+                            {item.mobile && roles && (
+                              <div className="flex shrink-0 items-start border-r border-gray-200 pr-3 dark:border-gray-700" aria-label={`Quién ve ${item.label}`}>
+                                {TIPOS_DE_ROL.map((t) => {
+                                  const rs = rolesDe(t);
+                                  const estado = estadoEn(t.capacidad, item.permiso);
+                                  return (
+                                    <SwitchRol
+                                      key={t.clave}
+                                      label={t.label}
+                                      estado={estado}
+                                      disabled={guardandoRol || rs.length === 0}
+                                      onClick={() => alternarEnRoles(t.capacidad, item.permiso)}
+                                      titulo={rs.length === 0 ? `No hay un rol de ${t.label}` : `${estado === "si" ? "Sacárselo" : "Dárselo"} a: ${rs.map((r) => r.name).join(", ")}`}
+                                    />
+                                  );
+                                })}
+                              </div>
+                            )}
+                            <div className="flex w-28 shrink-0 justify-start">
+                              <Interruptor activo={activo} disabled={guardando} onClick={() => alternar(item.permiso)} titulo={activo ? "Desactivar: se ve en el menú y en la app, pero deshabilitado" : "Activar: los usuarios con este permiso van a poder usarlo"} />
+                            </div>
                           </div>
                         );
                       })}

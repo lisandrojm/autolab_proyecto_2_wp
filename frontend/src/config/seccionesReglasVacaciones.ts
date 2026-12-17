@@ -11,7 +11,7 @@
  */
 export const RUTA_REGLAS_VACACIONES = "/vacations-rules";
 
-export type ClaveSeccionVacaciones = "global" | "fraccionamiento" | "dias-corridos" | "ventana-anual" | "antiguedad-por-empresa" | "solapamiento" | "visibilidad-por-contrato" | "campania";
+export type ClaveSeccionVacaciones = "global" | "fraccionamiento" | "dias-corridos" | "ventana-anual" | "antiguedad-por-empresa" | "solapamiento" | "visibilidad-por-contrato" | "campania" | "estados-firma";
 
 export interface SeccionReglasVacaciones {
   clave: ClaveSeccionVacaciones;
@@ -31,6 +31,8 @@ export const SECCIONES_REGLAS_VACACIONES: SeccionReglasVacaciones[] = [
   { clave: "visibilidad-por-contrato", ruta: `${RUTA_REGLAS_VACACIONES}/visibilidad-por-contrato`, label: "Visibilidad por contrato", tabViejo: "contracts" }, // «…por tipo de Contrato» salía cortado en el sidebar
   // Campaña de goce (15/11/2026): plazos para elegir, aviso por escrito y tramo mínimo.
   { clave: "campania", ruta: `${RUTA_REGLAS_VACACIONES}/campania`, label: "Campaña de goce", tabViejo: "campania" },
+  // Estados de firma (08/12/2026): nombre y color de cada etapa de la firma de vacaciones.
+  { clave: "estados-firma", ruta: `${RUTA_REGLAS_VACACIONES}/estados-firma`, label: "Estados de firma", tabViejo: "estados_firma" },
 ];
 
 export const RUTAS_REGLAS_VACACIONES = SECCIONES_REGLAS_VACACIONES.map((s) => s.ruta);

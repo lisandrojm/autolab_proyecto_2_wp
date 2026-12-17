@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, useRef, useCallback } from "react";
+import { compensatoriosAPI } from "../../../../api/compensatorios";
 import { format, startOfMonth, endOfMonth, startOfWeek, endOfWeek, eachDayOfInterval, addMonths, subMonths, isSameMonth, isSameDay, parseISO, isFuture, isToday, isBefore, isAfter, getDate, startOfDay, subDays } from "date-fns";
 import { es } from "date-fns/locale";
 import { activityLogTypesAPI, RequestConfig } from "../../../../api/requestConfig";
@@ -10,7 +11,8 @@ import { areasAPI, Area } from "../../../../api/areas";
 import { shiftsAPI, Shift } from "../../../../api/shifts";
 import { vacationsAPI } from "../../../../api/vacations";
 import { infoAPI } from "../../../../api/info";
-import { claveAreaTurno, claveFilaArea, partirClaveAreaTurno, partirClaveFilaArea, sedeDe, sedePrincipalDe } from "@compartido/areaTurno";
+import { claveAreaTurno, claveFilaArea, idDe as idDeCompartido, partirClaveAreaTurno, partirClaveFilaArea, sedeDe, sedeEnArea, sedePrincipalDe } from "@compartido/areaTurno";
+import { conHorarioDelProyecto, horarioDelTurno, diaDeLaSemana } from "@compartido/horarioTurno";
 import { sedesDelForm } from "../../../../utils/sedesProyecto";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faUsers, faPlus, faTimes, faTrash, faCalendar, faUserTie, faLayerGroup, faBriefcase, faInfoCircle, faClock, faCheck, faChevronRight, faChevronLeft, faFileText, faUserPlus, faUserSlash, faSearch, faFilter, faExclamationTriangle, faUmbrellaBeach, faPen, faLocationDot, faSpinner } from "@fortawesome/free-solid-svg-icons";
@@ -30,6 +32,8 @@ import { coordinaAreas, MOBILE_ACTIVITY_COMPLIANCE } from "../../../../utils/per
 import { useAuthStore } from "../../../../stores/authStore";
 import { filasPorContrato, idReal, novedadesASuFila, type TurnoDeFila } from "../utils/filasPorContrato";
 import { usePermisoInactivo } from "../../../../stores/permisosInactivosStore";
+import { dentroDeLaVentana, esSinLimite } from "@compartido/diasPermitidos";
+import { esProyectoSeleccionable, soloSeleccionables } from "@compartido/proyectoSeleccionable";
 
 /** De quién son las novedades del historial: las que cargó la persona, o las de su equipo. */
 type AlcanceHistorial = "mias" | "supervisadas";
@@ -229,6 +233,52 @@ const getProjectEndTime = (project: Project, dateStr: string): string => {
   return "";
 };
 
+/*
+  EL HORARIO DEL TURNO DE LA PERSONA EN ESTE PROYECTO (04/12/2026), para quien no tiene horario en el contrato
+  ni uno propio en el equipo. Antes caía directo al horario general del proyecto; ahora, si en el equipo tiene
+  UN horario de turno sin ambigüedad (un turno, o varios que en sus sedes dan la misma hora), va ése: el que
+  fija el proyecto en esa sede (`compartido/horarioTurno.ts`) o, si no lo fija, el del catálogo. Con turnos de
+  horarios distintos no se adivina: sigue el horario general. El día que el turno no trabaja, tampoco.
+*/
+const horarioDelTurnoEnElEquipo = (project: Project, employeeId: string, dateStr: string): { startTime: string; endTime: string } | null => {
+  const fila = project.teamConfig?.find((c) => String(idDe(c.userId)) === idReal(employeeId));
+  const asignaciones = fila?.areaShiftAssignments || [];
+  if (asignaciones.length === 0) return null;
+  const [y, m, d] = dateStr.split("-").map(Number);
+  const dia = new Date(y, m - 1, d).getDay();
+  const principal = sedePrincipalDe(project.metadata);
+  const horarios = new Set<string>();
+  let fueraDeDia = false;
+  for (const a of asignaciones) {
+    const sede = sedeEnArea((project.areasConfig || []) as any[], idDeCompartido(a.areaId), a.sedeId, principal);
+    for (const t of a.shiftIds || []) {
+      // El horario de ESE día de la semana (puede variar: Lu–Vi 08–12:40, Sá 09–15), y sus días en esta sede.
+      const h = horarioDelTurno(project, sede ?? null, t, dia);
+      if (!h.startTime || !h.endTime) continue;
+      const dias = h.grupos.length ? h.dias : typeof t === "object" && Array.isArray(t?.days) ? (t.days as number[]) : [];
+      if (dias.length && !dias.includes(dia)) fueraDeDia = true;
+      horarios.add(`${h.startTime}|${h.endTime}`);
+    }
+  }
+  if (horarios.size !== 1 || fueraDeDia) return null;
+  const [startTime, endTime] = [...horarios][0].split("|");
+  return { startTime, endTime };
+};
+
+/**
+ * El turno del catálogo cuyo horario es éste EN ESTE PROYECTO: el que fija el proyecto en alguna de sus sedes o,
+ * si no, el del catálogo. Para deducir el turno de un contrato que sólo dice la hora (el catálogo ya no tiene un
+ * turno por sede y horario: «Mañana» va 08–16 en una sede y 06–12 en otra).
+ */
+const turnoPorHorario = <T extends { _id?: any; id?: any; startTime?: string; endTime?: string }>(turnos: T[], project: Project | null | undefined, inicio: string, fin: string): T | undefined => {
+  const sedes: (number | null)[] = project ? sedesDelForm(project.metadata) : [];
+  if (sedes.length === 0) sedes.push(null);
+  return turnos.find((t) => sedes.some((sede) => {
+    const h = horarioDelTurno(project, sede, t);
+    return h.startTime === inicio && h.endTime === fin;
+  })) || turnos.find((t) => t.startTime === inicio && t.endTime === fin);
+};
+
 const getEmployeeEndTime = (project: Project, employeeId: string, dateStr: string, employee?: EmployeeOption): string => {
   // La fila de quien va más de una vez: el horario de ESE contrato (ver `utils/filasPorContrato.ts`).
   if (employee?.turnoDeFila?.endTime) return employee.turnoDeFila.endTime;
@@ -260,7 +310,11 @@ const getEmployeeEndTime = (project: Project, employeeId: string, dateStr: strin
     return userConfig.endTime;
   }
 
-  // 2. Otherwise use project general schedule
+  // 2. El horario de su turno en este proyecto (sede incluida), si no es ambiguo.
+  const delTurno = horarioDelTurnoEnElEquipo(project, employeeId, dateStr);
+  if (delTurno) return delTurno.endTime;
+
+  // 3. Otherwise use project general schedule
   return getProjectEndTime(project, dateStr);
 };
 
@@ -343,7 +397,11 @@ const getEmployeeStartTime = (project: Project, employeeId: string, dateStr: str
     return userConfig.startTime;
   }
 
-  // 2. Otherwise use project general schedule
+  // 2. El horario de su turno en este proyecto (sede incluida), si no es ambiguo.
+  const delTurno = horarioDelTurnoEnElEquipo(project, employeeId, dateStr);
+  if (delTurno) return delTurno.startTime;
+
+  // 3. Otherwise use project general schedule
   return getProjectStartTime(project, dateStr);
 };
 
@@ -369,6 +427,8 @@ const isDayAllowedForReporting = (project: Project, day: Date): boolean => {
   if (isAfter(day, today)) return false;
 
   const allowedPastDays = project.activityLogConfig?.allowedPastDays ?? 3;
+  // «Libre» (30/11/2026): cualquier día esperado, de hoy para atrás.
+  if (esSinLimite(allowedPastDays)) return true;
 
   // Compute the last allowedPastDays active reporting days from today going backward
   const allowedDates: string[] = [];
@@ -618,7 +678,7 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
           if (!shiftName && (projMeta.shiftId as any)?.name) shiftName = (projMeta.shiftId as any).name;
           
           if (!shiftName && shiftId && projMeta.contractStartTime && projMeta.contractEndTime) {
-            const matchingShift = allShifts.find((s) => String(s._id || s.id) === shiftId || (s.startTime === projMeta.contractStartTime && s.endTime === projMeta.contractEndTime));
+            const matchingShift = allShifts.find((s) => String(s._id || s.id) === shiftId) || turnoPorHorario(allShifts, selectedProject, projMeta.contractStartTime, projMeta.contractEndTime);
             if (matchingShift) {
               shiftId = String(matchingShift._id || matchingShift.id);
               if (!shiftName) shiftName = matchingShift.name || "";
@@ -874,6 +934,16 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
 
   const [wizardIndex, setWizardIndex] = useState<number>(-1); // -1: Not started, 0+: Employee Index
   const [wizardData, setWizardData] = useState<Record<string, WizardEntry>>({});
+  /*
+    EDITAR UN REPORTE YA ENVIADO (07/12/2026, pedido del usuario): en vez de «Comenzar Reporte», «Hacerlo de nuevo»
+    (persona por persona, con lo ya cargado) o «Editar una persona» (se elige una, se cambia sólo su fila y se guarda).
+    `soloPersonaId`: el asistente está editando sólo a esa persona. `accionAlAbrir`: lo que se eligió en un reporte
+    nuevo de un día ya reportado, que se hace cuando el formulario ya pasó a editar el existente.
+  */
+  const [soloPersonaId, setSoloPersonaId] = useState<string | null>(null);
+  const [eligiendoPersona, setEligiendoPersona] = useState(false);
+  const [busquedaPersona, setBusquedaPersona] = useState("");
+  const [accionAlAbrir, setAccionAlAbrir] = useState<"todo" | "persona" | null>(null);
 
   // Additional Staff State
   const [showAdditionalStaffModal, setShowAdditionalStaffModal] = useState(false);
@@ -953,6 +1023,26 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
   const [replacementSearchTerm, setReplacementSearchTerm] = useState("");
 
   const [replacementTargetEmpId, setReplacementTargetEmpId] = useState<string | null>(null); // For wizard mode, null for fast entry mode
+  /**
+   * COMPENSATORIOS APROBADOS DEL DÍA (15/12/2026): quién tiene aprobado un compensatorio ese día en el
+   * proyecto. Al arrancar un parte nuevo esas personas aparecen ausentes con el motivo «Compensatorios»
+   * (se precarga, no se guarda solo: el supervisor lo ve y lo puede cambiar).
+   */
+  const [aprobadosCompensatorio, setAprobadosCompensatorio] = useState<string[]>([]);
+  useEffect(() => {
+    let vivo = true;
+    if (!selectedProjectId) {
+      setAprobadosCompensatorio([]);
+      return;
+    }
+    compensatoriosAPI
+      .aprobadosDelDia(reportDate, selectedProjectId)
+      .then((ids) => vivo && setAprobadosCompensatorio(ids.map(String)))
+      .catch(() => vivo && setAprobadosCompensatorio([]));
+    return () => {
+      vivo = false;
+    };
+  }, [reportDate, selectedProjectId]);
 
   const [logTypes, setLogTypes] = useState<RequestConfig[]>([]);
   const [employees, setEmployees] = useState<EmployeeOption[]>([]);
@@ -1342,6 +1432,13 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
     return myProjects;
   }, [profile, allProjectsCache]);
 
+  /*
+    LOS QUE SE PUEDEN ELEGIR (07/12/2026, pedido del usuario): un proyecto En Espera, Completado o Archivado no se
+    ofrece en «Cliente | Proyecto». `userProjects` sigue entero para resolver nombres; al editar un reporte viejo de
+    un proyecto inactivo se deja el suyo para que el select no cambie solo.
+  */
+  const proyectosElegibles = useMemo(() => soloSeleccionables(userProjects, selectedReportId ? [selectedProjectId] : []), [userProjects, selectedReportId, selectedProjectId]);
+
   const selectedProject = useMemo(() => {
     const summaryProj = userProjects.find((p) => p._id === selectedProjectId);
     return fullProjectData || summaryProj || null;
@@ -1609,7 +1706,7 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
 
         // Infer shiftId from contract hours if missing (workaround for /users API not selecting shiftId)
         if (!pShiftId && projMeta?.contractStartTime && projMeta?.contractEndTime) {
-          const matchingShift = allShifts.find((s) => s.startTime === projMeta.contractStartTime && s.endTime === projMeta.contractEndTime);
+          const matchingShift = turnoPorHorario(allShifts, selectedProject, projMeta.contractStartTime, projMeta.contractEndTime);
           if (matchingShift) {
             pShiftId = String(matchingShift._id || matchingShift.id);
           }
@@ -1694,7 +1791,10 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
       return !acotadoAMisFilas || misClaves.has(k);
     };
     const filas: EmployeeOption[] = filtered.flatMap((e) => {
-      const propias = filasPorContrato(String(e.id), estadoEquipo?.get(String(e.id))?.porContrato, enAlcance, (shiftId) => allShifts.find((t) => String(t._id || (t as any).id) === shiftId));
+      const propias = filasPorContrato(String(e.id), estadoEquipo?.get(String(e.id))?.porContrato, enAlcance, (shiftId, sedeId) => {
+        const t = allShifts.find((x) => String(x._id || (x as any).id) === shiftId);
+        return t ? conHorarioDelProyecto(t, selectedProject, sedeId, diaDeLaSemana(reportDate)) : undefined;
+      });
       if (propias.length === 0) return [e];
       return propias.map(({ id, turnoDeFila, contrato: c }): EmployeeOption => ({
         ...e,
@@ -1788,7 +1888,7 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
     });
 
     return sorted;
-  }, [employees, selectedProjectId, selectedAreaId, selectedSedeId, selectedShiftId, myCoordinatedCombinations, profile, selectedProject, allShifts, estadoEquipo, isMyAssignment]);
+  }, [employees, selectedProjectId, selectedAreaId, selectedSedeId, selectedShiftId, myCoordinatedCombinations, profile, selectedProject, allShifts, estadoEquipo, isMyAssignment, reportDate]);
 
   /*
     AL EDITAR UN PARTE GUARDADO, las novedades llegan con el id de la persona. Si esa persona va más de una
@@ -1812,10 +1912,14 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
 
   // Effect to auto-select a project once userProjects are loaded to prevent empty selects
   useEffect(() => {
-    if (userProjects.length > 0 && !selectedProjectId) {
-      setSelectedProjectId(userProjects[0]._id);
+    if (proyectosElegibles.length > 0 && !selectedProjectId) {
+      setSelectedProjectId(proyectosElegibles[0]._id);
     }
-  }, [userProjects, selectedProjectId]);
+    // Un reporte nuevo no queda en un proyecto inactivo (venía elegido de antes o se desactivó).
+    if (!selectedReportId && selectedProjectId && userProjects.length > 0 && !proyectosElegibles.some((p) => p._id === selectedProjectId)) {
+      setSelectedProjectId(proyectosElegibles[0]?._id || "");
+    }
+  }, [proyectosElegibles, userProjects, selectedProjectId, selectedReportId]);
 
   useEffect(() => {
     const type = logTypes.find((t) => t._id === draftTypeId);
@@ -2254,7 +2358,9 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
   };
 
   // ===================== WIZARD LOGIC =====================
-  const startWizard = () => {
+  const startWizard = (opc: { personaId?: string } = {}) => {
+    // Ya hice el de ese día: no se arranca otro (07/12/2026); los botones del pie llevan a editar ése.
+    if (reporteHechoDelDia) return;
     // «Todavía no llegó» no es «no tiene»: decir «Sin Personal» mientras el directorio está en vuelo
     // manda a buscar un problema de datos que no existe.
     if (isLoadingRoster && !projectEmployees.length) {
@@ -2276,6 +2382,7 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
     // Initialize data
     // If we have entries (Editing mode or previous draft), use them to populate
     const initData: Record<string, WizardEntry> = {};
+    const tipoCompensatorio = selectedReportId ? undefined : logTypes.find((t) => /compensatori/i.test(t.name || ""));
 
     projectEmployees.forEach((emp) => {
       // Find existing entry
@@ -2309,9 +2416,20 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
         // If hasActivity is false, implies EVERYONE Present (if we are in editing mode of a 'No News' report? No, hasActivity=false means no entries)
         // If we are editing a report that had entries, users NOT in entries are Present.
         initData[emp.id] = {};
+        // Compensatorio aprobado para ese día: arranca ausente con ese motivo (sólo en un parte nuevo).
+        if (tipoCompensatorio && aprobadosCompensatorio.includes(idReal(emp.id))) initData[emp.id] = { status: "absent", typeId: tipoCompensatorio._id };
       }
     });
 
+    // Una sola persona: arranca en ella, con su respuesta actual (si no figuraba en el parte, estuvo presente).
+    if (opc.personaId) {
+      const idx = projectEmployees.findIndex((e) => e.id === opc.personaId);
+      if (initData[opc.personaId] && initData[opc.personaId].status === undefined) initData[opc.personaId] = { status: "present" };
+      setSoloPersonaId(opc.personaId);
+      setWizardIndex(Math.max(0, idx));
+    } else {
+      setSoloPersonaId(null);
+    }
     setWizardData(initData);
   };
 
@@ -2393,6 +2511,10 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
   };
 
   const handleWizardNext = () => {
+    if (soloPersonaId) {
+      finalizarUnaPersona();
+      return;
+    }
     if (wizardIndex >= projectEmployees.length - 1) {
       // Si a alguien se le quitó el reemplazo después de pasar por su paso, quedó sin respuesta: se vuelve ahí.
       const sinResponder = projectEmployees.findIndex((e) => wizardData[e.id]?.status === undefined && !reemplazoDe(e.id));
@@ -2421,6 +2543,47 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
         }
       }, 50);
     }
+  };
+
+  /** La fila del parte que sale de la respuesta del asistente para una persona; null = presente sin horas extra. */
+  const filaDelWizard = (emp: EmployeeOption, data: WizardEntry | undefined): LocalAttendanceRecord | null => {
+    if (!data) return null;
+    if (data.status === "absent" && data.typeId) {
+      const type = logTypes.find((t) => t._id === data.typeId);
+      return {
+        tempId: `wiz-${emp.id}-${Date.now()}`,
+        employeeId: emp.id,
+        employeeName: emp.name,
+        typeId: data.typeId,
+        typeName: type?.name || "Ausente",
+        replacementId: data.replacementId,
+        replacementName: employees.find((e) => e.id === data.replacementId)?.name,
+        replacementOvertimeHours: data.replacementOvertimeHours,
+        replacementInTime: data.replacementInTime,
+        replacementOutTime: data.replacementOutTime,
+        notes: data.notes,
+      };
+    }
+    if (data.status === "present" && (data.overtimeHours || 0) > 0) {
+      const otType = logTypes.find((t) => t.name.toLowerCase().includes("horas extra"));
+      if (!otType) return null;
+      return { tempId: `wiz-${emp.id}-${Date.now()}`, employeeId: emp.id, employeeName: emp.name, typeId: otType._id, typeName: otType.name, overtimeHours: data.overtimeHours, outTime: data.outTime, inTime: data.inTime, notes: data.notes };
+    }
+    return null;
+  };
+
+  /**
+   * Editar UNA persona: el resto del parte queda como estaba (incluido el personal adicional), sólo se
+   * cambia su fila, y se va directo al resumen para guardar sobre el mismo reporte.
+   */
+  const finalizarUnaPersona = () => {
+    const emp = projectEmployees.find((e) => e.id === soloPersonaId);
+    if (!emp) return;
+    const nueva = filaDelWizard(emp, wizardData[emp.id]);
+    const nuevas = [...entries.filter((e) => e.employeeId !== emp.id), ...(nueva ? [nueva] : [])];
+    setEntries(nuevas);
+    setHasActivity(nuevas.length > 0);
+    setShowSummaryModal(true);
   };
 
   const finalizeWizard = () => {
@@ -2489,6 +2652,12 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
       await sweetAlert.error("Falta Proyecto", "Por favor selecciona un proyecto.");
       return;
     }
+    // Un reporte nuevo sólo en un proyecto activo (07/12/2026).
+    const proyectoDelReporte = userProjects.find((p) => p._id === selectedProjectId);
+    if (!selectedReportId && proyectoDelReporte && !esProyectoSeleccionable(proyectoDelReporte)) {
+      await sweetAlert.error("Proyecto no activo", "Ese proyecto está en espera o cerrado: no se pueden cargar reportes nuevos en él.");
+      return;
+    }
 
     // Auto-save pending draft if valid
     if (hasActivity && selectedEmployee && draftTypeId) {
@@ -2514,7 +2683,7 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
   const handleConfirmSubmit = async () => {
     const confirmRes = await sweetAlert.confirm(
       "Importante",
-      `Recordá que vas a poder editarlo hasta ${Math.max(0, (selectedProject?.activityLogConfig?.allowedEditPastDays ?? 2) - 1)} día(s) después de la fecha del reporte.`,
+      esSinLimite(selectedProject?.activityLogConfig?.allowedEditPastDays ?? 2) ? "Recordá que vas a poder editarlo en cualquier momento." : `Recordá que vas a poder editarlo hasta ${Math.max(0, (selectedProject?.activityLogConfig?.allowedEditPastDays ?? 2) - 1)} día(s) después de la fecha del reporte.`,
       "Confirmar",
       "Volver"
     );
@@ -2628,7 +2797,18 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
         setHasActivity(null);
         fetchReports(); // Refresh list
       } else {
-        await activityReportsAPI.create(payload);
+        try {
+          await activityReportsAPI.create(payload);
+        } catch (err: any) {
+          // Ya había uno mío de ese proyecto y día (el server lo frena, 07/12/2026): se ofrece reemplazarlo con éste.
+          if (err.response?.status !== 409 || !err.response?.data?.reportId) throw err;
+          const reemplazar = await sweetAlert.confirm("Ya hiciste este reporte", `${err.response.data.error} ¿Guardás lo que acabás de cargar sobre el que ya está?`, "Guardar sobre ése", "Cancelar");
+          if (!reemplazar.isConfirmed) {
+            setShowSummaryModal(false);
+            return;
+          }
+          await activityReportsAPI.update(err.response.data.reportId, payload);
+        }
         await sweetAlert.success("¡Reporte enviado!", "El reporte diario ha sido registrado.");
         setShowForm(false);
         setShowSummaryModal(false);
@@ -2647,6 +2827,8 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
   // When opening form
   const handleEditReport = (report: ActivityReport) => {
     setSelectedReportId(report._id);
+    setWizardIndex(-1);
+    setSoloPersonaId(null);
     setReportDate(report.date);
 
     // Set Project ID safely
@@ -2776,7 +2958,83 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
   const diasDesdeLaNovedad = (report: ActivityReport): number => Math.round((startOfDay(new Date()).getTime() - startOfDay(parseISO(report.date)).getTime()) / (1000 * 60 * 60 * 24));
 
   /** `true` si todavía está dentro de la ventana de edición. Es lo que mira el botón Y el bloqueo. */
-  const sePuedeEditar = (report: ActivityReport | null): boolean => (report ? diasDesdeLaNovedad(report) <= diasParaEditar(report) - 1 : false);
+  const sePuedeEditar = (report: ActivityReport | null): boolean => (report ? dentroDeLaVentana(diasDesdeLaNovedad(report), diasParaEditar(report)) : false);
+
+  /*
+    EL REPORTE QUE YA HICE ESE DÍA (07/12/2026, pedido del usuario: «No debería dejarme hacer el mismo reporte si ya lo
+    hice. Me debería avisar y poder rehacer el que ya hice, que sería lo mismo que editar el que tengo»). Mismo
+    proyecto, misma fecha y cargado por mí: el calendario ya no deja elegir ese día, pero la fecha de hoy viene
+    elegida sola. El server tiene la misma regla y contesta 409 con el id (ver `reporteYaHecho`).
+  */
+  // OJO: `profile._id` es el de la FICHA de perfil, no el del usuario (con eso el aviso no saltaba nunca). El del
+  // usuario es `profile.userId` o el de la sesión. Y en «Mías» todos los de la lista son propios.
+  const misIdsDeUsuario = useMemo(() => new Set([(profile as any)?.userId, usuarioActual?.id].filter(Boolean).map(String)), [profile, usuarioActual?.id]);
+  const reporteHechoDelDia = useMemo(() => {
+    if (selectedReportId || !reportDate || !selectedProjectId) return null;
+    return (
+      reports.find((r) => {
+        const fecha = typeof r.date === "string" ? r.date.slice(0, 10) : "";
+        const proyecto = typeof r.projectId === "object" && r.projectId ? (r.projectId as any)._id : r.projectId;
+        const duenio = typeof r.userId === "object" && r.userId ? (r.userId as any)._id : r.userId;
+        const esMio = alcanceHistorial !== "supervisadas" || misIdsDeUsuario.has(String(duenio));
+        return fecha === reportDate && String(proyecto) === String(selectedProjectId) && esMio;
+      }) || null
+    );
+  }, [reports, reportDate, selectedProjectId, selectedReportId, misIdsDeUsuario, alcanceHistorial]);
+
+  /** Pasa el formulario a editar el reporte que ya existe (si todavía está en la ventana de edición). */
+  const editarElQueYaHice = async (r: ActivityReport) => {
+    if (!sePuedeEditar(r)) {
+      await sweetAlert.error("Fuera de la ventana de edición", `El reporte del ${String(r.date).slice(8, 10)}/${String(r.date).slice(5, 7)}/${String(r.date).slice(0, 4)} ya no se puede editar: sólo hasta ${diasParaEditar(r) - 1} día(s) después de su fecha.`);
+      return;
+    }
+    setShowSummaryModal(false);
+    // La lista viene sin las asistencias (el server las saca): editar sin ellas vaciaba el parte. Se trae completo.
+    let completo = r;
+    if (!r.attendance) {
+      try {
+        completo = await activityReportsAPI.getById(r._id);
+      } catch {
+        await sweetAlert.error("No se pudo abrir", "No llegó el reporte que ya hiciste. Probá de nuevo en un momento.");
+        return;
+      }
+    }
+    handleEditReport(completo);
+  };
+
+  /*
+    Lo elegido en un reporte nuevo de un día ya reportado («Hacerlo de nuevo» / «Editar una persona») se hace cuando
+    el formulario ya pasó a editar el existente y el proyecto de ese reporte está cargado.
+  */
+  useEffect(() => {
+    if (!accionAlAbrir || !selectedReportId || isLoadingRoster || !projectEmployees.length) return;
+    if (selectedProject && String(selectedProject._id) !== String(selectedProjectId)) return;
+    const accion = accionAlAbrir;
+    setAccionAlAbrir(null);
+    if (accion === "todo") startWizard();
+    else setEligiendoPersona(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [accionAlAbrir, selectedReportId, isLoadingRoster, projectEmployees.length, selectedProject, selectedProjectId]);
+
+  /** La tarjeta muestra el lápiz: propia y dentro de la ventana de edición. */
+  const editableEnTarjeta = (report: ActivityReport): boolean => {
+    const duenio = typeof report.userId === "object" && report.userId ? (report.userId as any)._id : report.userId;
+    const esMio = alcanceHistorial !== "supervisadas" || misIdsDeUsuario.has(String(duenio));
+    return esMio && sePuedeEditar(report);
+  };
+
+  /** Al tocar el lápiz: hasta cuándo se puede editar, y recién ahí se abre (07/12/2026). */
+  const preguntarEditarDesdeTarjeta = async (report: ActivityReport) => {
+    const limite = new Date(startOfDay(parseISO(report.date)).getTime() + (diasParaEditar(report) - 1) * 24 * 60 * 60 * 1000);
+    const dd = (n: number) => String(n).padStart(2, "0");
+    const r = await sweetAlert.confirmEnvio(
+      "Editar reporte",
+      [`Tenés tiempo de editarlo hasta el ${dd(limite.getDate())}/${dd(limite.getMonth() + 1)}/${limite.getFullYear()} inclusive.`, "Lo que cambies se guarda sobre este mismo reporte."],
+      "Editar",
+      "Cancelar",
+    );
+    if (r.isConfirmed) await editarElQueYaHice(report);
+  };
 
   const handleEditFromDetail = () => {
     if (viewingReport) {
@@ -2795,8 +3053,8 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
     const d = new Date();
     setReportDate(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`);
 
-    if (userProjects.length > 0) {
-      setSelectedProjectId(userProjects[0]._id);
+    if (proyectosElegibles.length > 0) {
+      setSelectedProjectId(proyectosElegibles[0]._id);
     } else {
       setSelectedProjectId("");
     }
@@ -2812,6 +3070,8 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
     // Wizard Reset
     setWizardIndex(-1);
     setWizardData({});
+    setSoloPersonaId(null);
+    setAccionAlAbrir(null);
     // Additional Staff Reset
     setSelectedAdditionalStaff([]);
     setAdditionalStaffSearchTerm("");
@@ -3018,7 +3278,7 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
                           {/* Project Selector - Moved to Top */}
                           <div>
                             <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Cliente | Proyecto</label>
-                            {userProjects.length > 0 ? (
+                            {proyectosElegibles.length > 0 ? (
                               <select
                                 value={selectedProjectId}
                                 onChange={(e) => {
@@ -3030,14 +3290,14 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
                                 }}
                                 className="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 rounded focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
                               >
-                                {userProjects.map((p) => (
+                                {proyectosElegibles.map((p) => (
                                   <option key={p._id} value={p._id}>
                                     {typeof p.clientId === "object" && p.clientId.name ? `${p.clientId.name} | ${p.name}` : p.name}
                                   </option>
                                 ))}
                               </select>
                             ) : (
-                              <div className="p-3 bg-red-50 dark:bg-red-900/20 text-red-600 dark:text-red-400 rounded text-sm">No hay proyectos asignados.</div>
+                              <div className="p-3 bg-red-50 dark:bg-red-900/20 text-red-600 dark:text-red-400 rounded text-sm">{userProjects.length > 0 ? "No tenés proyectos activos asignados." : "No hay proyectos asignados."}</div>
                             )}
                           </div>
 
@@ -3109,6 +3369,21 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
                             {!selectedProjectId && <p className="text-xs text-orange-500 mt-1">Selecciona un proyecto primero</p>}
                           </div>
 
+                          {/* Ya hice el reporte de este día en este proyecto: no se hace otro, se edita ese (07/12/2026). */}
+                          {reporteHechoDelDia && (
+                            <div className="bg-blue-50 dark:bg-blue-900/20 border border-blue-300 dark:border-blue-700 rounded-lg p-4 flex items-start gap-3 animate-in fade-in slide-in-from-top-2">
+                              <div className="w-8 h-8 rounded-full bg-blue-100 dark:bg-blue-900/40 flex items-center justify-center shrink-0 mt-0.5">
+                                <FontAwesomeIcon icon={faInfoCircle} className="text-blue-600 dark:text-blue-400 text-sm" />
+                              </div>
+                              <div className="min-w-0 flex-1">
+                                <p className="text-sm font-bold text-blue-800 dark:text-blue-200">Ya hiciste el reporte de este día.</p>
+                                <p className="text-xs text-blue-700 dark:text-blue-300 mt-1">
+                                  {sePuedeEditar(reporteHechoDelDia) ? "No se hace otro: abajo podés hacerlo de nuevo o editarlo." : `Ya no se puede editar: sólo hasta ${diasParaEditar(reporteHechoDelDia) - 1} día(s) después de su fecha.`}
+                                </p>
+                              </div>
+                            </div>
+                          )}
+
                           {/* No coordinator assignments alert */}
                           {selectedProjectId && !hasCoordinatorAssignments && (
                             <div className="bg-amber-50 dark:bg-amber-900/20 border border-amber-300 dark:border-amber-700 rounded-lg p-4 flex items-start gap-3 animate-in fade-in slide-in-from-top-2">
@@ -3179,10 +3454,13 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
                                   let cursorClass = "cursor-pointer hover:bg-blue-50 dark:hover:bg-slate-700";
                                   let borderClass = "border border-transparent";
 
-                                  if (!isCurrentMonth) {
-                                    textClass = "text-slate-300 dark:text-slate-600";
-                                    cursorClass = "cursor-default";
-                                  } else if (!isProjectDay) {
+                                  /*
+                                    LOS DÍAS DEL MES DE AL LADO SE PUEDEN ELEGIR (pedido del 01/12/2026): en diciembre se ven
+                                    el 29 y el 30 de noviembre, y el 30 estaba sin cargar pero no se podía tocar. Siguen las
+                                    mismas reglas que los del mes (ventana de carga, reportado, vencido); sólo se los atenúa
+                                    un poco para que se note que son de otro mes.
+                                  */
+                                  if (!isProjectDay) {
                                     // Non-working day or outside project duration
                                     textClass = "text-gray-300 dark:text-gray-600";
                                     cursorClass = "cursor-not-allowed opacity-60";
@@ -3222,7 +3500,8 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
                                   }
 
                                   // Disable interaction for invalid days
-                                  const isDisabled = isFutureDate || isReported || isMissed || !isProjectDay || (!isCurrentMonth && !isSelected);
+                                  const isDisabled = isFutureDate || isReported || isMissed || !isProjectDay;
+                                  if (!isCurrentMonth && !isSelected) cursorClass += " opacity-70";
 
                                   return (
                                     <div key={idx} className="flex justify-center py-0.5">
@@ -3281,7 +3560,8 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
                         </div>
 
                         {/* Detail: Coordinator's assigned Area | Turno */}
-                        <div className="pl-11 space-y-1.5">
+                        {/* Durante el asistente, sólo el nombre del proyecto: las áreas no dejaban lugar (07/12/2026, pedido del usuario). */}
+                        <div className={`pl-11 space-y-1.5 ${wizardIndex >= 0 ? "hidden" : ""}`}>
                           {selectedAreaId ? (
                             /* User manually selected a specific area */
                             <div className="flex flex-wrap items-center gap-1.5">
@@ -3443,10 +3723,11 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
                                           </div>
                                           <h3 className="text-xl font-bold text-slate-900 dark:text-white flex items-center gap-2 flex-wrap">
                                             <div className="flex flex-col flex-1 w-full min-w-0">
-                                              <h3 className="text-xl sm:text-2xl font-bold text-gray-900 dark:text-white truncate pb-2 flex flex-col items-start gap-1">
-                                                <div className="flex items-center gap-2">
-                                                  <div className="w-8 h-8 rounded bg-blue-100 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 flex items-center justify-center text-sm">{currentEmp.name.charAt(0)}</div>
-                                                  <span>{currentEmp.name}</span>
+                                              {/* Nombre más chico y en varias líneas si hace falta: en el celular se cortaba (07/12/2026, pedido del usuario). */}
+                                              <h3 className="text-base sm:text-xl font-bold text-gray-900 dark:text-white pb-2 flex flex-col items-start gap-1 min-w-0">
+                                                <div className="flex items-start gap-2 min-w-0 w-full">
+                                                  <div className="w-8 h-8 shrink-0 rounded bg-blue-100 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 flex items-center justify-center text-sm">{currentEmp.name.charAt(0)}</div>
+                                                  <span className="min-w-0 break-words leading-tight pt-1">{currentEmp.name}</span>
                                                   {renderVacationBadge(currentEmp.id, currentEmp.name)}
                                                 </div>
                                                 {tipoContratoDe(currentEmp) && <span className="ml-10 text-[10px] font-bold uppercase tracking-wider text-gray-500">{tipoContratoDe(currentEmp)}</span>}
@@ -4163,11 +4444,33 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
                 {/* Wizard Navigation Footer */}
                 {!isFastEntryEnabled && wizardIndex >= -1 ? (
                   <div className="flex gap-3 items-center w-full">
-                    {wizardIndex === -1 ? (
+                    {wizardIndex === -1 && (reporteHechoDelDia || selectedReportId) ? (
+                      // Un reporte ya enviado no se «comienza»: se hace de nuevo o se edita una persona (07/12/2026).
+                      (() => {
+                        const hecho = reporteHechoDelDia;
+                        if (hecho && !sePuedeEditar(hecho)) return <p className="w-full text-center text-sm text-slate-500 dark:text-slate-400 py-2">Ese reporte quedó fuera de la ventana de edición.</p>;
+                        const ir = (accion: "todo" | "persona") => {
+                          if (hecho) {
+                            void editarElQueYaHice(hecho).then(() => setAccionAlAbrir(accion));
+                          } else if (accion === "todo") startWizard();
+                          else setEligiendoPersona(true);
+                        };
+                        return (
+                          <>
+                            <button onClick={() => ir("todo")} disabled={isLoadingRoster} className="flex-1 py-3 rounded bg-blue-600 hover:bg-blue-700 text-white font-bold shadow-md transition-colors text-sm disabled:opacity-50">
+                              Hacerlo de nuevo
+                            </button>
+                            <button onClick={() => ir("persona")} disabled={isLoadingRoster} className="flex-1 py-3 rounded bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-100 font-bold hover:bg-slate-300 dark:hover:bg-slate-600 transition-colors text-sm disabled:opacity-50">
+                              Editar
+                            </button>
+                          </>
+                        );
+                      })()
+                    ) : wizardIndex === -1 ? (
                       // El botón espera al roster, no el formulario entero: mientras llega la lista de
                       // personas se puede elegir proyecto, área, turno y fecha.
                       <button
-                        onClick={startWizard}
+                        onClick={() => startWizard()}
                         disabled={!hasCoordinatorAssignments || isLoadingRoster}
                         title={isLoadingRoster ? "Se está trayendo la lista de personas del proyecto." : undefined}
                         className={`w-full py-3 bg-blue-600 hover:bg-blue-700 text-white rounded font-bold shadow-md transition-all active:scale-95 text-sm md:text-base ${!hasCoordinatorAssignments || isLoadingRoster ? "opacity-50 cursor-not-allowed !bg-gray-500 hover:!bg-gray-500 shadow-none" : ""}`}
@@ -4176,7 +4479,7 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
                       </button>
                     ) : (
                       <>
-                        {wizardIndex > 0 && (
+                        {wizardIndex > 0 && !soloPersonaId && (
                           <button onClick={handleWizardPrev} className="flex-1 py-3 rounded bg-gray-200 dark:bg-gray-700 text-gray-700 dark:text-gray-200 font-medium hover:bg-gray-300 dark:hover:bg-gray-600 transition-colors flex items-center justify-center gap-2 text-sm">
                             <FontAwesomeIcon icon={faChevronLeft} />
                             Anterior
@@ -4201,8 +4504,8 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
                           })()}
                           className="flex-1 py-3 rounded bg-blue-600 hover:bg-blue-700 text-white font-bold shadow-lg shadow-blue-500/30 transition-colors flex items-center justify-center gap-2 text-sm disabled:opacity-50 disabled:cursor-not-allowed disabled:bg-gray-400 disabled:shadow-none"
                         >
-                          Siguiente
-                          <FontAwesomeIcon icon={faChevronRight} />
+                          {soloPersonaId ? "Listo" : "Siguiente"}
+                          <FontAwesomeIcon icon={soloPersonaId ? faCheck : faChevronRight} />
                         </button>
                       </>
                     )}
@@ -4285,6 +4588,7 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
                   <div key={report._id} onClick={() => handleViewReport(report)} className="bg-white border dark:border-slate-700 dark:bg-slate-900/70 rounded-xl p-4 shadow-sm cursor-pointer opacity-80 hover:opacity-100 transition-opacity">
                     <div className="flex justify-between items-center mb-2">
                       <span className="inline-block px-2 py-0.5 text-[12px] text-gray-500 dark:text-gray-400 bg-gray-100 dark:bg-gray-800 rounded">{report.reportNumber || `#${report._id.slice(-6).toUpperCase()}`}</span>
+                      <div className="flex items-center gap-2">
                       {isEdited && (
                         <span className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-bold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20 rounded shadow-sm">
                           <FontAwesomeIcon icon={faPen} className="text-[9px]" />
@@ -4301,6 +4605,23 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
                           })()})
                         </span>
                       )}
+                      {/* «Editar» como ícono arriba a la derecha, sin fecha a la vista (07/12/2026, pedido del usuario): el
+                          plazo se dice al tocarlo. Sólo en las propias y mientras dure la ventana de edición. */}
+                      {editableEnTarjeta(report) && (
+                        <button
+                          type="button"
+                          aria-label="Editar"
+                          title="Editar"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void preguntarEditarDesdeTarjeta(report);
+                          }}
+                          className="w-8 h-8 flex items-center justify-center rounded-full text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-900/30 transition-colors"
+                        >
+                          <FontAwesomeIcon icon={faPen} className="text-sm" />
+                        </button>
+                      )}
+                      </div>
                     </div>
                   <h4 className="font-semibold text-slate-800 dark:text-white mb-1">
                     {(() => {
@@ -5444,6 +5765,45 @@ export default function ActivityLogs({ onNavigate, embebido, alcanceFijo }: Acti
           <div className="pt-2 border-t border-gray-100 dark:border-gray-700">
             <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Comentarios Generales</label>
             <textarea rows={3} className="w-full p-3 border border-gray-300 dark:border-gray-600 rounded-lg dark:bg-slate-700 dark:text-white text-sm focus:ring-2 focus:ring-blue-500 transition-shadow resize-none" placeholder="Ingrese comentarios finales para el reporte..." value={comments} onChange={(e) => setComments(e.target.value)} />
+          </div>
+        </div>
+      </Modal>
+
+      {/* Editar una persona (07/12/2026): se elige a quién; el asistente abre sólo en ella. */}
+      <Modal isOpen={eligiendoPersona} onClose={() => setEligiendoPersona(false)} title="Editar una persona" subtitle="Elegí a quién cambiarle la novedad" size="md" zIndex={70}>
+        <div className="space-y-3">
+          <input type="search" value={busquedaPersona} onChange={(e) => setBusquedaPersona(e.target.value)} placeholder="Buscar por nombre…" className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded dark:bg-gray-700 dark:text-white text-sm" />
+          {/* `pr-3`: la barra de scroll tapaba los lápices (07/12/2026). */}
+          <div className="max-h-[60vh] overflow-y-auto pr-3 divide-y divide-slate-100 dark:divide-slate-800">
+            {projectEmployees
+              .filter((emp) => !busquedaPersona.trim() || emp.name.toLowerCase().includes(busquedaPersona.trim().toLowerCase()))
+              .map((emp) => {
+                const fila = entries.find((e) => e.employeeId === emp.id);
+                const cubre = entries.find((e) => e.replacementId === emp.id);
+                const estado = fila ? (fila.overtimeHours ? `Presente · +${fila.overtimeHours}h extra` : fila.typeName) : cubre ? `Reemplaza a ${cubre.employeeName}` : "Presente";
+                const ausente = !!fila && !fila.overtimeHours;
+                return (
+                  <button
+                    key={emp.id}
+                    type="button"
+                    disabled={!!cubre && !fila}
+                    title={cubre && !fila ? "Es el reemplazo de otra persona: editá a la persona que reemplaza." : undefined}
+                    onClick={() => {
+                      setEligiendoPersona(false);
+                      setBusquedaPersona("");
+                      startWizard({ personaId: emp.id });
+                    }}
+                    className="w-full min-w-0 text-left py-2.5 px-1 flex items-center justify-between gap-2 hover:bg-slate-50 dark:hover:bg-slate-800/60 disabled:opacity-50"
+                  >
+                    {/* Nombre chico y la novedad debajo, para que entre a lo ancho en el celular; el lápiz en cada fila (07/12/2026). */}
+                    <span className="min-w-0 flex-1">
+                      <span className="block font-semibold text-xs text-slate-900 dark:text-white uppercase break-words">{emp.name}</span>
+                      <span className={`block text-[11px] ${ausente ? "text-red-500" : "text-green-600 dark:text-green-400"}`}>{estado}</span>
+                    </span>
+                    {!(cubre && !fila) && <FontAwesomeIcon icon={faPen} className="shrink-0 text-xs text-blue-500 dark:text-blue-400" />}
+                  </button>
+                );
+              })}
           </div>
         </div>
       </Modal>

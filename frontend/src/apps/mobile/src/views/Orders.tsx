@@ -2,7 +2,7 @@ import { useState, useRef, useEffect, useCallback } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faCamera, faImage, faTimes, faShoppingCart, faPlus, faInfoCircle } from "@fortawesome/free-solid-svg-icons";
 import { StatusBadge } from "../../../../components/ui/StatusBadge";
-import { mapOrderStatusToStatusTypeForMobile, mapDocumentStateToStatusType, mapSignatureStateToStatusType, isOrderInFinalState } from "../../../../utils/statusHelpers";
+import { mapOrderStatusToStatusTypeForMobile, mapDocumentStateToStatusType, mapSignatureStateToStatusType, isOrderInFinalState, categoriaDelPedido } from "../../../../utils/statusHelpers";
 import { ViewType } from "../types";
 import SectionHeader from "../components/SectionHeader";
 import { useOrders } from "../hooks/useOrders";
@@ -16,6 +16,7 @@ import { getOrderNumber, getCategoryName, getSubcategoriesArray } from "../utils
 import { InfoModal } from "../../../../components/ui/InfoModal";
 import { useProfile } from "../hooks/useProfile";
 import { orderConfigAPI } from "../../../../api/orderConfig";
+import CompensatoriosEmpleado from "../components/CompensatoriosEmpleado";
 import { esFechaBajaVigente } from "../../../../utils/contratoVigencia";
 
 interface OrdersProps {
@@ -33,6 +34,8 @@ interface ContractDayRule {
   sunday: boolean;
   holiday: boolean;
 }
+
+const TIPO_COMPENSATORIO = "__compensatorio__";
 
 export default function Orders({ onNavigate, initialCategoryType, onIntentConsumed }: OrdersProps) {
   const { orders, loading, createOrder, updateOrderStatus, refetch } = useOrders();
@@ -71,6 +74,12 @@ export default function Orders({ onNavigate, initialCategoryType, onIntentConsum
   const [orderSettings, setOrderSettings] = useState<{ contractRules: ContractDayRule[] } | null>(null);
 
   const selectedCategory = categories.find((c) => c._id === selectedCategoryId) || null;
+  /*
+    COMPENSATORIO COMO TIPO DE PEDIDO (17/12/2026, pedido del usuario): tomarse un día a favor. No es un
+    OrderConfig: abre el mismo formulario del banco (saldo + días + «Pedir»), que tiene su propia aprobación
+    supervisor → coordinador y aparece en Aprobaciones › Pedidos › Compensatorio.
+  */
+  const esCompensatorio = selectedCategoryId === TIPO_COMPENSATORIO;
 
   // Cierra el formulario y desbloquea el tipo de pedido.
   const closeForm = () => {
@@ -261,6 +270,8 @@ export default function Orders({ onNavigate, initialCategoryType, onIntentConsum
 
     if (selectedCategory?.categoryType === "fecha" && selectedCategory.dateMode === "range") {
       setDynamicValue({ fechaDesde: "", fechaHasta: "" });
+    } else if (selectedCategory?.categoryType === "cambio_turno") {
+      setDynamicValue({});
     } else {
       setDynamicValue("");
     }
@@ -516,6 +527,16 @@ export default function Orders({ onNavigate, initialCategoryType, onIntentConsum
         }
       }
 
+      // Cambio de turno: lo mínimo para mandar; las reglas de verdad las corre el server (422 con la lista).
+      if (selectedCategory?.categoryType === "cambio_turno") {
+        const p = validDynamicValue && typeof validDynamicValue === "object" ? validDynamicValue : {};
+        if (!p.projectId || !p.areaId || !p.shiftActualId || !p.shiftSolicitadoId || !p.fechaDesde || !String(p.motivo || "").trim()) {
+          await sweetAlert.warning("Campos incompletos", "Elegí el turno nuevo, la fecha desde y contá el motivo.");
+          setSubmitting(false);
+          return;
+        }
+      }
+
       const isDocumentType = selectedCategory?.futureActionType === "documento";
 
       const parseLocalDate = (dateVal: any): Date => {
@@ -657,6 +678,12 @@ export default function Orders({ onNavigate, initialCategoryType, onIntentConsum
       setDocument(null);
       setDocumentPreview(null);
     } catch (err: any) {
+      // Cambio de turno: el server contesta 422 con TODOS los motivos; se muestran juntos.
+      const errores: { mensaje: string }[] = err.response?.data?.errores || [];
+      if (errores.length > 0) {
+        await sweetAlert.error("Así no se puede enviar", errores.map((e) => `• ${e.mensaje}`).join("\n"));
+        return;
+      }
       const errorMessage = err.response?.data?.error || "Error al crear pedido";
       const isRetryable = errorMessage.includes("número de pedido único") || errorMessage.includes("duplicate key");
 
@@ -724,7 +751,23 @@ export default function Orders({ onNavigate, initialCategoryType, onIntentConsum
                 </button>
               </div>
 
-              <form id="order-form" onSubmit={handleSubmit} className="overflow-y-auto p-4">
+              {esCompensatorio && (
+                <div className="overflow-y-auto p-4 space-y-4">
+                  <div>
+                    <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">Tipo de pedido</label>
+                    <select value={selectedCategoryId} onChange={(e) => setSelectedCategoryId(e.target.value)} className="w-full rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-4 py-2">
+                      {categories.map((cat) => (
+                        <option key={cat._id} value={cat._id}>
+                          {cat.name}
+                        </option>
+                      ))}
+                      <option value={TIPO_COMPENSATORIO}>Compensatorio (tomarme un día a favor)</option>
+                    </select>
+                  </div>
+                  <CompensatoriosEmpleado />
+                </div>
+              )}
+              <form id="order-form" onSubmit={handleSubmit} className={`overflow-y-auto p-4 ${esCompensatorio ? "hidden" : ""}`}>
                 <div className="space-y-4">
                   {/* Debug Contract Badge */}
                   {detectedContractName && <div className="mb-4 inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-purple-100 text-purple-800 dark:bg-purple-900/30 dark:text-purple-300">Contrato: {detectedContractName}</div>}
@@ -741,6 +784,7 @@ export default function Orders({ onNavigate, initialCategoryType, onIntentConsum
                               {cat.name}
                             </option>
                           ))}
+                          {!lockCategory && <option value={TIPO_COMPENSATORIO}>Compensatorio (tomarme un día a favor)</option>}
                         </select>
                         {lockCategory && <p className="mt-1 text-xs text-slate-400">Tipo fijado: estás solicitando un cambio de datos personales.</p>}
                       </>
@@ -879,9 +923,11 @@ export default function Orders({ onNavigate, initialCategoryType, onIntentConsum
                   <button type="button" onClick={closeForm} className="flex-1 rounded h-10 bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 font-medium hover:bg-slate-300 dark:hover:bg-slate-600 transition-colors">
                     Cancelar
                   </button>
-                  <button type="submit" form="order-form" disabled={submitting} className="flex-1 rounded h-10 bg-blue-500 text-white font-medium hover:bg-blue-600 transition-colors disabled:opacity-50">
-                    {submitting ? "Enviando..." : "Enviar Pedido"}
-                  </button>
+                  {!esCompensatorio && (
+                    <button type="submit" form="order-form" disabled={submitting} className="flex-1 rounded h-10 bg-blue-500 text-white font-medium hover:bg-blue-600 transition-colors disabled:opacity-50">
+                      {submitting ? "Enviando..." : "Enviar Pedido"}
+                    </button>
+                  )}
                 </div>
               </div>
             </div>
@@ -921,7 +967,7 @@ export default function Orders({ onNavigate, initialCategoryType, onIntentConsum
                             return null;
                           })()}
 
-                          <StatusBadge type={mapSignatureStateToStatusType(order as any)} size="sm" overrideStyle={isOrderInFinalState(order.status)} />
+                          <StatusBadge type={mapSignatureStateToStatusType(order as any)} size="sm" overrideStyle={isOrderInFinalState(order.status)} firma={{ entidad: "pedido", categoriaId: categoriaDelPedido(order as any), estadoFirmaId: (order as any).estadoFirmaId }} />
                         </div>
                       </div>
 

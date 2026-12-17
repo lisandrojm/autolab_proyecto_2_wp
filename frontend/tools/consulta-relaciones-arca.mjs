@@ -279,7 +279,17 @@ export async function consultarMovimientosDelMes({ page, mes, onProgreso = () =>
   const desconocida = async (detalle) => ({ resultado: "pantalla_desconocida", detalle, html: await htmlAnonimo(page) });
 
   // Hay que pasar por Altas.aspx antes de Consulta.aspx: ir derecho desde el selector hace crashear la pestaña.
-  await entrarARelacionesLaborales({ page });
+  /*
+    SI ARCA CERRÓ LA SESIÓN EN ESE PASO, SE DICE «sin_sesion» (06/12/2026). Antes salía como error común y la
+    sincronización abandonaba la empleadora sin usar su reintento (reabrir la sesión una vez), que sólo miraba
+    Consultas. Cualquier otra pantalla sigue siendo error.
+  */
+  try {
+    await entrarARelacionesLaborales({ page });
+  } catch (err) {
+    if ((await pantallaActual(page)) === "sin_sesion") return { resultado: "sin_sesion" };
+    throw err;
+  }
   await page.goto(`${base}/app/Contribuyente/RelacionLaboral/Consulta.aspx`, { waitUntil: "domcontentloaded" });
   if (!(await esperarEstado(async () => (await pantallaActual(page)) === "consulta", { que: "el formulario de Consultas", log }))) {
     const p = await pantallaActual(page);

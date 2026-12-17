@@ -331,6 +331,12 @@ interface IContract {
     logId?: Types.ObjectId;
     /** Altas Masivas por tandas: en qué tanda de la corrida fue. */
     tanda?: number;
+    /**
+     * `fallida` porque ARCA no mostró la relación al bajar la constancia (09/12/2026, ver
+     * `arca/vueltaAlTramite.ts`): el contrato volvió a Trámite impositivo para presentarla de nuevo.
+     */
+    sinConstancia?: boolean;
+    devueltaAlTramiteEl?: Date;
     /** Clave de alta temprana, si ARCA la mostró. */
     cat?: string;
     /** El alta se confirmó leyendo Relaciones Laborales → Consultas, no por el resultado de la presentación. */
@@ -425,6 +431,9 @@ interface IContract {
   constanciaAfipEstado?: "activo" | "inactivo" | "desconocido";
   constanciaAfipConsultadaAt?: Date;
   constanciaAfipRaw?: any;
+  // Con cuentas de terceros (13/12/2026) se valida más de un CUIT: lo que dio cada uno, marcado como
+  // personal o de tercero. `constanciaAfipEstado` es el COMBINADO (activo sólo si todos lo están).
+  constanciaAfipCuits?: Array<{ cuit: string; tipo: "personal" | "tercero"; titular?: string; estado?: "activo" | "inactivo" | "desconocido"; denominacion?: string; consultadaAt?: Date }>;
   // Recién cuando el resultado de la consulta queda archivado en Dropbox (carpeta "Constancia de
   // cuit") se considera terminado el trámite: es lo que dispara la transición automática de estado
   // (estadoDropboxCronService.ts). constanciaAfipEstado "activo" sin esto todavía no alcanza.
@@ -490,6 +499,11 @@ interface IContract {
    */
   origen?: "agregar_miembro";
   /**
+   * AGREGADO A UN CONTRATO VIGENTE (16/12/2026): si el tipo es «Se suma a un contrato vigente» (p. ej. el franco
+   * trabajado), la clave del contrato vigente al que se suma y con el que se liquida. Ver `services/contratoAgregado.ts`.
+   */
+  contratoPadreKey?: Types.ObjectId | null;
+  /**
    * De qué proyecto vino, cuando la persona entró con «Agregar con contrato vigente»: el contrato es una
    * copia del que tiene en ese otro proyecto. La tabla de equipo lo muestra como «Contrato de: X».
    */
@@ -498,7 +512,8 @@ interface IContract {
    * El contrato se creó para una relación VIVA de ARCA que no tenía contrato en WeProdu (script
    * `contratosDesdeArca`, 23/11/2026): copia del último contrato con esa empleadora (`base`) y las fechas de ARCA.
    */
-  creadoDesdeArca?: { el?: Date; empleadoraCuit?: string; inicio?: string; fin?: string | null; base?: { userProjectId?: string; posicion?: number } } | null;
+  /** `historico` (06/12/2026): lo creó el pase de contratos de ARCA (`arca:contratos-historicos`); terminado, no va a Renovaciones. */
+  creadoDesdeArca?: { el?: Date; empleadoraCuit?: string; inicio?: string; fin?: string | null; base?: { userProjectId?: string; posicion?: number }; historico?: boolean } | null;
   sinCuitValidacion?: {
     /** Documentación de respaldo cargada. Hace falta al menos una para poder marcar `validado`. */
     documentos: {
@@ -644,6 +659,9 @@ const contractSchema = new Schema<IContract>(
           intentos: { type: Number },
           primerIntentoEl: { type: Date },
           registro: { type: String },
+          // ARCA no mostró la relación: el alta volvió al trámite (09/12/2026, `arca/vueltaAlTramite.ts`).
+          sinConstancia: { type: Boolean },
+          devueltaAlTramiteEl: { type: Date },
         },
         { _id: false },
       ),
@@ -684,6 +702,7 @@ const contractSchema = new Schema<IContract>(
     constanciaAfipEstado: { type: String, enum: ["activo", "inactivo", "desconocido"] },
     constanciaAfipConsultadaAt: { type: Date },
     constanciaAfipRaw: { type: Schema.Types.Mixed },
+    constanciaAfipCuits: { type: [new Schema({ cuit: String, tipo: { type: String, enum: ["personal", "tercero"] }, titular: String, estado: { type: String, enum: ["activo", "inactivo", "desconocido"] }, denominacion: String, consultadaAt: Date }, { _id: false })], default: undefined },
     constanciaAfipDropboxSubidaAt: { type: Date },
     constanciaAfipDropboxPath: { type: String },
     firmaContratoUrl: { type: String },
@@ -716,12 +735,13 @@ const contractSchema = new Schema<IContract>(
     contenidoCustomEditadoEl: { type: Date },
     solicitudId: { type: Schema.Types.ObjectId, ref: "User" },
     origen: { type: String, enum: ["agregar_miembro"] },
+    contratoPadreKey: { type: Schema.Types.ObjectId },
     origenContrato: {
       type: new Schema({ nombre_proyecto: { type: String }, proyecto_id: { type: Number }, fecha_alta_contrato: { type: String } }, { _id: false }),
       default: undefined,
     },
     creadoDesdeArca: {
-      type: new Schema({ el: Date, empleadoraCuit: String, inicio: String, fin: String, base: { type: new Schema({ userProjectId: String, posicion: Number }, { _id: false }) } }, { _id: false }),
+      type: new Schema({ el: Date, empleadoraCuit: String, inicio: String, fin: String, base: { type: new Schema({ userProjectId: String, posicion: Number }, { _id: false }) }, historico: Boolean }, { _id: false }),
       default: undefined,
     },
     areaShiftAssignments: [

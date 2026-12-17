@@ -1,3 +1,4 @@
+import { DIA_DOS_LETRAS } from "@compartido/planVacaciones/fechas";
 import { Order } from "../../../../api/management";
 
 export const getUserName = (user: any): string => {
@@ -43,6 +44,9 @@ export const getUserAvatar = (user: any): string | null => {
   return user.avatar || user.photoUrl || null;
 };
 
+/** «Lu» delante de una fecha (10/12/2026, pedido del usuario: el día de la semana en todas las fechas). */
+export const diaDeLaSemana = (d: Date): string => (isNaN(d.getTime()) ? "" : `${DIA_DOS_LETRAS[d.getDay()]} `);
+
 export const formatDateShort = (dateString: string | undefined): string => {
   if (!dateString) return "-";
 
@@ -53,7 +57,8 @@ export const formatDateShort = (dateString: string | undefined): string => {
 
   // If the string is not in YYYY-MM-DD format, fallback to standard Date parsing
   if (!year || !month || !day) {
-    return new Date(dateString).toLocaleDateString("es-ES", {
+    const d = new Date(dateString);
+    return diaDeLaSemana(d) + d.toLocaleDateString("es-ES", {
       day: "2-digit",
       month: "short",
       year: "numeric",
@@ -62,7 +67,7 @@ export const formatDateShort = (dateString: string | undefined): string => {
 
   const date = new Date(year, month - 1, day);
 
-  return date.toLocaleDateString("es-ES", {
+  return diaDeLaSemana(date) + date.toLocaleDateString("es-ES", {
     day: "2-digit",
     month: "short",
     year: "numeric",

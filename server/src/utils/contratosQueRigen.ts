@@ -195,6 +195,7 @@ export async function contratosQueRigenDelProyecto(projectId: string, hoy: strin
                       nombre_estado_empleado: "$$c.nombre_estado_empleado",
                       hora_inicio: "$$c.hora_inicio",
                       hora_fin: "$$c.hora_fin",
+                      dias_semana: "$$c.dias_semana",
                       areaShiftAssignments: "$$c.areaShiftAssignments",
                       areaId: "$$c.areaId",
                       shiftId: "$$c.shiftId",
@@ -265,21 +266,25 @@ export async function contratosQueRigenDeLasPersonas(
       fechas sería mover el historial completo adentro de Mongo; con las claves, cada contrato son
       tres strings cortos.
     */
-    { $unwind: { path: "$contracts", preserveNullAndEmptyArrays: false } },
+    // `_pos`: la posición real en el array (06/12/2026): el elegido la devuelve, para poder renovarlo desde otra pantalla.
+    { $unwind: { path: "$contracts", preserveNullAndEmptyArrays: false, includeArrayIndex: "_pos" } },
     // Sin las lápidas de contratos anulados (etapa 2b).
     { $match: { "contracts.estadoContrato": { $ne: "ANULADO" } } },
     {
       $project: {
         _id: 0,
         userId: 1,
+        pos: "$_pos",
         estado: { $ifNull: ["$contracts.estadoContrato", null] },
         alta: fechaISOExpr("$contracts.fecha_alta_contrato"),
         baja: fechaISOExpr("$contracts.fecha_baja_contrato"),
         carga: { $toString: { $ifNull: ["$contracts.fecha_carga", ""] } },
+        // De qué proyecto es (el vínculo): para llevar a la persona a ese proyecto («contrato de otro proyecto»).
+        proyecto: { $toString: "$projectId" },
         ...Object.fromEntries(camposExtra.map((campo) => [campo, `$contracts.${campo}`])),
       },
     },
-    { $group: { _id: "$userId", claves: { $push: { estado: "$estado", alta: "$alta", baja: "$baja", carga: "$carga", ...Object.fromEntries(camposExtra.map((campo) => [campo, `$${campo}`])) } } } },
+    { $group: { _id: "$userId", claves: { $push: { estado: "$estado", alta: "$alta", baja: "$baja", carga: "$carga", proyecto: "$proyecto", pos: "$pos", ...Object.fromEntries(camposExtra.map((campo) => [campo, `$${campo}`])) } } } },
     {
       $addFields: {
         // La misma regla que `esContratoVigente` (etapa 3).
@@ -318,6 +323,9 @@ export async function contratosQueRigenDeLasPersonas(
             estadoContrato: f.elegido.estado ?? null,
             fecha_alta_contrato: f.elegido.alta || "",
             fecha_baja_contrato: f.elegido.baja || "",
+            projectId: f.elegido.proyecto || null,
+            // En qué posición del vínculo está (06/12/2026): para renovarlo desde Antigüedad ARCA.
+            indice: typeof f.elegido.pos === "number" ? f.elegido.pos : null,
             ...Object.fromEntries(camposExtra.map((campo) => [campo, f.elegido[campo] ?? null])),
           }
         : null,

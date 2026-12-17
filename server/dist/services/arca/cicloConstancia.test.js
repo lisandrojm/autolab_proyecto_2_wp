@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { MAX_INTENTOS, carpetaMasAvanzada, categoriaDe, claveConstancia, elegirParaCorrida, estadoPorCarpeta, sePuedePedir, siguienteEstado, puedeVolverABajarse, trasUnFallo, yaTieneConstancia, } from "./cicloConstancia.js";
+import { esDelPaseHistorico, MAX_INTENTOS, carpetaMasAvanzada, categoriaDe, claveConstancia, elegirParaCorrida, estadoPorCarpeta, sePuedePedir, siguienteEstado, puedeVolverABajarse, trasUnFallo, vuelveAlTramite, yaTieneConstancia, } from "./cicloConstancia.js";
 const AHORA = new Date("2026-11-07T18:00:00.000Z");
 const dias = (n) => new Date(AHORA.getTime() + n * 86_400_000);
 const item = (estado, fechaAlta, proximoIntentoEl = null) => ({ estado, fechaAlta, proximoIntentoEl, id: `${estado}:${fechaAlta}` });
@@ -134,5 +134,33 @@ describe("«Volver a bajar» (documento no ubicado)", () => {
         assert.match(puedeVolverABajarse({ estado: "requiere_revision", documento: null }).motivo, /Reintentar/);
         // El documento reapareció: ya salió de revisión.
         assert.match(puedeVolverABajarse({ estado: "enviada_a_firmar", documento: { noUbicadoDesde: null } }).motivo, /ubicado/);
+    });
+});
+describe("el alta que ARCA no muestra vuelve al trámite (09/12/2026)", () => {
+    it("a revisión porque ARCA no mostró la relación: vuelve", () => {
+        const r = trasUnFallo(fallo(2), { resultado: "sin_constancia" }, AHORA);
+        assert.equal(r.estado, "requiere_revision");
+        assert.equal(vuelveAlTramite({ resultado: "sin_constancia" }, r.estado), true);
+    });
+    it("todavía con reintentos por delante: no vuelve", () => {
+        const r = trasUnFallo([], { resultado: "sin_constancia" }, AHORA);
+        assert.equal(vuelveAlTramite({ resultado: "sin_constancia" }, r.estado), false);
+    });
+    it("a revisión por otra causa (ambigua, rechazada, error): no vuelve, se mira a mano", () => {
+        for (const resultado of ["ambigua", "rechazada", "error"]) {
+            assert.equal(vuelveAlTramite({ resultado }, "requiere_revision"), false, resultado);
+        }
+        assert.equal(vuelveAlTramite({ resultado: "ambigua", sinArreglo: true }, trasUnFallo([], { resultado: "ambigua", sinArreglo: true }, AHORA).estado), false);
+    });
+});
+describe("el pase histórico de ARCA no lleva constancia (13/12/2026)", () => {
+    it("lo marca `creadoDesdeArca.historico`, sea true o false", () => {
+        assert.equal(esDelPaseHistorico({ creadoDesdeArca: { historico: true } }), true);
+        assert.equal(esDelPaseHistorico({ creadoDesdeArca: { historico: false } }), true);
+    });
+    it("los creados por `contratosDesdeArca` (sin `historico`) y los normales sí siguen el circuito", () => {
+        assert.equal(esDelPaseHistorico({ creadoDesdeArca: { inicio: "2026-11-01", fin: null } }), false);
+        assert.equal(esDelPaseHistorico({}), false);
+        assert.equal(esDelPaseHistorico(undefined), false);
     });
 });

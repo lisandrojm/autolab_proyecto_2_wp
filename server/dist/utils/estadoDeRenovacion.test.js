@@ -48,10 +48,20 @@ describe("qué dice un contrato sobre su renovación", () => {
         assert.equal(evaluar(c("2026-10-01", "2026-10-31", true), [viejo, c("2026-10-01", "2026-10-31", true)]), "renovado");
         assert.equal(evaluar(c("2026-10-20", "2026-10-31", true), [viejo, c("2026-10-20", "2026-10-31", true)]), "renovado");
     });
-    it("…y cuando vence, nada: se edita, no se renueva", () => {
+    it("…y cuando vence sin otro posterior: Renovar (16/12/2026)", () => {
         const viejo = c("2026-08-01", "2026-08-31", false);
         const nuevo = c("2026-09-01", "2026-09-30", true);
-        assert.equal(evaluar(nuevo, [viejo, nuevo]), null);
+        assert.equal(evaluar(nuevo, [viejo, nuevo]), "renovar");
+    });
+    it("dos del sistema seguidos y vencidos: Renovar sólo el último", () => {
+        const primero = c("2026-08-01", "2026-08-31", true);
+        const segundo = c("2026-09-01", "2026-09-30", true);
+        assert.equal(evaluar(primero, [primero, segundo]), null);
+        assert.equal(evaluar(segundo, [primero, segundo]), "renovar");
+    });
+    it("del sistema vencido con una renovación pedida: En proceso", () => {
+        const nuevo = c("2026-09-01", "2026-09-30", true);
+        assert.equal(evaluar(nuevo, [nuevo], true), "en_proceso");
     });
     it("el primer contrato de una persona, aunque sea del sistema, no es una renovación: nada", () => {
         const unico = c("2026-10-01", "2026-10-31", true, "Pedido de AFIP");

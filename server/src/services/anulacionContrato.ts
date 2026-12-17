@@ -1,11 +1,13 @@
 import { Types, type ClientSession } from "mongoose";
 import { ContratoAnulado } from "../models/ContratoAnulado.js";
+import { Project } from "../models/Project.js";
 import { User } from "../models/User.js";
 import { esLapida, lapidaDe, quedanContratosSiSeAnula } from "../utils/anulacionContrato.js";
 import { sacarDelEquipo } from "./contratoDeSolicitud.js";
 import { referenciasDeContrato, type ReferenciasDeContrato } from "./referenciasContrato.js";
 import { conElVinculoEnLaSesion, enTransaccionUnica } from "./escrituraContratos.js";
 import { sincronizarContratosDeVinculos } from "./contratosAlDia.js";
+import { resincronizarPorContratoSinFallar } from "./compensatorios/desdeNovedades.js";
 
 /*
   ANULAR UN CONTRATO (etapa 2b, 18/11/2026). Reemplaza al borrado físico: ver `utils/anulacionContrato.ts`.
@@ -31,7 +33,15 @@ export interface QuienAnula {
 export class AnulacionInvalida extends Error {}
 
 export async function anularContrato(
-  o: QuienAnula & { up: any; idx: number; motivo: string; origen: "panel" | "borrar_solicitud" | "delete_deprecado" | "script"; session?: ClientSession | null },
+  o: QuienAnula & {
+    up: any;
+    idx: number;
+    motivo: string;
+    origen: "panel" | "borrar_solicitud" | "delete_deprecado" | "script";
+    session?: ClientSession | null;
+    /** Si era el último contrato: el vínculo queda inactivo pero la persona sigue en el equipo (copias de coordinadores). */
+    conservarEnElEquipo?: boolean;
+  },
   /** Inyectable para probar sin base. */
   deps: {
     referencias?: (upId: any, idx: number) => Promise<Pick<ReferenciasDeContrato, "totalBloqueantes" | "textoBloqueantes">>;
@@ -104,10 +114,14 @@ export async function anularContrato(
         up.inactivoMotivo = "Se anuló su último contrato.";
       }
       await up.save(session ? { session } : {});
-      if (vinculoInactivado) await sacarDelEquipo(up.projectId, up.userId, session);
+      if (vinculoInactivado && !o.conservarEnElEquipo) await sacarDelEquipo(up.projectId, up.userId, session);
+      // Un coordinador sigue en el equipo sin vínculo, con su contrato de otro proyecto (`miembrosSinVinculo`).
+      if (vinculoInactivado && o.conservarEnElEquipo) await Project.updateOne({ _id: up.projectId }, { $addToSet: { miembrosSinVinculo: up.userId } }, session ? { session } : {});
       await sincronizar([up._id], session);
     }),
   );
+  // Si era un contrato de franco, el compensatorio de esos días deja de corresponder (16/12/2026).
+  resincronizarPorContratoSinFallar(o.tenantId, up.projectId, contrato, o.por ? String(o.por) : null);
   console.log(`[anular-contrato] ${up._id}#${idx} (clave ${contratoKey}) anulado por ${porNombre || o.por || "?"} desde ${o.origen}${vinculoInactivado ? "; era el último: el vínculo quedó inactivo" : ""}. Motivo: ${motivo}`);
   // `vinculoEliminado` queda en la respuesta por compatibilidad: ya no se borra ninguno.
   return { contratoKey: String(contratoKey), vinculoEliminado: false, vinculoInactivado };

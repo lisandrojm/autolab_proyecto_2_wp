@@ -7,6 +7,7 @@ import { getHelp, hasHelp } from '../data/help/helpContent';
 import { OrderTypesTab } from '../components/orders/OrderTypesTab';
 import { OrderContractDaysTab } from '../components/orders/OrderContractDaysTab';
 import { UserOrderManagementTab } from '../components/orders/UserOrderManagementTab';
+import { EstadosFirmaConfig } from '../components/firmas/EstadosFirmaConfig';
 import { usePuedeAbrir } from '../hooks/usePuedeAbrir';
 
 const HELP_KEY = 'orderTypes' as const;
@@ -16,7 +17,7 @@ export const OrderTypesPage: React.FC = () => {
   const puedeAbrir = usePuedeAbrir();
   const helpEntry = getHelp(HELP_KEY) || getHelp('orderCategories');
   const [showMainInfo, setShowMainInfo] = useState(false);
-  const [activeTab, setActiveTab] = useState<'types' | 'contract_days' | 'users_management'>('types');
+  const [activeTab, setActiveTab] = useState<'types' | 'contract_days' | 'users_management' | 'estados_firma'>('types');
 
   return (
     <PageLayout
@@ -56,6 +57,9 @@ export const OrderTypesPage: React.FC = () => {
             <button className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${activeTab === 'users_management' ? 'border-blue-600 text-blue-600 dark:text-blue-400 dark:border-blue-400' : 'border-transparent text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-300'}`} onClick={() => setActiveTab('users_management')}>
               Gestión por Usuario
             </button>
+            <button className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${activeTab === 'estados_firma' ? 'border-blue-600 text-blue-600 dark:text-blue-400 dark:border-blue-400' : 'border-transparent text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-300'}`} onClick={() => setActiveTab('estados_firma')}>
+              Estados de firma
+            </button>
           </div>
 
           {/* Tab Content */}
@@ -63,6 +67,7 @@ export const OrderTypesPage: React.FC = () => {
             {activeTab === 'types' && <OrderTypesTab />}
             {activeTab === 'contract_days' && <OrderContractDaysTab />}
             {activeTab === 'users_management' && <UserOrderManagementTab />}
+            {activeTab === 'estados_firma' && <EstadosFirmaConfig entidad="pedido" />}
           </div>
         </div>
       }

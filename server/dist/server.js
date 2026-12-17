@@ -2,6 +2,9 @@
 // Trigger reload 2
 import { enContexto } from "./utils/contextoAuditoria.js";
 import { initTransicionEstadoScheduler } from "./services/transicionEstadoContratos.js";
+import { initAutomatizacionesContratacionScheduler } from "./services/automatizacionesContratacion/cronService.js";
+import { initCambioTurnoScheduler } from "./services/cambioTurnoCronService.js";
+import { initCompensatoriosScheduler } from "./services/compensatorios/vencimientos.js";
 import "./config/env.js";
 import { env } from "./config/env.js";
 import express from "express";
@@ -26,6 +29,7 @@ import { sembrarPaisesResidenciaUnaVez } from "./services/paisesResidenciaSeed.j
 import { sembrarFormasPagoUnaVez, transferenciaPorDefectoUnaVez } from "./services/formasPagoSeed.js";
 import { marcarEstadosDeFirmaUnaVez } from "./services/estadosFirmaSeed.js";
 import { ensureAllTenantsHaveDefaultShifts } from "./services/shiftInitService.js";
+import { ensureAllTenantsHaveDefaultOrderConfigs } from "./services/orderConfigInitService.js";
 import { errorHandler } from "./middleware/errorHandler.js";
 import { initCronScheduler } from "./services/cronService.js";
 import { initBackupScheduler } from "./services/backupService.js";
@@ -74,6 +78,8 @@ import { modalidadRoutes } from "./routes/modalidades.js";
 import { paisResidenciaRoutes } from "./routes/paisesResidencia.js";
 import { terminosCondicionesRoutes } from "./routes/terminosCondiciones.js";
 import { contratosPorVencerRoutes } from "./routes/contratosPorVencer.js";
+import { escaleraContratacionRoutes } from "./routes/escaleraContratacion.js";
+import { pruebasPorVencerRoutes } from "./routes/pruebasPorVencer.js";
 import { planillaJornalerosRoutes } from "./routes/planillaJornaleros.js";
 import { calificacionesRoutes } from "./routes/calificaciones.js";
 import { plantillasEquipoRoutes, plantillasGeneralesRoutes } from "./routes/plantillasEquipo.js";
@@ -112,11 +118,13 @@ import { vacationConfigRoutes } from "./routes/vacationConfig.js";
 import { vacationsRoutes } from "./routes/vacations.js";
 import { planVacacionesRoutes } from "./routes/planVacaciones.js";
 import { campaniasVacacionesRoutes } from "./routes/campaniasVacaciones.js";
+import estadosFirmaRoutes from "./routes/estadosFirma.js";
 import { vacationOverlapRoutes } from "./routes/vacationOverlaps.js";
 import { RequestConfigRoutes } from "./routes/requestConfig.js";
 import { RequestRoutes } from "./routes/activityReports.js";
 import { shiftRoutes } from "./routes/shifts.js";
 import { holidayRoutes } from "./routes/holidays.js";
+import { compensatoriosRoutes } from "./routes/compensatorios.js";
 import { userProjectRoutes } from "./routes/userProjects.js";
 import { dropboxRoutes } from "./routes/dropbox.js";
 import { backupRoutes } from "./routes/backups.js";
@@ -289,6 +297,10 @@ app.use("/api/v1/modalidades", modalidadRoutes);
 app.use("/api/v1/paises-residencia", paisResidenciaRoutes);
 app.use("/api/v1/terminos-condiciones", terminosCondicionesRoutes);
 app.use("/api/v1/contratos-por-vencer", contratosPorVencerRoutes);
+// Escalera de contratación (29/11/2026): ver routes/escaleraContratacion.ts.
+app.use("/api/v1/escalera-contratacion", escaleraContratacionRoutes);
+// Pruebas por vencer (29/11/2026): ver routes/pruebasPorVencer.ts.
+app.use("/api/v1/pruebas-por-vencer", pruebasPorVencerRoutes);
 app.use("/api/v1/planilla-jornaleros", planillaJornalerosRoutes);
 app.use("/api/v1/calificaciones", calificacionesRoutes);
 app.use("/api/v1/plantillas-equipo", plantillasEquipoRoutes);
@@ -338,10 +350,14 @@ app.use("/api/v1/vacations", vacationsRoutes);
 app.use("/api/v1/planes-vacaciones", planVacacionesRoutes);
 // Campaña de goce de vacaciones (15/11/2026): ver routes/campaniasVacaciones.ts.
 app.use("/api/v1/campanias-vacaciones", campaniasVacacionesRoutes);
+// Estados de firma de vacaciones y pedidos (08/12/2026): nombres y colores por etapa, ver routes/estadosFirma.ts.
+app.use("/api/v1/estados-firma", estadosFirmaRoutes);
 app.use("/api/v1/request-config", RequestConfigRoutes);
 app.use("/api/v1/activity-reports", RequestRoutes);
 app.use("/api/v1/shifts", shiftRoutes);
 app.use("/api/v1/holidays", holidayRoutes);
+// Banco de Compensatorios (15/12/2026): ver routes/compensatorios.ts.
+app.use("/api/v1/compensatorios", compensatoriosRoutes);
 app.use("/api/v1/user-projects", userProjectRoutes);
 // ANTES que el router autenticado, y sobre el mismo prefijo: el webhook lo llama Dropbox, sin JWT ni
 // tenant. Adentro de «dropboxRoutes» quedaría detrás de `requireTenant, authenticateToken` y
@@ -394,6 +410,18 @@ connectDB()
     }
     catch (error) {
         console.error("❌ Shift verification failed:", error);
+    }
+    // Tipos de pedido de sistema («Cambio de turno»): mismo patrón que los turnos (ver el servicio). Como las
+    // plantillas custom y las modalidades, una copia local contra la base real (SIN_TAREAS_PROGRAMADAS) no escribe.
+    if (process.env.SIN_TAREAS_PROGRAMADAS !== "true") {
+        try {
+            console.log("🔍 Verifying all tenants have system order types...");
+            await ensureAllTenantsHaveDefaultOrderConfigs();
+            console.log("✅ Order type verification completed successfully");
+        }
+        catch (error) {
+            console.error("❌ Order type verification failed:", error);
+        }
     }
     // El ABM de Países de residencia arranca con los países de FRAME, UNA sola vez (ver el servicio).
     try {
@@ -507,6 +535,21 @@ connectDB()
         }
         catch (error) {
             console.error("❌ Failed to initialize transicion-estado scheduler:", error);
+        }
+        // Automatizaciones de contratación (27/11/2026): generación y envío de documentos, y validación del CUIT (sólo tenants que las prendieron).
+        try {
+            enContexto({ origen: "sistema", detalle: "tarea initAutomatizacionesContratacionScheduler" }, () => initAutomatizacionesContratacionScheduler());
+        }
+        catch (error) {
+            console.error("❌ Failed to initialize automatizaciones-contratacion scheduler:", error);
+        }
+        // Cambios de turno aprobados: se aplican cuando llega la fecha y se revierten los temporales vencidos (una vez por día).
+        try {
+            enContexto({ origen: "sistema", detalle: "tarea initCambioTurnoScheduler" }, () => initCambioTurnoScheduler());
+            enContexto({ origen: "sistema", detalle: "tarea initCompensatoriosScheduler" }, () => initCompensatoriosScheduler());
+        }
+        catch (error) {
+            console.error("❌ Failed to initialize cambio-turno scheduler:", error);
         }
     }
     // «Contrato custom» y «Release custom» son del sistema: se crean solos para cada tenant (en

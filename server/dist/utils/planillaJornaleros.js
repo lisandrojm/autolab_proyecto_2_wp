@@ -17,7 +17,10 @@ export const PROPORCION_NETO = 0.81;
 export const FACTOR_PRESENTISMO = 1.1;
 /** Montos que son datos de prueba cargados en producción: se avisan, no se corrigen. */
 export const RATES_DE_PRUEBA = [123456.79, 98765.43];
-/** La tabla 1 del Resumen tiene 9 filas fijas (los gráficos apuntan a ellas). */
+/**
+  Filas de la tabla 1 del Resumen en la plantilla. Con más categorías en el mes, el libro corre lo de abajo
+  y agrega filas (10/12/2026, pedido del usuario: «todas las categorías»); con menos, sobran vacías.
+*/
 export const FILAS_CATEGORIAS_RESUMEN = 9;
 /** % de Adicional Sattsaid sobre el básico, por grupo (escala 131/75; G2 no aparece en ninguna planilla). */
 export const PCT_SATTSAID_POR_GRUPO = { 1: 62.5, 3: 38, 4: 35, 5: 32, 6: 29, 7: 26.5, 8: 23.5, 9: 21.5, 10: 21, 11: 18.5, 12: 16 };
@@ -46,14 +49,19 @@ const moda = (valores) => {
             [mejor, max] = [v, n];
     return mejor;
 };
-export function armarPlanilla(mes, solicitudes) {
+/*
+  LA ESCALA SALE DE LA CONFIGURACIÓN (10/12/2026, pedido del usuario): básico y adicional Sattsaid son los del
+  grupo en Configuración ARCA › Categorías, y el jornal (ART 8,7) = (básico + adicional) × 1,5 ÷ 22. Sólo un
+  grupo que no está cargado ahí se sigue deduciendo del jornal de las solicitudes, con aviso.
+*/
+export function armarPlanilla(mes, solicitudes, gruposDelConvenio = new Map()) {
     const { desde, hasta } = rangoDelMes(mes);
     const advertencias = [];
     const reporte = [];
     for (const s of solicitudes) {
         const clave = `${s.apellido} ${s.nombre}`.trim();
         if (!s.legajo)
-            advertencias.push(`${clave}: no tiene legajo de Tango.`);
+            advertencias.push(`${clave}: no tiene legajo de Memo.`);
         if (!s.dailyRate)
             advertencias.push(`${clave}: solicitud con importe por jornada en $0.`);
         if (RATES_DE_PRUEBA.includes(round2(s.dailyRate)))
@@ -109,6 +117,11 @@ export function armarPlanilla(mes, solicitudes) {
     const escala = [...porNumero.entries()]
         .sort(([a], [b]) => a - b)
         .map(([numero, rates]) => {
+        const grupo = gruposDelConvenio.get(numero);
+        if (grupo && grupo.basico > 0)
+            return { numero, basico: grupo.basico, sattsaid: grupo.adicional, jornal: ((grupo.basico + grupo.adicional) * 1.5) / 22 };
+        if (gruposDelConvenio.size)
+            advertencias.push(`Categoría ${numero}: el grupo no tiene sueldo en Configuración ARCA › Categorías; la escala se deduce del jornal de las solicitudes.`);
         const valores = [...new Set(rates)];
         if (valores.length > 1)
             advertencias.push(`Categoría ${numero}: hay jornales distintos en el mes (${valores.map((v) => round2(v / FACTOR_PRESENTISMO)).join(", ")}); la escala usa el más repetido.`);
@@ -131,16 +144,12 @@ export function armarPlanilla(mes, solicitudes) {
     }
     // El número es el más repetido para ese nombre: una solicitud mal cargada no le cambia el número a todas.
     const categoriasResumen = [...netoPorNombre.entries()].sort(([, a], [, b]) => b.neto - a.neto).map(([nombre, v]) => ({ numero: moda(v.numeros), nombre }));
-    if (categoriasResumen.length > FILAS_CATEGORIAS_RESUMEN) {
-        const afuera = categoriasResumen.slice(FILAS_CATEGORIAS_RESUMEN).map((c) => c.nombre);
-        advertencias.push(`El Resumen muestra ${FILAS_CATEGORIAS_RESUMEN} categorías y el mes tiene ${categoriasResumen.length}: quedan afuera ${afuera.join(", ")} (la tabla avisa que no cuadra).`);
-    }
     return {
         mes,
         reporte,
         liquidacion: liquidacion.sort((a, b) => cmp(a.clave, b.clave) || (a.categoriaNumero ?? 0) - (b.categoriaNumero ?? 0)),
         escala,
-        categoriasResumen: categoriasResumen.slice(0, FILAS_CATEGORIAS_RESUMEN),
+        categoriasResumen,
         totales: {
             contratos: new Set(reporte.map((f) => f.solicitudId)).size,
             jornadas: reporte.length,

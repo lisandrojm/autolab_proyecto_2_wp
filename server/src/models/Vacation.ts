@@ -58,6 +58,10 @@ export interface IVacation extends Document {
   preApprovedAt?: Date;
   requiresSignature?: boolean;
   signatureStatus?: "not_required" | "pending" | "sent" | "signed";
+  /** Estado de firma elegido dentro de su etapa (Estados de firma, 08/12/2026). Si no es de la etapa actual, no vale. */
+  estadoFirmaId?: Types.ObjectId | null;
+  /** Su documento entró a Dropbox Sign (Outbox → Pendbox → Requested signatures). Distingue «Envío de documentación» de «Firma pendiente». */
+  firmaEnCircuito?: boolean;
   signatureSentAt?: Date;
   signatureNotifiedAt?: Date;
   signedAt?: Date;
@@ -87,7 +91,7 @@ export interface IVacation extends Document {
    * proyecto) y quién aprobó cada uno. Ver `compartido/vacaciones/etapaDeAprobacion.ts`. Las anteriores
    * a la jerarquía no tienen `cadena`: si siguen `pending`, son del admin.
    */
-  cadena?: { proyectos: { projectId: Types.ObjectId; supervisores: Types.ObjectId[]; coordinadores: Types.ObjectId[] }[]; calculadaAt?: Date };
+  cadena?: { proyectos: { projectId: Types.ObjectId; supervisores: Types.ObjectId[]; coordinadores: Types.ObjectId[] }[]; calculadaAt?: Date; nivelDeQuienPide?: "coordinador" | "supervisor" | "colaborador" };
   aprobaciones?: {
     supervisor?: { userId: Types.ObjectId; projectId?: Types.ObjectId; at: Date };
     coordinador?: { userId: Types.ObjectId; projectId?: Types.ObjectId; at: Date };
@@ -138,6 +142,8 @@ const vacationSchema = new Schema<IVacation>(
       enum: ["not_required", "pending", "sent", "signed"],
       default: "not_required",
     },
+    estadoFirmaId: { type: Schema.Types.ObjectId, ref: "EstadoFirma", default: null },
+    firmaEnCircuito: { type: Boolean, default: false },
     signatureSentAt: { type: Date },
     signatureNotifiedAt: { type: Date },
     signedAt: { type: Date },
@@ -164,6 +170,8 @@ const vacationSchema = new Schema<IVacation>(
             default: [],
           },
           calculadaAt: { type: Date },
+          // Qué es en la jerarquía quien pide (08/12/2026): el coordinador sólo pasa por el admin; el supervisor, por el coordinador.
+          nivelDeQuienPide: { type: String, enum: ["coordinador", "supervisor", "colaborador"] },
         },
         { _id: false },
       ),

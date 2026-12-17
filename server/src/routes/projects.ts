@@ -1,3 +1,4 @@
+import { datosArcaCambiados } from "../utils/datosArcaDelContrato.js";
 import { Router } from "express";
 import { llevarVentanaALosPlanes, ventanaDelProyecto } from "../services/vacaciones/ventanaYPlanes.js";
 import { sumarAlConteo } from "../services/conteoUsuariosTenant.js";
@@ -11,6 +12,7 @@ import mongoose from "mongoose";
 import { fileURLToPath } from "url";
 import { dirname } from "path";
 import { Project } from "../models/Project.js";
+import { Usuario } from "../models/Usuario.js";
 import { Client } from "../models/Client.js";
 import { Valoracion } from "../models/Valoracion.js";
 import { RoleFrame } from "../models/RoleFrame.js";
@@ -44,12 +46,14 @@ import { buscarArchivos, getTenantDropboxConfig } from "../services/dropboxServi
 const cicloDe = (k?: ConstanciaEnPantalla) => (k ? { clave: k.clave, estado: k.estado, intentos: k.intentos, proximoIntentoEl: k.proximoIntentoEl, motivoRevision: k.motivoRevision, redescarga: k.redescarga } : null);
 import { claveAreaTurnoDelMiembro } from "../utils/areaTurno.js";
 import { partirClaveAreaTurno, sedeDe, sedePrincipalDe, pendientesDeSede, idDe as idDeArea } from "../compartido/areaTurno.js";
+import { HORA_HHMM, diasDeFila, errorDeFilasSuperpuestas } from "../compartido/horarioTurno.js";
 import { ponerSedeEnArea } from "../services/sedeDeArea.js";
 import { llevarAreasAlContratoQueRige } from "../services/areasDelContratoQueRige.js";
 import { conContratos } from "../services/contratosDeVinculos.js";
 import { vinculosConContratosDesalineables } from "../services/contratosDesalineados.js";
 import { actualizarContratosDeVinculos, enTransaccion, inactivarVinculo, cambiarContrato, cambiarContratos, guardarVinculo, refDelContrato, responderErrorDeContrato, type ContratoAEscribir } from "../services/escrituraContratos.js";
 
+import { asignarAreasDeMiembro, type AsignacionDeArea } from "../services/areasDeMiembro.js";
 import { equipoSegunContratos, superponerContratos, turnosPorContrato } from "../services/equipoSegunContratos.js";
 import { FRECUENCIAS_MINUTOS, MAX_INTENTOS_AUTOMATICOS, configDe, proximaDeLaCola, validarConfig, yaPasoLaHora } from "../services/arca/horarioAltasAutomaticas.js";
 import { Tenant } from "../models/Tenant.js";
@@ -149,6 +153,9 @@ import { NOVEDAD_SOLICITUD_APROBADA, nombreDePersona, notificar } from "../servi
 import { esContratoVigente, fechaISO, getContratoActivo, hoyArgentina } from "../utils/contratoVigencia.js";
 import { ArcaSituacionBaja } from "../models/ArcaSituacionBaja.js";
 import { motivoDeBajaParaGuardar } from "../compartido/arca/motivoBaja.js";
+import { MENSAJE_SIN_VIGENTE, contratoVigenteParaAgregado, esTipoAgregado, rangoDelAgregado } from "../services/contratoAgregado.js";
+import { resincronizarPorContratoSinFallar } from "../services/compensatorios/desdeNovedades.js";
+import { nombreParaComparar, nombresCoinciden } from "../compartido/nombresCoinciden.js";
 import { rechazoAltaArcaConContrato } from "../services/superposicion.js";
 import { filaDelEquipoTrasGuardar, firmaDeAreas, rolDelEquipoTrasGuardar, tieneRol } from "../compartido/configDelEquipo.js";
 import { cambiosDeAreas, fotoDeAreas, registrarCambiosDelEquipo, type CambioDelEquipo } from "../services/historialEquipo.js";
@@ -173,6 +180,7 @@ import { Persona } from "../models/Persona.js";
 import { fichaDeSolicitud } from "../services/solicitudesDeContratacion.js";
 import { actualizarPersona } from "../services/escrituraPersonas.js";
 
+import { validarDias } from "../compartido/diasPermitidos.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -281,6 +289,28 @@ const sedesDelProyecto = (meta: any): number[] => {
 };
 
 /** Lo que pide el formulario: la lista (sin repetidos) y la principal. `undefined` = no tocar. */
+/**
+ * `metadata.horariosPorSede` validado (04/12/2026): cada sede tiene que ser del proyecto y cada turno del
+ * tenant; las filas de un mismo (sede, turno) no pueden pisarse de día. Devuelve el error para un 400, o la lista.
+ */
+async function horariosPorSedeValidados(tenantId: any, pedidos: any[] | null | undefined, sedes: number[]): Promise<{ error: string } | { lista: any[] }> {
+  if (!pedidos || pedidos.length === 0) return { lista: [] };
+  const ajena = pedidos.find((h) => !sedes.includes(Number(h.sedeId)));
+  if (ajena) return { error: `El horario de un turno es de una sede que no es de este proyecto (sede ${ajena.sedeId}).` };
+  const ids = [...new Set(pedidos.map((h) => String(h.shiftId)))];
+  const existentes = new Set((await Shift.find({ tenantId, _id: { $in: ids } }).select("_id").lean()).map((t: any) => String(t._id)));
+  const faltante = ids.find((id) => !existentes.has(id));
+  if (faltante) return { error: "El horario de un turno es de un turno que no existe en este tenant." };
+  // Varias filas por (sede, turno) con días distintos (divisor de turnos); no pueden nombrar el mismo día.
+  const superpuestas = errorDeFilasSuperpuestas(pedidos.map((h) => ({ clave: `${h.sedeId}::${h.shiftId}`, dias: h.dias ?? undefined })));
+  if (superpuestas) return { error: superpuestas };
+  const lista = pedidos.map((h) => {
+    const dias = diasDeFila(h.dias);
+    return { sedeId: Number(h.sedeId), shiftId: new Types.ObjectId(String(h.shiftId)), startTime: h.startTime, endTime: h.endTime, ...(dias ? { dias } : {}) };
+  });
+  return { lista };
+}
+
 const sedesPedidas = (meta: any): { sedeIds: number[]; sedeId: number | undefined } | undefined => {
   if (Array.isArray(meta?.sedeIds)) {
     const ids = sedesDelProyecto({ sedeIds: meta.sedeIds });
@@ -369,6 +399,19 @@ const createProjectSchema = z.object({
     sedeId: z.number().optional().nullable(),
     // Varias sedes; la primera es la principal y se copia a `sedeId`.
     sedeIds: z.array(z.number()).optional().nullable(),
+    // Horario de cada turno en cada sede de ESTE proyecto (override del catálogo; ver `compartido/horarioTurno.ts`).
+    horariosPorSede: z
+      .array(
+        z.object({
+          sedeId: z.number().int().positive(),
+          shiftId: z.string().refine((v) => Types.ObjectId.isValid(v), "Turno inválido."),
+          startTime: z.string().regex(HORA_HHMM, "Hora de inicio inválida (HH:mm)."),
+          endTime: z.string().regex(HORA_HHMM, "Hora de fin inválida (HH:mm)."),
+          dias: z.array(z.number().int().min(0).max(6)).optional().nullable(),
+        }),
+      )
+      .optional()
+      .nullable(),
     centroCostoId: z.number().optional().nullable(),
     centroCostoEmpresaTangoId: z.number().optional().nullable(),
     clienteId: z.number().optional().nullable(),
@@ -385,7 +428,9 @@ const createProjectSchema = z.object({
       useGlobalConfig: z.boolean(),
       enableFastEntry: z.boolean().optional(),
       allowsAdditionalStaff: z.boolean().optional(),
-      allowedPastDays: z.number().optional(),
+      // Ventanas de carga y de edición: «Libre» (-1) o un entero de 1 a 365 (`compartido/diasPermitidos.ts`).
+      allowedPastDays: z.number().refine((v) => validarDias(v) === null, { message: "allowedPastDays: Libre (-1) o un entero entre 1 y 365" }).optional(),
+      allowedEditPastDays: z.number().refine((v) => validarDias(v) === null, { message: "allowedEditPastDays: Libre (-1) o un entero entre 1 y 365" }).optional(),
       schedule: z
         .object({
           type: z.enum(["daily", "workdays", "custom"]),
@@ -508,10 +553,10 @@ router.get("/projects", requireTenant, authenticateToken, requireAnyRole, async 
         // proyecto y muestra su tag. Sin estos dos campos ese filtro no se aplicaba nunca —se ofrecían todas las
         // categorías, de cualquier nivel— y el tag decía «sin valorar» en un proyecto que sí lo estaba.
         // `metadata.centroCosto*`: la solicitud muestra el centro de costo de cada proyecto al elegirlo (19/10/2026).
-        .select("name status clientId contratoEmpresas convenioIds coordinatorAssignments responsableUsuarioId metadata.responsableId metadata.sedeId metadata.sedeIds metadata.centroCostoId metadata.centroCostoEmpresaTangoId valoracionId valoracionManual valoracionesPorRol")
+        .select("name status clientId contratoEmpresas convenioIds coordinatorAssignments responsableUsuarioId metadata.responsableId metadata.sedeId metadata.sedeIds metadata.horariosPorSede metadata.centroCostoId metadata.centroCostoEmpresaTangoId valoracionId valoracionManual valoracionesPorRol")
         .populate("clientId", "name")
         .populate("coordinatorAssignments.areaId", "name")
-        .populate("coordinatorAssignments.shiftId", "name startTime endTime order days")
+        .populate("coordinatorAssignments.shiftId", "name startTime endTime order days sedeIds horariosPorSede")
         .sort({ name: 1 })
         .lean();
 
@@ -548,9 +593,9 @@ router.get("/projects", requireTenant, authenticateToken, requireAnyRole, async 
         .populate("clientId", "name")
         .populate("turnos", "name")
         .populate("areasConfig.areaId", "name")
-        .populate("areasConfig.shiftIds", "name order startTime endTime days")
+        .populate("areasConfig.shiftIds", "name order startTime endTime days sedeIds horariosPorSede")
         .populate("coordinatorAssignments.areaId", "name")
-        .populate("coordinatorAssignments.shiftId", "name order startTime endTime days")
+        .populate("coordinatorAssignments.shiftId", "name order startTime endTime days sedeIds horariosPorSede")
         .populate("coordinatorAssignments.userId", "firstName lastName email")
         // `assignedUsers` es la copia de la relación: el equipo se arma abajo desde los vínculos (D1).
         .select("-objectives -workSchedule -teamConfig -assignedUsers") // Exclude heavy/unused fields in list
@@ -807,7 +852,7 @@ router.get(
           .populate("clientId", "name")
           .populate("turnos", "name")
           .populate("areasConfig.areaId", "name")
-          .populate("areasConfig.shiftIds", "name order startTime endTime days")
+          .populate("areasConfig.shiftIds", "name order startTime endTime days sedeIds horariosPorSede")
           .select("-objectives -workSchedule -teamConfig")
           .lean(),
         Project.countDocuments(filter),
@@ -941,7 +986,13 @@ router.post("/clients/:clientId/projects", requireTenant, authenticateToken, req
       sedeId: sedesPedidas(data.metadata)?.sedeId as number,
       sedeIds: sedesPedidas(data.metadata)?.sedeIds,
       centroCostoId: data.metadata?.centroCostoId,
+      horariosPorSede: undefined,
     };
+    {
+      const r = await horariosPorSedeValidados(req.tenantObjectId, data.metadata?.horariosPorSede, sedesPedidas(data.metadata)?.sedeIds || []);
+      if ("error" in r) return res.status(400).json({ error: r.error });
+      if (r.lista.length) project.metadata.horariosPorSede = r.lista;
+    }
 
 
     await project.save();
@@ -1342,7 +1393,8 @@ router.get("/projects/:projectId/area-shift-members", requireTenant, authenticat
     // Igual que `area-shift-counts`: las personas relacionadas y sólo el contrato que rige de cada una.
     const [members, contratoDe] = await Promise.all([
       personasRelacionadas([String(projectId)]).then((ids) => User.find({ _id: { $in: ids }, tenantId: req.tenantObjectId }).select("_id firstName lastName email metadata.activo").lean()),
-      contratosQueRigenDelProyecto(String(projectId), hoy),
+      // El horario y los días los muestra Equipos en cada persona: sin pedirlos acá llegaban vacíos y la app decía «Sin horario en el contrato» (03/12/2026).
+      contratosQueRigenDelProyecto(String(projectId), hoy, ["hora_inicio", "hora_fin", "dias_semana"]),
     ]);
     const configByUser = new Map<string, any>(superponerContratos(project.teamConfig as any[], contratoDe).map((c: any) => [String(c.userId), c]));
     const rows: any[] = [];
@@ -1518,6 +1570,12 @@ router.patch("/projects/:projectId", requireTenant, authenticateToken, requireAn
         currentProject.metadata.sedeIds = pedidas.sedeIds;
       }
       if (updateData.metadata.centroCostoId !== undefined) currentProject.metadata.centroCostoId = updateData.metadata.centroCostoId;
+      if (updateData.metadata.horariosPorSede !== undefined) {
+        const r = await horariosPorSedeValidados(req.tenantObjectId, updateData.metadata.horariosPorSede, sedesDelProyecto(currentProject.metadata));
+        if ("error" in r) return res.status(400).json({ error: r.error });
+        currentProject.metadata.horariosPorSede = r.lista;
+        currentProject.markModified("metadata.horariosPorSede");
+      }
     }
 
     /*
@@ -1578,12 +1636,21 @@ router.patch("/projects/:projectId", requireTenant, authenticateToken, requireAn
       currentProject.valoracionManual = false;
     }
 
-    // Re-verify clientId/externalId relation if needed
-    if (updateData.clientId) {
-      const updatedClient = await Client.findById(updateData.clientId);
-      if (updatedClient?.externalId) {
-        currentProject.metadata.clienteId = Number(updatedClient.externalId);
+    /*
+      CAMBIAR EL CLIENTE DEL PROYECTO (06/12/2026, pedido del usuario: «tengo que poder cambiar el cliente»). Antes no se
+      podía: el esquema de edición no tiene `clientId` y lo descartaba. El cliente sólo vive en el proyecto (los vínculos
+      y los contratos no lo copian), así que alcanza con cambiarlo acá; tiene que ser un cliente de este tenant. Se copia
+      también su id de FRAME (`metadata.clienteId`), como al crearlo.
+    */
+    const clienteNuevo = typeof req.body?.clientId === "string" && Types.ObjectId.isValid(req.body.clientId) ? req.body.clientId : null;
+    if (clienteNuevo && String(currentProject.clientId || "") !== clienteNuevo) {
+      const cliente = await Client.findOne({ _id: clienteNuevo, tenantId: req.tenantObjectId }).select("externalId").lean();
+      if (!cliente) {
+        res.status(400).json({ error: "El cliente elegido no existe." });
+        return;
       }
+      currentProject.clientId = new Types.ObjectId(clienteNuevo);
+      if ((cliente as any).externalId) currentProject.metadata.clienteId = Number((cliente as any).externalId);
     }
 
 
@@ -1612,6 +1679,11 @@ router.patch("/projects/:projectId", requireTenant, authenticateToken, requireAn
   } catch (error) {
     if (error instanceof z.ZodError) {
       res.status(400).json({ error: "Invalid data", details: error.errors });
+      return;
+    }
+    // El nombre es único por cliente: al cambiar de cliente puede chocar con un proyecto que ya tiene ese nombre.
+    if ((error as any)?.code === 11000) {
+      res.status(409).json({ error: "Ese cliente ya tiene un proyecto con este nombre. Cambiá el nombre o elegí otro cliente." });
       return;
     }
     console.error("Update project error:", error);
@@ -1700,35 +1772,8 @@ router.patch("/projects/:projectId/team-config/:userId/areas", requireTenant, au
     const project = await Project.findOne({ _id: projectId, tenantId: req.tenantObjectId });
     if (!project) return res.status(404).json({ error: "Project not found" });
 
-    const asignaciones = areaShiftAssignments.map((a) => ({
-      areaId: new Types.ObjectId(a.areaId),
-      shiftIds: a.shiftIds.map((s) => new Types.ObjectId(s)),
-      ...(a.sedeId ? { sedeId: a.sedeId } : {}),
-    }));
-
-    const entrada: any = (project.teamConfig || []).find((c: any) => String(c.userId) === String(userId));
-    const uid = new Types.ObjectId(userId);
-    const marca = { updatedBy: req.user?.userId && Types.ObjectId.isValid(req.user.userId) ? new Types.ObjectId(req.user.userId) : undefined, updatedAt: new Date() };
-    /*
-      POR PERSONA, CON UN UPDATE A LA BASE (30/10/2026): antes se guardaba el array entero del documento
-      cargado, y un cambio de otro hecho en el medio se perdía. Los campos viejos (un área, un turno) siguen
-      a la primera asignación: el parte del móvil los leía y anotaba a quien se movió en su área anterior.
-    */
-    const campos = { areaShiftAssignments: asignaciones, areaId: asignaciones[0]?.areaId ?? null, shiftId: asignaciones[0]?.shiftIds?.[0] ?? null, ...marca };
-    const ponerEnLaFila = () => Project.updateOne({ _id: project._id }, { $set: Object.fromEntries(Object.entries(campos).map(([k, v]) => [`teamConfig.$[f].${k}`, v])) }, { arrayFilters: [{ "f.userId": uid }] });
-    const cambio = firmaDeAreas(entrada?.areaShiftAssignments) !== firmaDeAreas(asignaciones);
-    if (entrada) {
-      if (cambio) await ponerEnLaFila();
-    } else {
-      // Alguien del equipo que todavía no tenía fila propia: se crea con los defaults del modelo, sin inventarle horario.
-      const r = await Project.updateOne({ _id: project._id, "teamConfig.userId": { $ne: uid } }, { $push: { teamConfig: { userId: uid, canRegister: true, useProjectSchedule: true, ...campos } } });
-      if (!r.modifiedCount) await ponerEnLaFila();
-    }
-    if (cambio || !entrada) {
-      await registrarCambiosDelEquipo({ tenantId: req.tenantObjectId, projectId: project._id, porUserId: req.user?.userId, origen: "jerarquia", payload: { areaShiftAssignments }, cambios: [{ userId: uid, campo: "areas", antes: JSON.parse(firmaDeAreas(entrada?.areaShiftAssignments)), despues: JSON.parse(firmaDeAreas(asignaciones)) }] });
-    }
-    // El equipo y el contrato que rige, iguales (también si ya estaban desparejos de antes).
-    await llevarAreasAlContratoQueRige(project._id, new Map([[String(uid), asignaciones]]));
+    // Lo que escribe (fila por persona, historial, contrato que rige) vive en `services/areasDeMiembro.ts`: lo comparte con la app.
+    await asignarAreasDeMiembro({ tenantId: req.tenantObjectId, project, userId, asignaciones: areaShiftAssignments as AsignacionDeArea[], porUserId: req.user?.userId, origen: "jerarquia", payload: { areaShiftAssignments } });
     const actualizado: any = await Project.findById(project._id).select("teamConfig").lean();
 
     res.json({ teamConfig: await equipoSegunContratos(String(project._id), actualizado?.teamConfig) });
@@ -2099,6 +2144,29 @@ router.post("/projects/:projectId/assign-member", requireTenant, authenticateTok
       return res.status(409).json({ error: "El contrato va a una persona del padrón. Si es una solicitud, elegí la persona que propone." });
     }
 
+    /*
+      UN COORDINADOR NO SE COPIA EL CONTRATO (02/12/2026, pedido del usuario). Su contrato es del proyecto
+      para el que se hizo: ahí le llegan los recibos, ahí cuenta para ARCA. Una copia en cada proyecto que
+      coordina hacía que el recibo de PRODUCTORA cayera en RAMON DESARROLLO (Quinteiro), que la baja de
+      ARCA quedara trabada por «varios proyectos» y que la antigüedad se sumara N veces. «Agregar con
+      contrato vigente» (`origenContrato`) para alguien que es coordinador de algún proyecto lo suma al
+      equipo SIN vínculo, como al crear el proyecto: la tabla muestra su contrato de otro proyecto (el que
+      rige: el último vigente). Coordinador = responsable de algún proyecto (`responsableUsuarioId`, su cuenta).
+    */
+    if (contract.origenContrato && !isUpdate) {
+      // Coordinador = responsable de algún proyecto, por la cuenta de la persona (D8).
+      const cuenta = await Usuario.findOne({ tenantId: req.tenantObjectId, personaId: user._id }).select("_id").lean();
+      const esCoordinador = !!cuenta && !!(await Project.exists({ tenantId: req.tenantObjectId, responsableUsuarioId: cuenta._id }));
+      if (esCoordinador) {
+        const yaTieneVinculo = await UserProject.exists({ projectId: project._id, userId: user._id });
+        if (!yaTieneVinculo) {
+          // En el equipo sin vínculo (D1): `miembrosSinVinculo` es la única fuente de esa relación.
+          await Project.updateOne({ _id: project._id }, { $addToSet: { miembrosSinVinculo: user._id } });
+          return res.status(200).json({ sinContratoPropio: true, mensaje: "Es coordinador: queda en el equipo con su contrato de origen, sin copiarlo a este proyecto." });
+        }
+      }
+    }
+
     // 1. Resolve names for the contract from Info collection and other collections
     const isValidId = (id: any) => id && Types.ObjectId.isValid(id);
     /*
@@ -2161,12 +2229,21 @@ router.post("/projects/:projectId/assign-member", requireTenant, authenticateTok
     let contratoPrevio: any = null;
     let refPrevio: { userProjectId: string; contractIndex: number } | null = null;
     if (!esContratoNuevo) {
-      const up: any = await UserProject.findOne({ userId, projectId: project._id }).select("contracts.valoracion_regla_id contracts.modalidadId contracts.estadoContrato contracts.contrato_id contracts.tipo_contrato_id contracts.fecha_alta_contrato contracts.fecha_baja_contrato contracts.fechas_trabajadas contracts.empresaContratoId").lean();
+      const up: any = await UserProject.findOne({ userId, projectId: project._id }).select("contracts.valoracion_regla_id contracts.modalidadId contracts.estadoContrato contracts.contrato_id contracts.tipo_contrato_id contracts.fecha_alta_contrato contracts.fecha_baja_contrato contracts.fechas_trabajadas contracts.empresaContratoId contracts.empresaReleaseId contracts.rol_frame_id").lean();
       const lista = (up?.contracts as any[]) || [];
       // Sin índice, el último de verdad: una lápida no tiene regla de valoración (etapa 2b).
       const indicePrevio = hayIndice ? Number(contractIndex) : ultimoNoAnulado(lista);
       contratoPrevio = lista[indicePrevio];
       if (up && contratoPrevio) refPrevio = { userProjectId: String(up._id), contractIndex: indicePrevio };
+      // Lo que va a ARCA no se cambia editando (03/12/2026, ver `utils/datosArcaDelContrato.ts`).
+      const cambiados = contratoPrevio ? datosArcaCambiados(contratoPrevio, contract) : [];
+      if (cambiados.length) {
+        return res.status(409).json({
+          error: `Editando un contrato no se cambian los datos que van a ARCA (${cambiados.join(", ")}). Para otro tipo, otras fechas u otra empresa, hacé una renovación o un contrato nuevo.`,
+          codigo: "DATOS_ARCA_BLOQUEADOS",
+          campos: cambiados,
+        });
+      }
     }
     const regla = await reglaDeValoracion({ proyecto: project, contrato: esContratoNuevo ? contract : { ...contract, valoracion_regla_id: contratoPrevio?.valoracion_regla_id }, esNuevo: esContratoNuevo });
     const veredicto = await revisarValoracion({ regla, rolFrameId: contract.rol_frame_id, categoriaSatId: contract.categoria_sat_id, motivo: contract.valoracionOverride?.motivo });
@@ -2243,6 +2320,19 @@ router.post("/projects/:projectId/assign-member", requireTenant, authenticateTok
         esContratoNuevo ? null : refPrevio,
       );
       if (rechazoArca) return res.status(422).json({ error: rechazoArca });
+    }
+
+    /*
+      AGREGADO A UN CONTRATO VIGENTE (16/12/2026): un tipo «Se suma a un contrato vigente» (el franco trabajado)
+      necesita el contrato al que se suma, en este proyecto y cubriendo sus fechas. Queda atado a él
+      (`contratoPadreKey`) y, si no trae empleadora, toma la suya: se liquida con ese contrato.
+    */
+    if (esContratoNuevo && (await esTipoAgregado(contract.contrato_id))) {
+      const rango = rangoDelAgregado(contract.fecha_alta_contrato, contract.fecha_baja_contrato, fechasSueltas);
+      const padre = rango ? await contratoVigenteParaAgregado(project._id, userId, rango) : null;
+      if (!padre) return res.status(409).json({ code: "AGREGADO_SIN_CONTRATO_VIGENTE", error: MENSAJE_SIN_VIGENTE });
+      contract.contratoPadreKey = padre.contrato.contratoKey || null;
+      if (!contract.empresaContratoId && padre.contrato.empresaContratoId) contract.empresaContratoId = padre.contrato.empresaContratoId;
     }
 
     // --- Validation: Check for overlapping shifts in OTHER projects only ---
@@ -2430,6 +2520,22 @@ router.post("/projects/:projectId/assign-member", requireTenant, authenticateTok
       ESTE contrato y no otro de la misma persona (ver `borrarContratoDeSolicitud`). No se toma del
       cliente: lo pone la aprobación, y al editar el contrato se arrastra del anterior (más abajo).
     */
+    /*
+      LA SOLICITUD TIENE QUE SER DE ESTA PERSONA (15/12/2026). Un bug de la app guardó solicitudes con el
+      nombre de una persona y el `solicitudUserId` de otra; al aprobarlas, el contrato se escribió en la
+      ficha equivocada (13 casos en noviembre). Si la solicitud es otro documento, tiene que apuntar a
+      quien recibe el contrato y llevar su nombre.
+    */
+    if (idSolicitud && idSolicitud !== String(userId)) {
+      const sol: any = await User.findOne({ _id: idSolicitud, tenantId: req.tenantObjectId }).select("firstName lastName metadata.fullName metadata.solicitudUserId").lean();
+      const apuntaA = String(sol?.metadata?.solicitudUserId || "");
+      if (sol && ((apuntaA && apuntaA !== String(userId)) || !nombresCoinciden(nombreParaComparar(sol), nombreParaComparar(user)))) {
+        return res.status(409).json({
+          code: "SOLICITUD_DE_OTRA_PERSONA",
+          error: `La solicitud es de «${nombreParaComparar(sol)}» y el contrato iría a ${nombreParaComparar(user)}. Corregí la persona de la solicitud antes de aprobarla.`,
+        });
+      }
+    }
     delete (enrichedContract as any).solicitudId;
     if (idSolicitud) (enrichedContract as any).solicitudId = new Types.ObjectId(idSolicitud);
 
@@ -2554,6 +2660,9 @@ router.post("/projects/:projectId/assign-member", requireTenant, authenticateTok
 
     // Por el servicio de escritura (D4): el array, la auditoría y la colección `contratos`, en una transacción.
     await guardarVinculo(userProject);
+
+    // Un contrato de franco aprobado después del parte: se revisan los partes de sus días (compensatorios, 16/12/2026).
+    resincronizarPorContratoSinFallar(req.tenantObjectId, project._id, enrichedContract, req.user?.userId);
 
     /*
       La obra social se valida contra ARCA EN SEGUNDO PLANO, ahora que el contrato existe (ver

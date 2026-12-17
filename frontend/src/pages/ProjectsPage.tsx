@@ -26,14 +26,15 @@ import { Modal } from '../components/ui/Modal';
 import { InfoModal } from '../components/ui/InfoModal';
 import { ConveniosDelProyecto, precargarConvenios } from '../components/proyectos/ConveniosDelProyecto';
 import { SedesDelProyecto } from '../components/proyectos/SedesDelProyecto';
-import { ConfiguracionPorArea, sedesDelProyectoConNombre } from '../components/proyectos/ConfiguracionPorArea';
+import { ConfiguracionPorArea, sedesDelProyectoConNombre, huecosDelProyecto, parrafosDeHuecos, horariosParaGuardar } from '../components/proyectos/ConfiguracionPorArea';
+import type { HorarioPorSede } from '@compartido/horarioTurno';
 import { CompanyMultiSelect } from '../components/CompanyMultiSelect';
 import { sedesDelForm, nombresDeSedes, sedesParaElForm } from '../utils/sedesProyecto';
 import { LoadingSpinner } from '../components/ui/LoadingSpinner';
 import { SearchAndFilters } from '../components/ui/SearchAndFilters';
 import { sweetAlert } from '../utils/sweetAlert';
 import { emitProjectsChanged } from '../utils/navbarEvents';
-import { faBriefcase, faBuilding, faTable, faGrip, faPlus, faEdit, faTrash, faInfoCircle, faCalendarDay, faCalendarCheck, faUsers, faFileLines, faBell, faPiggyBank } from '@fortawesome/free-solid-svg-icons';
+import { faBriefcase, faBuilding, faTable, faGrip, faPlus, faEdit, faTrash, faInfoCircle, faCalendarDay, faCalendarCheck, faUsers, faFileLines, faBell, faPiggyBank, faCopy } from '@fortawesome/free-solid-svg-icons';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 
 import { getHelp, hasHelp } from '../data/help/helpContent';
@@ -67,6 +68,13 @@ export const ProjectsPage: React.FC = () => {
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [modalMode, setModalMode] = useState<'create' | 'edit' | null>(null);
   const [editingProject, setEditingProject] = useState<Project | null>(null);
+  /**
+   * DUPLICAR PROYECTO (06/12/2026, pedido del usuario): el original del que sale el «Nuevo Proyecto» precargado.
+   * Se copia la configuración (cliente, sedes y horarios, áreas y turnos, empresas, convenios, valoración,
+   * coordinador del proyecto), NUNCA el equipo: ni miembros, ni contratos, ni supervisores de turno. Pasa por el
+   * alta de siempre, así que el coordinador queda como único miembro inicial, como en cualquier proyecto nuevo.
+   */
+  const [duplicandoDe, setDuplicandoDe] = useState<Project | null>(null);
   // Aparte de `formData`: no es un campo más del proyecto sino un modo (automática / fijada), y lo
   // que se manda al guardar depende de cómo estaba (ver `cambiosDeValoracion`).
   const [valoracionElegida, setValoracionElegida] = useState('');
@@ -97,6 +105,8 @@ export const ProjectsPage: React.FC = () => {
       centroCostoEmpresaTangoId: undefined as number | undefined,
       sedeId: undefined as number | undefined,
       sedeIds: [] as number[],
+      // Horario de cada turno en cada sede de este proyecto (override del catálogo; ver `compartido/horarioTurno.ts`).
+      horariosPorSede: [] as HorarioPorSede[],
     },
   });
 
@@ -181,6 +191,37 @@ export const ProjectsPage: React.FC = () => {
   const valoraciones = useValoraciones();
   const temaOscuro = useThemeStore((s) => s.theme) === 'dark';
   const [filtroValoracion, setFiltroValoracion] = useState('');
+  /*
+    LOS FILTROS AVANZADOS DE PROYECTOS (30/11/2026, pedido del usuario): el embudo del buscador, como en el resto
+    de las pantallas. Estado, cliente, coordinador, empresa (del contrato o del release), valoración, sede, si
+    tiene miembros y el fin del proyecto entre dos fechas. Todo del lado del cliente: la página ya tiene los
+    proyectos completos (son decenas, no miles).
+  */
+  const [filtroEstado, setFiltroEstado] = useState('');
+  const [filtroCliente, setFiltroCliente] = useState('');
+  const [filtroCoordinador, setFiltroCoordinador] = useState('');
+  const [filtroEmpresa, setFiltroEmpresa] = useState('');
+  const [filtroSede, setFiltroSede] = useState('');
+  const [filtroMiembros, setFiltroMiembros] = useState('');
+  const [finDesde, setFinDesde] = useState('');
+  const [finHasta, setFinHasta] = useState('');
+  const idDelCliente = (p: Project) => (typeof p.clientId === 'object' ? p.clientId._id : p.clientId);
+  const porNombre = (a: { label: string }, b: { label: string }) => a.label.localeCompare(b.label, 'es', { sensitivity: 'base' });
+  // Las opciones salen de lo cargado: clientes y empresas del ABM, sedes del catálogo, y los coordinadores que tienen proyectos.
+  const opcionesCliente = useMemo(() => clients.map((c) => ({ value: c._id, label: c.name || '' })).sort(porNombre), [clients]);
+  const opcionesEmpresa = useMemo(() => companies.map((c) => ({ value: c._id, label: c.razonSocial || '' })).sort(porNombre), [companies]);
+  const opcionesSede = useMemo(() => availableSedes.map((s: any) => ({ value: String(s.data?.id ?? s.id ?? ''), label: String(s.name || '') })).filter((o) => o.value).sort(porNombre), [availableSedes]);
+  const claveDelCoordinador = (p: Project) => p.responsableUsuarioId || (p.metadata?.responsableId ? `legajo:${p.metadata.responsableId}` : '');
+  const opcionesCoordinador = useMemo(() => {
+    const porId = new Map<string, string>();
+    for (const p of projects) {
+      // El coordinador es una cuenta (D8); un proyecto anterior sin cuenta resuelta se agrupa por su legajo.
+      const id = claveDelCoordinador(p);
+      if (!id) continue;
+      porId.set(id, nombreCoordinador(p) || id);
+    }
+    return [...porId].map(([value, label]) => ({ value, label })).sort(porNombre);
+  }, [projects]);
 
   const clientMap = useMemo(() => {
     const map = new Map<string, Client>();
@@ -189,8 +230,22 @@ export const ProjectsPage: React.FC = () => {
   }, [clients]);
 
   const filteredProjects = useMemo(() => {
-    // El filtro por valoración va ANTES del buscador: es un recorte del conjunto, no una búsqueda.
-    const base = filtroValoracion ? projects.filter((p) => idValoracionDe(p.valoracionId) === filtroValoracion) : projects;
+    // Los filtros van ANTES del buscador: son un recorte del conjunto, no una búsqueda.
+    const fin = (p: Project) => String(p.endDate || '').slice(0, 10);
+    const base = projects.filter((p) => {
+      if (filtroValoracion && idValoracionDe(p.valoracionId) !== filtroValoracion) return false;
+      if (filtroEstado && p.status !== filtroEstado) return false;
+      if (filtroCliente && idDelCliente(p) !== filtroCliente) return false;
+      if (filtroCoordinador && claveDelCoordinador(p) !== filtroCoordinador) return false;
+      if (filtroEmpresa && !(p.contratoEmpresas || []).includes(filtroEmpresa) && !(p.releaseEmpresas || []).includes(filtroEmpresa)) return false;
+      if (filtroSede && !sedesDelForm(p.metadata).map(String).includes(filtroSede)) return false;
+      const miembros = Number(p.metadataUserCount ?? 0);
+      if (filtroMiembros === 'con' && miembros <= 0) return false;
+      if (filtroMiembros === 'sin' && miembros > 0) return false;
+      if (finDesde && (!fin(p) || fin(p) < finDesde)) return false;
+      if (finHasta && (!fin(p) || fin(p) > finHasta)) return false;
+      return true;
+    });
     if (!searchTerm) return base;
     const lowerSearch = searchTerm.toLowerCase();
     return base.filter((p) => {
@@ -211,7 +266,7 @@ export const ProjectsPage: React.FC = () => {
         fuzzyMatch(centro, lowerSearch)
       );
     });
-  }, [projects, searchTerm, clientMap, filtroValoracion]);
+  }, [projects, searchTerm, clientMap, filtroValoracion, filtroEstado, filtroCliente, filtroCoordinador, filtroEmpresa, filtroSede, filtroMiembros, finDesde, finHasta]);
 
   const handleProjectClick = (project: Project) => {
     const cId = typeof project.clientId === 'object' ? project.clientId._id : project.clientId;
@@ -227,6 +282,7 @@ export const ProjectsPage: React.FC = () => {
   const handleOpenCreate = () => {
     setModalMode('create');
     setEditingProject(null);
+    setDuplicandoDe(null);
     setSelectedClientIdLocal('');
     setCuentaElegida(undefined);
     setValoracionElegida('');
@@ -247,6 +303,7 @@ export const ProjectsPage: React.FC = () => {
         centroCostoEmpresaTangoId: undefined,
         sedeId: undefined,
         sedeIds: [],
+        horariosPorSede: [],
       },
     });
     setShowCreateModal(true);
@@ -254,17 +311,20 @@ export const ProjectsPage: React.FC = () => {
     fetchAuxData();
   };
 
-  const handleOpenEdit = (project: Project) => {
-    setModalMode('edit');
-    setEditingProject(project);
+  const handleOpenEdit = (project: Project, duplicar = false) => {
+    setModalMode(duplicar ? 'create' : 'edit');
+    setEditingProject(duplicar ? null : project);
+    setDuplicandoDe(duplicar ? project : null);
     const cId = typeof project.clientId === 'object' ? project.clientId._id : project.clientId;
     setSelectedClientIdLocal(cId || '');
     setCuentaElegida(undefined);
     setValoracionElegida(valorInicialValoracion(project));
     setFormData({
-      name: project.name || '',
+      // El nombre es único por cliente: la copia lleva «(copia)» para poder guardarse de una; se cambia en el formulario.
+      name: duplicar ? `${project.name || ''} (copia)` : project.name || '',
       description: project.description || '',
-      status: project.status || 'active',
+      // La copia nace activa aunque el original ya haya terminado: es para arrancar algo nuevo.
+      status: duplicar ? 'active' : project.status || 'active',
       startDate: project.startDate ? project.startDate.split('T')[0] : '',
       endDate: project.endDate ? project.endDate.split('T')[0] : '',
       contratoEmpresas: project.contratoEmpresas || [],
@@ -282,6 +342,7 @@ export const ProjectsPage: React.FC = () => {
         centroCostoEmpresaTangoId: (project.metadata as any)?.centroCostoEmpresaTangoId,
         sedeId: project.metadata?.sedeId,
         sedeIds: sedesDelForm(project.metadata),
+        horariosPorSede: (project.metadata as any)?.horariosPorSede || [],
       },
     });
     setShowCreateModal(true);
@@ -336,10 +397,24 @@ export const ProjectsPage: React.FC = () => {
         return;
       }
 
+      // Huecos de cobertura: se avisan, no se bloquea.
+      const huecos = huecosDelProyecto(formData.areasConfig, availableAreas, availableShifts, sedesDelProyectoConNombre(availableSedes, sedesDelForm(formData.metadata)), formData.metadata.horariosPorSede);
+      if (huecos.length > 0) {
+        const r = await sweetAlert.confirmParrafos('Hay horario de sede sin turno', parrafosDeHuecos(huecos), 'Guardar igual');
+        if (!r.isConfirmed) {
+          setCreating(false);
+          return;
+        }
+      }
+      const metadataParaGuardar = { ...formData.metadata, horariosPorSede: horariosParaGuardar(formData.metadata.horariosPorSede, sedesDelForm(formData.metadata)) };
+
       if (modalMode === 'edit' && editingProject) {
         await projectsAPI.updateProject(editingProject._id, {
           ...formData,
           responsableUsuarioId,
+          // El cliente también se puede cambiar al editar (06/12/2026, pedido del usuario).
+          clientId: selectedClientId,
+          metadata: metadataParaGuardar,
           margen: formData.margen.trim() === '' ? null : Number(formData.margen),
           ...cambiosDeValoracion(valoracionElegida, editingProject),
         } as any);
@@ -348,18 +423,25 @@ export const ProjectsPage: React.FC = () => {
         await projectsAPI.createProject(selectedClientId, {
           ...formData,
           responsableUsuarioId,
+          metadata: metadataParaGuardar,
           margen: formData.margen.trim() === '' ? null : Number(formData.margen),
           ...cambiosDeValoracion(valoracionElegida),
         } as any);
-        sweetAlert.success('Proyecto creado', 'El proyecto se ha creado correctamente');
+        if (duplicandoDe) {
+          sweetAlert.warningAlert(
+            'Proyecto duplicado, sin equipo',
+            `«${formData.name}» tiene la misma configuración que «${duplicandoDe.name}» (áreas, turnos, sedes, horarios y empresas), pero el equipo NO se copió. Entrá a Equipo para sumar a las personas y asignar los supervisores de cada turno.`,
+            'Entendido',
+          );
+        } else sweetAlert.success('Proyecto creado', 'El proyecto se ha creado correctamente');
       }
 
       setShowCreateModal(false);
       emitProjectsChanged(modalMode === 'edit' ? 'update' : 'create', editingProject?._id || '', selectedClientId);
       fetchData();
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error saving project:', error);
-      sweetAlert.error('Error', modalMode === 'edit' ? 'No se pudo actualizar el proyecto' : 'No se pudo crear el proyecto');
+      sweetAlert.error('Error', error?.response?.data?.error || (modalMode === 'edit' ? 'No se pudo actualizar el proyecto' : 'No se pudo crear el proyecto'));
     } finally {
       setCreating(false);
     }
@@ -392,24 +474,43 @@ export const ProjectsPage: React.FC = () => {
       searchAndFilters={
         <div className="flex flex-col md:flex-row gap-4 items-center justify-between w-full">
           <div className="flex-1 w-full">
-            <SearchAndFilters searchTerm={searchTerm} onSearchChange={setSearchTerm} searchPlaceholder="Buscar por nombre, cliente o centro de costo..." />
+            <SearchAndFilters
+              searchTerm={searchTerm}
+              onSearchChange={setSearchTerm}
+              searchPlaceholder="Buscar por nombre, cliente o centro de costo..."
+              dateFilter={{ label: 'Fin del proyecto entre', startDate: finDesde, endDate: finHasta, onStartDateChange: setFinDesde, onEndDateChange: setFinHasta }}
+              selectFilters={[
+                {
+                  label: 'Estado',
+                  value: filtroEstado,
+                  onChange: setFiltroEstado,
+                  options: [
+                    { label: 'Todos los estados', value: '' },
+                    { label: 'Activo', value: 'active' },
+                    { label: 'En espera', value: 'on_hold' },
+                    { label: 'Completado', value: 'completed' },
+                    { label: 'Archivado', value: 'archived' },
+                  ],
+                },
+                { label: 'Cliente', value: filtroCliente, onChange: setFiltroCliente, options: [{ label: 'Todos los clientes', value: '' }, ...opcionesCliente] },
+                { label: 'Coordinador', value: filtroCoordinador, onChange: setFiltroCoordinador, options: [{ label: 'Todos los coordinadores', value: '' }, ...opcionesCoordinador] },
+                { label: 'Empresa (del contrato o del release)', value: filtroEmpresa, onChange: setFiltroEmpresa, options: [{ label: 'Todas las empresas', value: '' }, ...opcionesEmpresa] },
+                // Sólo si hay valoraciones cargadas: un filtro de una sola opción no es una elección.
+                ...(valoraciones.length > 0 ? [{ label: 'Valoración', value: filtroValoracion, onChange: setFiltroValoracion, options: [{ label: 'Todas las valoraciones', value: '' }, ...valoraciones.map((v) => ({ label: String(v.name), value: v._id }))] }] : []),
+                ...(opcionesSede.length > 0 ? [{ label: 'Sede', value: filtroSede, onChange: setFiltroSede, options: [{ label: 'Todas las sedes', value: '' }, ...opcionesSede] }] : []),
+                {
+                  label: 'Miembros',
+                  value: filtroMiembros,
+                  onChange: setFiltroMiembros,
+                  options: [
+                    { label: 'Con o sin miembros', value: '' },
+                    { label: 'Con miembros', value: 'con' },
+                    { label: 'Sin miembros', value: 'sin' },
+                  ],
+                },
+              ]}
+            />
           </div>
-          {/* Sólo si hay valoraciones cargadas: un filtro de una sola opción no es una elección. */}
-          {valoraciones.length > 0 && (
-            <select
-              value={filtroValoracion}
-              onChange={(e) => setFiltroValoracion(e.target.value)}
-              title="Filtrar por valoración"
-              className="shrink-0 px-3 py-2 rounded-md text-sm border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-700 dark:text-gray-200"
-            >
-              <option value="">Todas las valoraciones</option>
-              {valoraciones.map((v) => (
-                <option key={v._id} value={v._id}>
-                  {String(v.name)}
-                </option>
-              ))}
-            </select>
-          )}
           {isXXL && (
             <div className="flex items-center gap-2 shrink-0">
               <button onClick={() => setViewMode('cards')} className={`px-4 py-2 rounded-md transition-all border dark:border-gray-700 ${viewMode === 'cards' ? 'bg-blue-500 text-white shadow-sm border-blue-500' : 'text-gray-600 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-700'}`} title="Vista de tarjetas">
@@ -516,6 +617,16 @@ export const ProjectsPage: React.FC = () => {
                         handleOpenEdit(project);
                       },
                       title: 'Editar proyecto',
+                      variant: 'default',
+                    },
+                    {
+                      icon: faCopy,
+                      onClick: (e: any) => {
+                        e.stopPropagation();
+                        handleOpenEdit(project, true);
+                      },
+                      title: 'Duplicar proyecto (sin equipo)',
+                      tooltip: 'Duplicar',
                       variant: 'default',
                     },
                     {
@@ -725,6 +836,16 @@ export const ProjectsPage: React.FC = () => {
                         <button
                           onClick={(e) => {
                             e.stopPropagation();
+                            handleOpenEdit(project, true);
+                          }}
+                          className="p-1.5 text-gray-400 hover:text-gray-300 rounded transition-colors"
+                          title="Duplicar proyecto (sin equipo)"
+                        >
+                          <FontAwesomeIcon icon={faCopy} />
+                        </button>
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
                             handleDeleteProject(project._id);
                           }}
                           className="p-1.5 text-gray-400 hover:text-gray-300 rounded transition-colors"
@@ -743,13 +864,30 @@ export const ProjectsPage: React.FC = () => {
       )}
 
       {/* Create Project Modal */}
-      <Modal isOpen={showCreateModal} onClose={() => setShowCreateModal(false)} title={modalMode === 'edit' ? 'Editar Proyecto' : 'Nuevo Proyecto'} subtitle={modalMode === 'edit' ? 'Actualiza los datos del proyecto' : 'Seleccioná el cliente y completá los datos'} size="lg">
-        <form onSubmit={handleCreateProject}>
+      <Modal isOpen={showCreateModal} onClose={() => setShowCreateModal(false)} title={modalMode === 'edit' ? 'Editar Proyecto' : duplicandoDe ? 'Duplicar Proyecto' : 'Nuevo Proyecto'} subtitle={modalMode === 'edit' ? 'Actualiza los datos del proyecto' : duplicandoDe ? `Copia de «${duplicandoDe.name}»: misma configuración, sin equipo (se gestiona después). Revisá el nombre y las fechas.` : 'Seleccioná el cliente y completá los datos'}
+        size="lg"
+        /*
+          GUARDAR Y CANCELAR EN EL PIE FIJO DEL MODAL (06/12/2026, pedido del usuario: «así no tengo que bajar para guardar
+          cuando edito»). Quedan fuera del área que se desplaza; el botón envía el formulario por su id (`form`), así
+          Enter y las validaciones del navegador siguen igual.
+        */
+        footer={
+          <>
+            <button type="submit" form="form-proyecto" disabled={creating} className="px-6 py-2.5 bg-primary-600 hover:bg-primary-700 disabled:opacity-50 text-white rounded-lg font-medium transition-colors">
+              {creating ? (modalMode === 'edit' ? 'Guardando...' : 'Creando...') : modalMode === 'edit' ? 'Guardar' : 'Crear'}
+            </button>
+            <button type="button" onClick={() => setShowCreateModal(false)} className="px-6 py-2.5 border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 rounded-lg font-medium hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors">
+              Cancelar
+            </button>
+          </>
+        }
+      >
+        <form id="form-proyecto" onSubmit={handleCreateProject}>
           <div className="space-y-6">
             {/* Client selector - first field */}
             <div>
               <label className="block text-xs font-bold text-gray-400 dark:text-gray-500 uppercase tracking-widest mb-2">Cliente *</label>
-              <select className="input-field py-2.5 disabled:opacity-60 disabled:cursor-not-allowed" required disabled={modalMode === 'edit'} value={selectedClientId} onChange={(e) => setSelectedClientIdLocal(e.target.value)}>
+              <select className="input-field py-2.5 disabled:opacity-60 disabled:cursor-not-allowed" required value={selectedClientId} onChange={(e) => setSelectedClientIdLocal(e.target.value)}>
                 <option value="">Seleccionar cliente...</option>
                 {clients.map((c) => (
                   <option key={c._id} value={c._id}>
@@ -856,7 +994,7 @@ export const ProjectsPage: React.FC = () => {
               </div>
 
               {/* Áreas y Turnos (y la sede de cada área, si el proyecto trabaja en varias): ver `ConfiguracionPorArea`. */}
-              <div className="col-span-2"><ConfiguracionPorArea areasConfig={formData.areasConfig} onChange={(next) => setFormData((p) => ({ ...p, areasConfig: next }))} areas={availableAreas} shifts={availableShifts} sedes={sedesDelProyectoConNombre(availableSedes, sedesDelForm(formData.metadata))} /></div>
+              <div className="col-span-2"><ConfiguracionPorArea areasConfig={formData.areasConfig} onChange={(next) => setFormData((p) => ({ ...p, areasConfig: next }))} areas={availableAreas} shifts={availableShifts} sedes={sedesDelProyectoConNombre(availableSedes, sedesDelForm(formData.metadata))} horariosPorSede={formData.metadata.horariosPorSede} onHorariosChange={(h) => setFormData((p) => ({ ...p, metadata: { ...p.metadata, horariosPorSede: h } }))} /></div>
 
 
 
@@ -870,15 +1008,6 @@ export const ProjectsPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Footer */}
-          <div className="flex justify-end gap-3 pt-6 mt-6 border-t border-gray-200 dark:border-gray-700">
-            <button type="submit" disabled={creating} className="px-6 py-2.5 bg-primary-600 hover:bg-primary-700 disabled:opacity-50 text-white rounded-lg font-medium transition-colors">
-              {creating ? (modalMode === 'edit' ? 'Guardando...' : 'Creando...') : modalMode === 'edit' ? 'Guardar' : 'Crear'}
-            </button>
-            <button type="button" onClick={() => setShowCreateModal(false)} className="px-6 py-2.5 border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 rounded-lg font-medium hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors">
-              Cancelar
-            </button>
-          </div>
         </form>
       </Modal>
       {/* Modal Informativo Responsable */}

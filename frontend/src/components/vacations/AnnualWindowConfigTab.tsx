@@ -1,3 +1,4 @@
+import { soloSeleccionables } from "@compartido/proyectoSeleccionable";
 import React, { useState, useEffect } from "react";
 import { LoadingSpinner } from "../ui/LoadingSpinner";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
@@ -29,7 +30,7 @@ const dosDigitos = (n: number) => String(n).padStart(2, "0");
 const claseSelect = "px-2 py-1.5 rounded border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-sm text-gray-900 dark:text-white disabled:opacity-50 disabled:cursor-not-allowed";
 
 /** Día y mes, sin año. Al cambiar el mes, el día se acomoda a los que ese mes tiene (31/4 → 30/4). */
-const SelectorDiaMes: React.FC<{ value: string; onChange: (mesDia: string) => void; disabled?: boolean; etiqueta: string }> = ({ value, onChange, disabled, etiqueta }) => {
+export const SelectorDiaMes: React.FC<{ value: string; onChange: (mesDia: string) => void; disabled?: boolean; etiqueta: string }> = ({ value, onChange, disabled, etiqueta }) => {
   const mes = Number(value.slice(0, 2)) || 1;
   const dia = Number(value.slice(3, 5)) || 1;
   return (
@@ -76,7 +77,8 @@ export const AnnualWindowConfigTab: React.FC = () => {
     setLoading(true);
     try {
       const [projectsData, clientsData, areasData, globalConfigData] = await Promise.all([projectsAPI.listAll(), clientsAPI.listAll(), areasAPI.listAll(), vacationConfigAPI.getConfig()]);
-      setProjects(projectsData);
+      // Sólo proyectos activos (07/12/2026, pedido del usuario): ver compartido/proyectoSeleccionable.
+      setProjects(soloSeleccionables(projectsData));
       setClients(clientsData);
       setAreas(areasData);
       setGlobalConfig(globalConfigData);

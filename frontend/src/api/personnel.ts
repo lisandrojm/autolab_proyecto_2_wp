@@ -1,5 +1,6 @@
 import axios from "./axiosConfig";
 import type { AntiguedadArcaResumen } from "@compartido/antiguedadTexto";
+import type { MiContrato } from "@compartido/misContratos";
 
 export interface ProfileData {
   _id: string;
@@ -11,7 +12,7 @@ export interface ProfileData {
    * El saldo de vacaciones del año, calculado en el server con la misma cuenta que «Gestión por
    * Usuario» y la solicitud (15/11/2026): antigüedad de UNA empresa, no la suma de todas.
    */
-  saldoVacaciones?: { anio: number; totalAnnual: number; calculado: number; diasLey: number; antiguedad: string; empresaComputo?: { nombre: string; cuit: string; motivo: string } | null; sumaEntreEmpresas?: string | null } | null;
+  saldoVacaciones?: { anio: number; totalAnnual: number; disponibles?: number; usaDiasEmpresa?: boolean; calculado: number; diasLey: number; antiguedad: string; empresaComputo?: { nombre: string; cuit: string; motivo: string } | null; sumaEntreEmpresas?: string | null } | null;
   email: string;
   firstName: string;
   lastName: string;
@@ -303,6 +304,12 @@ export const personnelAPI = {
   getProfileStats: async (): Promise<ProfileStats> => {
     const { data } = await axios.get("/profile/stats");
     return data;
+  },
+
+  /** «Mis contratos» de la app: todos los contratos de la persona, vigentes primero (29/11/2026). */
+  misContratos: async (): Promise<MiContrato[]> => {
+    const { data } = await axios.get("/profile/contratos");
+    return Array.isArray(data?.contratos) ? data.contratos : [];
   },
 
   // Vacation endpoints

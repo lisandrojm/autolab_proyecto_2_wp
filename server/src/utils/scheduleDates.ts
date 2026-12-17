@@ -1,3 +1,4 @@
+import { esSinLimite } from "../compartido/diasPermitidos.js";
 /**
  * Utilidades de fechas para el cálculo de "días esperados" de novedades.
  *
@@ -9,9 +10,14 @@
 
 export type ScheduleType = "daily" | "workdays" | "custom";
 
-/** Comportamiento (decisión de producto): intersectar con los días del turno y excluir feriados. */
+/**
+ * Comportamiento (decisión de producto): intersectar con los días del turno.
+ * Los feriados NO se excluyen (04/12/2026, pedido del usuario): en un feriado se trabaja y se carga la
+ * novedad como cualquier día (la app sólo pasa las extras al 100%), así que Cumplimiento de supervisores
+ * tiene que mostrar ese día como esperado. Antes el 23/11 (Soberanía Nacional) quedaba en gris, sin estado.
+ */
 export const INTERSECT_SHIFT_DAYS = true;
-export const EXCLUDE_HOLIDAYS = true;
+export const EXCLUDE_HOLIDAYS = false;
 
 /** Día de la semana (0=Dom .. 6=Sáb) de un "YYYY-MM-DD", sin drift de timezone. */
 export function weekdayOf(dateStr: string): number {
@@ -72,7 +78,7 @@ export interface ExpandOptions {
 }
 
 /**
- * Expande el schedule (∩ shiftDays − feriados) a fechas concretas dentro de [from, to],
+ * Expande el schedule (∩ shiftDays, − feriados sólo si EXCLUDE_HOLIDAYS) a fechas concretas dentro de [from, to],
  * sin días futuros. Mirror server-side de `isDayInFrequency` del mobile.
  */
 export function expandExpectedDates(opts: ExpandOptions): string[] {
@@ -104,24 +110,35 @@ export function expandExpectedDates(opts: ExpandOptions): string[] {
  * Réplica exacta del criterio del mobile (`isDayAllowedForReporting`): la ventana NO son
  * N días corridos, son los últimos N días de reporte activos.
  */
+/** Los días en que todavía se puede cargar: una lista cerrada, o «cualquier día esperado hasta hoy» con Libre. */
+export interface VentanaDeCarga {
+  has(fecha: string): boolean;
+  /** Con «Libre» (sin límite de días hacia atrás): no hay lista que enumerar. */
+  ilimitada: boolean;
+}
+
 export function computeOpenWindow(opts: {
   scheduleType?: ScheduleType;
   scheduleDays?: number[];
+  /** Días hacia atrás, o `SIN_LIMITE` (-1) = Libre. */
   allowedPastDays: number;
   today?: string;
-}): Set<string> {
+}): VentanaDeCarga {
   const { scheduleType, scheduleDays, allowedPastDays } = opts;
   const out = new Set<string>();
   const days = resolveScheduleDays(scheduleType, scheduleDays);
-  if (days.length === 0 || !allowedPastDays || allowedPastDays <= 0) return out;
+  const hoy = opts.today || todayStr();
+  // «LIBRE» (30/11/2026): cualquier día esperado por el schedule, de hoy para atrás, sigue abierto.
+  if (days.length > 0 && esSinLimite(allowedPastDays)) return { ilimitada: true, has: (fecha) => fecha <= hoy && days.includes(weekdayOf(fecha)) };
+  if (days.length === 0 || !allowedPastDays || allowedPastDays <= 0) return { ilimitada: false, has: () => false };
 
-  let cur = opts.today || todayStr();
+  let cur = hoy;
   const maxSearch = Math.max(30, allowedPastDays * 10);
   for (let i = 0; i < maxSearch && out.size < allowedPastDays; i++) {
     if (days.includes(weekdayOf(cur))) out.add(cur);
     cur = addDaysStr(cur, -1);
   }
-  return out;
+  return { ilimitada: false, has: (fecha) => out.has(fecha) };
 }
 
 /** "YYYY-MM-DD" de hoy en horario local del server. */

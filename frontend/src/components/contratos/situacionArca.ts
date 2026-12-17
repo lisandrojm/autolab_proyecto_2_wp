@@ -41,19 +41,25 @@ const GRIS = "bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400";
  * (`estadoImpositivoDelContrato(...).data.tipoImpositivo`); una solicitud sin aprobar todavía no es un
  * contrato, así que no cuenta ni como alta ni como falta.
  */
-export function situacionArca(r: FilaConArca, tipo: string | undefined, o: { pendiente?: boolean } = {}): SituacionArca {
+export function situacionArca(r: FilaConArca, tipo: string | undefined, o: { pendiente?: boolean; noValidaCuit?: boolean } = {}): SituacionArca {
   const nada = { fecha: "" };
   /*
     LA SOLICITUD SIN APROBAR LO DICE (09/11/2026, pedido del usuario): todavía no hay contrato, así que no se
     pudo dar el alta ni validar nada. No cuenta ni como alta ni como falta para el filtro.
   */
   if (o.pendiente) {
-    const detalle = tipo === "alta_temprana_afip" ? "Alta en ARCA: no dada aún" : tipo === "constancia_cuit" ? "CUIT: sin validar aún" : "";
+    const detalle = tipo === "alta_temprana_afip" ? "Alta en ARCA: no dada aún" : tipo === "constancia_cuit" && !o.noValidaCuit ? "CUIT: sin validar aún" : "";
     return { ...nada, grupo: "no_corresponde", texto: "Es solicitud", titulo: "Solicitud sin aprobar: todavía no hay contrato", clase: GRIS, detalle };
   }
   if (r.sinCuit) return { ...nada, grupo: "no_corresponde", texto: "Sin CUIT", titulo: "La persona no tiene CUIT/CUIL argentino: no va por ARCA", clase: GRIS };
   if (tipo === "constancia_cuit") {
     if (r.constanciaAfipDropboxSubidaAt) return { ...nada, grupo: "servicios", texto: "CUIT validado", titulo: "Servicios no lleva alta en ARCA. El CUIT figura activo en el Padrón y el JSON quedó archivado en Dropbox.", clase: VERDE };
+    /*
+      EL TIPO NO VALIDA EL CUIT (09/12/2026, pedido del usuario): con «Valida el CUIT en ARCA antes de Contratos» apagado
+      en el tipo de contrato, «CUIT sin validar» + «Validar ARCA» confundía: no hace falta validarlo. Se dice eso, en
+      gris, y no cuenta como falta (no entra en el filtro «Servicios: CUIT sin validar»).
+    */
+    if (o.noValidaCuit) return { ...nada, grupo: "no_corresponde", texto: "No valida CUIT", titulo: "Servicios no lleva alta en ARCA, y este tipo de contrato no valida el CUIT (Configuración → Contratos → «Valida el CUIT en ARCA antes de Contratos» apagado): no hace falta validarlo.", clase: GRIS };
     if (r.constanciaAfipEstado === "inactivo") return { ...nada, grupo: "servicios_sin_validar", texto: "CUIT inactivo", titulo: "Servicios no lleva alta en ARCA, pero el Padrón dice que el CUIT está inactivo.", clase: ROJO };
     return { ...nada, grupo: "servicios_sin_validar", texto: "CUIT sin validar", titulo: "Servicios no lleva alta en ARCA. Falta validar el CUIT en el Padrón: sin eso no se le puede facturar. Se valida con «Validar ARCA», acá o en Trámite impositivo → Constancia de CUIT.", clase: AMBAR };
   }
@@ -80,6 +86,8 @@ export function situacionArca(r: FilaConArca, tipo: string | undefined, o: { pen
   if (a?.resultado === "indeterminado" || a?.resultado === "presentando") {
     return { grupo: "sin_confirmar", texto: "Sin confirmar", titulo: "Se presentó y no se pudo leer el resultado: mirá en ARCA si figura antes de volver a presentarla.", clase: AMBAR, fecha: "" };
   }
+  // ARCA no mostró la relación al bajar la constancia: el alta volvió a Trámite impositivo (09/12/2026).
+  if (a?.resultado === "fallida" && a.sinConstancia) return { ...nada, grupo: "sin_alta", texto: "Sin constancia en ARCA", titulo: a.motivo || "ARCA no muestra la relación: hay que volver a presentar el alta.", clase: ROJO };
   if (a?.resultado === "fallida") return { ...nada, grupo: "sin_alta", texto: "Rechazada por ARCA", titulo: a.motivo || "ARCA rechazó el alta", clase: ROJO };
   return { ...nada, grupo: "sin_alta", texto: "Sin alta en ARCA", titulo: "No hay alta presentada en ARCA para este contrato", clase: ROJO };
 }

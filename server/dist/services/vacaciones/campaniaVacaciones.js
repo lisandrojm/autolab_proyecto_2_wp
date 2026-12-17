@@ -6,19 +6,60 @@ import { UserProfile } from "../../models/UserProfile.js";
 import { User } from "../../models/User.js";
 import { Project } from "../../models/Project.js";
 import { Client } from "../../models/Client.js";
+import { RoleFrame } from "../../models/RoleFrame.js";
 import { etiquetaCentroCostoDe, resolverCentroCostoDeProyectos } from "../centroCostoDeProyectos.js";
 import { Notification } from "../../models/Notification.js";
 import { esContratoVigente, hoyArgentina } from "../../utils/contratoVigencia.js";
 import { contratosQueRigenDeLasPersonas } from "../../utils/contratosQueRigen.js";
 import { diasHasta, fechaCorta, sumarDias } from "../../compartido/planVacaciones/fechas.js";
-import { normalizarVentana, rangoPermitido } from "../../compartido/ventanaGoce.js";
-import { ETIQUETA_ESTADO, OTORGADOS, PUEDE_PROPONER, RESUELTOS, TEXTO_MOTIVO_NO_INVITAR, alertasDeInvitacion, alertasDeLanzamiento, contarDiasTramo, estadoVisible, fechaLimite as calcularFechaLimite, motivoDeNoInvitar, normalizarConfigCampania, normalizarDiasDeInicio, normalizarTiposContrato, textoDiasDeInicio, primerInicioPosible, primerInicioPropuesto, sugerirTramoUnico, validarOtorgamiento, validarPropuesta, ventanaDeLaTemporada, } from "../../compartido/vacaciones/campania.js";
+import { anticipacionPara } from "../../compartido/vacaciones/anticipacion.js";
+import { quienesRevisan } from "../../compartido/vacaciones/etapaDeAprobacion.js";
+import { cadenaDeAprobacion } from "./cadenaDeAprobacion.js";
+import { rangoPermitido } from "../../compartido/ventanaGoce.js";
+import { ETIQUETA_ESTADO, OTORGADOS, PUEDE_PROPONER, RESUELTOS, TEXTO_MOTIVO_NO_INVITAR, alertasDeInvitacion, alertasDeLanzamiento, contarDiasTramo, estadoVisible, fechaLimite as calcularFechaLimite, motivoDeNoInvitar, normalizarConfigCampania, anticipacionDeLaPersona, errorAlEliminarCampania, errorAlResetearCampania, seRespetaAlResetear, ESTADOS_QUE_SE_RESPETAN_AL_RESETEAR, errorDeNombreDeCampania, lanzadaQueBloquea, nombreLibre, nombrePorDefecto, ordenarCampanias, parametrosParaCopiar, textoLanzadaQueBloquea, errorDeVentanaDeCampania, normalizarDiasDeInicio, normalizarTiposContrato, textoDiasDeInicio, primerInicioPosible, primerInicioPropuesto, sugerirTramoUnico, validarOtorgamiento, validarPropuesta, ventanaDeLaTemporada, } from "../../compartido/vacaciones/campania.js";
 import { NOVEDAD_CAMPANIA_INVITACION, NOVEDAD_CAMPANIA_RECORDATORIO, NOVEDAD_VACACION_OTORGADA, notificar } from "../novedadesNotificaciones.js";
 import { saldosDeVacaciones } from "./saldos.js";
+import { equipoDeLasPersonas } from "./equipoDeLasPersonas.js";
 import { cargarCatalogoDeTipos, lectorDeTiposDeContrato, tiposSinVacacionesDe } from "./tiposDeContrato.js";
 import { ErrorVacacion, adjustBalanceOnRequestChange, configsEfectivasEnLote, crearVacacionParaPersona, preAprobarVacacion } from "./crearVacacion.js";
 import { aprobarComoAdmin, iniciarAprobacion } from "./aprobacionPorEtapas.js";
 import { fechasBloqueadas } from "./solapamiento.js";
+import { Holiday } from "../../models/Holiday.js";
+import { DiasPorCampania } from "../../models/DiasPorCampania.js";
+import { DocumentoGenerado } from "../../models/DocumentoGenerado.js";
+import { DropboxSignEnvio } from "../../models/DropboxSignEnvio.js";
+import fs from "node:fs";
+import path from "node:path";
+/**
+ * LA ANTICIPACIÓN PARA LO QUE ELIGE LA PERSONA, la de ESTA campaña (07/12/2026: se edita en la campaña). Una campaña
+ * de antes del campo usa la de la configuración.
+ */
+async function anticipacionDeLaCampania(tid, c) {
+    if (typeof c.anticipacionPersonaDias === "number")
+        return Math.max(0, c.anticipacionPersonaDias);
+    const config = await VacationConfig.findOne({ tenantId: tid }).select("campania").lean();
+    return anticipacionDeLaPersona(normalizarConfigCampania(config?.campania));
+}
+/**
+ * LA QUE RIGE HOY PARA LO QUE ELIGE LA PERSONA (08/12/2026, decisión del usuario: «misma regla + aviso»): la mayor
+ * entre la de la campaña y la anticipación general de Configuración › Vacaciones (con sus escalones según el día del
+ * pedido, `compartido/vacaciones/anticipacion.ts`). Una sola regla para la campaña y para los pedidos sueltos.
+ */
+async function anticipacionQueRige(tid, c) {
+    const [propia, config] = await Promise.all([anticipacionDeLaCampania(tid, c), VacationConfig.findOne({ tenantId: tid }).select("anticipacionMinimaDias anticipacionEscalones").lean()]);
+    return Math.max(propia, anticipacionPara(hoyArgentina(), config?.anticipacionEscalones, config?.anticipacionMinimaDias));
+}
+/**
+ * LOS FERIADOS DE LA VENTANA DE LA CAMPAÑA (YYYY-MM-DD), de Configuración › Feriados. Con días de inicio fijados, un
+ * inicio que cae feriado se corre al día hábil siguiente (06/12/2026, ver `puedeEmpezar`). Un mes de más al final:
+ * el día hábil siguiente de un feriado del último día puede caer después.
+ */
+async function feriadosDeLaCampania(tid, c) {
+    const filas = await Holiday.find({ tenantId: tid, date: { $gte: new Date(`${c.ventanaDesde}T00:00:00Z`), $lte: new Date(`${sumarDias(c.ventanaHasta, 31)}T23:59:59Z`) } })
+        .select("date")
+        .lean();
+    return [...new Set(filas.map((h) => new Date(h.date).toISOString().slice(0, 10)))].sort();
+}
 import { estadoDelTurnoDe, recalcularTurnos } from "./turnosDeEleccion.js";
 /**
  * ═══════════════════════════════════════════════════════════════════════
@@ -57,6 +98,15 @@ export async function cargarCampania(tid, id) {
         throw new ErrorVacacion("Campaña no encontrada", 404);
     return c;
 }
+/**
+ * LAS REGLAS DE ELECCIÓN QUE RIGEN PARA UNA PERSONA (10/12/2026): las de la campaña, salvo que el administrador le
+ * haya prendido «Elige libre» (`eleccionLibre`): entonces empieza cualquier día de la semana. El tramo mínimo y
+ * los módulos de la campaña le siguen rigiendo (10/12/2026, pedido del usuario), también en el calendario de la app.
+ * Todo lo que valida o arma tramos de la persona pasa por acá.
+ */
+export function reglasDeEleccion(c, inv) {
+    return { minDiasPorTramo: c.minDiasPorTramo, diasDeInicio: inv?.eleccionLibre ? [] : normalizarDiasDeInicio(c.diasDeInicio) };
+}
 async function cargarInvitacion(tid, campaniaId, invId) {
     if (!Types.ObjectId.isValid(invId))
         throw new ErrorVacacion("Invitación inválida", 400);
@@ -71,32 +121,41 @@ async function diasAhora(tid, userId, anio) {
     return Math.max(0, Number(f?.display?.available ?? 0));
 }
 /* ─────────────────────────── Admin ─────────────────────────── */
+/**
+ * UN BORRADOR NUEVO. Desde el 07/12/2026 se pueden crear todos los que se quiera en una temporada, aunque haya una
+ * lanzada (sólo no se repite el nombre entre las no cerradas: sin nombre, «Vacaciones 2026/27», «… (2)», …). Con
+ * `copiarDe`, los parámetros (ventana, plazos, anticipación, días de inicio, tipos) salen de esa campaña y no de
+ * Configuración; nunca se copian invitaciones ni la fecha límite (se calcula al lanzar). No avisa a nadie.
+ */
 export async function crearCampania(tid, actorId, body) {
     const config = await VacationConfig.findOne({ tenantId: tid }).lean();
     const cfg = normalizarConfigCampania(config?.campania);
     if (!cfg.activa)
         throw new ErrorVacacion("La campaña de goce está desactivada: activala en Configuración › Vacaciones › Campaña de goce.");
     const hoy = hoyArgentina();
-    const ventana = ventanaDeLaTemporada(hoy, normalizarVentana(config?.ventanaGoce));
-    const anio = Number(ventana.desde.slice(0, 4));
-    const abierta = await CampaniaVacaciones.findOne({ tenantId: tid, anio, estado: { $ne: "cerrada" } }).select("nombre").lean();
-    if (abierta)
-        throw new ErrorVacacion(`Ya hay una campaña abierta para la temporada ${anio}: «${abierta.nombre}».`);
-    const campania = await CampaniaVacaciones.create({
-        tenantId: tid,
-        anio,
-        nombre: (body.nombre || "").trim() || `Vacaciones ${anio}/${String(anio + 1).slice(2)}`,
-        ventanaDesde: ventana.desde,
-        ventanaHasta: ventana.hasta,
-        plazoParaDefinirDias: cfg.plazoParaDefinirDias,
-        avisoMinimoDias: cfg.avisoMinimoDias,
-        minDiasPorTramo: cfg.minDiasPorTramo,
-        diasDeInicio: cfg.diasDeInicio,
-        tiposContratoInvitar: cfg.tiposContratoInvitar,
-        estado: "borrador",
-        creadaPor: oid(actorId),
-    });
-    return { campania, alertas: alertasDeLanzamiento({ hoy, plazoDias: cfg.plazoParaDefinirDias, avisoDias: cfg.avisoMinimoDias, ventana }) };
+    let parametros;
+    if (body.copiarDe) {
+        parametros = parametrosParaCopiar(await cargarCampania(tid, String(body.copiarDe)));
+    }
+    else {
+        // La ventana de la configuración de la campaña (por defecto, del 1/10 al 30/4 del año siguiente), no la de Ventana Anual.
+        const ventana = ventanaDeLaTemporada(hoy, { inicio: cfg.ventanaInicio, fin: cfg.ventanaFin });
+        parametros = { anio: Number(ventana.desde.slice(0, 4)), ventanaDesde: ventana.desde, ventanaHasta: ventana.hasta, plazoParaDefinirDias: cfg.plazoParaDefinirDias, avisoMinimoDias: cfg.avisoMinimoDias, minDiasPorTramo: cfg.minDiasPorTramo, diasDeInicio: cfg.diasDeInicio, tiposContratoInvitar: cfg.tiposContratoInvitar, anticipacionPersonaDias: anticipacionDeLaPersona(cfg) };
+    }
+    const { anio } = parametros;
+    const existentes = await CampaniaVacaciones.find({ tenantId: tid, anio }).select("anio nombre estado").lean();
+    const pedido = String(body.nombre || "").trim();
+    const nombre = pedido || nombreLibre(nombrePorDefecto(anio), anio, existentes);
+    const errorNombre = errorDeNombreDeCampania(nombre, anio, existentes);
+    if (errorNombre)
+        throw new ErrorVacacion(errorNombre);
+    const campania = await CampaniaVacaciones.create({ tenantId: tid, ...parametros, nombre, estado: "borrador", creadaPor: oid(actorId) });
+    return { campania, alertas: alertasDeLanzamiento({ hoy, plazoDias: parametros.plazoParaDefinirDias, avisoDias: parametros.avisoMinimoDias, ventana: { desde: parametros.ventanaDesde, hasta: parametros.ventanaHasta } }) };
+}
+/** La otra campaña lanzada de la temporada, si hay (una sola lanzada por temporada, 07/12/2026). */
+async function otraLanzadaDe(tid, c) {
+    const existentes = await CampaniaVacaciones.find({ tenantId: tid, anio: c.anio, estado: "lanzada" }).select("anio nombre estado").lean();
+    return lanzadaQueBloquea(c, existentes);
 }
 export async function listarCampanias(tid) {
     const [campanias, conteos] = await Promise.all([
@@ -114,7 +173,8 @@ export async function listarCampanias(tid) {
             acc.resueltas += r.n;
         porCampania.set(k, acc);
     }
-    return campanias.map((c) => ({ ...c, invitaciones: porCampania.get(String(c._id)) || { total: 0, resueltas: 0 } }));
+    // La lanzada primero, después los borradores (el más nuevo primero) y al final las cerradas (07/12/2026).
+    return ordenarCampanias(campanias.map((c) => ({ ...c, invitaciones: porCampania.get(String(c._id)) || { total: 0, resueltas: 0 } })));
 }
 /** Las fechas otorgadas (o en camino) de una invitación: lo propuesto, o lo asignado por la empresa. */
 const fechasDe = (inv) => (inv.asignacion?.vacationId && inv.asignacion.desde ? [{ desde: inv.asignacion.desde, hasta: inv.asignacion.hasta }] : (inv.tramos || []).map((t) => ({ desde: t.desde, hasta: t.hasta })));
@@ -128,7 +188,12 @@ export async function tablero(tid, id) {
     const vacaciones = idsVac.length ? await Vacation.find({ _id: { $in: idsVac } }).select("status startDate endDate daysRequested pdfPreAprobacionUrl signatureStatus").lean() : [];
     const vacPorId = new Map(vacaciones.map((v) => [String(v._id), v]));
     const userIds = invitaciones.map((i) => String(i.userId));
-    const [tipoDeUsuario, contratoDeUsuario, proyectosDeUsuario] = await Promise.all([tiposDeContratoDe(tid, c.anio, userIds), contratosParaMostrar(userIds, hoy), proyectosYClientesDe(tid, userIds)]);
+    /*
+      EL TIPO DE CONTRATO DE CADA PERSONA NO VA ACÁ (28/11/2026): sale del saldo de vacaciones de cada una, y con 1.000
+      personas eran ~36 s de los ~47 que tardaba el tablero; desde el server publicado pasaba el minuto y la pantalla
+      decía «No se pudo cargar la campaña». Va aparte (`tiposDeContratoDeLaCampania`, con caché) y el front lo suma.
+    */
+    const [contratoDeUsuario, proyectosDeUsuario] = await Promise.all([contratosParaMostrar(userIds, hoy), proyectosYClientesDe(tid, userIds)]);
     const conteos = {};
     const filas = invitaciones.map((i) => {
         const visible = estadoVisible(i.estado, fechasDe(i), hoy);
@@ -137,10 +202,11 @@ export async function tablero(tid, id) {
             ...i,
             estadoVisible: visible,
             etiquetaEstado: ETIQUETA_ESTADO[visible],
-            tipoContrato: tipoDeUsuario.get(String(i.userId)) ?? null,
             contrato: contratoDeUsuario.get(String(i.userId)) ?? null,
             proyectos: proyectosDeUsuario.get(String(i.userId))?.proyectos ?? [],
             clientes: proyectosDeUsuario.get(String(i.userId))?.clientes ?? [],
+            roles: proyectosDeUsuario.get(String(i.userId))?.roles ?? [],
+            cuit: proyectosDeUsuario.get(String(i.userId))?.cuit ?? "",
             alertas: alertasDeInvitacion({ estado: i.estado, fechaLimite: i.fechaLimite, acuseInvitacionAt: i.acuseInvitacionAt, invitadoAt: i.invitadoAt, tramos: i.tramos, hoy, avisoDias: c.avisoMinimoDias }),
             tramos: (i.tramos || []).map((t) => ({ ...t, vacacion: t.vacationId ? vacPorId.get(String(t.vacationId)) || null : null })),
             vacacionAsignada: i.asignacion?.vacationId ? vacPorId.get(String(i.asignacion.vacationId)) || null : null,
@@ -160,18 +226,25 @@ export async function tablero(tid, id) {
     const cat = await cargarCatalogoDeTipos();
     const nombreTipo = new Map(cat.tipos.map((t) => [String(t._id), t.name]));
     const tiposInvitados = (c.tiposContratoInvitar || []).map((t) => nombreTipo.get(String(t)) || String(t));
-    return { campania: { ...c.toObject(), tiposInvitados }, invitaciones: filas, conteos, alertas, hoy };
+    // Un borrador no se puede lanzar mientras haya otra lanzada en la temporada: el botón lo dice (07/12/2026).
+    const otraLanzada = c.estado === "borrador" ? await otraLanzadaDe(tid, c) : null;
+    return { campania: { ...c.toObject(), tiposInvitados }, invitaciones: filas, conteos, alertas, hoy, otraLanzada: otraLanzada ? { _id: String(otraLanzada._id), nombre: otraLanzada.nombre } : null };
 }
 /**
  * LOS PROYECTOS Y CLIENTES DE CADA PERSONA (23/11/2026, pedido del usuario): los proyectos a los que está asignada
  * (`projectIds`, como la lista de Usuarios), cada uno con su centro de costo, y los clientes de esos proyectos.
  * En bloque: una consulta de personas, una de proyectos, una de clientes y la del centro de costo.
+ * Y sus ROLES EMPRESA (24/11/2026, pedido del usuario): los de la ficha (`metadata.roles_frame`), como en Usuarios.
+ * Y su CUIT (07/12/2026, pedido del usuario): el de la ficha (`metadata.cuit`), para la columna después de Días.
  */
 async function proyectosYClientesDe(tid, userIds) {
     const out = new Map();
     if (userIds.length === 0)
         return out;
-    const usuarios = await User.find({ _id: { $in: userIds }, tenantId: tid }).select("projectIds").lean();
+    const usuarios = await User.find({ _id: { $in: userIds }, tenantId: tid }).select("projectIds metadata.roles_frame metadata.cuit").lean();
+    const idsRoles = [...new Set(usuarios.flatMap((u) => (u.metadata?.roles_frame || []).map(String)))].filter((id) => Types.ObjectId.isValid(id));
+    const roles = idsRoles.length ? await RoleFrame.find({ _id: { $in: idsRoles } }).select("name").lean() : [];
+    const nombreRol = new Map(roles.map((r) => [String(r._id), String(r.name || "")]));
     const idsProyectos = [...new Set(usuarios.flatMap((u) => (u.projectIds || []).map(String)))];
     const proyectos = idsProyectos.length ? await Project.find({ _id: { $in: idsProyectos } }).select("name clientId metadata.centroCostoId metadata.centroCostoEmpresaTangoId").lean() : [];
     await resolverCentroCostoDeProyectos(proyectos);
@@ -182,7 +255,8 @@ async function proyectosYClientesDe(tid, userIds) {
     for (const u of usuarios) {
         const ps = (u.projectIds || []).map((id) => proyectoPorId.get(String(id))).filter(Boolean);
         ps.sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
-        out.set(String(u._id), { proyectos: ps, clientes: [...new Set(ps.map((p) => p.cliente).filter(Boolean))].sort((a, b) => a.localeCompare(b, "es")) });
+        const rs = [...new Set((u.metadata?.roles_frame || []).map((id) => nombreRol.get(String(id)) || "").filter(Boolean))];
+        out.set(String(u._id), { proyectos: ps, clientes: [...new Set(ps.map((p) => p.cliente).filter(Boolean))].sort((a, b) => a.localeCompare(b, "es")), roles: rs.sort((a, b) => a.localeCompare(b, "es")), cuit: String(u.metadata?.cuit || "") });
     }
     return out;
 }
@@ -240,17 +314,71 @@ const tipoDe = (f) => f.antiguedad?.contratoVigenteComputo?.tipoContratoId ?? nu
  * EL TIPO DE CONTRATO DE CADA PERSONA, HOY (23/11/2026): el de su contrato vigente en la empresa de cómputo, con el
  * nombre del catálogo, o null si no tiene contrato vigente en WeProdu. Es lo mismo que mira la invitación.
  */
+/**
+ * EL TIPO DE CONTRATO QUE CUENTA PARA LA CAMPAÑA DE CADA INVITADA, aparte del tablero (28/11/2026): sale del saldo
+ * de vacaciones de cada persona, que es lo caro (~36 s con 1.000). Queda en memoria 10 minutos por campaña —el
+ * tablero se recarga después de cada acción, y el tipo de contrato no cambia por eso— y dos pedidos juntos
+ * comparten el mismo cálculo. `{ userId: { id, nombre, empresa } | null }`.
+ */
+const CACHE_TIPOS_MS = 10 * 60 * 1000;
+const cacheTipos = new Map();
+/** Cambiaron los Días Extra o el Días Empresa: la próxima lectura del tablero los calcula de nuevo. */
+export function olvidarDiasDeLasCampanias(tid) {
+    for (const clave of [...cacheTipos.keys()])
+        if (clave.startsWith(`${tid}:`))
+            cacheTipos.delete(clave);
+}
+export async function tiposDeContratoDeLaCampania(tid, id, refrescar = false) {
+    const c = await cargarCampania(tid, id);
+    const clave = `${String(tid)}:${String(c._id)}`;
+    const previo = cacheTipos.get(clave);
+    if (previo && !refrescar && Date.now() - previo.at < CACHE_TIPOS_MS)
+        return previo.datos;
+    const datos = (async () => {
+        const invitaciones = await InvitacionVacaciones.find({ tenantId: tid, campaniaId: c._id }).select("userId").lean();
+        const { tipos, dias } = await tiposDeContratoDe(tid, c.anio, invitaciones.map((i) => String(i.userId)));
+        return { tipos: Object.fromEntries(tipos), dias: Object.fromEntries(dias) };
+    })();
+    cacheTipos.set(clave, { at: Date.now(), datos });
+    // Si falla, no queda en la caché un error.
+    datos.catch(() => cacheTipos.delete(clave));
+    return datos;
+}
 async function tiposDeContratoDe(tid, anio, userIds) {
     const out = new Map();
+    const dias = new Map();
     if (userIds.length === 0)
-        return out;
+        return { tipos: out, dias };
     const [saldos, cat] = await Promise.all([saldosDeVacaciones(String(tid), tid, anio, { userIds }), cargarCatalogoDeTipos()]);
     const nombre = new Map(cat.tipos.map((t) => [String(t._id), t.name]));
     for (const f of saldos) {
         const ct = f.antiguedad?.contratoVigenteComputo;
         out.set(String(f.userId), ct?.tipoContratoId ? { id: ct.tipoContratoId, nombre: nombre.get(ct.tipoContratoId) || ct.nombre || "", empresa: ct.empresa || "" } : null);
+        const k = f.composicion || {};
+        dias.set(String(f.userId), {
+            ley: Number(k.ley) || 0,
+            empresa: String(k.empresa || ""),
+            extra: Number(k.extra) || 0,
+            beneficio: Number(k.beneficio) || 0,
+            arrastre: Number(k.arrastre) || 0,
+            total: Number(f.display?.totalAnnual) || 0,
+            tomados: Number(f.display?.taken) || 0,
+            pendientes: Number(f.display?.pending) || 0,
+            disponibles: Number(f.display?.available) || 0,
+            ajusteManual: !!f.override,
+        });
     }
-    return out;
+    return { tipos: out, dias };
+}
+/**
+ * ÁREA, TURNO, SUPERVISOR Y COORDINADOR DE CADA INVITADA (29/11/2026, pedido del usuario), aparte del tablero como
+ * el tipo de contrato: el tablero no espera por esto. `{ userId: [{ proyecto, area, turno, supervisores, coordinador }] }`.
+ */
+export async function equipoDeLaCampania(tid, id) {
+    const c = await cargarCampania(tid, id);
+    const invitaciones = await InvitacionVacaciones.find({ tenantId: tid, campaniaId: c._id }).select("userId").lean();
+    const mapa = await equipoDeLasPersonas(tid, invitaciones.map((i) => String(i.userId)));
+    return { equipo: Object.fromEntries(mapa) };
 }
 /** Cuánta gente con días hay en cada tipo de contrato del catálogo (con su nombre del catálogo). */
 function agruparPorTipo(personas, nombreDe = new Map()) {
@@ -306,6 +434,10 @@ export async function lanzarCampania(tid, id, actorId, tipos) {
     const c = await cargarCampania(tid, id);
     if (c.estado !== "borrador")
         throw new ErrorVacacion("La campaña ya se lanzó.");
+    // Una sola lanzada por temporada (07/12/2026).
+    const otra = await otraLanzadaDe(tid, c);
+    if (otra)
+        throw new ErrorVacacion(textoLanzadaQueBloquea(c.anio, otra));
     if (Array.isArray(tipos))
         c.tiposContratoInvitar = normalizarTiposContrato(tipos);
     const hoy = hoyArgentina();
@@ -368,14 +500,15 @@ async function invitar(tid, c, nuevos, config, actorId, limite) {
     return docs;
 }
 /** El aviso de la invitación, uno por persona (cada uno dice sus días): un solo insertMany, no 1.500 viajes a la base. */
-async function avisarInvitacion(tid, c, docs, limite) {
+async function avisarInvitacion(tid, c, docs, limite, opciones = {}) {
     if (docs.length) {
         await Notification.insertMany(docs.map((d) => ({
             tenantId: tid,
             userId: d.userId,
             type: NOVEDAD_CAMPANIA_INVITACION,
-            title: "Elegí tus vacaciones",
-            message: `Tenés ${d.diasDisponibles} días de vacaciones para gozar entre el ${fechaCorta(c.ventanaDesde)} y el ${fechaCorta(c.ventanaHasta)}. Elegí tus fechas desde la app hasta el ${fechaCorta(limite)}; si no, la empresa te las asigna.`,
+            // RESETEADA (14/12/2026, pedido del usuario): el aviso dice que su campaña se reseteó, no sólo «elegí».
+            title: opciones.reseteada ? "Tu campaña de vacaciones fue reseteada" : "Elegí tus vacaciones",
+            message: `${opciones.reseteada ? `Tu campaña «${c.nombre}» fue reseteada: lo que habías elegido se borró y empezás de nuevo. ` : ""}Tenés ${d.diasDisponibles} días de vacaciones para gozar entre el ${fechaCorta(c.ventanaDesde)} y el ${fechaCorta(c.ventanaHasta)}. Elegí tus fechas desde la app hasta el ${fechaCorta(limite)}; si no, la empresa te las asigna.`,
             refId: c._id,
             isRead: false,
         })), { ordered: false }).catch((e) => console.error("[CAMPANIA] avisos de invitación:", e?.message || e));
@@ -504,15 +637,16 @@ export async function sugerirAsignacion(tid, c, inv) {
         await inv.save();
         return inv;
     }
-    const [bloqueos, propias] = await Promise.all([
+    const [bloqueos, propias, feriados] = await Promise.all([
         fechasBloqueadas(tid, String(inv.userId)).catch(() => []),
         Vacation.find({ tenantId: tid, userId: inv.userId, status: { $nin: ["rejected", "cancelled"] } }).select("startDate endDate").lean(),
+        feriadosDeLaCampania(tid, c),
     ]);
     const bloqueadas = new Set(bloqueos.map((b) => b.date));
     for (const v of propias)
         for (let d = iso(v.startDate), guarda = 0; d <= iso(v.endDate) && guarda < 400; d = sumarDias(d, 1), guarda++)
             bloqueadas.add(d);
-    const t = sugerirTramoUnico({ dias, ventana: ventanaDe(c), desdeMinimo: primerInicioPosible(hoy, c.avisoMinimoDias), diasCorridos: inv.diasCorridos, ventanaPersona: inv.ventanaPersona?.enabled ? inv.ventanaPersona : null, bloqueadas, diasDeInicio: c.diasDeInicio });
+    const t = sugerirTramoUnico({ dias, ventana: ventanaDe(c), desdeMinimo: primerInicioPosible(hoy, c.avisoMinimoDias), diasCorridos: inv.diasCorridos, ventanaPersona: inv.ventanaPersona?.enabled ? inv.ventanaPersona : null, bloqueadas, diasDeInicio: reglasDeEleccion(c, inv).diasDeInicio, feriados });
     inv.asignacion = t
         ? { desde: t.desde, hasta: t.hasta, dias, sugeridaAt: new Date(), problema: null }
         : { desde: "", hasta: "", dias, sugeridaAt: new Date(), problema: `No entra un tramo continuo de ${dias} días antes del cierre de la ventana (${fechaCorta(c.ventanaHasta)}) respetando el aviso y los topes del área. Elegí las fechas a mano.` };
@@ -645,6 +779,55 @@ export async function cambiarFechaLimite(tid, id, nueva, actorId, opciones = {})
     return { ...resumen, aplicado: true };
 }
 /**
+ * LA ANTICIPACIÓN DE ESTA CAMPAÑA (07/12/2026): con cuántos días pide la persona; 0 = desde mañana. Borrador o
+ * lanzada; vale para lo que se proponga desde ahora (lo ya propuesto no se toca). No avisa a nadie.
+ */
+export async function cambiarAnticipacion(tid, id, dias, actorId) {
+    const c = await cargarCampania(tid, id);
+    if (c.estado === "cerrada")
+        throw new ErrorVacacion("La campaña está cerrada.");
+    const n = Number(dias);
+    if (!Number.isInteger(n) || n < 0 || n > 180)
+        throw new ErrorVacacion("La anticipación tiene que ser un número de días entre 0 y 180 (0 = desde mañana).");
+    const anterior = await anticipacionDeLaCampania(tid, c);
+    c.anticipacionPersonaDias = n;
+    await c.save();
+    console.log(`[campania-vacaciones] ${String(c._id)}: anticipación de ${anterior} a ${n} días (por ${actorId || "—"})`);
+    return { anticipacionDias: n, aplicado: anterior !== n };
+}
+/**
+ * LA VENTANA DE LA CAMPAÑA (07/12/2026, pedido del usuario: «necesito editar la ventana de campaña»), en borrador o
+ * lanzada. Rige para lo que se proponga y se asigne desde ahora. En una lanzada no se puede dejar afuera nada ya
+ * propuesto, asignado u otorgado (se dice de quién), y el plazo para elegir más el aviso tienen que entrar. No avisa
+ * a nadie. La ventana de goce de cada persona (la de su área o proyecto, si tiene) sigue rigiendo aparte.
+ */
+export async function cambiarVentana(tid, id, body, actorId) {
+    const c = await cargarCampania(tid, id);
+    if (c.estado === "cerrada")
+        throw new ErrorVacacion("La campaña está cerrada.");
+    const nueva = { desde: String(body?.desde ?? "").trim().slice(0, 10), hasta: String(body?.hasta ?? "").trim().slice(0, 10) };
+    const hoy = hoyArgentina();
+    const error = errorDeVentanaDeCampania(nueva, hoy);
+    if (error)
+        throw new ErrorVacacion(error);
+    const anterior = { desde: c.ventanaDesde, hasta: c.ventanaHasta };
+    if (anterior.desde === nueva.desde && anterior.hasta === nueva.hasta)
+        return { ventana: nueva, aplicado: false };
+    if (c.estado === "lanzada") {
+        if (c.fechaLimite && sumarDias(c.fechaLimite, c.avisoMinimoDias) > nueva.hasta)
+            throw new ErrorVacacion(`Con la fecha límite del ${fechaCorta(c.fechaLimite)} y el aviso de ${c.avisoMinimoDias} días, a quien no elija la empresa le asignaría desde el ${fechaCorta(sumarDias(c.fechaLimite, c.avisoMinimoDias))}: la ventana tiene que llegar por lo menos hasta ahí.`);
+        const invs = await InvitacionVacaciones.find({ tenantId: tid, campaniaId: c._id, estado: { $ne: "retirada" } }).select("nombre tramos asignacion").lean();
+        const afuera = invs.filter((i) => [...(i.tramos || []), ...(i.asignacion?.desde ? [i.asignacion] : [])].some((t) => t?.desde && t?.hasta && (t.desde < nueva.desde || t.hasta > nueva.hasta)));
+        if (afuera.length)
+            throw new ErrorVacacion(`Quedarían fuera de la ventana fechas ya elegidas o asignadas de ${afuera.length} persona(s): ${afuera.slice(0, 5).map((i) => i.nombre || "—").join(", ")}${afuera.length > 5 ? "…" : ""}. Ampliá la ventana o cambiá esas fechas primero.`);
+    }
+    c.ventanaDesde = nueva.desde;
+    c.ventanaHasta = nueva.hasta;
+    await c.save();
+    console.log(`[campania-vacaciones] ${String(c._id)}: ventana del ${anterior.desde} al ${anterior.hasta} → del ${nueva.desde} al ${nueva.hasta} (por ${actorId || "—"})`);
+    return { ventana: nueva, aplicado: true };
+}
+/**
  * LOS DÍAS DE LA SEMANA EN QUE PUEDE EMPEZAR UN TRAMO (23/11/2026), en borrador o lanzada. Vale para lo que se
  * proponga y se sugiera desde ahora: lo ya propuesto u otorgado no se toca. Vacío = cualquier día.
  */
@@ -723,17 +906,29 @@ export async function miInvitacion(tid, userId) {
         return null;
     const hoy = hoyArgentina();
     const idsVac = [...(inv.tramos || []).map((t) => t.vacationId), inv.asignacion?.vacationId].filter(Boolean);
-    const vacaciones = idsVac.length ? await Vacation.find({ _id: { $in: idsVac } }).select("status startDate endDate daysRequested pdfPreAprobacionUrl").lean() : [];
+    const vacaciones = idsVac.length ? await Vacation.find({ _id: { $in: idsVac } }).select("status startDate endDate daysRequested pdfPreAprobacionUrl requiresSignature signatureStatus").lean() : [];
     // En plazo, pero puede tener que esperar su turno (eligen primero las más antiguas de su rol).
     const enPlazo = PUEDE_PROPONER.includes(inv.estado) && hoy <= inv.fechaLimite;
     const turno = inv.turnos?.length ? await estadoDelTurnoDe(inv, hoy) : null;
-    const puedeProponer = enPlazo && (turno?.abierto ?? true);
-    const diasDisponibles = enPlazo ? await diasAhora(tid, userId, c.anio) : inv.diasDisponibles;
+    /*
+      OTRO TRAMO CON LA PROPUESTA YA ENVIADA (09/12/2026, pedido del usuario): si le quedan días y no venció el plazo,
+      vuelve a «Solicitar» con la misma pantalla y las mismas reglas; lo nuevo se suma a lo ya propuesto
+      (`proponerFechas` conserva los tramos anteriores). `diasDisponibles` es entonces lo que queda por elegir.
+    */
+    const otroTramo = inv.estado === "propuso_fechas" && hoy <= inv.fechaLimite;
+    const diasDisponibles = enPlazo || otroTramo ? await diasAhora(tid, userId, c.anio) : inv.diasDisponibles;
+    const puedeProponer = (enPlazo && (turno?.abierto ?? true)) || (otroTramo && diasDisponibles > 0);
     const otorgada = OTORGADOS.includes(inv.estado);
+    // Quiénes van a revisar lo que proponga (08/12/2026): la misma cadena que se arma al crear la solicitud. Sólo si puede proponer.
+    const [feriados, anticipacionDias, revisan] = await Promise.all([
+        feriadosDeLaCampania(tid, c),
+        anticipacionQueRige(tid, c),
+        puedeProponer ? cadenaDeAprobacion(tid, userId).then(quienesRevisan).catch(() => null) : Promise.resolve(null),
+    ]);
     const { historial: _h, ...resto } = inv.toObject();
     return {
         invitacion: resto,
-        campania: { _id: c._id, nombre: c.nombre, anio: c.anio, ventanaDesde: c.ventanaDesde, ventanaHasta: c.ventanaHasta, avisoMinimoDias: c.avisoMinimoDias, minDiasPorTramo: c.minDiasPorTramo, diasDeInicio: normalizarDiasDeInicio(c.diasDeInicio), fechaLimite: inv.fechaLimite },
+        campania: { _id: c._id, nombre: c.nombre, anio: c.anio, ventanaDesde: c.ventanaDesde, ventanaHasta: c.ventanaHasta, avisoMinimoDias: c.avisoMinimoDias, ...reglasDeEleccion(c, inv), eleccionLibre: !!inv.eleccionLibre, feriados, anticipacionDias, fechaLimite: inv.fechaLimite },
         estadoVisible: estadoVisible(inv.estado, fechasDe(inv), hoy),
         diasDisponibles,
         diasParaLaFechaLimite: diasHasta(hoy, inv.fechaLimite),
@@ -741,7 +936,9 @@ export async function miInvitacion(tid, userId) {
         /** Su turno para elegir por antigüedad, si tiene: si ya se abrió, desde cuándo y cuántas espera. */
         turno: turno && enPlazo ? turno : null,
         // Lo que elige la persona no espera el aviso (23/11/2026): desde mañana.
-        primerInicioPosible: primerInicioPropuesto(hoy),
+        primerInicioPosible: primerInicioPropuesto(hoy, anticipacionDias),
+        /** Los niveles que revisan su propuesta antes de RR.HH. («supervisor», «coordinador»); null si no se pudo saber. */
+        revisan,
         vacaciones,
         pendienteDeAccion: enPlazo || inv.estado === "propuso_fechas" || inv.estado === "vencido_sin_definir" || (otorgada && !inv.acuseOtorgamientoAt),
         hoy,
@@ -766,8 +963,8 @@ export async function acusarInvitacion(tid, userId) {
     return miInvitacion(tid, userId);
 }
 /**
- * LA PROPUESTA: valida con las reglas de la campaña (ventana, aviso, tramo mínimo al fraccionar, que
- * sume todos los días) y crea una vacación por tramo, que sube por la jerarquía. Si una no se puede
+ * LA PROPUESTA: valida con las reglas de la campaña (ventana, aviso, tramo mínimo, que no se pase de los
+ * días; desde el 28/11/2026 no hace falta elegirlos todos) y crea una vacación por tramo, que sube por la jerarquía. Si una no se puede
  * crear (solapamiento con su equipo), no queda ninguna: se propone todo junto o nada.
  */
 export async function proponerFechas(tid, userId, tramos) {
@@ -776,18 +973,22 @@ export async function proponerFechas(tid, userId, tramos) {
     if (!c)
         throw new ErrorVacacion("La campaña ya no existe.", 404);
     const hoy = hoyArgentina();
-    if (!PUEDE_PROPONER.includes(inv.estado))
-        throw new ErrorVacacion(inv.estado === "propuso_fechas" ? "Ya propusiste tus fechas: esperá la aprobación." : "Ya no se pueden proponer fechas en esta campaña.");
+    // Con la propuesta enviada se puede sumar otro tramo con los días que quedan (09/12/2026); ver `miInvitacion`.
+    const otroTramo = inv.estado === "propuso_fechas";
+    if (!PUEDE_PROPONER.includes(inv.estado) && !otroTramo)
+        throw new ErrorVacacion("Ya no se pueden proponer fechas en esta campaña.");
     if (hoy > inv.fechaLimite)
         throw new ErrorVacacion(`El plazo para elegir venció el ${fechaCorta(inv.fechaLimite)}: la empresa te asigna las fechas.`);
-    if (inv.turnos?.length) {
+    if (inv.turnos?.length && !otroTramo) {
         const turno = await estadoDelTurnoDe(inv, hoy);
         if (!turno.abierto)
             throw new ErrorVacacion(`Todavía no es tu turno: en tu rol eligen primero las personas con más antigüedad (${turno.regla}). Podés elegir desde el ${fechaCorta(turno.desde || "")}, o antes si ya eligieron las ${turno.esperando} que tenés adelante.`);
     }
     const limpios = (Array.isArray(tramos) ? tramos : []).map((t) => ({ desde: String(t?.desde || "").slice(0, 10), hasta: String(t?.hasta || "").slice(0, 10) }));
     const dias = await diasAhora(tid, userId, c.anio);
-    const errores = validarPropuesta({ tramos: limpios, diasDisponibles: dias, ventana: ventanaDe(c), ventanaPersona: inv.ventanaPersona?.enabled ? inv.ventanaPersona : null, hoy, avisoDias: c.avisoMinimoDias, minPorTramo: c.minDiasPorTramo, diasCorridos: inv.diasCorridos, diasDeInicio: c.diasDeInicio });
+    if (otroTramo && dias <= 0)
+        throw new ErrorVacacion("Ya propusiste todos tus días: esperá la aprobación.");
+    const errores = validarPropuesta({ tramos: limpios, diasDisponibles: dias, ventana: ventanaDe(c), ventanaPersona: inv.ventanaPersona?.enabled ? inv.ventanaPersona : null, hoy, avisoDias: c.avisoMinimoDias, minPorTramo: reglasDeEleccion(c, inv).minDiasPorTramo, diasCorridos: inv.diasCorridos, diasDeInicio: reglasDeEleccion(c, inv).diasDeInicio, feriados: await feriadosDeLaCampania(tid, c), anticipacionDias: await anticipacionQueRige(tid, c) });
     if (errores.length)
         throw new ErrorVacacion(errores.join(" "));
     const creadas = [];
@@ -911,12 +1112,17 @@ export async function alSalirDeLaCampania(v, motivo, porLaPersona = false, opcio
       recibo» con el acuse y la fecha a la vista, como si nada hubiera pasado. Si le queda OTRA solicitud de la
       campaña (otro tramo o una asignación), no se borra: se saca este tramo y se anota, porque esas solicitudes
       siguen colgando de la invitación.
+  
+      SIGUE EN LA CAMPAÑA (08/12/2026, pedido del usuario): borrar la invitación lo dejaba fuera de la campaña y sin
+      la tarjeta «Vacaciones» en la app («es como que lo eliminó de la campaña»). Ahora la invitación vuelve a cero
+      —sin acuse, propuesta, asignación ni aviso: nada queda a la vista como si no hubiera pasado— y se le avisa
+      que vuelva a elegir. Sacarlo de la campaña es otra cosa: el tacho del tablero (`eliminarInvitacion`).
     */
     if (opciones.eliminadaPor !== undefined && opciones.porAdmin) {
         const otrosTramos = (inv.tramos || []).filter((t) => t.vacationId && String(t.vacationId) !== String(v._id));
         const otraAsignacion = inv.asignacion?.vacationId && String(inv.asignacion.vacationId) !== String(v._id);
         if (otrosTramos.length === 0 && !otraAsignacion) {
-            await borrarInvitacion(inv, `el administrador eliminó la solicitud ${periodo}`);
+            await reiniciarInvitacion(inv, opciones.eliminadaPor, `El administrador eliminó la solicitud ${periodo}: vuelve a elegir desde cero.`);
             return;
         }
         inv.tramos = otrosTramos;
@@ -972,6 +1178,27 @@ export async function alSalirDeLaCampania(v, motivo, porLaPersona = false, opcio
  * recordatorios. Queda fuera de la campaña (no «retirada»: desaparece). Si la campaña está lanzada se rearman los
  * turnos por antigüedad, que dependen de quiénes están. Se anota en la consola, porque el registro ya no existe.
  */
+async function reiniciarInvitacion(inv, actorId, detalle) {
+    const c = await CampaniaVacaciones.findById(inv.campaniaId);
+    const hoy = hoyArgentina();
+    inv.estado = "invitado";
+    inv.acuseInvitacionAt = null;
+    inv.propuestaAt = null;
+    inv.tramos = [];
+    inv.rechazo = null;
+    inv.asignacion = null;
+    inv.notificacion = null;
+    inv.acuseOtorgamientoAt = null;
+    // Si el plazo de la campaña ya pasó, uno nuevo desde hoy (como al volver a invitar).
+    if (c)
+        inv.fechaLimite = c.fechaLimite && c.fechaLimite >= hoy ? c.fechaLimite : calcularFechaLimite(hoy, c.plazoParaDefinirDias);
+    inv.historial.push(paso("reiniciada", actorId, detalle));
+    await inv.save();
+    if (c && c.estado === "lanzada") {
+        await recalcularTurnos(c.tenantId, c).catch((e) => console.error("[CAMPANIA] turnos al reiniciar:", e?.message || e));
+        await avisarInvitacion(c.tenantId, c, [{ userId: inv.userId, diasDisponibles: inv.diasDisponibles }], inv.fechaLimite).catch((e) => console.error("[CAMPANIA] aviso al reiniciar:", e?.message || e));
+    }
+}
 async function borrarInvitacion(inv, porque) {
     const c = await CampaniaVacaciones.findById(inv.campaniaId);
     await InvitacionVacaciones.deleteOne({ _id: inv._id });
@@ -985,6 +1212,203 @@ async function borrarInvitacion(inv, porque) {
  * sin dueño. Primero se eliminan (o rechazan) esas solicitudes; al eliminar la última desde el admin, el registro
  * se borra solo (ver `alSalirDeLaCampania`).
  */
+/**
+ * ELIMINAR UNA CAMPAÑA ENTERA (07/12/2026, pedido del usuario: «que a todos se les borren las vacaciones que habían
+ * pedido en esta campaña inmediatamente»). En cualquier estado. Borra:
+ *  · TODAS las solicitudes de vacaciones de la campaña (pendientes, preaprobadas, aprobadas u otorgadas), y los días
+ *    que tenían reservados o tomados vuelven al saldo, igual que el tacho de Vacaciones;
+ *  · las invitaciones (acuses, propuestas, historial), así a nadie le queda la tarjeta en la app;
+ *  · la campaña.
+ * No avisa a nadie. Antes de borrar deja una copia de todo en `migraciones-respaldo/` del server, para poder
+ * reconstruirlo si fue un error. `enSeco`: sólo cuenta qué se borraría.
+ */
+export async function eliminarCampania(tid, id, actorId, opciones = {}) {
+    const c = await cargarCampania(tid, id);
+    // Un borrador se borra con una confirmación; una lanzada o cerrada, escribiendo su nombre (07/12/2026).
+    const noSePuede = opciones.enSeco ? "" : errorAlEliminarCampania(c, opciones.confirmarNombre);
+    if (noSePuede)
+        throw new ErrorVacacion(noSePuede);
+    const invs = await InvitacionVacaciones.find({ tenantId: tid, campaniaId: c._id }).lean();
+    // Las de la campaña, y por las dudas también las que las invitaciones nombran.
+    const idsDeInvitaciones = invs.flatMap((i) => [...(i.tramos || []).map((t) => t.vacationId), i.asignacion?.vacationId]).filter(Boolean);
+    const vacs = await Vacation.find({ tenantId: tid, $or: [{ campaniaId: c._id }, ...(idsDeInvitaciones.length ? [{ _id: { $in: idsDeInvitaciones } }] : [])] }).lean();
+    const porEstado = {};
+    for (const v of vacs)
+        porEstado[v.status] = (porEstado[v.status] || 0) + 1;
+    const resumen = { campania: c.nombre, estado: c.estado, invitaciones: invs.length, vacaciones: vacs.length, personasConVacaciones: new Set(vacs.map((v) => String(v.userId))).size, porEstado };
+    if (opciones.enSeco)
+        return { ...resumen, eliminada: false };
+    let respaldo = "";
+    try {
+        const carpeta = path.resolve(process.cwd(), "migraciones-respaldo");
+        fs.mkdirSync(carpeta, { recursive: true });
+        respaldo = path.join(carpeta, `campania-eliminada-${String(c._id)}-${new Date().toISOString().replace(/[:.]/g, "-")}.json`);
+        fs.writeFileSync(respaldo, JSON.stringify({ eliminadaPor: actorId, eliminadaAt: new Date(), campania: c.toObject(), invitaciones: invs, vacaciones: vacs }, null, 1));
+    }
+    catch (e) {
+        // Sin respaldo no se borra: es lo único que permitiría deshacerlo.
+        throw new ErrorVacacion(`No se pudo guardar la copia de respaldo, así que no se borró nada: ${e?.message || e}`, 500);
+    }
+    for (const v of vacs) {
+        await Vacation.deleteOne({ _id: v._id, tenantId: tid });
+        if (["pending", "pre_approved", "approved", "delivered"].includes(v.status)) {
+            await adjustBalanceOnRequestChange(tid, v.userId, new Date(v.startDate).getFullYear(), v.daysRequested, "cancel").catch((e) => console.error("[CAMPANIA] saldo al eliminar la campaña:", e?.message || e));
+        }
+    }
+    await InvitacionVacaciones.deleteMany({ tenantId: tid, campaniaId: c._id });
+    await CampaniaVacaciones.deleteOne({ _id: c._id, tenantId: tid });
+    console.log(`[campania-vacaciones] ELIMINADA «${c.nombre}» (${String(c._id)}) por ${actorId || "—"}: ${vacs.length} vacaciones de ${resumen.personasConVacaciones} personas, ${invs.length} invitaciones. Respaldo: ${respaldo}`);
+    return { ...resumen, eliminada: true };
+}
+/**
+ * VUELVE A CERO A ESAS PERSONAS (lo comparten el reseteo de la campaña y el de una persona, 14/12/2026): borra esas
+ * solicitudes (las reservadas vuelven al saldo), la invitación queda en «Invitado» sin acuse, propuesta, asignación,
+ * aviso, recordatorios ni historial (sólo el paso «reseteada»), Elige libre apagado, Días extra de la campaña en 0, y
+ * le llega el aviso de que su campaña fue reseteada. Quién se puede resetear lo decide quien llama.
+ */
+async function reiniciarDesdeCero(tid, c, aResetear, vacsABorrar, actorId, quien) {
+    for (const v of vacsABorrar) {
+        await Vacation.deleteOne({ _id: v._id, tenantId: tid });
+        // Aprobadas o entregadas sólo llegan acá desde el reseteo de una persona, confirmándolas aparte: sus días vuelven igual.
+        if (["pending", "pre_approved", "approved", "delivered"].includes(v.status)) {
+            await adjustBalanceOnRequestChange(tid, v.userId, new Date(v.startDate).getFullYear(), v.daysRequested, "cancel").catch((e) => console.error("[CAMPANIA] saldo al resetear:", e?.message || e));
+        }
+    }
+    // Sus documentos salen del circuito de Dropbox Sign, como al eliminar una solicitud (`resetearVacacion`).
+    if (vacsABorrar.length) {
+        const docs = await DocumentoGenerado.find({ tenantId: tid, clase: "vacacion", refId: { $in: vacsABorrar.map((v) => v._id) } }).select("_id codigo").lean();
+        if (docs.length) {
+            await DropboxSignEnvio.deleteMany({ tenantId: tid, codigo: { $in: docs.map((d) => d.codigo) }, estado: "en_cola" });
+            await DocumentoGenerado.updateMany({ _id: { $in: docs.map((d) => d._id) } }, { $unset: { clase: "", refId: "" } });
+        }
+    }
+    const hoy = hoyArgentina();
+    const limite = c.fechaLimite && c.fechaLimite >= hoy ? c.fechaLimite : calcularFechaLimite(hoy, c.plazoParaDefinirDias);
+    const avisos = [];
+    for (const inv of aResetear) {
+        inv.estado = "invitado";
+        inv.invitadoAt = new Date();
+        inv.acuseInvitacionAt = null;
+        inv.propuestaAt = null;
+        inv.tramos = [];
+        inv.rechazo = null;
+        inv.asignacion = null;
+        inv.notificacion = null;
+        inv.acuseOtorgamientoAt = null;
+        inv.eleccionLibre = false;
+        inv.recordatorios = [];
+        inv.fechaLimite = limite;
+        inv.diasDisponibles = Math.round(await diasAhora(tid, String(inv.userId), c.anio).catch(() => inv.diasDisponibles));
+        inv.historial = [paso("reseteada", actorId, `${quien}: vuelve a elegir ${inv.diasDisponibles} días entre el ${fechaCorta(c.ventanaDesde)} y el ${fechaCorta(c.ventanaHasta)}, hasta el ${fechaCorta(limite)}.`)];
+        await inv.save();
+        avisos.push({ userId: inv.userId, diasDisponibles: inv.diasDisponibles });
+    }
+    if (aResetear.length) {
+        await DiasPorCampania.bulkWrite(aResetear.map((inv) => ({
+            updateOne: {
+                filter: { _id: `${String(tid)}:${String(inv.userId)}:${c.anio}` },
+                update: { $set: { tenantId: tid, userId: inv.userId, anio: c.anio, diasExtra: 0, ...(actorId && Types.ObjectId.isValid(actorId) ? { actualizadoPor: oid(actorId) } : {}) } },
+                upsert: true,
+            },
+        })));
+    }
+    olvidarDiasDeLasCampanias(String(tid));
+    await recalcularTurnos(tid, c).catch((e) => console.error("[CAMPANIA] turnos al resetear:", e?.message || e));
+    await avisarInvitacion(tid, c, avisos, limite, { reseteada: true }).catch((e) => console.error("[CAMPANIA] avisos al resetear:", e?.message || e));
+}
+/**
+ * RESETEAR UNA PERSONA (14/12/2026, pedido del usuario: «un botón de reset por persona»): lo mismo que el reseteo de
+ * la campaña, para una sola invitación. Misma regla: con vacaciones de la campaña aprobadas o entregadas no se
+ * resetea (primero se eliminan desde Vacaciones). Deja copia en `migraciones-respaldo/`. `enSeco`: sólo la cuenta.
+ */
+export async function resetearInvitacion(tid, campaniaId, invId, actorId, opciones = {}) {
+    const c = await cargarCampania(tid, campaniaId);
+    if (c.estado !== "lanzada")
+        throw new ErrorVacacion(`«${c.nombre}» está ${c.estado}: sólo se resetea en una campaña lanzada.`);
+    const inv = await cargarInvitacion(tid, campaniaId, invId);
+    if (inv.estado === "retirada")
+        throw new ErrorVacacion(`${inv.nombre || "La persona"} está fuera de la campaña: no hay nada que resetear.`);
+    const ids = [...(inv.tramos || []).map((t) => t.vacationId), inv.asignacion?.vacationId].filter(Boolean);
+    const vacs = await Vacation.find({ tenantId: tid, userId: inv.userId, $or: [{ campaniaId: c._id }, ...(ids.length ? [{ _id: { $in: ids } }] : [])] }).lean();
+    const otorgadas = vacs.filter((v) => ESTADOS_QUE_SE_RESPETAN_AL_RESETEAR.includes(v.status));
+    const nombre = inv.nombre || String(inv.userId);
+    /*
+      OTORGADAS (14/12/2026, pedido del usuario: «ya la eliminé y todavía no me deja»): borrar el documento firmado desde
+      «Firmados» no elimina la vacación firmada, así que quedaba trabada. En el reseteo de UNA persona se pueden incluir,
+      confirmándolas aparte (`incluirOtorgadas`): se eliminan y sus días vuelven al saldo. El de la campaña las respeta.
+    */
+    const textoOtorgadas = otorgadas.map((v) => `${periodoTexto({ desde: iso(v.startDate), hasta: iso(v.endDate) })} · ${v.status === "delivered" ? "entregada" : "aprobada"}${v.signatureStatus === "signed" ? " y firmada" : ""}`);
+    if (opciones.enSeco)
+        return { nombre, solicitudesQueSeBorran: vacs.length, otorgadas: textoOtorgadas, reseteada: false };
+    if (otorgadas.length && !opciones.incluirOtorgadas) {
+        throw new ErrorVacacion(`${nombre} tiene ${otorgadas.length} vacación(es) de la campaña ya otorgada(s) (${textoOtorgadas.join("; ")}). Para resetearla hay que confirmar que se eliminan también.`);
+    }
+    try {
+        const carpeta = path.resolve(process.cwd(), "migraciones-respaldo");
+        fs.mkdirSync(carpeta, { recursive: true });
+        const dias = await DiasPorCampania.findById(`${String(tid)}:${String(inv.userId)}:${c.anio}`).lean();
+        fs.writeFileSync(path.join(carpeta, `invitacion-reseteada-${String(inv._id)}-${new Date().toISOString().replace(/[:.]/g, "-")}.json`), JSON.stringify({ reseteadaPor: actorId, reseteadaAt: new Date(), campaniaId: String(c._id), invitacion: inv.toObject(), vacaciones: vacs, diasPorCampania: dias }, null, 1));
+    }
+    catch (e) {
+        throw new ErrorVacacion(`No se pudo guardar la copia de respaldo, así que no se reseteó: ${e?.message || e}`, 500);
+    }
+    await reiniciarDesdeCero(tid, c, [inv], vacs, actorId, "El administrador le reseteó la campaña");
+    console.log(`[campania-vacaciones] «${c.nombre}»: se reseteó a ${nombre} (${vacs.length} solicitudes borradas) por ${actorId || "—"}.`);
+    return { nombre, solicitudesQueSeBorran: vacs.length, otorgadas: textoOtorgadas, reseteada: true };
+}
+/**
+ * RESETEAR LA CAMPAÑA A COMO ESTABA RECIÉN LANZADA (14/12/2026, pedido del usuario: «resetear una campaña a valores
+ * predeterminados»; eligió «todo lo de las personas» y que se respeten las aprobadas). La configuración (ventana,
+ * aviso, tramo, días de inicio, tipos, fecha límite) NO se toca. A cada persona invitada:
+ *  · se le borran las solicitudes de la campaña que no están otorgadas (pendientes, preaprobadas, rechazadas,
+ *    canceladas) y lo que tenían reservado vuelve al saldo, como al eliminar la campaña;
+ *  · la invitación vuelve a «Invitado»: sin acuse, propuesta, asignación, aviso, recordatorios ni historial (queda
+ *    sólo el paso «reseteada»), con sus días recalculados;
+ *  · «Elige libre» apagado y Días extra de la campaña en 0 (en 0 y no vacío: vacío hereda el de la ficha);
+ *  · le vuelve a llegar el aviso de la invitación.
+ * QUIEN TIENE ALGO APROBADO O ENTREGADO de la campaña no se toca (ver `seRespetaAlResetear`), y se cuenta aparte.
+ * Las retiradas no se tocan. Antes deja una copia en `migraciones-respaldo/`. `enSeco`: sólo la cuenta.
+ */
+export async function resetearCampania(tid, id, actorId, opciones = {}) {
+    const c = await cargarCampania(tid, id);
+    const noSePuede = errorAlResetearCampania(c, opciones.enSeco ? c.nombre : opciones.confirmarNombre);
+    if (noSePuede)
+        throw new ErrorVacacion(noSePuede);
+    const invs = await InvitacionVacaciones.find({ tenantId: tid, campaniaId: c._id, estado: { $ne: "retirada" } });
+    const idsDeInvitaciones = invs.flatMap((i) => [...(i.tramos || []).map((t) => t.vacationId), i.asignacion?.vacationId]).filter(Boolean);
+    const vacs = await Vacation.find({ tenantId: tid, $or: [{ campaniaId: c._id }, ...(idsDeInvitaciones.length ? [{ _id: { $in: idsDeInvitaciones } }] : [])] }).lean();
+    const vacsDe = new Map();
+    for (const v of vacs)
+        vacsDe.set(String(v.userId), [...(vacsDe.get(String(v.userId)) || []), v]);
+    const respetadas = invs.filter((i) => seRespetaAlResetear((vacsDe.get(String(i.userId)) || []).map((v) => v.status)));
+    const aResetear = invs.filter((i) => !respetadas.includes(i));
+    const vacsABorrar = aResetear.flatMap((i) => vacsDe.get(String(i.userId)) || []);
+    const resumen = {
+        campania: c.nombre,
+        personas: invs.length,
+        seResetean: aResetear.length,
+        seRespetan: respetadas.length,
+        respetadas: respetadas.map((i) => i.nombre || String(i.userId)).sort((a, b) => a.localeCompare(b, "es")),
+        solicitudesQueSeBorran: vacsABorrar.length,
+    };
+    if (opciones.enSeco)
+        return { ...resumen, reseteada: false };
+    let respaldo = "";
+    try {
+        const carpeta = path.resolve(process.cwd(), "migraciones-respaldo");
+        fs.mkdirSync(carpeta, { recursive: true });
+        respaldo = path.join(carpeta, `campania-reseteada-${String(c._id)}-${new Date().toISOString().replace(/[:.]/g, "-")}.json`);
+        const diasGuardados = await DiasPorCampania.find({ tenantId: tid, anio: c.anio, userId: { $in: aResetear.map((i) => i.userId) } }).lean();
+        fs.writeFileSync(respaldo, JSON.stringify({ reseteadaPor: actorId, reseteadaAt: new Date(), campania: c.toObject(), invitaciones: aResetear.map((i) => i.toObject()), vacaciones: vacsABorrar, diasPorCampania: diasGuardados }, null, 1));
+    }
+    catch (e) {
+        // Sin respaldo no se toca nada: es lo único que permitiría deshacerlo.
+        throw new ErrorVacacion(`No se pudo guardar la copia de respaldo, así que no se reseteó nada: ${e?.message || e}`, 500);
+    }
+    await reiniciarDesdeCero(tid, c, aResetear, vacsABorrar, actorId, "El administrador reseteó la campaña");
+    console.log(`[campania-vacaciones] RESETEADA «${c.nombre}» (${String(c._id)}) por ${actorId || "—"}: ${aResetear.length} personas, ${vacsABorrar.length} solicitudes borradas, ${respetadas.length} respetadas. Respaldo: ${respaldo}`);
+    return { ...resumen, reseteada: true };
+}
 export async function eliminarInvitacion(tid, campaniaId, invId, actorId) {
     const c = await cargarCampania(tid, campaniaId);
     const inv = await cargarInvitacion(tid, campaniaId, invId);
@@ -996,6 +1420,47 @@ export async function eliminarInvitacion(tid, campaniaId, invId, actorId) {
     const nombre = inv.nombre || String(inv.userId);
     await borrarInvitacion(inv, `lo pidió el administrador${actorId ? ` (${actorId})` : ""}`);
     return { eliminada: true, nombre, campania: c.nombre, estado: inv.estado };
+}
+/**
+ * RESETEAR EL RECIBO (28/11/2026, pedido del usuario): lo mismo que `scripts/deshacerAcuseInvitacion.ts`, desde el
+ * tablero. Mientras la persona todavía puede elegir («Invitado», «Acusó recibo», «Propuesta rechazada») se le borra
+ * el acuse —«Acusó recibo» vuelve a «Invitado»— y se le manda de nuevo el aviso de la invitación, así le vuelve la
+ * notificación. Con una propuesta hecha u otorgadas no: el acuse ya es parte de eso. Queda en el historial.
+ */
+export async function resetearAcuse(tid, campaniaId, invId, actorId) {
+    const c = await cargarCampania(tid, campaniaId);
+    if (c.estado !== "lanzada")
+        throw new ErrorVacacion("Sólo en una campaña lanzada.");
+    const inv = await cargarInvitacion(tid, campaniaId, invId);
+    if (!inv.acuseInvitacionAt)
+        throw new ErrorVacacion(`${inv.nombre || "La persona"} no acusó recibo: no hay nada que resetear.`);
+    if (!["invitado", "acuso_recibo", "rechazada"].includes(inv.estado))
+        throw new ErrorVacacion(`${inv.nombre || "La persona"} está «${inv.estado}»: el acuse ya es parte de su propuesta y no se resetea. Si hace falta, primero se cancela la propuesta.`);
+    const antes = inv.acuseInvitacionAt;
+    inv.acuseInvitacionAt = null;
+    if (inv.estado === "acuso_recibo")
+        inv.estado = "invitado";
+    inv.historial.push(paso("acuse_deshecho", actorId, `El administrador reseteó el acuse de recibo del ${antes.toISOString()} desde el tablero: vuelve a recibir la invitación.`));
+    await inv.save();
+    await avisarInvitacion(tid, c, [{ userId: inv.userId, diasDisponibles: inv.diasDisponibles }], inv.fechaLimite);
+    return { reseteado: true, nombre: inv.nombre || String(inv.userId) };
+}
+/*
+  ELIGE LIBRE (10/12/2026, pedido del usuario): el switch de la fila prende o apaga la excepción para esa persona.
+  Rige para lo que proponga desde ahora; lo ya propuesto o aprobado no se toca.
+*/
+export async function cambiarEleccionLibre(tid, campaniaId, invId, valor, actorId) {
+    const c = await cargarCampania(tid, campaniaId);
+    if (c.estado === "cerrada")
+        throw new ErrorVacacion("La campaña está cerrada.");
+    const inv = await cargarInvitacion(tid, campaniaId, invId);
+    const nuevo = valor === true;
+    if (!!inv.eleccionLibre === nuevo)
+        return { eleccionLibre: nuevo, aplicado: false };
+    inv.eleccionLibre = nuevo;
+    inv.historial.push(paso("eleccion_libre", actorId, nuevo ? "El administrador le habilitó elegir libre: cualquier día de inicio (lunes a domingo); los tramos siguen en módulos de la campaña." : "El administrador le sacó la elección libre: vuelven las reglas de la campaña."));
+    await inv.save();
+    return { eleccionLibre: nuevo, aplicado: true };
 }
 /* ─────────────────────────── El barrido ─────────────────────────── */
 /**

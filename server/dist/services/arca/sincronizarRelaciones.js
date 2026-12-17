@@ -116,6 +116,12 @@ export async function sincronizarRelacionesTenant(tenantId, o = {}) {
                         await reabrir(`consultando ${mes}`);
                         await motor.entrarComoEmpleadora(sesion.page, cuit);
                         r = await motor.consultarMovimientosDelMes({ page: sesion.page, mes, onProgreso });
+                        // Caída también en el reintento (06/12/2026): se dice así. Antes caía en «pantalla que el motor no
+                        // reconoce (undefined)», porque «sin_sesion» no trae detalle ni HTML.
+                        if (r.resultado === "sin_sesion") {
+                            sesionCaida = true;
+                            throw new Error(`La sesión de ARCA se cayó dos veces con ${re.razonSocial} (consultando ${mes}): ARCA la cierra apenas se entra a Relaciones Laborales. Se deja esta empleadora para la próxima corrida.`);
+                        }
                     }
                     if (r.resultado === "sin_datos") {
                         re.meses.push({ mes, resultado: "sin_datos", paginas: 0, filas: 0, descartes: 0 });
@@ -142,7 +148,7 @@ export async function sincronizarRelacionesTenant(tenantId, o = {}) {
                         filas = filas.concat(p.filas);
                         descartes += p.descartes.length;
                     }
-                    const g = await guardarRelaciones({ tenantId: tenantObjectId, empleadoraCuit: cuit, empleadoraCompanyId: e._id, filas, origen: "sync", modo: "sync" });
+                    const g = await guardarRelaciones({ tenantId: tenantObjectId, empleadoraCuit: cuit, empleadoraCompanyId: e._id, filas, origen: "sync", modo: "sync", mesIngreso: mes });
                     for (const c of g.cuilsTocados)
                         cuilsTocados.add(c);
                     re.nuevas += g.nuevas;

@@ -25,6 +25,13 @@ export interface IVacationConfig extends Document {
     vencimientoArrastreDias?: number;
     maxDiasHabiles?: number;
     anticipacionMinimaDias?: number;
+    /** Anticipación según el día del pedido (08/12/2026); `anticipacionMinimaDias` rige después del último. Ver `compartido/vacaciones/anticipacion.ts`. */
+    anticipacionEscalones?: {
+        hasta: string;
+        dias: number;
+    }[];
+    /** Firma de las vacaciones por Dropbox Sign (Outbox → Pendbox → Requested signatures), apagada por defecto (08/12/2026). */
+    firmaPorDropboxSign?: boolean;
     permiteFraccionadas: boolean;
     minDiasFraccion?: number;
     diasCorridos: boolean;
@@ -49,6 +56,10 @@ export interface IVacationConfig extends Document {
         minDiasPorTramo: number;
         tiposContratoInvitar?: string[];
         diasDeInicio?: number[];
+        anticipacionPersona?: boolean;
+        anticipacionPersonaDias?: number;
+        ventanaInicio?: string;
+        ventanaFin?: string;
     };
     /**
      * DE QUÉ EMPLEADORA SE TOMA LA ANTIGÜEDAD (15/11/2026). Ya no se suman los días de todas: cuenta la

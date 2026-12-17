@@ -1,0 +1,9 @@
+{
+ "nota": "Primera corrida (02/12/2026): movió los 2 recibos enviados y cortó en los lotes antes de escribir el respaldo. Estado anterior, leído antes de la corrida.",
+ "tipo": "recibos",
+ "coleccion": "recibos_sueldo_enviados",
+ "userId": "696423aa888f8216c8488364",
+ "antes": { "userProjectId": "6ad3b4f4a60c749cb82ba6eb", "projectId": "6ad12e63cf777a968fb2f721", "nombreProyecto": "RAMON DESARROLLO", "contratoKey": "6afdb3ca0fc132faeab8b31a", "contractIndex": 0 },
+ "despues": { "userProjectId": "696423ab5dd723128ad69ee2", "projectId": "695d5ef195be848a048e8f68", "nombreProyecto": "PRODUCTORA", "contratoKey": "6afdb3ca0fc132faeab8a6c0", "contractIndex": 0 },
+ "periodos": ["2026-09 firmado", "2026-10 enviado"]
+}

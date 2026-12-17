@@ -58,6 +58,16 @@ export const claveConstancia = (o: { cuil: unknown; empresaCuit: unknown; fechaA
 /** Ya tiene su constancia: no se vuelve a pedir a ARCA ni cuenta contra el tope, nunca. */
 export const yaTieneConstancia = (estado: EstadoConstancia): boolean => PASO[estado] >= PASO.constancia_descargada;
 
+/**
+ * LOS CONTRATOS DEL PASE HISTÓRICO DE ARCA NO LLEVAN CONSTANCIA (13/12/2026). El pase del 06/12/2026
+ * (`scripts/contratosHistoricosDesdeArca.ts`, 1423 contratos) los dejó con el alta «presentada» para que nadie la
+ * vuelva a presentar, y desde el 09/12 el barrido diario les bajaba la constancia —altas de 2017 en adelante— y la
+ * mandaba al Outbox, unas 80 por día. Son relaciones que existen o existieron: no se firman ni se archivan. Los marca
+ * `creadoDesdeArca.historico` (true o false: sólo ese script lo escribe; los de `contratosDesdeArca.ts`, que sí
+ * pasan por el circuito, no lo tienen). Puro.
+ */
+export const esDelPaseHistorico = (contrato: any): boolean => typeof contrato?.creadoDesdeArca?.historico === "boolean";
+
 /** Se puede pedir en una corrida AUTOMÁTICA: nueva, o un reintento cuya espera ya pasó. */
 export function sePuedePedir(item: { estado: EstadoConstancia; proximoIntentoEl?: Date | string | null }, ahora: Date): boolean {
   if (item.estado === "presentada") return true;
@@ -140,6 +150,18 @@ export function trasUnFallo(intentosPrevios: Intento[], fallo: Fallo, ahora: Dat
   const dias = ESPERA_DIAS[Math.min(automaticos, ESPERA_DIAS.length) - 1];
   return { estado: "constancia_pendiente", proximoIntentoEl: new Date(ahora.getTime() + dias * 86_400_000) };
 }
+
+/**
+ * EL ALTA QUE ARCA NO MUESTRA VUELVE AL TRÁMITE (09/12/2026, pedido del usuario: Jorge García, jornada del
+ * 15/11, «Alta en ARCA» del 19/11 y «Requiere revisión»; en ARCA no estaba). Si la constancia fue a revisión
+ * porque ARCA NO MOSTRÓ la relación (`sin_constancia`, tres intentos), el alta no está: el contrato no puede
+ * seguir en Contratos como «Disponible», tiene que volver a Trámite impositivo con el alta marcada como
+ * fallida para volver a presentarla. Las otras revisiones (ambigua, rechazada, error de descarga) no dicen
+ * que el alta no exista: ésas se miran a mano, como hasta ahora.
+ */
+export const vuelveAlTramite = (fallo: Pick<Fallo, "resultado">, estadoNuevo: EstadoConstancia): boolean => estadoNuevo === "requiere_revision" && fallo.resultado === "sin_constancia";
+
+export const MOTIVO_VUELTA_AL_TRAMITE = "ARCA no muestra la relación: la constancia no se pudo bajar. El alta vuelve a Trámite impositivo para presentarla de nuevo.";
 
 const TEXTO_FALLO: Record<Fallo["resultado"], string> = {
   rechazada: "la constancia que dio ARCA no coincide con el contrato",

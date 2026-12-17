@@ -60,3 +60,32 @@ export async function moverRecibos(userProjectId, deIdx, aIdx) {
         : { modifiedCount: 0 };
     return { recibos: recibos.map((r) => String(r._id)), lotes: lotes.map((l) => String(l._id)), movidos: r1.modifiedCount, lotesMovidos: r2.modifiedCount };
 }
+/**
+ * LOS RECIBOS DE UNA COPIA, AL CONTRATO ORIGINAL (02/12/2026). Una copia hecha con «Agregar con contrato
+ * vigente» vive en OTRO vínculo (otro proyecto), y el armado de recibos a veces le asignó a ella los de la
+ * persona (Quinteiro: la sábana de PRODUCTORA quedó en RAMON DESARROLLO). `moverRecibos` sólo mueve dentro
+ * del mismo vínculo; esto los pasa al vínculo del original, con su proyecto, posición y clave. Quien llama
+ * comprueba que el destino sea el MISMO contrato (misma persona, empleadora, alta y tipo).
+ */
+export async function moverRecibosAOtroVinculo(de, a) {
+    const deUp = new Types.ObjectId(String(de.userProjectId));
+    const aUp = new Types.ObjectId(String(a.userProjectId));
+    const aProyecto = new Types.ObjectId(String(a.projectId));
+    const [deClave, aClave] = await Promise.all([claveDeContrato(deUp, de.idx), claveDeContrato(aUp, a.idx)]);
+    const deEste = filtroDeContrato(de.idx, deClave);
+    const recibos = await ReciboSueldoEnviado.find({ userProjectId: deUp, ...deEste }).select("_id").lean();
+    const lotes = await LoteRecibosSueldo.find({ recibos: { $elemMatch: { userProjectId: deUp, ...deEste } } }).select("_id").lean();
+    const r1 = recibos.length
+        ? await ReciboSueldoEnviado.updateMany({ _id: { $in: recibos.map((r) => r._id) }, userProjectId: deUp, ...deEste }, { $set: { userProjectId: aUp, projectId: aProyecto, nombreProyecto: a.nombreProyecto, contractIndex: a.idx, contratoKey: aClave } })
+        : { modifiedCount: 0 };
+    /*
+      Con el driver y la clave directa: Mongoose castea los `arrayFilters` contra el esquema del lote y un
+      `$or` adentro (el de `filtroDeContrato`) lo rompe («Expected a single top-level field name»). Una
+      copia de «Agregar con contrato vigente» siempre tiene clave; sin clave, por posición.
+    */
+    const filtroLote = deClave ? { "r.userProjectId": deUp, "r.contratoKey": deClave } : { "r.userProjectId": deUp, "r.contractIndex": de.idx };
+    const r2 = lotes.length
+        ? await LoteRecibosSueldo.collection.updateMany({ _id: { $in: lotes.map((l) => l._id) } }, { $set: { "recibos.$[r].userProjectId": aUp, "recibos.$[r].projectId": aProyecto, "recibos.$[r].nombreProyecto": a.nombreProyecto, "recibos.$[r].contractIndex": a.idx, "recibos.$[r].contratoKey": aClave } }, { arrayFilters: [filtroLote] })
+        : { modifiedCount: 0 };
+    return { recibos: recibos.map((r) => String(r._id)), lotes: lotes.map((l) => String(l._id)), movidos: r1.modifiedCount, lotesMovidos: r2.modifiedCount };
+}

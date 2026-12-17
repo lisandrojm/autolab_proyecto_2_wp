@@ -25,6 +25,10 @@ export interface IOrder extends Document {
     requiereAccionFutura?: boolean;
     futureActionId?: Types.ObjectId;
     signatureStatus?: "not_required" | "pending" | "sent" | "signed";
+    /** Estado de firma elegido dentro de su etapa (Estados de firma, 08/12/2026). Si no es de la etapa actual, no vale. */
+    estadoFirmaId?: Types.ObjectId | null;
+    /** Su documento entró a Dropbox Sign (Outbox → Pendbox → Requested signatures). Distingue «Envío de documentación» de «Firma pendiente». */
+    firmaEnCircuito?: boolean;
     signatureSentAt?: Date;
     signatureNotifiedAt?: Date;
     signedAt?: Date;

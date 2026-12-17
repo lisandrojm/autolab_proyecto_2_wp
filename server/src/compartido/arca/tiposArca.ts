@@ -7,6 +7,8 @@
  * frontend los reexportan, así que el resto de la aplicación no cambió sus imports.
  */
 import type { EstadoCategoriaArca } from "../catalogoArca.js";
+import type { DireccionSede, HorarioSede } from "../sedeDatos.js";
+import type { ConstanciaDeCuit, CuitParaConstancia } from "../cuentasDeTerceros.js";
 
 /** Un documento de respaldo del flujo "Sin CUIT" (extranjeros con el trámite de ARCA pendiente). */
 export interface SinCuitDocumento {
@@ -45,6 +47,9 @@ export interface AltaArcaPresentada {
   tanda?: number;
   cat?: string;
   porConsulta?: boolean;
+  /** `fallida` porque ARCA no mostró la relación al bajar la constancia: volvió a Trámite impositivo (09/12/2026). */
+  sinConstancia?: boolean;
+  devueltaAlTramiteEl?: string;
 }
 
 /**
@@ -95,7 +100,7 @@ export interface ContractOverviewRow {
   /** Quién cargó la solicitud que lo originó, con sus roles (columna «Solicitó», como en Solicitudes). */
   solicitante?: { nombre: string; roles: string[] } | null;
   /** El último contrato de la persona ANTERIOR a éste, en cualquier proyecto (columna «Último contrato»). */
-  ultimoContrato?: { alta: string; baja: string | null; nombre: string; proyecto: string } | null;
+  ultimoContrato?: { alta: string; baja: string | null; nombre: string; proyecto: string; estadoContrato?: string } | null;
   /** El centro de costo del proyecto, ya resuelto (badge violeta de «Proyecto»). */
   centroCosto?: string;
   userActivo: boolean;
@@ -124,8 +129,12 @@ export interface ContractOverviewRow {
   empleado_id_reemplezado?: number | null;
   /** El nombre de la persona reemplazada (el server lo resuelve por su id de FRAME). Vacío si no se encontró. */
   nombre_reemplazado?: string;
+  /** El motivo del reemplazo (nombre del tipo de Novedades), si lo tiene. Vacío si no. */
+  motivo_reemplazo?: string;
   fecha_alta_contrato: string;
   fecha_baja_contrato: string;
+  /** VIGENTE, FINALIZADO, SIN_DETERMINAR…: la vigencia sale de acá (etapa 3), no de las fechas. */
+  estadoContrato?: string;
   /** Cuándo se cargó el contrato en el sistema: ISO completo o "YYYY-MM-DD" según quién lo creó; vacío en los importados. */
   fecha_carga?: string;
   sueldo_mano?: number;
@@ -162,6 +171,10 @@ export interface ContractOverviewRow {
   constanciaAfipConsultadaAt?: string;
   /** Recién con esto el trámite se considera terminado (ver ConstanciaBulk.tsx estadoConstancia). */
   constanciaAfipDropboxSubidaAt?: string;
+  /** Los CUIT que valida la Constancia de CUIT: el de la persona y/o los de terceros que facturan por ella (`cuitsParaConstancia`). */
+  cuitsParaConstancia?: CuitParaConstancia[];
+  /** Lo que dio el Padrón para cada uno en la última consulta. */
+  constanciaAfipCuits?: ConstanciaDeCuit[];
   /** "Firma Digital": Contrato y Release(s) se generan con botones independientes; enviados a firmar
    *  (paso 2, "Enviar a firmar") recién cuando ambos están generados. */
   firmaContratoUrl?: string;
@@ -182,6 +195,9 @@ export interface ContractOverviewRow {
   /** Empresas del proyecto (con fallback a las del ABM) para el menú "Descargar con:". */
   contratoEmpresas?: { id: string; label: string }[];
   releaseEmpresas?: { id: string; label: string }[];
+  /** La empresa por defecto del proyecto (la primera de SU lista, 06/12/2026): la usa la generación si el contrato no tiene una. */
+  empresaContratoPorDefecto?: string | null;
+  empresaReleasePorDefecto?: string | null;
   // FKs para el chequeo de completitud ARCA (se resuelven contra los catálogos en el front).
   cuit?: string;
   /** La persona declaró NO tener CUIT/CUIL argentino: va por el circuito "Sin CUIT", no por ARCA. */
@@ -219,6 +235,8 @@ export interface ContractOverviewRow {
   obraSocialBloqueada?: boolean;
   /** La función con la que se contrató: de ella sale la valoración de cada categoría. */
   rol_frame_id?: number | null;
+  /** «Rol empresa»: el nombre del rol del contrato (o del catálogo si el contrato no lo guardó). */
+  nombre_rol_frame?: string;
   categoria_sat_id?: number | null;
   sede_id?: number | null;
   tipo_contrato_id?: number | null;
@@ -337,6 +355,10 @@ export interface ContratoItem {
     requiereFirmaAlta?: boolean;
     /** «Valida el CUIT en ARCA antes de Contratos» (sólo con constancia de CUIT). Ausente = sí. Ver `estadosFirma.ts`. */
     validaCuit?: boolean;
+    /** «Es franco trabajado» (16/12/2026): genera compensatorio por franco si figura presente. */
+    esFrancoTrabajado?: boolean;
+    /** «Se suma a un contrato vigente» (16/12/2026): agregado al contrato que ya tiene; sin firmas ni alta en ARCA. */
+    seSumaAVigente?: boolean;
     /** Códigos ARCA para el TXT de Alta masiva (específicos de convenio/modalidad). */
     afipModalidadContrato?: string;
     afipTipoServicio?: string;
@@ -392,6 +414,12 @@ export interface InfoItem {
     orden?: number;
     /** Estados: paso del flujo de dependencias (alternativas comparten número). Ausente = fuera del flujo. */
     ordenDependencia?: number;
+    /** Sedes: dirección (opcional; «Remoto» no tiene). Ver `compartido/sedeDatos.ts`. */
+    direccion?: DireccionSede;
+    /** Sedes: horario; ausente = sin cargar (no es 24 hs). */
+    horario?: HorarioSede;
+    /** Sedes: días en que abre (0 = domingo); ausente = sin cargar. */
+    dias?: number[];
     /** Estados: transición automática hacia ESTE estado cuando aparece un archivo en una carpeta de
      *  Dropbox. Requiere `ordenDependencia`. */
     /** Transición automática hacia ESTE estado cuando aparece un archivo en CUALQUIERA de estas

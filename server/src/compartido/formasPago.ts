@@ -1,3 +1,4 @@
+import { cobraEnDe, hayTerceroConCuenta } from "./cuentasDeTerceros.js";
 /**
  * FORMAS DE PAGO (27/10/2026): Efectivo, Transferencia bancaria, Cheque… Catálogo propio (Configuración →
  * Formas de pago). Cada tipo de contrato dice con cuál o cuáles se paga (`formasPagoIds`; por defecto
@@ -130,9 +131,15 @@ export function formasDelTipo<T extends FormaPagoLike>(todas: T[], tipo: FormasD
   return ordenarFormas(todas.filter((f) => elegidas.has(String(f._id))));
 }
 
-/** Datos bancarios de la persona (`User.metadata`) que pide una forma con `requiereDatosBancarios`. */
-export function faltanDatosBancarios(metadata: { cbu?: string | null; aliasBancario?: string | null; bancoId?: number | string | null } | null | undefined): string[] {
+/**
+ * Datos bancarios de la persona (`User.metadata`) que pide una forma con `requiereDatosBancarios`.
+ * Una cuenta de tercero completa también sirve (13/12/2026, ver `cuentasDeTerceros.ts`): si se cobra en la de un
+ * tercero, no hace falta la propia.
+ */
+export function faltanDatosBancarios(metadata: { cbu?: string | null; aliasBancario?: string | null; bancoId?: number | string | null; cobraEn?: unknown; cuentasDeTerceros?: unknown } | null | undefined): string[] {
   const m = metadata || {};
+  if (hayTerceroConCuenta(m)) return [];
+  if (cobraEnDe(m) === "tercero") return ["una cuenta de tercero completa (entidad y CBU o alias)"];
   const faltan: string[] = [];
   if (!String(m.cbu ?? "").trim() && !String(m.aliasBancario ?? "").trim()) faltan.push("CBU o alias");
   if (m.bancoId === null || m.bancoId === undefined || String(m.bancoId).trim() === "") faltan.push("entidad financiera");

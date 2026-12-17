@@ -6,7 +6,8 @@
  *   ./node_modules/.bin/dotenv -e .env.production -- ./node_modules/.bin/tsx src/scripts/anularContratos.ts \
  *       --anular 6afdb3ca0fc132faeab899ac "Duplicado del 01/05/2026: ARCA tiene la relación con FZERO, no con 2030"
  *
- *   # reasignar los recibos de un contrato a otro DEL MISMO vínculo (antes de anular el primero)
+ *   # reasignar los recibos de un contrato a otro DEL MISMO vínculo (antes de anular el primero); entre
+ *   # vínculos distintos, sólo de una copia («Agregar con contrato vigente») a su contrato original
  *   ... --recibos <claveOrigen> <claveDestino>
  *
  *   # las dos cosas, desde un archivo: [{ "anular": "<clave>", "motivo": "..." }, { "recibosDe": "<clave>", "a": "<clave>" }]
@@ -16,6 +17,8 @@
  *   --por <userId>              quién figura como autor de la anulación (si no, «script anularContratos»)
  *   --permitir-borrar-vinculo   anular aunque sea el último contrato de verdad de la persona en el proyecto
  *                               (en ese caso el vínculo se borra, como hacía el borrado físico)
+ *   --conservar-en-el-equipo    con el anterior: el vínculo se borra pero la persona sigue en el equipo y en sus
+ *                               áreas a cargo, sin contrato en ese proyecto (copias del contrato de un coordinador)
  *
  * QUÉ SE NIEGA A HACER, aunque se pida con --commit:
  *  - anular un contrato del que todavía cuelgan recibos de sueldo o renovaciones (la misma regla que el
@@ -42,9 +45,10 @@ import { Company } from "../models/Company.js";
 import { ReciboSueldoEnviado } from "../models/ReciboSueldoEnviado.js";
 import { LoteRecibosSueldo } from "../models/LoteRecibosSueldo.js";
 import { anularContrato } from "../services/anulacionContrato.js";
-import { moverRecibos, referenciasDeContrato } from "../services/referenciasContrato.js";
+import { moverRecibos, moverRecibosAOtroVinculo, referenciasDeContrato } from "../services/referenciasContrato.js";
 import { esLapida, quedanContratosSiSeAnula } from "../utils/anulacionContrato.js";
 import { filtroDeContrato } from "../utils/identidadContrato.js";
+import { fechaISO } from "../utils/contratoVigencia.js";
 
 type Pedido = { tipo: "anular"; clave: string; motivo: string } | { tipo: "recibos"; de: string; a: string };
 
@@ -90,6 +94,7 @@ async function main() {
   const argv = process.argv.slice(2);
   const commit = argv.includes("--commit");
   const permitirBorrarVinculo = argv.includes("--permitir-borrar-vinculo");
+  const conservarEnElEquipo = argv.includes("--conservar-en-el-equipo");
   const iPor = argv.indexOf("--por");
   const por = iPor >= 0 ? argv[iPor + 1] : null;
   const pedidos = leerPedidos(argv);
@@ -115,7 +120,17 @@ async function main() {
       const [de, a] = await Promise.all([ubicar(p.de), ubicar(p.a)]);
       console.log(`▸ Recibos de ${p.de} → ${p.a}`);
       if (!de || !a) { console.log(`  ✖ No encuentro ${!de ? p.de : p.a}.`); errores++; continue; }
-      if (String(de.up._id) !== String(a.up._id)) { console.log("  ✖ Las dos claves son de vínculos distintos: los recibos sólo se mueven dentro del mismo vínculo."); errores++; continue; }
+      /*
+        Entre vínculos distintos sólo de una COPIA a su original (02/12/2026): misma persona y el mismo
+        contrato (empleadora, alta y tipo). Cualquier otro par se rechaza como antes.
+      */
+      const otroVinculo = String(de.up._id) !== String(a.up._id);
+      if (otroVinculo) {
+        const [cd, ca] = [de.up.contracts[de.idx], a.up.contracts[a.idx]];
+        const mismo = String(de.up.userId) === String(a.up.userId) && String(cd?.empresaContratoId || "") === String(ca?.empresaContratoId || "") && fechaISO(cd?.fecha_alta_contrato) === fechaISO(ca?.fecha_alta_contrato) && String(cd?.nombre_contrato || "") === String(ca?.nombre_contrato || "");
+        if (!mismo) { console.log("  ✖ Las dos claves son de vínculos distintos y no son el mismo contrato (persona, empleadora, alta y tipo): no se mueven."); errores++; continue; }
+        console.log("  (vínculos distintos: la copia y su contrato original)");
+      }
       if (esLapida(a.up.contracts[a.idx])) { console.log("  ✖ El destino está anulado."); errores++; continue; }
       console.log(`  ${await nombreDe(de.up.userId)} · vínculo ${de.up._id}`);
       console.log(`  de  #${de.idx} ${describir(de.up.contracts[de.idx])}`);
@@ -127,8 +142,10 @@ async function main() {
       console.log(`  ${recibos.length} recibos enviados (${recibos.map((r) => `${r.periodo} ${r.estado}`).join(", ") || "—"}) y ${lotes.length} lotes`);
       if (!commit) { recibosMovidosEnSimulacion.add(`${de.up._id}|${de.idx}`); continue; }
       if (!recibos.length && !lotes.length) continue;
-      const r = await moverRecibos(de.up._id, de.idx, a.idx);
-      respaldo.push({ tipo: "recibos", userProjectId: String(de.up._id), deIndice: de.idx, aIndice: a.idx, deClave: p.de, aClave: p.a, recibos: r.recibos, lotes: r.lotes });
+      const r = otroVinculo
+        ? await moverRecibosAOtroVinculo({ userProjectId: de.up._id, idx: de.idx }, { userProjectId: a.up._id, idx: a.idx, projectId: a.up.projectId, nombreProyecto: String(((await Project.findById(a.up.projectId).select("name").lean()) as any)?.name || a.up.nombre_proyecto || "") })
+        : await moverRecibos(de.up._id, de.idx, a.idx);
+      respaldo.push({ tipo: "recibos", userProjectId: String(de.up._id), ...(otroVinculo ? { aUserProjectId: String(a.up._id), aProjectId: String(a.up.projectId), deProjectId: String(de.up.projectId) } : {}), deIndice: de.idx, aIndice: a.idx, deClave: p.de, aClave: p.a, recibos: r.recibos, lotes: r.lotes });
       console.log(`  ✔ movidos: ${r.movidos} recibos enviados, ${r.lotesMovidos} lotes`);
       continue;
     }
@@ -153,14 +170,14 @@ async function main() {
       refs.total = 0;
     }
     const ultimo = !quedanContratosSiSeAnula(up.contracts, idx);
-    if (ultimo) console.log(`  ⚠ Es el último contrato de verdad: anularlo BORRA el vínculo con el proyecto${permitirBorrarVinculo ? " (permitido)" : " (pasá --permitir-borrar-vinculo para hacerlo)"}.`);
+    if (ultimo) console.log(`  ⚠ Es el último contrato de verdad: anularlo BORRA el vínculo con el proyecto${permitirBorrarVinculo ? " (permitido)" : " (pasá --permitir-borrar-vinculo para hacerlo)"}${conservarEnElEquipo ? "; la persona SIGUE en el equipo (y en sus áreas a cargo), sin contrato acá" : "; la persona sale del equipo"}.`);
     if (refs.total > 0) { console.log("  ✖ No se anula mientras cuelguen referencias de su posición: movelas primero."); errores++; continue; }
     if (ultimo && !permitirBorrarVinculo) { errores++; continue; }
     if (!commit) continue;
 
     const antes = up.contracts.map((x: any, i: number) => `#${i} ${String(x.contratoKey || "sin clave")}${esLapida(x) ? " (anulado)" : ""}`);
     try {
-      const r = await anularContrato({ up, idx, tenantId: proyecto?.tenantId ?? null, por, porNombre: por ? "" : "script anularContratos", motivo: p.motivo, origen: "script" });
+      const r = await anularContrato({ up, idx, tenantId: proyecto?.tenantId ?? null, por, porNombre: por ? "" : "script anularContratos", motivo: p.motivo, origen: "script", conservarEnElEquipo });
       console.log(`  ✔ Anulado${r.vinculoEliminado ? " (se borró el vínculo)" : ""}.`);
       if (!r.vinculoEliminado) {
         const despues: any = await UserProject.findById(up._id).select("contracts.contratoKey contracts.estadoContrato").lean();

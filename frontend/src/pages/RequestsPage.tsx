@@ -1,4 +1,5 @@
 // ... imports
+import { soloSeleccionables } from "@compartido/proyectoSeleccionable";
 import React, { useState, useMemo } from "react";
 import { format } from "date-fns";
 import { es } from "date-fns/locale";
@@ -70,7 +71,10 @@ export const tieneHorasExtras = (r: AttendanceRecord) => (r.overtimeHours || 0) 
  */
 export const tieneReemplazo = (r: AttendanceRecord) => !!(r.replacementName || "").trim();
 
-const AttendanceTable: React.FC<{ attendance: AttendanceRecord[] }> = ({ attendance }) => {
+/** Lo que el detalle necesita de una fila para editarla y para decir quién la editó (16/12/2026). */
+type FilaConEdicion = AttendanceRecord & { filaId?: string; editadoPor?: { nombre: string; at: string } | null; overtimeHours50?: number; overtimeHours100?: number };
+
+const AttendanceTable: React.FC<{ attendance: AttendanceRecord[]; onEditar?: (r: FilaConEdicion) => void }> = ({ attendance, onEditar }) => {
   return (
     <TablaConEncabezadoFijo className="rounded border border-gray-200 dark:border-gray-700" tabla="w-full text-sm text-left">
       <thead className="shadow-sm bg-gray-50 dark:bg-gray-800 text-gray-700 dark:text-gray-300 font-semibold outline outline-1 outline-gray-200 dark:outline-gray-700">
@@ -85,10 +89,12 @@ const AttendanceTable: React.FC<{ attendance: AttendanceRecord[] }> = ({ attenda
           <th className="py-3 px-4 text-left">Entrada Exts.</th>
           <th className="py-3 px-4 text-left">Salida Exts.</th>
           <th className="py-3 px-4 text-left">Reemplazo</th>
+          {onEditar && <th className="py-3 px-4 text-center">Editar</th>}
         </tr>
       </thead>
       <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
-        {attendance.map((record) => {
+        {attendance.map((rec) => {
+          const record = rec as FilaConEdicion;
           const isAbsent = record.status !== "present" && record.status !== "late";
           // Check if status implies absence but maybe check absenceReason too?
           // "late" is usually present but late. "present" is present.
@@ -101,6 +107,11 @@ const AttendanceTable: React.FC<{ attendance: AttendanceRecord[] }> = ({ attenda
                   <span>{record.employeeName}</span>
                   {record.absenceReason?.toLowerCase().includes("adicional") && <span className="bg-amber-100 text-amber-800 text-[9px] font-bold px-1.5 py-0.5 rounded dark:bg-amber-900/30 dark:text-amber-400 border border-amber-200 dark:border-amber-800 uppercase tracking-wider">Otros Presentes</span>}
                 </div>
+                {record.editadoPor && (
+                  <div className="mt-0.5 text-[11px] font-normal text-indigo-600 dark:text-indigo-400" title="Editado desde el panel">
+                    Editado por {record.editadoPor.nombre} · {(() => { try { return format(new Date(record.editadoPor.at), "dd/MM/yyyy HH:mm"); } catch { return ""; } })()}
+                  </div>
+                )}
               </td>
               <td className="py-3 px-4 text-center">
                 <span className={`inline-block px-2 py-1 rounded text-xs font-semibold ${!isAbsent ? "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400" : "bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400"}`}>{!isAbsent ? "Sí" : "No"}</span>
@@ -127,11 +138,132 @@ const AttendanceTable: React.FC<{ attendance: AttendanceRecord[] }> = ({ attenda
                   <span className="text-gray-400 dark:text-gray-600">-</span>
                 )}
               </td>
+              {onEditar && (
+                <td className="py-3 px-4 text-center">
+                  {record.filaId ? (
+                    <button type="button" onClick={() => onEditar(record)} className="p-2 rounded text-blue-600 hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-900/30" title="Editar horario y horas extras" aria-label={`Editar ${record.employeeName}`}>
+                      <FontAwesomeIcon icon={faPen} className="h-3.5 w-3.5" />
+                    </button>
+                  ) : (
+                    <span className="text-gray-400">-</span>
+                  )}
+                </td>
+              )}
             </tr>
           );
         })}
       </tbody>
     </TablaConEncabezadoFijo>
+  );
+};
+
+const minutosDe = (h?: string) => {
+  const m = String(h || "").match(/^(\d{1,2}):(\d{2})$/);
+  return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+};
+/** Minutos de un tramo (cruza la medianoche si la salida es menor). */
+const duracion = (desde?: string, hasta?: string) => {
+  const a = minutosDe(desde);
+  const b = minutosDe(hasta);
+  if (a === null || b === null) return null;
+  return b > a ? b - a : b + 24 * 60 - a;
+};
+
+/**
+ * EDITAR UNA FILA DEL PARTE (16/12/2026, pedido del usuario): el horario del turno, la entrada y salida
+ * reales y las horas extras. Las extras se recalculan como en la app (trabajado − horario, repartidas en
+ * 50% / 100% con el glosario y el feriado del día), y se pueden corregir a mano.
+ */
+const EditarFilaModal: React.FC<{ fila: FilaConEdicion | null; parteId: string; fecha: string; onCerrar: () => void; onGuardado: () => void }> = ({ fila, parteId, fecha, onCerrar, onGuardado }) => {
+  const [v, setV] = useState({ scheduleInTime: "", scheduleOutTime: "", inTime: "", outTime: "", h: 0, h50: 0, h100: 0 });
+  const [feriado, setFeriado] = useState(false);
+  const [guardando, setGuardando] = useState(false);
+  useEffect(() => {
+    if (!fila) return;
+    setV({ scheduleInTime: fila.entryTime || "", scheduleOutTime: fila.exitTime || "", inTime: fila.overtimeEntryTime || "", outTime: fila.overtimeExitTime || "", h: fila.overtimeHours || 0, h50: fila.overtimeHours50 || 0, h100: fila.overtimeHours100 || 0 });
+    let vigente = true;
+    void activityReportsAPI.feriadosDelPeriodo(fecha, fecha).then((f) => vigente && setFeriado(f.length > 0)).catch(() => vigente && setFeriado(false));
+    return () => {
+      vigente = false;
+    };
+  }, [fila, fecha]);
+
+  const recalcular = (n: typeof v) => {
+    // Sin entrada ni salida real no hay extras.
+    if (!n.inTime && !n.outTime) return { ...n, h: 0, h50: 0, h100: 0 };
+    const trabajado = duracion(n.inTime, n.outTime);
+    if (trabajado === null) return n;
+    const horario = duracion(n.scheduleInTime, n.scheduleOutTime) ?? 0;
+    const h = Number((Math.max(0, trabajado - horario) / 60).toFixed(2));
+    const { h50, h100 } = splitOvertime(fecha, n.inTime, n.outTime, h, overtimeUtils.getGlossary(), n.scheduleInTime || undefined, n.scheduleOutTime || undefined, { feriado });
+    return { ...n, h, h50, h100 };
+  };
+  const cambiarHora = (k: "scheduleInTime" | "scheduleOutTime" | "inTime" | "outTime", valor: string) => setV((p) => recalcular({ ...p, [k]: valor }));
+
+  const guardar = async () => {
+    if (!fila?.filaId) return;
+    setGuardando(true);
+    try {
+      await activityReportsAPI.editarFila(parteId, fila.filaId, { scheduleInTime: v.scheduleInTime, scheduleOutTime: v.scheduleOutTime, inTime: v.inTime, outTime: v.outTime, overtimeHours: Number(v.h) || 0, overtimeHours50: Number(v.h50) || 0, overtimeHours100: Number(v.h100) || 0 });
+      onGuardado();
+      onCerrar();
+    } catch (e: any) {
+      void sweetAlert.error("No se pudo guardar", e?.response?.data?.error || "Probá de nuevo.");
+    } finally {
+      setGuardando(false);
+    }
+  };
+
+  const input = "w-full rounded border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 px-3 py-2 text-sm text-gray-900 dark:text-gray-100";
+  const etiqueta = "block text-xs font-semibold text-gray-600 dark:text-gray-400 mb-1";
+  const etiquetaReal = "block text-xs font-bold uppercase tracking-wide text-blue-600 dark:text-blue-400 mb-1";
+  const hhmm = (min: number | null) => (min === null ? "" : `${Math.floor(min / 60)}h${min % 60 ? ` ${min % 60}m` : ""}`);
+  const duracionContrato = duracion(v.scheduleInTime, v.scheduleOutTime);
+  const tiempoRegistrado = duracion(v.inTime, v.outTime);
+  // Corregir a mano el 50% o el 100% mueve el total: es la suma de los dos, como en la app.
+  const cambiarParte = (k: "h50" | "h100", n: number) => setV((p) => {
+    const sig = { ...p, [k]: n };
+    return { ...sig, h: Number(((Number(sig.h50) || 0) + (Number(sig.h100) || 0)).toFixed(2)) };
+  });
+  return (
+    <Modal
+      isOpen={!!fila}
+      onClose={onCerrar}
+      zIndex={80}
+      size="md"
+      title={`Configurar Horas Extras · ${fila?.employeeName || ""}`}
+      footer={
+        <>
+          <button type="button" onClick={onCerrar} className="px-4 py-2 rounded border border-gray-300 dark:border-gray-600 text-sm text-gray-700 dark:text-gray-300">Cancelar</button>
+          <button type="button" onClick={() => void guardar()} disabled={guardando} className="px-4 py-2 rounded bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 disabled:opacity-50">{guardando ? "Guardando…" : "Guardar"}</button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        {/* El horario del contrato: contra él se miden las extras. Se puede corregir si el parte lo trajo mal. */}
+        <div className="rounded-lg border border-gray-200 dark:border-gray-700 p-3">
+          <div className="grid grid-cols-2 gap-3">
+            <div><label className={etiqueta}>Entrada contrato</label><input type="time" className={input} value={v.scheduleInTime} onChange={(e) => cambiarHora("scheduleInTime", e.target.value)} /></div>
+            <div><label className={etiqueta}>Salida contrato</label><input type="time" className={input} value={v.scheduleOutTime} onChange={(e) => cambiarHora("scheduleOutTime", e.target.value)} /></div>
+          </div>
+          {duracionContrato !== null && <p className="mt-2 text-center text-xs text-gray-500 dark:text-gray-400">Duración contrato: {hhmm(duracionContrato)}</p>}
+        </div>
+        <div><label className={etiquetaReal}>Horario entrada real</label><input type="time" className={input} value={v.inTime} onChange={(e) => cambiarHora("inTime", e.target.value)} /></div>
+        <div>
+          <label className={etiquetaReal}>Horario salida real</label>
+          <input type="time" className={input} value={v.outTime} onChange={(e) => cambiarHora("outTime", e.target.value)} />
+          {tiempoRegistrado !== null && <p className="mt-1 text-right text-xs font-semibold text-blue-600 dark:text-blue-400">Tiempo registrado: {hhmm(tiempoRegistrado)}</p>}
+        </div>
+        <div><label className={etiqueta}>Cantidad de horas extras al 50%</label><input type="number" min={0} max={24} step={0.25} className={input} value={v.h50} onChange={(e) => cambiarParte("h50", Number(e.target.value))} /></div>
+        <div>
+          <label className={etiqueta}>Cantidad de horas extras al 100%</label>
+          <input type="number" min={0} max={24} step={0.25} className={input} value={v.h100} onChange={(e) => cambiarParte("h100", Number(e.target.value))} />
+          <p className="mt-1 text-xs italic text-gray-500 dark:text-gray-400">
+            Se calculan solas con la lógica de horas extras (lo trabajado fuera del horario del contrato, al 50% o al 100% según el glosario{feriado ? "; hoy es feriado: todo al 100%" : ""}). Se pueden ajustar. Total: {v.h} h. Queda registrado quién lo editó.
+          </p>
+        </div>
+      </div>
+    </Modal>
   );
 };
 
@@ -233,6 +365,26 @@ import { useSearchParams } from "react-router-dom";
 import { useEffect } from "react";
 import { etiquetaCentroCosto, CLASE_BADGE_CENTRO_COSTO } from "../utils/centroCosto";
 import { TablaConEncabezadoFijo } from "../components/ui/TablaConEncabezadoFijo";
+import { CompensatoriosDelParte } from "../components/compensatorios/CompensatoriosDelParte";
+import { traerTodas, useTodasLasFilas } from "../components/ui/useTodasLasFilas";
+import { useAuthStore } from "../stores/authStore";
+import { periodosDeLiquidacion } from "../utils/periodoLiquidacion";
+import { overtimeUtils, splitOvertime } from "../utils/overtimeUtils";
+
+/*
+  EL ORDEN DE LA TABLA DE NOVEDADES (13/12/2026, pedido del usuario): Proyecto (con su centro de costo al lado, ya
+  no en columna propia) | Área / Turno | F. Novedad | Enviado Por | Registros | Ausentes | Reemplazos | Otros
+  Presentes | Compensatorios | Horas Extras | Comentarios | No Registro | F. Carga. Proyecto y Área / Turno quedan
+  FIJAS A LA IZQUIERDA al scrollear a lo ancho, como Colaborador en Contratación: Proyecto con ancho fijo (lo que
+  no entra se corta con «…» y el título lo muestra entero) para que Área / Turno sepa dónde pegarse.
+*/
+const TH_NOVEDAD = "bg-gray-50 dark:bg-slate-800 shadow-[inset_0_-1px_0_0_rgb(229_231_235)] dark:shadow-[inset_0_-1px_0_0_rgb(51_65_85)] text-nowrap text-left py-3 px-4 font-semibold text-gray-700 dark:text-gray-300";
+const FIJA_PROYECTO = "sticky left-0 w-[220px] min-w-[220px] max-w-[220px]";
+/* Sin borde ni sombra al final de las fijas: se notan por el fondo más claro, como todas (index.css, 13/12/2026). */
+const FIJA_AREA = "sticky left-[220px]";
+const SOMBRA_FIN_DE_FIJAS = "";
+/** Las celdas fijas tapan lo que pasa por debajo: fondo opaco, y el mismo del hover de la fila. */
+const FONDO_CELDA_FIJA = "bg-white dark:bg-slate-800 group-hover:bg-gray-50 dark:group-hover:bg-[#2b3442]";
 
 /** «426 LN+»: el código del centro de costo delante del nombre del proyecto (si el nombre no lo trae ya). */
 const conCodigoDeCentro = (p: any): string => {
@@ -297,7 +449,7 @@ export const RequestsPage: React.FC = () => {
     Atlas, así que la ventana es larga y se ve siempre.
   */
   const [cargandoUsuarios, setCargandoUsuarios] = useState(true);
-  const [allProjects, setAllProjects] = useState<{ id: string; name: string; areasConfig?: any[]; centroCosto?: string }[]>([]);
+  const [allProjects, setAllProjects] = useState<{ id: string; name: string; areasConfig?: any[]; centroCosto?: string; status?: string }[]>([]);
   /** El código del centro de costo por id de proyecto, para la columna del listado. */
   const centroPorProyecto = useMemo(() => new Map(allProjects.filter((p) => p.centroCosto).map((p) => [String(p.id), String(p.centroCosto)])), [allProjects]);
   const [allAreas, setAllAreas] = useState<{ id: string; name: string }[]>([]);
@@ -309,6 +461,11 @@ export const RequestsPage: React.FC = () => {
   const [areaFilter, setAreaFilter] = useState<string[]>([]);
   const [shiftFilter, setShiftFilter] = useState<string[]>([]);
   const [projectFilter, setProjectFilter] = useState<string[]>([]);
+  // Fecha de la novedad desde / hasta y «Novedades con…» (16/12/2026, pedido del usuario).
+  const [fechaDesde, setFechaDesde] = useState("");
+  const [fechaHasta, setFechaHasta] = useState("");
+  const [filtroCon, setFiltroCon] = useState("");
+  const periodosLiquidacion = useMemo(() => periodosDeLiquidacion(new Date()), []);
   const [searchTerm, setSearchTerm] = useState("");
   const [showStatsModal, setShowStatsModal] = useState(false);
   const [showReportsModal, setShowReportsModal] = useState(false);
@@ -379,13 +536,13 @@ export const RequestsPage: React.FC = () => {
     const t = setTimeout(() => void fetchReports(reqPage), 300);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [reqPage, searchTerm, projectFilter, areaFilter, shiftFilter]);
+  }, [reqPage, searchTerm, projectFilter, areaFilter, shiftFilter, fechaDesde, fechaHasta, filtroCon]);
 
   // Cambiar un filtro con la página 5 abierta dejaría pidiendo una página que quizá ya no existe.
   useEffect(() => {
     setReqPage(1);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchTerm, projectFilter, areaFilter, shiftFilter]);
+  }, [searchTerm, projectFilter, areaFilter, shiftFilter, fechaDesde, fechaHasta, filtroCon]);
 
   useEffect(() => {
     if (reqPage > reqTotalPages) setReqPage(reqTotalPages);
@@ -395,7 +552,7 @@ export const RequestsPage: React.FC = () => {
     try {
       const data = await projectsAPI.listAll();
       // El código del centro de costo delante del nombre («426 LN+»): es como se nombra el proyecto en la oficina.
-      setAllProjects(data.map((p: any) => ({ id: p._id, name: conCodigoDeCentro(p), areasConfig: p.areasConfig, centroCosto: etiquetaCentroCosto(p?.metadataResolutions?.centroCosto) || undefined })));
+      setAllProjects(data.map((p: any) => ({ id: p._id, name: conCodigoDeCentro(p), areasConfig: p.areasConfig, centroCosto: etiquetaCentroCosto(p?.metadataResolutions?.centroCosto) || undefined, status: p.status })));
     } catch (e) {
       console.error("Error loading projects", e);
     }
@@ -467,6 +624,13 @@ export const RequestsPage: React.FC = () => {
         attendance: r.attendance
           ? r.attendance.map((att: any, idx: number) => ({
               id: att._id || idx.toString(),
+              filaId: att._id ? String(att._id) : undefined,
+              // La última edición desde el panel de esta fila (por su _id o, si la app la regeneró, por el empleado).
+              editadoPor: (() => {
+                const emp = String(att.employeeId?._id || att.employeeId || "");
+                const ed = [...(r.edicionesPanel || [])].reverse().find((e: any) => String(e.filaId) === String(att._id) || (!!emp && String(e.employeeId || "") === emp));
+                return ed ? { nombre: String(ed.nombre || ""), at: String(ed.at || "") } : null;
+              })(),
               employeeId: att.employeeId?._id || att.employeeId,
               employeeName: att.employeeId ? `${att.employeeId.firstName} ${att.employeeId.lastName}` : "Desconocido",
               areaId: "", // Not in attendance record usually
@@ -506,16 +670,29 @@ export const RequestsPage: React.FC = () => {
     `all` es el valor que usan los selectores para «sin filtrar»; el API espera que ese parámetro
     directamente no vaya.
   */
+  const filtrosDelListado = () => ({
+    search: searchTerm.trim() || undefined,
+    projectId: projectFilter.length ? projectFilter.join(",") : undefined,
+    areaId: areaFilter.length ? areaFilter.join(",") : undefined,
+    shiftId: shiftFilter.length ? shiftFilter.join(",") : undefined,
+    desde: fechaDesde || undefined,
+    hasta: fechaHasta || undefined,
+    con: filtroCon || undefined,
+  });
+  const { filas: partesEnTabla, todas: todosLosPartes } = useTodasLasFilas(reports, () =>
+    traerTodas(async (n) => {
+      const r = await activityReportsAPI.list({ page: n, limit: 200, ...filtrosDelListado() });
+      return { filas: r.rows.map(mapearParte), total: r.pagination.total };
+    }),
+  );
+
   const fetchReports = async (pagina = 1) => {
     try {
       setLoading(true);
       const resp = await activityReportsAPI.list({
         page: pagina,
         limit: REQUESTS_PAGE_SIZE,
-        search: searchTerm.trim() || undefined,
-        projectId: projectFilter.length ? projectFilter.join(",") : undefined,
-        areaId: areaFilter.length ? areaFilter.join(",") : undefined,
-        shiftId: shiftFilter.length ? shiftFilter.join(",") : undefined,
+        ...filtrosDelListado(),
       });
       setReports(resp.rows.map(mapearParte));
       setReqTotalPages(resp.pagination.totalPages);
@@ -620,6 +797,22 @@ export const RequestsPage: React.FC = () => {
   // Help integration
   const HELP_KEY = "activityLogs";
   const helpEntry = getHelp(HELP_KEY);
+
+  const authUser = useAuthStore((st) => st.user);
+  const puedeEditarFilas = ["admin", "superadmin"].includes(String(authUser?.primaryRole || "").toLowerCase()) || (authUser?.roles || []).some((r: any) => ["admin", "superadmin"].includes(String(typeof r === "string" ? r : r?.name || "").toLowerCase()));
+  const [filaEditando, setFilaEditando] = useState<FilaConEdicion | null>(null);
+  /** Después de editar una fila: el detalle se vuelve a pedir (sin cambiar de pestaña) y la lista, también. */
+  const recargarDetalle = async () => {
+    const id = selectedReport?.id;
+    if (!id) return;
+    try {
+      const completo = await activityReportsAPI.getById(id);
+      setSelectedReport((actual) => (actual && actual.id === id ? mapearParte(completo) : actual));
+    } catch (e) {
+      console.error("Error recargando la novedad", e);
+    }
+    void fetchReports(reqPage);
+  };
 
   const handleViewDetail = (report: ActivityReport) => {
     void abrirDetalle(report);
@@ -766,7 +959,9 @@ export const RequestsPage: React.FC = () => {
           </span>
         ))}
         {Array.from(distinctShifts.values()).map((shift) => {
-          const scheduleText = shift.startTime && shift.endTime ? ` (${shift.startTime} - ${shift.endTime})` : "";
+          // Sólo el nombre (04/12/2026): el horario de un turno lo fija cada proyecto en cada sede
+          // (`compartido/horarioTurno.ts`), y el del catálogo acá diría una hora que ese proyecto no usa.
+          const scheduleText = "";
           return (
             <span key={shift.name} className={`inline-flex items-center whitespace-nowrap px-2 py-0.5 rounded font-medium bg-purple-50 dark:bg-purple-900/30 text-purple-700 dark:text-purple-300 border border-purple-100 dark:border-purple-800 ${textClass} w-fit`}>
               <FontAwesomeIcon icon={faClock} className={`${iconClass}`} />
@@ -879,7 +1074,9 @@ export const RequestsPage: React.FC = () => {
           </span>
         ))}
         {Array.from(distinctShifts.values()).map((shift) => {
-          const scheduleText = shift.startTime && shift.endTime ? ` (${shift.startTime} - ${shift.endTime})` : "";
+          // Sólo el nombre (04/12/2026): el horario de un turno lo fija cada proyecto en cada sede
+          // (`compartido/horarioTurno.ts`), y el del catálogo acá diría una hora que ese proyecto no usa.
+          const scheduleText = "";
           return (
             <span key={shift.name} className="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-semibold bg-purple-50 dark:bg-purple-900/30 text-purple-700 dark:text-purple-300 border border-purple-100 dark:border-purple-800">
               <FontAwesomeIcon icon={faClock} className="text-purple-400 mr-1.5 text-xs" />
@@ -994,7 +1191,7 @@ export const RequestsPage: React.FC = () => {
           <Modal
             isOpen={showDetailStatsModal}
             onClose={() => setShowDetailStatsModal(false)}
-            zIndex={60}
+            zIndex={70}
             title={
               <div className="flex items-center gap-3">
                 <span>Estadísticas: {selectedReport.projectName}</span>
@@ -1063,6 +1260,9 @@ export const RequestsPage: React.FC = () => {
             {renderAreaShiftBadgesDetail(selectedReport)}
           </div>
 
+          {/* Banco de Compensatorios (15/12/2026): lo que generó o descontó este parte; no se ve si no hay nada. */}
+          <CompensatoriosDelParte novedadId={selectedReport.id} />
+
           {/* Tabs Navigation */}
           <div className="flex border-b border-gray-200 dark:border-gray-700 mb-6 bg-white dark:bg-gray-800 rounded-t-lg px-2 pt-2 overflow-x-auto">
             <button onClick={() => setDetailTab("attendance")} className={`px-4 py-3 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${detailTab === "attendance" ? "border-blue-600 text-blue-600 dark:text-blue-400 dark:border-blue-400" : "border-transparent text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-300"}`}>
@@ -1102,7 +1302,7 @@ export const RequestsPage: React.FC = () => {
               (mergedAttendance.length > 0 ? (
                 <div className="bg-white dark:bg-gray-800 rounded shadow-sm border border-gray-200 dark:border-gray-700 p-0 overflow-hidden animate-fade-in">
                   <div className="p-4">
-                    <AttendanceTable attendance={mergedAttendance} />
+                    <AttendanceTable attendance={mergedAttendance} onEditar={puedeEditarFilas ? setFilaEditando : undefined} />
                   </div>
                 </div>
               ) : (
@@ -1115,7 +1315,7 @@ export const RequestsPage: React.FC = () => {
                 return additionalRecords.length > 0 ? (
                   <div className="bg-white dark:bg-gray-800 rounded shadow-sm border border-gray-200 dark:border-gray-700 p-0 overflow-hidden animate-fade-in">
                     <div className="p-4">
-                      <AttendanceTable attendance={additionalRecords} />
+                      <AttendanceTable attendance={additionalRecords} onEditar={puedeEditarFilas ? setFilaEditando : undefined} />
                     </div>
                   </div>
                 ) : (
@@ -1152,7 +1352,7 @@ export const RequestsPage: React.FC = () => {
                 return overtimeRecords.length > 0 ? (
                   <div className="bg-white dark:bg-gray-800 rounded shadow-sm border border-gray-200 dark:border-gray-700 p-0 overflow-hidden animate-fade-in">
                     <div className="p-4">
-                      <AttendanceTable attendance={overtimeRecords} />
+                      <AttendanceTable attendance={overtimeRecords} onEditar={puedeEditarFilas ? setFilaEditando : undefined} />
                     </div>
                   </div>
                 ) : (
@@ -1223,6 +1423,56 @@ export const RequestsPage: React.FC = () => {
           searchTerm={searchTerm}
           onSearchChange={setSearchTerm}
           searchPlaceholder="Buscar por proyecto, supervisor o número..."
+          selectFilters={[
+            {
+              label: "Novedades con",
+              value: filtroCon,
+              onChange: setFiltroCon,
+              placeholder: "Todas",
+              options: [
+                { value: "ausentes", label: "Ausentes" },
+                { value: "reemplazos", label: "Reemplazos" },
+                { value: "otrosPresentes", label: "Otros presentes" },
+                { value: "compensatorios", label: "Compensatorios" },
+                { value: "conHorasExtra", label: "Horas extras" },
+              ],
+            },
+          ]}
+          antesDeLosFiltros={
+            <div className="flex flex-wrap items-end gap-3">
+              <div className="space-y-1 w-[230px]">
+                <label className="text-[10px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Período de liquidación</label>
+                <select
+                  value={periodosLiquidacion.find((p) => p.desde === fechaDesde && p.hasta === fechaHasta)?.desde || ""}
+                  onChange={(e) => {
+                    const p = periodosLiquidacion.find((x) => x.desde === e.target.value);
+                    setFechaDesde(p ? p.desde : "");
+                    setFechaHasta(p ? p.hasta : "");
+                    setReqPage(1);
+                  }}
+                  className="w-full px-2 py-1.5 text-sm border border-gray-300 dark:border-gray-600 rounded focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+                >
+                  <option value="">{fechaDesde || fechaHasta ? "Rango libre (fechas a mano)" : "Todas las fechas"}</option>
+                  {periodosLiquidacion.map((p) => (
+                    <option key={p.desde} value={p.desde}>{p.etiqueta}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="space-y-1 w-[150px]">
+                <label className="text-[10px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Fecha desde</label>
+                <input type="date" value={fechaDesde} max={fechaHasta || undefined} onChange={(e) => { setFechaDesde(e.target.value); setReqPage(1); }} className="w-full px-2 py-1.5 text-sm border border-gray-300 dark:border-gray-600 rounded focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white" />
+              </div>
+              <div className="space-y-1 w-[150px]">
+                <label className="text-[10px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Fecha hasta</label>
+                <input type="date" value={fechaHasta} min={fechaDesde || undefined} onChange={(e) => { setFechaHasta(e.target.value); setReqPage(1); }} className="w-full px-2 py-1.5 text-sm border border-gray-300 dark:border-gray-600 rounded focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white" />
+              </div>
+              {(fechaDesde || fechaHasta) && (
+                <button type="button" onClick={() => { setFechaDesde(""); setFechaHasta(""); setReqPage(1); }} className="px-3 py-1.5 text-sm rounded border border-gray-300 dark:border-gray-600 text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700">
+                  Limpiar fechas
+                </button>
+              )}
+            </div>
+          }
           /*
             VARIOS A LA VEZ, Y EN CASCADA (25/10/2026). Cada filtro abre la ventana de casillas con
             buscador —la misma de «Rol/es Empresa»— y deja lo elegido como badges. Los proyectos elegidos
@@ -1273,7 +1523,7 @@ export const RequestsPage: React.FC = () => {
                   setShiftFilter(r.turnosOk);
                 },
                 placeholder: "Todos los proyectos",
-                options: [...allProjects].sort((a, b) => a.name.localeCompare(b.name, "es")).map((p) => ({ value: p.id, label: p.name })),
+                options: soloSeleccionables(allProjects, projectFilter).sort((a, b) => a.name.localeCompare(b.name, "es")).map((p) => ({ value: p.id, label: p.name })),
               },
               {
                 label: "Áreas",
@@ -1329,15 +1579,13 @@ export const RequestsPage: React.FC = () => {
             Es el mismo patrón que ya usan AttendanceTable y AbsenceBlock más arriba en este archivo.
             Los 260px son el título + los filtros + la paginación de abajo.
           */
-          <TablaConEncabezadoFijo className="rounded border dark:border-slate-800" tabla="w-full dark:bg-slate-800/80 table-auto">
+          <TablaConEncabezadoFijo todasLasFilas={todosLosPartes} className="rounded border dark:border-slate-800" tabla="w-full dark:bg-slate-800/80 table-auto">
             <thead>
               <tr>
-                <th className="bg-gray-50 dark:bg-slate-800 shadow-[inset_0_-1px_0_0_rgb(229_231_235)] dark:shadow-[inset_0_-1px_0_0_rgb(51_65_85)] text-left text-nowrap py-3 px-4 font-semibold text-gray-700 dark:text-gray-300">No Registro</th>
-                <th className="bg-gray-50 dark:bg-slate-800 shadow-[inset_0_-1px_0_0_rgb(229_231_235)] dark:shadow-[inset_0_-1px_0_0_rgb(51_65_85)] text-nowrap text-left py-3 px-4 font-semibold text-gray-700 dark:text-gray-300">F. Carga</th>
-                <th className="bg-gray-50 dark:bg-slate-800 shadow-[inset_0_-1px_0_0_rgb(229_231_235)] dark:shadow-[inset_0_-1px_0_0_rgb(51_65_85)] text-nowrap text-left py-3 px-4 font-semibold text-gray-700 dark:text-gray-300">F. Novedad</th>
-                <th className="bg-gray-50 dark:bg-slate-800 shadow-[inset_0_-1px_0_0_rgb(229_231_235)] dark:shadow-[inset_0_-1px_0_0_rgb(51_65_85)] text-nowrap text-left py-3 px-4 font-semibold text-gray-700 dark:text-gray-300">Centro de costo</th>
-                <th className="bg-gray-50 dark:bg-slate-800 shadow-[inset_0_-1px_0_0_rgb(229_231_235)] dark:shadow-[inset_0_-1px_0_0_rgb(51_65_85)] text-nowrap text-left py-3 px-4 font-semibold text-gray-700 dark:text-gray-300">Proyecto</th>
-                <th className="bg-gray-50 dark:bg-slate-800 shadow-[inset_0_-1px_0_0_rgb(229_231_235)] dark:shadow-[inset_0_-1px_0_0_rgb(51_65_85)] text-nowrap text-left py-3 px-4 font-semibold text-gray-700 dark:text-gray-300">Área | Turno</th>
+                <th className={`${TH_NOVEDAD} ${FIJA_PROYECTO} z-[15]`}>Proyecto</th>
+                <th className={`${TH_NOVEDAD} ${FIJA_AREA} z-[15]`}>Área | Turno</th>
+                <th className={TH_NOVEDAD}>F. Novedad</th>
+                <th className={TH_NOVEDAD}>Enviado Por</th>
                 <th className="bg-gray-50 dark:bg-slate-800 shadow-[inset_0_-1px_0_0_rgb(229_231_235)] dark:shadow-[inset_0_-1px_0_0_rgb(51_65_85)] text-nowrap text-left py-3 px-4 font-semibold text-gray-700 dark:text-gray-300" title="Total Registros de Asistencia">
                   Registros
                 </th>
@@ -1355,46 +1603,29 @@ export const RequestsPage: React.FC = () => {
                 <th className="bg-gray-50 dark:bg-slate-800 shadow-[inset_0_-1px_0_0_rgb(229_231_235)] dark:shadow-[inset_0_-1px_0_0_rgb(51_65_85)] text-nowrap text-left py-3 px-4 font-semibold text-gray-700 dark:text-gray-300" title="Comentarios del supervisor">
                   Comentarios
                 </th>
-                <th className="bg-gray-50 dark:bg-slate-800 shadow-[inset_0_-1px_0_0_rgb(229_231_235)] dark:shadow-[inset_0_-1px_0_0_rgb(51_65_85)] text-nowrap text-left py-3 px-4 font-semibold text-gray-700 dark:text-gray-300">Enviado Por</th>
-                <th className="bg-gray-50 dark:bg-slate-800 shadow-[inset_0_-1px_0_0_rgb(229_231_235)] dark:shadow-[inset_0_-1px_0_0_rgb(51_65_85)] text-nowrap text-left py-3 px-4 font-semibold text-gray-700 dark:text-gray-300"></th>
+                <th className={TH_NOVEDAD}>No Registro</th>
+                <th className={TH_NOVEDAD}>F. Carga</th>
+                {/* «Acciones» fija a la derecha, como en todas las tablas (13/12/2026, pedido del usuario). */}
+                <th className={`${TH_NOVEDAD} col-acciones`}>Acciones</th>
               </tr>
             </thead>
             <tbody>
-              {pagedReports.map((report) => (
-                <tr key={report.id} className="border-b border-gray-100 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700/50 cursor-pointer" onClick={() => handleViewDetail(report)}>
-                  <td className="py-3 px-4">
-                    <div className="flex flex-col gap-1 items-start">
-                      <span className="bg-gray-50 dark:bg-gray-600/20 text-xs text-nowrap text-gray-600 dark:text-gray-400 px-2 rounded">{report.reportNumber || "Pendiente"}</span>
-                      {(() => {
-                        const isEdited = report.createdAt && report.updatedAt && (new Date(report.updatedAt).getTime() - new Date(report.createdAt).getTime() > 1000);
-                        if (!isEdited) return null;
-                        return (
-                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[9px] font-bold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20 rounded shadow-sm whitespace-nowrap">
-                            <FontAwesomeIcon icon={faPen} className="text-[8px]" />
-                            EDITADO ({(() => {
-                              try {
-                                const d = new Date(report.updatedAt!);
-                                const day = String(d.getDate()).padStart(2, "0");
-                                const month = String(d.getMonth() + 1).padStart(2, "0");
-                                const year = d.getFullYear();
-                                return `${day}/${month}/${year}`;
-                              } catch {
-                                return "";
-                              }
-                            })()})
-                          </span>
-                        );
-                      })()}
+              {partesEnTabla.map((report) => (
+                <tr key={report.id} className="group border-b border-gray-100 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700/50 cursor-pointer" onClick={() => handleViewDetail(report)}>
+                  {/* Fija a la izquierda, con el código del centro de costo («705») al lado del nombre (13/12/2026). */}
+                  <td className={`py-3 px-4 z-[5] ${FIJA_PROYECTO} ${FONDO_CELDA_FIJA}`}>
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span title={report.projectName} className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-xs bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 border border-blue-100 dark:border-blue-800 min-w-0">
+                        <FontAwesomeIcon icon={faBriefcase} className="text-blue-400 text-[10px] shrink-0" />
+                        <span className="truncate">{report.projectName}</span>
+                      </span>
+                      {centroPorProyecto.get(String(report.projectIdRaw || "")) && <span className={`${CLASE_BADGE_CENTRO_COSTO} px-2 py-0.5 text-xs shrink-0`}>{centroPorProyecto.get(String(report.projectIdRaw || ""))}</span>}
                     </div>
                   </td>
-                  <td className="py-3 px-4 text-sm text-gray-500 dark:text-gray-400">
-                    {(() => {
-                      try {
-                        return report.submittedAt ? format(new Date(report.submittedAt), "dd MMM yyyy", { locale: es }) : "-";
-                      } catch {
-                        return "-";
-                      }
-                    })()}
+                  {/* `whitespace-nowrap` en la celda: sin esto la columna se sigue encogiendo hasta
+                      el ancho del texto más corto y los badges, que ya no se parten, se desbordan. */}
+                  <td className={`py-3 px-4 whitespace-nowrap z-[5] ${FIJA_AREA} ${SOMBRA_FIN_DE_FIJAS} ${FONDO_CELDA_FIJA}`}>
+                    <div className="flex flex-wrap gap-1">{renderAreaShiftBadges(report, false)}</div>
                   </td>
                   <td className="py-3 px-4 text-sm text-gray-500 dark:text-gray-400 font-medium">
                     {(() => {
@@ -1405,25 +1636,7 @@ export const RequestsPage: React.FC = () => {
                       }
                     })()}
                   </td>
-                  {/* El código del centro de costo del proyecto («705»): el nombre ya no lo trae adelante. */}
-                  <td className="py-3 px-4">
-                    {centroPorProyecto.get(String(report.projectIdRaw || "")) ? (
-                      <span className={`${CLASE_BADGE_CENTRO_COSTO} px-2 py-0.5 text-xs`}>{centroPorProyecto.get(String(report.projectIdRaw || ""))}</span>
-                    ) : (
-                      <span className="text-gray-300 dark:text-gray-600">-</span>
-                    )}
-                  </td>
-                  <td className="py-3 px-4">
-                    <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-xs bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 border border-blue-100 dark:border-blue-800 w-fit">
-                      <FontAwesomeIcon icon={faBriefcase} className="text-blue-400 text-[10px]" />
-                      {report.projectName}
-                    </span>
-                  </td>
-                  {/* `whitespace-nowrap` en la celda: sin esto la columna se sigue encogiendo hasta
-                      el ancho del texto más corto y los badges, que ya no se parten, se desbordan. */}
-                  <td className="py-3 px-4 whitespace-nowrap">
-                    <div className="flex flex-wrap gap-1">{renderAreaShiftBadges(report, false)}</div>
-                  </td>
+                  <td className="py-3 px-4 text-sm text-gray-600 dark:text-gray-400">{report.submittedBy}</td>
                   <td className="py-3 px-4 text-sm text-gray-600 dark:text-gray-400 font-medium">{report.registros ?? report.attendance.length}</td>
                   {(() => {
                     // Dos columnas, dos números: cuántos faltaron y a cuántos los cubrió alguien.
@@ -1472,7 +1685,40 @@ export const RequestsPage: React.FC = () => {
                       return tieneComentario ? <span className="text-yellow-600 dark:text-yellow-400 font-medium">1</span> : "0";
                     })()}
                   </td>
-                  <td className="py-3 px-4 text-sm text-gray-600 dark:text-gray-400">{report.submittedBy}</td>
+                  <td className="py-3 px-4">
+                    <div className="flex flex-col gap-1 items-start">
+                      <span className="bg-gray-50 dark:bg-gray-600/20 text-xs text-nowrap text-gray-600 dark:text-gray-400 px-2 rounded">{report.reportNumber || "Pendiente"}</span>
+                      {(() => {
+                        const isEdited = report.createdAt && report.updatedAt && (new Date(report.updatedAt).getTime() - new Date(report.createdAt).getTime() > 1000);
+                        if (!isEdited) return null;
+                        return (
+                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[9px] font-bold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20 rounded shadow-sm whitespace-nowrap">
+                            <FontAwesomeIcon icon={faPen} className="text-[8px]" />
+                            EDITADO ({(() => {
+                              try {
+                                const d = new Date(report.updatedAt!);
+                                const day = String(d.getDate()).padStart(2, "0");
+                                const month = String(d.getMonth() + 1).padStart(2, "0");
+                                const year = d.getFullYear();
+                                return `${day}/${month}/${year}`;
+                              } catch {
+                                return "";
+                              }
+                            })()})
+                          </span>
+                        );
+                      })()}
+                    </div>
+                  </td>
+                  <td className="py-3 px-4 text-sm text-gray-500 dark:text-gray-400">
+                    {(() => {
+                      try {
+                        return report.submittedAt ? format(new Date(report.submittedAt), "dd MMM yyyy", { locale: es }) : "-";
+                      } catch {
+                        return "-";
+                      }
+                    })()}
+                  </td>
                   <td className="py-3 px-4 text-right">
                     <div className="flex items-center justify-end gap-1">
                       {/* El click en toda la fila sigue abriendo el detalle: esto es el gesto explícito
@@ -1539,6 +1785,8 @@ export const RequestsPage: React.FC = () => {
       <Modal
         isOpen={viewMode === "detail" && !!selectedReport}
         onClose={handleBackToList}
+        // Por encima del calendario de Cumplimiento: abierto desde ahí, al cerrarlo se vuelve al calendario (16/12/2026).
+        zIndex={60}
         title={selectedReport?.projectName || ""}
         subtitle={`${selectedReport?.reportNumber || "Pendiente"} | ${(() => {
           try {
@@ -1558,6 +1806,7 @@ export const RequestsPage: React.FC = () => {
       >
         <div className="p-4 sm:p-6">{renderDetalleNovedad()}</div>
       </Modal>
+      <EditarFilaModal fila={filaEditando} parteId={selectedReport?.id || ""} fecha={selectedReport?.date || ""} onCerrar={() => setFilaEditando(null)} onGuardado={() => void recargarDetalle()} />
 
       {/* `full` = alto fijo (`h-[96svh]`), igual que el detalle: con `fullscreen` el alto lo definía el
           contenido y el modal cambiaba de tamaño al elegir un coordinador o cambiar de mes. El padding
@@ -1582,9 +1831,8 @@ export const RequestsPage: React.FC = () => {
                   void sweetAlert.error("Novedad no encontrada", `No se pudo abrir ${reportNumber}. Puede haber sido eliminada.`);
                   return;
                 }
-                // Abrir el detalle reemplaza la pantalla entera, así que el modal se cierra primero: si
-                // no, al volver de la novedad el calendario seguiría tapando la lista.
-                setShowCompliance(false);
+                // MODAL SOBRE MODAL (16/12/2026, pedido del usuario): el calendario queda abierto debajo y,
+                // al cerrar la novedad, se vuelve a él con el mismo supervisor y mes, no a la lista.
                 handleViewDetail(mapearParte(rep));
               })
               .catch(() => sweetAlert.error("Novedad no encontrada", `No se pudo abrir ${reportNumber}.`));

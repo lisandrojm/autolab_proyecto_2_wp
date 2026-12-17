@@ -57,6 +57,11 @@ const VacationConfigSchema = new Schema({
         required: false,
         min: 0,
     },
+    firmaPorDropboxSign: { type: Boolean, default: false },
+    anticipacionEscalones: {
+        type: [{ _id: false, hasta: { type: String, required: true }, dias: { type: Number, required: true, min: 0 } }],
+        default: [],
+    },
     permiteFraccionadas: {
         type: Boolean,
         required: true,
@@ -89,6 +94,12 @@ const VacationConfigSchema = new Schema({
         tiposContratoInvitar: { type: [String], default: [] },
         // En qué días de la semana puede empezar un tramo (0 = domingo). Vacío = cualquier día.
         diasDeInicio: { type: [Number], default: [] },
+        // Anticipación mínima para lo que elige la persona (06/12/2026): apagada, desde mañana. Rige en el momento.
+        anticipacionPersona: { type: Boolean, default: false },
+        anticipacionPersonaDias: { type: Number, default: 30, min: 1, max: 180 },
+        // La ventana que propone una campaña nueva ("MM-DD"; cruza el año si inicio > fin). 07/12/2026.
+        ventanaInicio: { type: String, default: "10-01" },
+        ventanaFin: { type: String, default: "04-30" },
     },
     // Antigüedad por empresa. Con estos defaults, un tenant que nunca lo tocó lee «empresa vigente».
     computoAntiguedad: {

@@ -10,6 +10,7 @@ import { MOTOR, MOTOR_ALTAS } from "./motor.js";
 import { soltarCandado, tomarCandado } from "./candadoArca.js";
 import { guardarPdfDeAlta, registrarAltaDeContrato } from "../altaTempranaService.js";
 import { anotarDescarga, anotarFallo, colaDeDescarga } from "./constanciasArca.js";
+import { esDelPaseHistorico } from "./cicloConstancia.js";
 import { ArcaDescargaLog } from "../../models/ArcaDescargaLog.js";
 const bajaDe = (c) => (/^\d{4}-\d{2}-\d{2}/.test(String(c?.fecha_baja_contrato || "")) ? String(c.fecha_baja_contrato).slice(0, 10) : "");
 /** Una por tenant, en memoria, como las demás corridas de ARCA. */
@@ -31,7 +32,7 @@ export async function pendientesDeConstancia(tenantObjectId, empresaId) {
             },
         },
     })
-        .select("userId contracts.empresaContratoId contracts.altaArcaPresentada contracts.altaConstancia contracts.fecha_alta_contrato contracts.fecha_baja_contrato contracts.estadoContrato")
+        .select("userId contracts.empresaContratoId contracts.altaArcaPresentada contracts.altaConstancia contracts.fecha_alta_contrato contracts.fecha_baja_contrato contracts.estadoContrato contracts.creadoDesdeArca")
         .lean();
     const usuarios = await User.find({
         _id: { $in: ups.map((u) => u.userId) },
@@ -43,7 +44,7 @@ export async function pendientesDeConstancia(tenantObjectId, empresaId) {
     const out = [];
     for (const up of ups) {
         (up.contracts || []).forEach((c, i) => {
-            if (String(c.empresaContratoId || "") !== empresaId || c.altaArcaPresentada?.resultado !== "presentada" || c.altaConstancia?.validadaEl)
+            if (String(c.empresaContratoId || "") !== empresaId || c.altaArcaPresentada?.resultado !== "presentada" || c.altaConstancia?.validadaEl || esDelPaseHistorico(c))
                 return;
             const u = porId.get(String(up.userId));
             const cuil = digitos(u?.metadata?.cuit);
@@ -75,7 +76,7 @@ export async function pendientesDeConstanciaTodas(tenantObjectId) {
         projectId: { $in: proyectos.map((p) => p._id) },
         contracts: { $elemMatch: { "altaArcaPresentada.resultado": "presentada" } },
     })
-        .select("userId contracts.empresaContratoId contracts.altaArcaPresentada contracts.altaConstancia contracts.fecha_alta_contrato contracts.fecha_baja_contrato contracts.estadoContrato")
+        .select("userId contracts.empresaContratoId contracts.altaArcaPresentada contracts.altaConstancia contracts.fecha_alta_contrato contracts.fecha_baja_contrato contracts.estadoContrato contracts.creadoDesdeArca")
         .lean();
     const usuarios = await User.find({ _id: { $in: ups.map((u) => u.userId) }, tenantId: tenantObjectId }).select("firstName lastName metadata.cuit").lean();
     const porId = new Map(usuarios.map((u) => [String(u._id), u]));
@@ -83,7 +84,7 @@ export async function pendientesDeConstanciaTodas(tenantObjectId) {
     for (const up of ups) {
         (up.contracts || []).forEach((c, i) => {
             const empresaId = String(c.empresaContratoId || "");
-            if (!empresaPorId.has(empresaId) || c.altaArcaPresentada?.resultado !== "presentada" || c.altaConstancia?.validadaEl)
+            if (!empresaPorId.has(empresaId) || c.altaArcaPresentada?.resultado !== "presentada" || c.altaConstancia?.validadaEl || esDelPaseHistorico(c))
                 return;
             const u = porId.get(String(up.userId));
             const cuil = digitos(u?.metadata?.cuit);

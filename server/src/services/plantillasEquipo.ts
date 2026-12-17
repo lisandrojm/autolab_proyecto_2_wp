@@ -11,7 +11,8 @@ import { RequestConfig } from "../models/RequestConfig.js";
 import { importePorJornada } from "../compartido/jornadas.js";
 import { armarPayloadDeSolicitud } from "../compartido/solicitudDeContratacion.js";
 import { Contexto, erroresDelLote, FechasDeContratacion, IntegranteParaPlan, MAX_INTEGRANTES_POR_LOTE, PlanDeLote, planDeLote, PlantillaParaPlan, Puntual } from "../utils/planDeLote.js";
-import { compromisosDePersona, decisionAltaDePersona, superposicionesDeAlta, pedidoDesdeSolicitud } from "./superposicion.js";
+import { idsDeTiposAgregados } from "./contratoAgregado.js";
+import { compromisosDePersonas, decisionAltaDePersona, lecturasDeAlta, superposicionesDeAlta, pedidoDesdeSolicitud } from "./superposicion.js";
 import { choquesDelEquipo, CompromisoExistente, superposiciones } from "../utils/superposicionContratos.js";
 import { hoyArgentina } from "../utils/contratoVigencia.js";
 import { crearSolicitud, efectosDeSolicitudNueva, ErrorSolicitud, type FichaDeSolicitud } from "./solicitudes.js";
@@ -165,6 +166,20 @@ export function puestoEnEquipo(puesto: any, asignacion: any, equipo?: any) {
 }
 
 /**
+ * ¿El tipo de contrato que rige este puesto en el equipo viene de las CONDICIONES DEL EQUIPO (las que
+ * valen para todos sus puestos) y no del puesto? Es la misma lectura que `puestoEnEquipo`: la asignación
+ * pisa al equipo, y el equipo al puesto. Al contratar, el general del Paso 1 reemplaza al del equipo y
+ * respeta al propio del puesto (27/11/2026, ver `planDeLote`). Un puesto sin contrato en ninguna capa
+ * tampoco es «del equipo»: ahí rige el general o el de la plantilla vieja.
+ */
+export function contratoEsDelEquipo(asignacion: any, equipo?: any): boolean {
+  const c = asignacion?.condiciones || {};
+  if ("contratoId" in c) return false;
+  const deEquipo = equipo?.condiciones || {};
+  return "contratoId" in deEquipo && !!deEquipo.contratoId;
+}
+
+/**
  * El proyecto, la empresa y el convenio de un equipo: los suyos o, en las plantillas viejas (que los
  * tenían en la plantilla), los de la plantilla.
  */
@@ -219,11 +234,10 @@ const condicionesParaMostrar = (c: any) => (c ? Object.fromEntries(Object.entrie
 /** Lo que cada persona ya tiene en CUALQUIER proyecto (contratos y solicitudes pendientes), por `userId`. */
 type Compromisos = Map<string, CompromisoExistente[]>;
 
-/** Los compromisos de todas las personas asignadas en estas plantillas, una búsqueda por persona. */
+/** Los compromisos de todas las personas asignadas en estas plantillas, en una sola lectura. Si falla, nadie tiene nada (son avisos). */
 async function compromisosDeLasPlantillas(tenantId: Types.ObjectId, plantillas: any[]): Promise<Compromisos> {
   const ids = [...new Set(plantillas.flatMap((p) => (p.equipos || []).flatMap((e: any) => (e.asignaciones || []).map((a: any) => (a.userId ? String(a.userId) : "")))).filter(idOk))];
-  const listas = await Promise.all(ids.map((id) => compromisosDePersona(tenantId, id).catch(() => [] as CompromisoExistente[])));
-  return new Map(ids.map((id, n) => [id, listas[n]]));
+  return compromisosDePersonas(tenantId, ids).catch(() => new Map(ids.map((id) => [id, [] as CompromisoExistente[]])));
 }
 
 /**
@@ -892,6 +906,8 @@ function paraPlan(p: any, equipoId: string): { plantilla: PlantillaParaPlan; int
         contratoId: s(i.contratoId) || null,
         nombreContrato: i.nombreContrato || null,
         tipoImpositivo: i.tipoImpositivo || null,
+        // Si el contrato es del equipo, el general de la contratación lo pisa; si es del puesto, no.
+        contratoDelEquipo: contratoEsDelEquipo(a, equipo),
       })),
   };
 }
@@ -979,16 +995,24 @@ export async function planificarVarios(tenantId: Types.ObjectId, p: any, bodies:
       const numero = new Map(integrantes.map((i, n) => [i._id, n + 1]));
       const conFechas = borrador.filas
         .filter((f) => !f.excluido && f.datos && (f.datos.startDate || f.datos.fechasTrabajadas.length))
-        .map((f) => ({ k, f, empresaId: String((armarPayloadDeSolicitud(f.datos!).metadata as any)?.empresaContratoId || ""), pedido: pedidoDesdeSolicitud(armarPayloadDeSolicitud(f.datos!).metadata), etiqueta: `puesto ${numero.get(f.integranteId)}`, equipo: nombreEquipo.get(equipoId) || "" }));
+        .map((f) => ({ k, f, contratoId: String((armarPayloadDeSolicitud(f.datos!).metadata as any)?.contratoId || ""), empresaId: String((armarPayloadDeSolicitud(f.datos!).metadata as any)?.empresaContratoId || ""), pedido: pedidoDesdeSolicitud(armarPayloadDeSolicitud(f.datos!).metadata), etiqueta: `puesto ${numero.get(f.integranteId)}`, equipo: nombreEquipo.get(equipoId) || "" }));
       return { plantilla, integrantes, fechas, puntuales, ctx, conFechas };
     }),
   );
   const todas = partes.flatMap((x) => x.conFechas);
   const hoy = hoyArgentina();
+  // Lo que cada chequeo lee de la base, UNA vez para todo el lote: con 36 personas eran 600 consultas, una lista por persona y por chequeo.
+  const lecturas = await lecturasDeAlta(tenantId, todas.map((x) => x.f.userId));
+  // Un agregado al contrato vigente (16/12/2026) no pasa por «sólo Servicios» ni avisa superposición con su contrato.
+  const agregados = await idsDeTiposAgregados();
   await Promise.all(
     todas.map(async (x) => {
+      if (agregados.has(x.contratoId)) return;
       // La regla del alta individual (`compartido/altaVigente.ts`): mensual → sólo Servicios; jornada → no con la misma empresa. Acá avisa, no frena (ver `planDeLote`).
-      const [avisos, decision] = await Promise.all([superposicionesDeAlta(tenantId, x.f.userId, x.pedido), decisionAltaDePersona(tenantId, x.f.userId, x.pedido, x.empresaId || null)]);
+      const [avisos, decision] = await Promise.all([
+        superposicionesDeAlta(tenantId, x.f.userId, x.pedido, undefined, x.f.userId ? lecturas.compromisos.get(x.f.userId) || [] : undefined),
+        decisionAltaDePersona(tenantId, x.f.userId, x.pedido, x.empresaId || null, undefined, lecturas),
+      ]);
       if (decision.mensaje) partes[x.k].ctx.soloServicios!.set(x.f.integranteId, decision.mensaje);
       // La misma persona en otro puesto de ESTA contratación (de este equipo o de otro): todavía no existe en la base.
       const otrosPuestos: CompromisoExistente[] = todas

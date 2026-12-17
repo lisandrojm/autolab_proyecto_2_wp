@@ -37,6 +37,8 @@ const vacationSchema = new Schema({
         enum: ["not_required", "pending", "sent", "signed"],
         default: "not_required",
     },
+    estadoFirmaId: { type: Schema.Types.ObjectId, ref: "EstadoFirma", default: null },
+    firmaEnCircuito: { type: Boolean, default: false },
     signatureSentAt: { type: Date },
     signatureNotifiedAt: { type: Date },
     signedAt: { type: Date },
@@ -62,6 +64,8 @@ const vacationSchema = new Schema({
                 default: [],
             },
             calculadaAt: { type: Date },
+            // Qué es en la jerarquía quien pide (08/12/2026): el coordinador sólo pasa por el admin; el supervisor, por el coordinador.
+            nivelDeQuienPide: { type: String, enum: ["coordinador", "supervisor", "colaborador"] },
         }, { _id: false }),
         required: false,
     },

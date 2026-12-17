@@ -1,3 +1,4 @@
+import { soloSeleccionables } from "@compartido/proyectoSeleccionable";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
@@ -36,7 +37,7 @@ export const PlanesPorProyectoTab: React.FC<Props> = ({ projectIdFijo }) => {
     if (projectIdFijo) return;
     projectsAPI
       .listAll({ limit: 500, slim: true })
-      .then((p) => setProyectos([...p].sort((a, b) => String(a.name).localeCompare(String(b.name), "es"))))
+      .then((p) => setProyectos(soloSeleccionables(p).sort((a, b) => String(a.name).localeCompare(String(b.name), "es"))))
       .catch(() => setProyectos([]));
   }, [projectIdFijo]);
 

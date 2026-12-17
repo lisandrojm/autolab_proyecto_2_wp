@@ -13,6 +13,7 @@ import { soltarCandado, tomarCandado } from "./candadoArca.js";
 import { guardarPdfDeAlta, registrarAltaDeContrato } from "../altaTempranaService.js";
 import { anotarDescarga, anotarFallo, colaDeDescarga } from "./constanciasArca.js";
 import type { Fallo, FueraDeLaCorrida, OrigenDescarga } from "./cicloConstancia.js";
+import { esDelPaseHistorico } from "./cicloConstancia.js";
 import { ArcaDescargaLog } from "../../models/ArcaDescargaLog.js";
 
 /**
@@ -86,7 +87,7 @@ export interface Pendiente {
 const bajaDe = (c: any) => (/^\d{4}-\d{2}-\d{2}/.test(String(c?.fecha_baja_contrato || "")) ? String(c.fecha_baja_contrato).slice(0, 10) : "");
 
 /** Lo que se lee de cada contrato para saber si le falta la constancia (de la colección `contratos`, D3). */
-const CAMPOS_DE_CONSTANCIA = ["empresaContratoId", "altaArcaPresentada", "altaConstancia", "fecha_alta_contrato", "fecha_baja_contrato", "estadoContrato"];
+const CAMPOS_DE_CONSTANCIA = ["empresaContratoId", "altaArcaPresentada", "altaConstancia", "fecha_alta_contrato", "fecha_baja_contrato", "estadoContrato", "creadoDesdeArca"];
 
 /** Una por tenant, en memoria, como las demás corridas de ARCA. */
 const descargas = new Map<string, DescargaConstancias>();
@@ -118,7 +119,7 @@ export async function pendientesDeConstancia(tenantObjectId: any, empresaId: str
   const out: Pendiente[] = [];
   for (const up of ups) {
     (up.contracts || []).forEach((c: any, i: number) => {
-      if (String(c.empresaContratoId || "") !== empresaId || c.altaArcaPresentada?.resultado !== "presentada" || c.altaConstancia?.validadaEl) return;
+      if (String(c.empresaContratoId || "") !== empresaId || c.altaArcaPresentada?.resultado !== "presentada" || c.altaConstancia?.validadaEl || esDelPaseHistorico(c)) return;
       const u = porId.get(String(up.userId));
       const cuil = digitos(u?.metadata?.cuit);
       const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(c.fecha_alta_contrato || ""));
@@ -158,7 +159,7 @@ export async function pendientesDeConstanciaTodas(tenantObjectId: any): Promise<
   for (const up of ups) {
     (up.contracts || []).forEach((c: any, i: number) => {
       const empresaId = String(c.empresaContratoId || "");
-      if (!empresaPorId.has(empresaId) || c.altaArcaPresentada?.resultado !== "presentada" || c.altaConstancia?.validadaEl) return;
+      if (!empresaPorId.has(empresaId) || c.altaArcaPresentada?.resultado !== "presentada" || c.altaConstancia?.validadaEl || esDelPaseHistorico(c)) return;
       const u = porId.get(String(up.userId));
       const cuil = digitos(u?.metadata?.cuit);
       // Hasta el 07/11/2026 decía `(d{4})` sin la barra (se perdió en un heredoc): no matcheaba nunca y la pantalla de Descargas salía vacía.

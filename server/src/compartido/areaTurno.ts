@@ -148,5 +148,72 @@ export function sedeParaGuardar(areasConfig: FilaAreaConfig[] | undefined, areaI
   return undefined;
 }
 
+/*
+  TURNOS POR SEDE (03/12/2026, pedido del usuario). Un turno del catálogo puede valer sólo en algunas
+  sedes (`Shift.sedeIds`); vacío = en TODAS, que es lo que eran todos los turnos hasta hoy, así que
+  ninguno cambió de comportamiento y no hizo falta migrar. Esta es LA regla: la usan Configuración por
+  Área (qué turnos ofrece cada etiqueta de sede), el equipo (qué turnos ofrece una fila), la app y el
+  pedido de cambio de turno. Un turno que ya estaba elegido y dejó de valer NO se borra ni se esconde en
+  silencio: se muestra marcado para que alguien lo saque. El ABM de turnos nunca rompe proyectos solo.
+*/
+
+/** El turno vale en esa sede: no tiene sedes (vale en todas) o la incluye. Sin sede (null) → vale siempre. */
+export function turnoValeEnSede(shift: { sedeIds?: unknown[] | null } | null | undefined, sedeId: unknown): boolean {
+  const sede = sedeDe(sedeId);
+  if (sede == null) return true;
+  const propias = (Array.isArray(shift?.sedeIds) ? shift!.sedeIds : []).map(sedeDe).filter((x): x is number => x != null);
+  return propias.length === 0 || propias.includes(sede);
+}
+
+/**
+ * La sede de una FILA de `areasConfig`: la suya, o la principal del proyecto si es la fila sin sede.
+ * null = el proyecto no tiene sedes (entonces no se filtra ningún turno).
+ */
+export const sedeDeLaFila = (fila: { sedeId?: unknown } | null | undefined, sedePrincipal: unknown): number | null => sedeDe(fila?.sedeId) ?? sedeDe(sedePrincipal);
+
 /** «Edición · Libertador» (o sólo «Edición» sin sede). */
 export const etiquetaArea = (areaNombre: string, sedeNombre?: string | null): string => (sedeNombre ? `${areaNombre} · ${sedeNombre}` : areaNombre);
+
+export interface CambioDeTurno {
+  areaId: unknown;
+  /** La fila (sede) del área en la que está la persona: null = la fila sin sede. */
+  sedeId: number | null;
+  deShiftId: unknown;
+  aShiftId: unknown;
+}
+
+/**
+ * MOVER A UNA PERSONA DE UN TURNO A OTRO DENTRO DE LA MISMA FILA DE ÁREA (Equipos en la app, 26/11/2026).
+ *
+ * Toca sólo la fila donde está: le saca `deShiftId` y le pone `aShiftId` (sin repetir); las demás áreas
+ * de la persona quedan como estaban. Con más de un turno en la fila (Mañana y Tarde → sacar Mañana) se
+ * queda con el resto más el nuevo. La fila se reconoce con la misma regla que las claves (`sedeEnArea`):
+ * una asignación sin sede en un área de una sola fila ES esa fila.
+ *
+ * La sede guardada en la fila movida: la que ya tenía; si no tenía, la que corresponde a esa fila
+ * (`sedeParaGuardar`), para que en un área con varias sedes no quede «falta elegir sede».
+ *
+ * Devuelve null si la persona NO está en ese turno de esa fila (la lista que miraba quedó vieja): ahí
+ * no hay nada que mover y conviene decirlo, no inventar una asignación.
+ */
+export function cambiarTurnoEnFila(assignments: any[] | undefined, cambio: CambioDeTurno, ctx: ContextoDeSede): Array<{ areaId: string; shiftIds: string[]; sedeId?: number }> | null {
+  const areaId = idDe(cambio.areaId);
+  const de = idDe(cambio.deShiftId);
+  const a = idDe(cambio.aShiftId);
+  if (!areaId || !de || !a) return null;
+  let movida = false;
+  const nuevas = (assignments || [])
+    .map((asa) => {
+      const propia = idDe(asa?.areaId);
+      const shiftIds: string[] = [...new Set((asa?.shiftIds || []).map(idDe).filter(Boolean))] as string[];
+      const sede = sedeDe(asa?.sedeId);
+      const base = { areaId: propia, shiftIds, ...(sede ? { sedeId: sede } : {}) };
+      if (movida || propia !== areaId || !shiftIds.includes(de)) return base;
+      if (sedeEnArea(ctx.areasConfig, propia, asa?.sedeId, ctx.sedePrincipal) !== cambio.sedeId) return base;
+      movida = true;
+      const guardar = sede ?? sedeParaGuardar(ctx.areasConfig, propia, cambio.sedeId, ctx.sedePrincipal);
+      return { areaId: propia, shiftIds: [...new Set([...shiftIds.filter((s) => s !== de), a])], ...(guardar ? { sedeId: guardar } : {}) };
+    })
+    .filter((asa) => asa.areaId);
+  return movida ? nuevas : null;
+}

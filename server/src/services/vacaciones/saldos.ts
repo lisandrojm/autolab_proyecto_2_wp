@@ -5,6 +5,7 @@ import { VacationConfig } from "../../models/VacationConfig.js";
 import { User } from "../../models/User.js";
 import { proyectosDePersonas } from "../vinculos.js";
 import UserProject from "../../models/UserProject.js";
+import { lectorDeDiasPorCampania } from "./diasPorCampania.js";
 import { AntiguedadArca } from "../../models/AntiguedadArca.js";
 import { Company } from "../../models/Company.js";
 import { textoAntiguedad } from "../../compartido/antiguedadTexto.js";
@@ -27,63 +28,22 @@ import { baseDeAntiguedad, empresaDeComputo, isoDia, type FilaEmpresaConDias, ty
  */
 export type FilaSaldo = Awaited<ReturnType<typeof saldosDeVacaciones>>[number];
 
-export async function saldosDeVacaciones(tenantId: any, tenantObjectId: any, selectedYear: number, opciones: { userIds?: Array<string | Types.ObjectId> } = {}) {
-  /*
-    LOS USUARIOS, SIN SUS VÍNCULOS POBLADOS.
+/*
+  LOS CONTRATOS DE LAS PERSONAS, EN CUATRO CAMPOS POR CONTRATO.
 
-    Acá se traían los 1576 usuarios del tenant con `metadata.projects` POBLADO ENTERO —o sea con
-    los 7462 contratos— y el `metadata` completo de cada uno: 10,8 MB. La consulta no terminaba
-    dentro del request, así que la pantalla se quedaba con una lista vacía y decía «no se
-    encontraron usuarios».
+  Las cuentas se siguen haciendo en JavaScript y con las mismas funciones que antes —la antigüedad
+  decide días de licencia por ley, y eso no se reescribe en una agregación—. En vez del contrato entero
+  viajan las dos fechas que miden el período, la de carga (que desempata cuál rige) y los nombres que
+  la pantalla muestra.
 
-    De todo eso se usan tres cosas —cuántos días trabajó, con qué rol empresa y qué contrato rige—
-    que se calculan más abajo con una sola consulta liviana, y `metadata.activo`, que es el único
-    campo del `metadata` que la pantalla mira.
-  */
-  // Con `userIds` se calcula sólo para esas personas (el plan de vacaciones por proyecto pide su equipo).
-  const filtroUsuarios: Record<string, unknown> = { tenantId, isSystem: { $ne: true } };
-  if (opciones.userIds) filtroUsuarios._id = { $in: opciones.userIds.map((id) => new Types.ObjectId(String(id))) };
-  const users = await User.find(filtroUsuarios)
-    .select("firstName lastName email hireDate extraVacationDays carryOverVacationDays metadata.activo metadata.cuit metadata.roles_frame")
-    .lean();
-  // Los proyectos de cada persona, por sus vínculos (D1): son los filtros por proyecto de la pantalla.
-  const proyectosDe = await proyectosDePersonas(users.map((u) => u._id));
-
-  /*
-    LOS ROLES EMPRESA PROPIOS DE LA FICHA (`metadata.roles_frame`), POR NOMBRE.
-
-    Son los que la tarjeta de Usuarios muestra como «Rol/es Empresa» y los que `externalInfo.rolFrames`
-    suma en `routes/users.ts`. Quien no tiene proyecto ni contrato (un fotógrafo cargado sólo en la
-    ficha) no tiene otro rol que éste, y la grilla decía «Sin rol empresa» aunque su tarjeta dijera
-    FOTOGRAFO. Una sola consulta por los ids de todos, sólo el nombre.
-  */
-  const idsRolesPropios = new Set<string>();
-  for (const u of users as any[]) for (const id of u.metadata?.roles_frame || []) if (id) idsRolesPropios.add(String(id));
-  const nombreDeRolPropio = new Map<string, string>();
-  if (idsRolesPropios.size) {
-    const { RoleFrame } = await import("../../models/RoleFrame.js");
-    const filas = await RoleFrame.find({ _id: { $in: Array.from(idsRolesPropios) } }).select("name").lean();
-    for (const rf of filas) if (rf.name) nombreDeRolPropio.set(String(rf._id), rf.name);
-  }
-  const rolesPropiosDe = (u: any): { id: string; nombre: string }[] =>
-    (u.metadata?.roles_frame || [])
-      .map((id: any) => ({ id: String(id), nombre: nombreDeRolPropio.get(String(id)) || "" }))
-      .filter((r: { nombre: string }) => r.nombre);
-
-  /*
-    LOS CONTRATOS, CON POCOS CAMPOS POR CONTRATO.
-
-    Las cuentas se siguen haciendo en JavaScript y con las mismas funciones que antes —la
-    antigüedad decide días de licencia por ley, y eso no se reescribe en una agregación—. Lo que
-    cambia es que en vez del contrato entero viajan las dos fechas que miden el período, la de
-    carga (que desempata cuál rige) y los nombres que la pantalla muestra.
-
-    Salen de la colección `contratos` (D3), en el orden del array; un anulado llega como lápida, sin
-    fechas ni empresa, igual que antes. Las fechas llegan como «AAAA-MM-DD»: las cuentas las leen con
-    `new Date`, `fechaISO` o `isoDia`, que dan el mismo día que con la hora de medianoche UTC del array.
-  */
-  const idsUsuarios = users.map((u: any) => u._id);
-  const vinculos: any[] = await UserProject.aggregate([
+  Salen de la colección `contratos` (D3), en el orden del array; un anulado llega como lápida, sin
+  fechas ni empresa, igual que antes. Las fechas llegan como «AAAA-MM-DD»: las cuentas las leen con
+  `new Date`, `fechaISO` o `isoDia`, que dan el mismo día que con la hora de medianoche UTC del array.
+  Antes viajaba el array entero y se partía en tandas paralelas (02/12/2026); ahora sólo los campos pedidos.
+*/
+async function vinculosDeLasPersonas(idsUsuarios: unknown[]): Promise<any[]> {
+  if (idsUsuarios.length === 0) return [];
+  return UserProject.aggregate([
     { $match: { userId: { $in: idsUsuarios } } },
     { $project: { userId: 1, nombre_rol_frame: 1, rol_frame_id: 1, nombre_proyecto: 1 } },
     ...contratosComoArray([
@@ -103,9 +63,100 @@ export async function saldosDeVacaciones(tenantId: any, tenantObjectId: any, sel
     ]),
     { $project: { _id: 0 } },
   ]);
+}
+
+export async function saldosDeVacaciones(tenantId: any, tenantObjectId: any, selectedYear: number, opciones: { userIds?: Array<string | Types.ObjectId> } = {}) {
+  /*
+    LOS USUARIOS, SIN SUS VÍNCULOS POBLADOS.
+
+    Acá se traían los 1576 usuarios del tenant con `metadata.projects` POBLADO ENTERO —o sea con
+    los 7462 contratos— y el `metadata` completo de cada uno: 10,8 MB. La consulta no terminaba
+    dentro del request, así que la pantalla se quedaba con una lista vacía y decía «no se
+    encontraron usuarios».
+
+    De todo eso se usan tres cosas —cuántos días trabajó, con qué rol empresa y qué contrato rige—
+    que se calculan más abajo con una sola consulta liviana, y `metadata.activo`, que es el único
+    campo del `metadata` que la pantalla mira.
+  */
+  // Con `userIds` se calcula sólo para esas personas (el plan de vacaciones por proyecto pide su equipo).
+  const filtroUsuarios: Record<string, unknown> = { tenantId, isSystem: { $ne: true } };
+  if (opciones.userIds) filtroUsuarios._id = { $in: opciones.userIds.map((id) => new Types.ObjectId(String(id))) };
+  const users = await User.find(filtroUsuarios)
+    .select("firstName lastName email hireDate extraVacationDays usarDiasEmpresa carryOverVacationDays metadata.activo metadata.cuit metadata.roles_frame")
+    .lean();
+
+  /*
+    LOS ROLES EMPRESA PROPIOS DE LA FICHA (`metadata.roles_frame`), POR NOMBRE.
+
+    Son los que la tarjeta de Usuarios muestra como «Rol/es Empresa» y los que `externalInfo.rolFrames`
+    suma en `routes/users.ts`. Quien no tiene proyecto ni contrato (un fotógrafo cargado sólo en la
+    ficha) no tiene otro rol que éste, y la grilla decía «Sin rol empresa» aunque su tarjeta dijera
+    FOTOGRAFO. Una sola consulta por los ids de todos, sólo el nombre.
+  */
+  /*
+    TODO LO QUE SIGUE DEPENDE SÓLO DE `users`, Y SE PIDE JUNTO (02/12/2026).
+
+    Eran once consultas en serie: con la base en Atlas cada una espera la anterior, y la pantalla
+    tardaba más que el corte de 60 s del front («No se pudieron cargar los balances de vacaciones»).
+    Se lanzan todas acá y cada bloque de abajo espera la suya donde la usa; las cuentas no cambian.
+  */
+  const idsUsuarios = users.map((u: any) => u._id);
+  const cuilsDeUsuarios = users.map((u: any) => String(u.metadata?.cuit || "").replace(/\D/g, "")).filter((c) => c.length === 11);
+  const filtroDePersonasPedido = opciones.userIds ? { userId: { $in: idsUsuarios } } : {};
+  const vinculosPedido = vinculosDeLasPersonas(idsUsuarios);
+  // Los proyectos de cada persona, por sus vínculos (D1): son los filtros por proyecto de la pantalla.
+  const proyectosPedido = proyectosDePersonas(idsUsuarios);
+  const contratoQueRigePedido = contratosQueRigenDeLasPersonas(idsUsuarios, hoyArgentina(), ["nombre_contrato", "tipo_contrato"]);
+  const overridesPedido = import("../../models/UserVacationBalance.js").then(({ UserVacationBalance }) =>
+    UserVacationBalance.find({ tenantId, year: selectedYear, ...filtroDePersonasPedido }).lean().exec(),
+  );
+  const vacacionesPedido = Vacation.find({
+    tenantId,
+    ...filtroDePersonasPedido,
+    status: { $nin: ["rejected", "cancelled"] },
+    $or: [{ periodoSaldo: selectedYear }, { periodoSaldo: null, startDate: { $gte: new Date(selectedYear, 0, 1), $lte: new Date(selectedYear, 11, 31, 23, 59, 59, 999) } }],
+  }).lean().exec();
+  const configPedido = VacationConfig.findOne({ tenantId }).exec();
+  // Los Días Extra y el «Días Empresa» de la campaña de este año (11/12/2026: ya no son de la persona).
+  const diasCampaniaPedido = lectorDeDiasPorCampania(tenantObjectId || tenantId, selectedYear, opciones.userIds ? idsUsuarios : undefined);
+  const arcaGlobalPedido: Promise<any[]> = cuilsDeUsuarios.length
+    ? AntiguedadArca.find({ tenantId: tenantObjectId || tenantId, empleadoraCuit: null, cuil: { $in: cuilsDeUsuarios } })
+        .select("cuil primeraAlta ultimaFecha diasTrabajados antiguedadDesdePrimeraAlta cantidadContratos empresas tieneRelacionAbierta calculadoEl")
+        .lean()
+        .exec()
+    : Promise.resolve([]);
+  const arcaPorEmpresaPedido: Promise<any[]> = cuilsDeUsuarios.length
+    ? AntiguedadArca.find({ tenantId: tenantObjectId || tenantId, empleadoraCuit: { $ne: null }, cuil: { $in: cuilsDeUsuarios } })
+        .select("cuil empleadoraCuit diasTrabajados primeraAlta ultimaFecha tieneRelacionAbierta cantidadContratos")
+        .lean()
+        .exec()
+    : Promise.resolve([]);
+  const empresasPedido = Company.find({}).select("cuit razonSocial").lean().exec();
+  const tiposPedido = lectorDeTiposDeContrato();
+  // Con `.exec()` cada consulta es una promesa que corre UNA vez (una Query de Mongoose se ejecuta de
+  // nuevo en cada `.then`). Si una falla, las otras ya no tienen quién las espere: se marcan atendidas
+  // para no dejar un rechazo suelto; el error sigue saliendo por el `await` de la que falló.
+  for (const pedido of [vinculosPedido, proyectosPedido, contratoQueRigePedido, overridesPedido, vacacionesPedido, configPedido, arcaGlobalPedido, arcaPorEmpresaPedido, empresasPedido, tiposPedido] as Promise<unknown>[]) pedido.catch(() => {});
+
+  const idsRolesPropios = new Set<string>();
+  for (const u of users as any[]) for (const id of u.metadata?.roles_frame || []) if (id) idsRolesPropios.add(String(id));
+  const nombreDeRolPropio = new Map<string, string>();
+  if (idsRolesPropios.size) {
+    const { RoleFrame } = await import("../../models/RoleFrame.js");
+    const filas = await RoleFrame.find({ _id: { $in: Array.from(idsRolesPropios) } }).select("name").lean();
+    for (const rf of filas) if (rf.name) nombreDeRolPropio.set(String(rf._id), rf.name);
+  }
+  const rolesPropiosDe = (u: any): { id: string; nombre: string }[] =>
+    (u.metadata?.roles_frame || [])
+      .map((id: any) => ({ id: String(id), nombre: nombreDeRolPropio.get(String(id)) || "" }))
+      .filter((r: { nombre: string }) => r.nombre);
+
+  // Los contratos en cuatro campos por contrato (ver `vinculosDeLasPersonas`).
+  const vinculos: any[] = await vinculosPedido;
+  const proyectosDe = await proyectosPedido;
 
   // El contrato que rige de cada persona, elegido adentro de Mongo: una fila chica por usuario.
-  const contratoQueRigeDe = await contratosQueRigenDeLasPersonas(idsUsuarios, hoyArgentina(), ["nombre_contrato", "tipo_contrato"]);
+  const contratoQueRigeDe = await contratoQueRigePedido;
 
   const vinculosPorUsuario = new Map<string, any[]>();
   for (const v of vinculos) {
@@ -138,10 +189,8 @@ export async function saldosDeVacaciones(tenantId: any, tenantObjectId: any, sel
   const rolEmpresaDe = (misVinculos: any[], rolesPropios: { nombre: string }[]): string => rolesEmpresaDe(misVinculos, rolesPropios).join(", ") || "Sin rol empresa";
 
   // 2. Fetch all overrides for the selected year
-  const { UserVacationBalance } = await import("../../models/UserVacationBalance.js");
   // Con `userIds` (el perfil de la app, una solicitud, el plan) sólo los de esas personas, no los de todo el tenant.
-  const filtroDePersonas = opciones.userIds ? { userId: { $in: idsUsuarios } } : {};
-  const overrides = await UserVacationBalance.find({ tenantId, year: selectedYear, ...filtroDePersonas }).lean();
+  const overrides = await overridesPedido;
   const overridesMap = new Map(overrides.map((o) => [o.userId.toString(), o]));
 
   /*
@@ -149,14 +198,7 @@ export async function saldosDeVacaciones(tenantId: any, tenantObjectId: any, sel
     si lo tiene (las del plan de vacaciones por proyecto lo fijan: la temporada 2026/27 descuenta de
     2026 aunque el bloque caiga en enero) y, si no lo tiene, en el año en que empieza, como siempre.
   */
-  const startOfYear = new Date(selectedYear, 0, 1);
-  const endOfYear = new Date(selectedYear, 11, 31, 23, 59, 59, 999);
-  const allVacations = await Vacation.find({
-    tenantId,
-    ...filtroDePersonas,
-    status: { $nin: ["rejected", "cancelled"] },
-    $or: [{ periodoSaldo: selectedYear }, { periodoSaldo: null, startDate: { $gte: startOfYear, $lte: endOfYear } }],
-  }).lean();
+  const allVacations = await vacacionesPedido;
 
   // Map vacations by user
   const userVacationsMap = new Map<string, typeof allVacations>();
@@ -169,8 +211,9 @@ export async function saldosDeVacaciones(tenantId: any, tenantObjectId: any, sel
   }
 
   // Get global vacation config for benefit days & carry over settings
-  const globalConfig = await VacationConfig.findOne({ tenantId });
+  const globalConfig = await configPedido;
   const globalBenefitDays = globalConfig?.diasBeneficio || 0;
+  const diasCampania = await diasCampaniaPedido;
   const isArrastreEnabled = globalConfig?.permiteArrastre || false;
 
   /*
@@ -188,13 +231,7 @@ export async function saldosDeVacaciones(tenantId: any, tenantObjectId: any, sel
   const isoDe = (d: any) => (d ? new Date(d).toISOString().slice(0, 10) : null);
   const arcaPorCuil = new Map<string, any>();
   {
-    const cuils = users.map(cuilDe).filter((c) => c.length === 11);
-    if (cuils.length) {
-      const filas: any[] = await AntiguedadArca.find({ tenantId: tenantObjectId || tenantId, empleadoraCuit: null, cuil: { $in: cuils } })
-        .select("cuil primeraAlta ultimaFecha diasTrabajados antiguedadDesdePrimeraAlta cantidadContratos empresas tieneRelacionAbierta calculadoEl")
-        .lean();
-      for (const f of filas) arcaPorCuil.set(f.cuil, f);
-    }
+    for (const f of await arcaGlobalPedido) arcaPorCuil.set(f.cuil, f);
   }
 
   /*
@@ -208,10 +245,10 @@ export async function saldosDeVacaciones(tenantId: any, tenantObjectId: any, sel
      - Los días extra, el beneficio y el arrastre son de la PERSONA, no de una empresa: van en la fila
        acumulada y no se reparten.
   */
-  const empresasDoc: any[] = await Company.find({}).select("cuit razonSocial").lean();
+  const empresasDoc: any[] = await empresasPedido;
   const soloDigitos = (v: unknown) => String(v ?? "").replace(/\D/g, "");
   const empresaPorCuit = new Map<string, { id: string; cuit: string; nombre: string }>();
-  const tipoDelContrato = await lectorDeTiposDeContrato();
+  const tipoDelContrato = await tiposPedido;
   const empresaPorId = new Map<string, { id: string; cuit: string; nombre: string }>();
   for (const e of empresasDoc) {
     const item = { id: String(e._id), cuit: soloDigitos(e.cuit), nombre: String(e.razonSocial || "") };
@@ -220,15 +257,9 @@ export async function saldosDeVacaciones(tenantId: any, tenantObjectId: any, sel
   }
   const arcaPorEmpresa = new Map<string, any[]>();
   {
-    const cuils = users.map(cuilDe).filter((c) => c.length === 11);
-    if (cuils.length) {
-      const filas: any[] = await AntiguedadArca.find({ tenantId: tenantObjectId || tenantId, empleadoraCuit: { $ne: null }, cuil: { $in: cuils } })
-        .select("cuil empleadoraCuit diasTrabajados primeraAlta ultimaFecha tieneRelacionAbierta cantidadContratos")
-        .lean();
-      for (const f of filas) {
-        if (!arcaPorEmpresa.has(f.cuil)) arcaPorEmpresa.set(f.cuil, []);
-        arcaPorEmpresa.get(f.cuil)!.push(f);
-      }
+    for (const f of await arcaPorEmpresaPedido) {
+      if (!arcaPorEmpresa.has(f.cuil)) arcaPorEmpresa.set(f.cuil, []);
+      arcaPorEmpresa.get(f.cuil)!.push(f);
     }
   }
   /*
@@ -468,9 +499,10 @@ export async function saldosDeVacaciones(tenantId: any, tenantObjectId: any, sel
     }
 
     // D. Total Dynamic allowed days
-    const extraDays = user.extraVacationDays || 0;
+    const deLaCampania = diasCampania.de(user);
+    const extraDays = deLaCampania.diasExtra;
     const carryOverDays = user.carryOverVacationDays || 0;
-    const calculatedTotalAnnual = lawDays + extraDays + globalBenefitDays + (isArrastreEnabled ? carryOverDays : 0);
+    let calculatedTotalAnnual = lawDays + extraDays + globalBenefitDays + (isArrastreEnabled ? carryOverDays : 0);
 
     // E. Taken / Pending from vacations list
     let calculatedTaken = 0;
@@ -487,7 +519,7 @@ export async function saldosDeVacaciones(tenantId: any, tenantObjectId: any, sel
       }
     }
 
-    const calculatedAvailable = Math.max(0, calculatedTotalAnnual - calculatedTaken - calculatedPending);
+    let calculatedAvailable = Math.max(0, calculatedTotalAnnual - calculatedTaken - calculatedPending);
 
     /*
       POR EMPRESA: antigüedad, días por ley y vacaciones de ESA empleadora (ver arriba).
@@ -549,6 +581,26 @@ export async function saldosDeVacaciones(tenantId: any, tenantObjectId: any, sel
       porEmpresa.sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
     }
     const empresas = porEmpresa.filter((e) => e.nombre !== "Sin empresa").map((e) => e.nombre);
+    /*
+      «DÍAS EMPRESA» (10/12/2026, pedido del usuario): la antigüedad de TODAS las empresas sumada, con la escala de la
+      LCT (la misma `diasPorLeyDe` de cada columna), proyectada al 31/12 si alguna relación sigue abierta. Es una
+      columna para mirar: el total anual sigue saliendo de la empresa de cómputo.
+    */
+    const conEmpresa = porEmpresa.filter((e) => e.nombre !== "Sin empresa");
+    const diasEmpresaAntiguedad = conEmpresa.reduce((acc, e) => acc + (e.dias || 0), 0);
+    const diasEmpresaAbierta = conEmpresa.some((e) => e.tieneRelacionAbierta) && user.metadata?.activo !== false;
+    const diasEmpresa = conEmpresa.length > 0 ? { antiguedadDias: diasEmpresaAntiguedad, texto: textoAntiguedad(diasEmpresaAntiguedad), proyectaAl31: diasEmpresaAbierta, ley: diasPorLeyDe(diasEmpresaAntiguedad, diasEmpresaAbierta ? yearEndDeProyeccion : null) } : null;
+    /*
+      EL SWITCH «DÍAS EMPRESA» (10/12/2026; desde el 11/12 es de la persona EN LA CAMPAÑA): con `usarDiasEmpresa`, el total anual queda como
+      siempre (el de la empresa de cómputo, la configuración) y lo que cambia son los DISPONIBLES: se cuentan con los
+      días por ley de «Días Empresa» (más extras, beneficio y arrastre) en vez de los de cómputo. Este saldo es el de
+      todos lados (app, solicitud, campaña), así que el switch cambia lo que puede pedir. Sin empresas, sigue igual.
+    */
+    const usaDiasEmpresa = deLaCampania.usarDiasEmpresa && !!diasEmpresa;
+    const totalAnualComputo = calculatedTotalAnnual;
+    // La base de los disponibles: el total anual, o el de Días Empresa con el switch prendido.
+    const baseDisponibles = usaDiasEmpresa ? diasEmpresa!.ley + extraDays + globalBenefitDays + (isArrastreEnabled ? carryOverDays : 0) : calculatedTotalAnnual;
+    if (usaDiasEmpresa) calculatedAvailable = Math.max(0, baseDisponibles - calculatedTaken - calculatedPending);
 
     // F. Fetch overrides
     const override = overridesMap.get(uIdStr);
@@ -556,7 +608,7 @@ export async function saldosDeVacaciones(tenantId: any, tenantObjectId: any, sel
     const displayTotalAnnual = override?.totalAnnual ?? calculatedTotalAnnual;
     const displayTaken = override?.taken ?? calculatedTaken;
     const displayPending = override?.pending ?? calculatedPending;
-    const displayAvailable = override?.available ?? Math.max(0, displayTotalAnnual - displayTaken - displayPending);
+    const displayAvailable = override?.available ?? Math.max(0, (usaDiasEmpresa ? baseDisponibles : displayTotalAnnual) - displayTaken - displayPending);
 
     responseData.push({
       userId: uIdStr,
@@ -569,6 +621,13 @@ export async function saldosDeVacaciones(tenantId: any, tenantObjectId: any, sel
       // Las empleadoras para las que trabajó («FZERO S.R.L | GRINI S.R.L.») y la cuenta por cada una (pestaña «Por empresa»).
       empresas,
       porEmpresa,
+      diasEmpresa,
+      usarDiasEmpresa: deLaCampania.usarDiasEmpresa,
+      // La campaña de ese año, a la que pertenecen los Días Extra y el Días Empresa; null = no hay (no se pueden cargar).
+      campania: diasCampania.campania,
+      totalAnualComputo,
+      // Sobre qué se cuentan los disponibles (= total anual, salvo con «Días Empresa» forzado).
+      baseDisponibles,
       // De dónde salió la antigüedad y cómo se llegó a los días por ley: es lo que explica el modal de la grilla.
       antiguedad: {
         fuente: fuenteAntiguedad,
@@ -602,6 +661,18 @@ export async function saldosDeVacaciones(tenantId: any, tenantObjectId: any, sel
       // Días extra: beneficio de la compañía por encima de los que fija la LCT. Ya está sumado en
       // `calculated.totalAnnual`, pero se devuelve aparte para poder verlo y editarlo en la grilla.
       extraVacationDays: extraDays,
+      /*
+        DE QUÉ SE COMPONE EL TOTAL ANUAL (29/11/2026, pedido del usuario: «ver cómo se componen esos días»): los de ley
+        (de la empresa de cómputo), los Días Extra de la campaña, el beneficio global y el arrastre (si está habilitado).
+        Suman `calculated.totalAnnual`; si hay un ajuste manual (`override`), `display` puede no coincidir.
+      */
+      composicion: {
+        ley: lawDays,
+        empresa: empresaComputo?.nombre || "",
+        extra: extraDays,
+        beneficio: globalBenefitDays,
+        arrastre: isArrastreEnabled ? carryOverDays : 0,
+      },
       calculated: {
         totalAnnual: calculatedTotalAnnual,
         taken: calculatedTaken,

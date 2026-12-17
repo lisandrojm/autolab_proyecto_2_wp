@@ -1,8 +1,10 @@
+import { esProyectoSeleccionable } from "../compartido/proyectoSeleccionable.js";
 import express from "express";
 import { Types } from "mongoose";
 import { Vacation } from "../models/Vacation.js";
 import { VacationConfig } from "../models/VacationConfig.js";
 import { Notification } from "../models/Notification.js";
+import { resetearVacacion } from "../services/vacaciones/resetearVacacion.js";
 import { Tenant } from "../models/Tenant.js";
 import { Pdf } from "../models/Pdf.js";
 import { authenticateToken, AuthenticatedRequest } from "../middleware/auth.js";
@@ -18,6 +20,7 @@ import { Project } from "../models/Project.js";
 import UserProject from "../models/UserProject.js";
 import { AntiguedadArca } from "../models/AntiguedadArca.js";
 import { Company } from "../models/Company.js";
+import { CampaniaVacaciones } from "../models/CampaniaVacaciones.js";
 import fs from "fs";
 import path from "path";
 import { Client } from "../models/Client.js";
@@ -27,6 +30,8 @@ import { ErrorVacacion, adjustBalanceOnRequestChange, crearVacacionParaPersona, 
 import { etapaDe } from "../compartido/vacaciones/etapaDeAprobacion.js";
 import { aprobarComoAdmin, aprobarEtapa, bandejaDeAprobaciones, contarParaAprobar, historialDeAprobaciones, iniciarAprobacion, rechazarEtapa, rechazarVacacion, recordarAlSupervisor } from "../services/vacaciones/aprobacionPorEtapas.js";
 import { requirePermission, tienePermiso } from "../middleware/permissions.js";
+import { ErrorDiasPorCampania, guardarDiasPorCampania } from "../services/vacaciones/diasPorCampania.js";
+import { alAprobarConFirma, yaEnDropboxSign } from "../services/firmaVacacionesPedidos.js";
 
 const router = express.Router();
 
@@ -63,6 +68,11 @@ router.post("/:id/regenerate-pdf", soloAdminVacaciones, async (req: any, res) =>
     if (!vacation) {
       console.warn("[VACATIONS] Vacation not found for ID:", req.params.id, "and tenant:", tenantId);
       res.status(404).json({ error: "Vacation request not found" });
+      return;
+    }
+    // Firma por Dropbox Sign (08/12/2026): con el documento ya en el circuito, regenerarlo le cambiaría el código.
+    if (await yaEnDropboxSign("vacacion", vacation)) {
+      res.status(400).json({ error: "Ya está en el circuito de Dropbox Sign: no se regenera, porque el documento que se firma es el que se mandó." });
       return;
     }
 
@@ -242,7 +252,28 @@ router.post("/users-balance", soloAdminVacaciones, async (req: any, res) => {
   }
 });
 
-// GET /api/vacations - Get all vacation requests
+/*
+  LOS DÍAS EXTRA Y EL «DÍAS EMPRESA» DE LA CAMPAÑA DE UN AÑO (11/12/2026, pedido del usuario: a nivel campaña y no más a
+  nivel usuario). Cada ítem trae lo que cambió: { userId, diasExtra?, usarDiasEmpresa? }.
+*/
+router.put("/dias-campania", soloAdminVacaciones, async (req: any, res) => {
+  try {
+    const anio = Number(req.body?.year);
+    const items: any[] = Array.isArray(req.body?.items) ? req.body.items : [];
+    if (!Number.isInteger(anio) || !items.length) return res.status(400).json({ error: "Datos incompletos." });
+    const limpios = items.map((i) => ({ userId: String(i?.userId || ""), ...(i?.diasExtra !== undefined ? { diasExtra: Number(i.diasExtra) } : {}), ...(i?.usarDiasEmpresa !== undefined ? { usarDiasEmpresa: i.usarDiasEmpresa === true } : {}) }));
+    if (limpios.some((i) => !Types.ObjectId.isValid(i.userId) || (i.diasExtra !== undefined && (!Number.isInteger(i.diasExtra) || i.diasExtra < 0)))) return res.status(400).json({ error: "Los días extra tienen que ser un número entero, de cero en adelante." });
+    const guardados = await guardarDiasPorCampania(req.tenantObjectId, anio, limpios, String(req.user!.userId));
+    // El tablero de la campaña guarda un rato la composición de los días: que la vuelva a leer.
+    await import("../services/vacaciones/campaniaVacaciones.js").then((m) => m.olvidarDiasDeLasCampanias(String(req.tenantObjectId)));
+    res.json({ guardados });
+  } catch (error: any) {
+    if (error instanceof ErrorDiasPorCampania) return res.status(400).json({ error: error.message });
+    console.error("Error saving campaign days:", error);
+    res.status(500).json({ error: "No se pudieron guardar los días de la campaña" });
+  }
+});
+
 // GET /api/vacations - Get all vacation requests
 router.get("/", async (req, res) => {
   try {
@@ -300,6 +331,17 @@ router.get("/", async (req, res) => {
       for (const g of gente) nombresAprobadores[String(g._id)] = g.metadata?.fullName || `${g.firstName || ""} ${g.lastName || ""}`.trim();
     }
 
+    /*
+      LA COLUMNA «CAMPAÑA» DE LAS BANDEJAS (13/12/2026, «cómo identifico a qué campaña pertenece»): el nombre de la
+      campaña de goce de cada solicitud que salió de una, en una sola consulta.
+    */
+    const idsCampania = [...new Set((vacations as any[]).map((v) => v.campaniaId).filter(Boolean).map(String))].filter((id) => Types.ObjectId.isValid(id));
+    const nombresCampania = new Map<string, string>();
+    if (idsCampania.length) {
+      const camps: any[] = await CampaniaVacaciones.find({ tenantId, _id: { $in: idsCampania.map((id) => new Types.ObjectId(id)) } }).select("nombre").lean();
+      for (const c of camps) nombresCampania.set(String(c._id), c.nombre || "");
+    }
+
     const mappedVacations = vacations.map((v: any) => {
       const userObj = v.userId;
       let projectsInfo: { name: string; role: string }[] = [];
@@ -341,6 +383,12 @@ router.get("/", async (req, res) => {
         }
 
         // 1. Metadata extraction (Sedes, Rol Frames, Legacy ProjectsInfo, Deep Linked Clients)
+        /*
+          PROYECTOS INACTIVOS (08/12/2026, pedido del usuario): En Espera, Completado o Archivado no se muestran
+          en la solicitud —ni el proyecto ni su cliente—: «no debe ser relevante si no está activo».
+        */
+        if (Array.isArray(userObj.metadata?.projects)) userObj.metadata.projects = userObj.metadata.projects.filter((p: any) => !p?.projectId || esProyectoSeleccionable(p.projectId));
+        if (Array.isArray(userObj.projectIds)) userObj.projectIds = userObj.projectIds.filter((p: any) => esProyectoSeleccionable(p));
         if (userObj.metadata && Array.isArray(userObj.metadata.projects)) {
           projectsInfo = userObj.metadata.projects.map((p: any) => ({
             name: p.nombre_proyecto || "-",
@@ -413,6 +461,7 @@ router.get("/", async (req, res) => {
         userProject,
         userRoleFrame,
         projectsInfo,
+        campaniaNombre: v.campaniaId ? nombresCampania.get(String(v.campaniaId)) || "" : null,
         nombresAprobadores: Object.fromEntries(
           [...new Set([...(v.cadena?.proyectos || []).flatMap((p: any) => [...(p.supervisores || []), ...(p.coordinadores || [])]), v.aprobaciones?.supervisor?.userId, v.aprobaciones?.coordinador?.userId, v.rechazo?.userId].filter(Boolean).map(String))].map((id) => [id, nombresAprobadores[id] || ""]),
         ),
@@ -556,21 +605,10 @@ router.delete("/:id", async (req, res) => {
     if (!(await esDuenaOAdmin(req, existente))) return res.status(403).json({ error: "Sólo quien la pidió o el administrador pueden eliminarla" });
     // Si no la borra la dueña, la borra el administrador: en la campaña eso borra el registro entero (ver `alSalirDeLaCampania`).
     const porAdmin = String(existente.userId?._id ?? existente.userId) !== String(req.user?.userId);
-    await Vacation.deleteOne({ _id: id, tenantId });
-    /*
-      Borrarla deshace lo mismo que cancelarla (23/11/2026): los días reservados vuelven al saldo y, si era de la
-      campaña de goce, la invitación deja de apuntar a una solicitud que ya no existe (vuelve a elegir).
-    */
-    if (["pending", "pre_approved", "approved", "delivered"].includes(existente.status)) {
-      await adjustBalanceOnRequestChange(tenantId, existente.userId, existente.startDate.getFullYear(), existente.daysRequested, "cancel");
-    }
-    if (existente.campaniaId) {
-      await import("../services/vacaciones/campaniaVacaciones.js")
-        .then((m) => m.alSalirDeLaCampania(existente, "Eliminada", false, { eliminadaPor: req.user?.userId || null, porAdmin }))
-        .catch((e) => console.error("[CAMPANIA] eliminación:", e?.message || e));
-    }
+    // Resetear, no perder: ver `services/vacaciones/resetearVacacion.ts` (lo mismo que borrar su documento de Dropbox Sign).
+    await resetearVacacion(existente, { actorId: req.user?.userId || null, porAdmin });
 
-    res.json({ message: "Solicitud eliminada correctamente" });
+    res.json({ message: "Solicitud reseteada: la persona la puede pedir de nuevo" });
   } catch (error: any) {
     console.error("Error deleting vacation:", error);
     res.status(500).json({ error: "Error al eliminar la solicitud de vacaciones" });
@@ -797,6 +835,14 @@ router.put("/:id/send-signature", soloAdminVacaciones, async (req: any, res) => 
     if (vacation.status !== "approved") {
       return res.status(400).json({ error: "Solo las solicitudes aprobadas pueden ser enviadas para firma" });
     }
+    // Reenviar (08/12/2026): sirve mientras la persona no firmó; firmada o sin firma requerida, no hay nada que mandar.
+    if (vacation.signatureStatus === "signed") return res.status(400).json({ error: "La solicitud ya está firmada." });
+    if (!vacation.requiresSignature && !vacation.rules?.requiereFirma) return res.status(400).json({ error: "Esta solicitud no requiere firma." });
+    vacation.requiresSignature = true;
+
+    // Con la firma por Dropbox Sign prendida, «Enviar para firma» sube el PDF al Outbox (Firma pendiente): lo manda Dropbox Sign.
+    if (await yaEnDropboxSign("vacacion", vacation)) return res.status(400).json({ error: "Ya está en el circuito de Dropbox Sign (Outbox / Pendbox): el reenvío se hace desde Dropbox Sign." });
+    if (await alAprobarConFirma("vacacion", vacation)) return res.json(vacation);
 
     vacation.signatureStatus = "sent";
     vacation.signatureSentAt = new Date();

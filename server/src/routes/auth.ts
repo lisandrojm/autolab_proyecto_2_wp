@@ -33,6 +33,8 @@ import { nombreParaSellar } from "../services/arca/nombreArca.js";
 import { guardarRespuestaDeRegistro } from "../services/espejoDropboxRegistros.js";
 import { crearPersonaDesdeFicha } from "../services/escrituraPersonas.js";
 import { sumarAlConteo } from "../services/conteoUsuariosTenant.js";
+import { prepararCuentasDeTerceros } from "../compartido/cuentasDeTerceros.js";
+import { errorDeCbu } from "../compartido/cbu.js";
 
 const registerClientSchema = z.object({
   name: z.string().min(1, "Name is required"),
@@ -833,6 +835,29 @@ router.post("/registro", async (req, res) => {
       return;
     }
 
+    /*
+      A NOMBRE DE QUIÉN SE COBRA (13/12/2026): en el registro también se elige su cuenta, la de un tercero
+      que factura por la persona, o ambas. Mismas reglas que la ficha de Usuarios (`prepararCuentasDeTerceros`).
+    */
+    const terceros: { cobraEn?: string; cuentasDeTerceros: unknown[] } = {
+      cobraEn: ["propia", "tercero", "ambas"].includes(String(body.cobraEn)) ? String(body.cobraEn) : undefined,
+      cuentasDeTerceros: Array.isArray(body.cuentasDeTerceros) ? body.cuentasDeTerceros.slice(0, 10) : [],
+    };
+    const errorCbu = errorDeCbu(body.cbu);
+    if (errorCbu) {
+      res.status(400).json({ error: errorCbu });
+      return;
+    }
+    const errorTerceros = prepararCuentasDeTerceros(terceros, [], body.cuit);
+    if (errorTerceros) {
+      res.status(400).json({ error: errorTerceros });
+      return;
+    }
+    if ((terceros.cobraEn === "tercero" || terceros.cobraEn === "ambas") && terceros.cuentasDeTerceros.length === 0) {
+      res.status(400).json({ error: "Elegiste que factura un tercero: agregá sus datos (nombre, CUIT y cuenta)." });
+      return;
+    }
+
     const metadata: Record<string, any> = {
       activo: true,
       cuit: body.cuit || undefined,
@@ -872,6 +897,8 @@ router.post("/registro", async (req, res) => {
       cbu: body.cbu || undefined,
       aliasBancario: body.aliasBancario || undefined,
       nroDeCuentaBancaria: body.nroDeCuentaBancaria || undefined,
+      cobraEn: terceros.cobraEn,
+      cuentasDeTerceros: terceros.cuentasDeTerceros.length > 0 ? terceros.cuentasDeTerceros : undefined,
     };
 
     /*

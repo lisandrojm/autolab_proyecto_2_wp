@@ -9,6 +9,7 @@ const campaniaSchema = new Schema({
     avisoMinimoDias: { type: Number, required: true },
     minDiasPorTramo: { type: Number, required: true },
     diasDeInicio: { type: [Number], default: [] },
+    anticipacionPersonaDias: { type: Number, default: null, min: 0, max: 180 },
     fechaLimite: { type: String, default: null },
     tiposContratoInvitar: { type: [String], default: [] },
     lanzamiento: {
@@ -37,6 +38,7 @@ const invitacionSchema = new Schema({
     diasDisponibles: { type: Number, default: 0 },
     diasCorridos: { type: Boolean, default: true },
     ventanaPersona: { enabled: Boolean, tramos: [{ _id: false, inicio: String, fin: String }] },
+    eleccionLibre: { type: Boolean, default: false },
     fechaLimite: { type: String, required: true },
     estado: {
         type: String,

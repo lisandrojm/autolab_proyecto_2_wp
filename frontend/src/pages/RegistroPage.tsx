@@ -1,5 +1,6 @@
 import { esPersonaJuridica, mismasPalabras, nombreSinPartir, sugerirParticion } from "@compartido/nombreEntero";
-import { CBU_DIGITOS, soloDigitosCbu, contadorCbu, cbuIncompleto, faltanDigitosCbu, completarCvu } from "../utils/cbu";
+import { CBU_DIGITOS, soloDigitosCbu, cbuIncompleto, faltanDigitosCbu, completarCvu, cambiosPorCbu, entidadDelCbu, errorDeCbu } from "../utils/cbu";
+import { EstadoCbu } from "../components/users/EstadoCbu";
 import { SIN_BANCO, opcionesTipoEntidad, camposDe, labelTipo, MOTIVOS_SIN_BANCO, MotivoSinBanco, TipoEntidadConfig } from "../utils/bancarios";
 import React, { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
@@ -14,6 +15,7 @@ import { sweetAlert } from "../utils/sweetAlert";
 import { generarPassword } from "../utils/password";
 import { fuzzyMatch } from "../utils/searchHelpers";
 import { mensajeErrorArca } from "../utils/errorArca";
+import type { SimpleCatalogItem } from "../api/simpleCatalog";
 import { soloCaracteresDeTelefono, motivoCelularInvalido } from "../utils/telefono";
 import { CustomDatePicker } from "../apps/mobile/src/components/CustomDatePicker";
 import { esNacionalidadArgentina, tiposDocumentoParaNacionalidad, tipoDocumentoSigueValido, opcionArgentina, esCuilObligatorio, opcionesDeNacionalidad, valorDeNacionalidad, leerNacionalidadElegida, tipoDocumentoDeArca } from "../utils/nacionalidadDocumento";
@@ -385,6 +387,17 @@ export const RegistroPage: React.FC = () => {
   // Los tipos activos del ABM, con qué datos pide cada uno. `null` = el server no los mandó: se usan los de siempre.
   const [tiposEntidad, setTiposEntidad] = useState<TipoEntidadConfig[] | null>(null);
   const [rolesFrame, setRolesFrame] = useState<InfoOption[]>([]);
+  /*
+    SÓLO SU CUENTA (14/12/2026, pedido del usuario: «dejar como única opción su cuenta y eliminar directamente la
+    cuenta de otra persona»). El 13/12 se había sumado elegir un tercero o ambas, como en la ficha de Usuarios; en el
+    registro ya no: la persona carga sólo su cuenta. Los terceros se siguen cargando desde la ficha de Usuarios.
+  */
+  /*
+    ¿TENÉS BANCO? PRIMERO (14/12/2026, pedido del usuario: «que diga tengo banco / no tengo banco de una y después
+    pegar el CBU o la opción de no tengo banco»). «Tengo banco» abre el CBU (el tipo y la entidad aparecen recién con
+    el CBU pegado); «No tengo banco» es el tipo SIN_BANCO de siempre, con sus motivos. null = todavía no eligió.
+  */
+  const [tieneBancoElegido, setTieneBanco] = useState<boolean | null>(null);
   /**
    * El link mismo: cuántos días le quedan y, si lo compartió un supervisor o coordinador desde el
    * móvil, quién invita y para qué proyecto, área y turno. `null` para links viejos que no lo traen.
@@ -453,6 +466,9 @@ export const RegistroPage: React.FC = () => {
     };
   }, [token, apiUrl]);
 
+  // Los bancos del registro, con la forma del catálogo que usa el formulario de terceros.
+  const bancosComoCatalogo = useMemo(() => bancos.map((b) => ({ _id: String(b.id), name: b.name, data: { id: b.id }, tipoEntidad: b.tipoEntidad })) as unknown as SimpleCatalogItem[], [bancos]);
+
   const set = <K extends keyof RegistroForm>(key: K, value: RegistroForm[K]) => {
     setForm((prev) => ({ ...prev, [key]: value }));
     setFieldErrors((prev) => (prev[key as string] ? { ...prev, [key as string]: false } : prev));
@@ -462,7 +478,12 @@ export const RegistroPage: React.FC = () => {
   // Al cambiar el tipo de entidad, reseteamos la entidad y los datos de cuenta
   // (evita arrastrar una entidad o valores de otro tipo).
   const onTipoEntidadChange = (value: string) => {
-    setForm((prev) => ({ ...prev, tipoEntidadFinanciera: value, bancoId: "", tipoDeCuentaBancaria: "", cbu: "", aliasBancario: "", nroDeCuentaBancaria: "", solicitaCreacionCuenta: false, sinBancoMotivo: "", sinBancoDetalle: "" }));
+    // El CBU va primero (13/12/2026) y es lo que eligió la entidad: no se borra, salvo con «No tengo Banco».
+    setForm((prev) => {
+      const sinBanco = value === SIN_BANCO;
+      const ent = sinBanco ? null : entidadDelCbu(prev.cbu, bancosComoCatalogo as never);
+      return { ...prev, tipoEntidadFinanciera: value, bancoId: ent?.tipoEntidadFinanciera === value && ent.bancoId ? String(ent.bancoId) : "", tipoDeCuentaBancaria: "", cbu: sinBanco ? "" : prev.cbu, aliasBancario: sinBanco ? "" : prev.aliasBancario, nroDeCuentaBancaria: "", solicitaCreacionCuenta: false, sinBancoMotivo: "", sinBancoDetalle: "" };
+    });
     setFieldErrors((prev) => ({ ...prev, tipoEntidadFinanciera: false, bancoId: false, tipoDeCuentaBancaria: false, cbu: false, aliasBancario: false, nroDeCuentaBancaria: false, solicitaCreacionCuenta: false, sinBancoMotivo: false, sinBancoDetalle: false }));
     setError(null);
   };
@@ -662,9 +683,12 @@ export const RegistroPage: React.FC = () => {
   };
 
   // Faltantes de datos bancarios (cascada según el tipo de entidad).
-  const getMissingBancarios = (): { key: string; label: string }[] => {
+  const tieneBanco: boolean | null = form.tipoEntidadFinanciera === SIN_BANCO ? false : form.tipoEntidadFinanciera ? true : tieneBancoElegido;
+  const getMissingBancarios = (): { key: string; label: string }[] => (tieneBanco === null ? [{ key: "tieneBanco", label: "si tenés banco o no" }] : getMissingCuentaPropia());
+  const getMissingCuentaPropia = (): { key: string; label: string }[] => {
     const t = form.tipoEntidadFinanciera;
-    if (!t) return [{ key: "tipoEntidadFinanciera", label: "Tipo de entidad financiera" }];
+    // Sin CBU completo el tipo no se ve (14/12/2026): lo que falta es el CBU, o elegir «No tengo banco».
+    if (!t) return form.cbu.length === CBU_DIGITOS ? [{ key: "tipoEntidadFinanciera", label: "Tipo de entidad financiera" }] : [{ key: "cbu", label: "CBU/CVU" }];
     if (t === SIN_BANCO) {
       if (!form.sinBancoMotivo) return [{ key: "sinBancoMotivo", label: "Cómo vas a cobrar" }];
       if (form.sinBancoMotivo === "otro" && !form.sinBancoDetalle.trim()) return [{ key: "sinBancoDetalle", label: "Tu situación (Otro)" }];
@@ -684,6 +708,7 @@ export const RegistroPage: React.FC = () => {
     */
     if (!form.cbu.trim()) miss.push({ key: "cbu", label: c.cbuLabel });
     else if (cbuIncompleto(form.cbu)) miss.push({ key: "cbu", label: `${c.cbuLabel} (faltan ${faltanDigitosCbu(form.cbu)} de ${CBU_DIGITOS} dígitos)` });
+    else if (errorDeCbu(form.cbu)) miss.push({ key: "cbu", label: `un ${c.cbuLabel} válido (el dígito verificador no cierra: revisá que esté bien copiado)` });
     if (!form.aliasBancario.trim()) miss.push({ key: "aliasBancario", label: "Alias" });
     if (c.nroCuenta && !form.nroDeCuentaBancaria.trim()) miss.push({ key: "nroDeCuentaBancaria", label: "Número de cuenta" });
     return miss;
@@ -717,7 +742,7 @@ export const RegistroPage: React.FC = () => {
   // Marca los faltantes en rojo y arma el mensaje de error del paso.
   const flagMissing = (step: Tab, missing: { key: string; label: string }[]) => {
     setFieldErrors(Object.fromEntries(missing.map((m) => [m.key, true])));
-    if (step === "bancarios" && form.tipoEntidadFinanciera === SIN_BANCO) {
+    if (step === "bancarios" && form.tipoEntidadFinanciera === SIN_BANCO && missing.every((m) => m.key !== "terceros")) {
       setError(!form.sinBancoMotivo ? "Elegí una opción: cómo vas a cobrar sin cuenta bancaria." : "Contanos tu situación en «Otro».");
     } else {
       setError(`Completá los campos obligatorios: ${missing.map((m) => m.label).join(", ")}.`);
@@ -860,6 +885,8 @@ export const RegistroPage: React.FC = () => {
         cbu: form.cbu,
         aliasBancario: form.aliasBancario,
         nroDeCuentaBancaria: form.nroDeCuentaBancaria,
+        cobraEn: "propia",
+        cuentasDeTerceros: [],
         // El sello lo pone el servidor: vuelve a consultar el Padrón, no confía en este flag.
         validarConArca: validadoEnArca,
       };
@@ -1398,7 +1425,93 @@ export const RegistroPage: React.FC = () => {
               {/* Datos bancarios — flujo en cascada según el tipo de entidad */}
               {activeTab === "bancarios" && (
                 <div className="space-y-6">
-                  {/* Paso 1: tipo de entidad financiera */}
+                  {/*
+                    Paso 0: EL CBU PRIMERO (13/12/2026, pedido del usuario). Con los 22 dígitos se eligen solos el
+                    tipo de entidad y la entidad (`compartido/cbu.ts`). Con «No tengo Banco» no va.
+                  */}
+                  <div role="radiogroup" aria-label="¿Tenés banco?" className={`grid grid-cols-2 gap-3 ${fieldErrors.tieneBanco ? "rounded-lg ring-2 ring-red-500/40" : ""}`}>
+                    {[
+                      { valor: true, titulo: "Tengo banco", detalle: "Banco o billetera virtual: pegás tu CBU o CVU." },
+                      { valor: false, titulo: "No tengo banco", detalle: "Te contamos cómo vas a cobrar." },
+                    ].map((o) => {
+                      const elegido = tieneBanco === o.valor;
+                      return (
+                        <button
+                          key={o.titulo}
+                          type="button"
+                          role="radio"
+                          aria-checked={elegido}
+                          onClick={() => {
+                            setTieneBanco(o.valor);
+                            setFieldErrors((prev) => ({ ...prev, tieneBanco: false }));
+                            setError(null);
+                            if (!o.valor) onTipoEntidadChange(SIN_BANCO);
+                            else if (form.tipoEntidadFinanciera === SIN_BANCO) onTipoEntidadChange("");
+                          }}
+                          className={`rounded-lg border p-3 text-left transition-colors ${elegido ? "border-blue-500 bg-blue-500/15" : "border-gray-700 bg-gray-800/50 hover:border-gray-500"}`}
+                        >
+                          <p className={`font-semibold ${elegido ? "text-white" : "text-gray-200"}`}>{o.titulo}</p>
+                          <p className="mt-0.5 text-xs text-gray-400">{o.detalle}</p>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {tieneBanco === true && (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div>
+                          <label className={labelClass}>
+                            {form.tipoEntidadFinanciera ? camposDe(form.tipoEntidadFinanciera, tiposEntidad).cbuLabel : "CBU/CVU"} <span className="text-red-500">*</span>
+                          </label>
+                          {/*
+                            SOLO DÍGITOS, Y EXACTAMENTE 22. Misma regla que «Nuevo Usuario» (`utils/cbu.ts`).
+
+                            Tenía `minLength`/`maxLength` y texto libre: `maxLength` frena el largo pero
+                            no el contenido, y `minLength` solo actúa en la validación nativa del
+                            formulario, que este flujo no dispara — así que un CBU corto o con letras
+                            se enviaba igual. Y acá importa más que en el alta interna: del otro lado
+                            hay una persona sola, pegando el número del homebanking, sin nadie a quien
+                            preguntarle por qué no le toma lo que copió.
+                          */}
+                          <input
+                            className={inputClass("cbu")}
+                            autoComplete="off"
+                            inputMode="numeric"
+                            placeholder={`${CBU_DIGITOS} dígitos, sin guiones`}
+                            value={form.cbu}
+                            onChange={(e) => {
+                              // Con el CBU completo y válido, tipo y entidad se eligen solos (`cambiosPorCbu`).
+                              const cbu = soloDigitosCbu(e.target.value);
+                              const c = cambiosPorCbu(cbu, form, bancosComoCatalogo as never);
+                              setForm((prev) => ({ ...prev, cbu, ...(c.tipoEntidadFinanciera ? { tipoEntidadFinanciera: c.tipoEntidadFinanciera } : {}), ...("bancoId" in c ? { bancoId: c.bancoId ? String(c.bancoId) : "" } : {}) }));
+                              setFieldErrors((prev) => ({ ...prev, cbu: false, ...("bancoId" in c ? { bancoId: false } : {}), ...(c.tipoEntidadFinanciera ? { tipoEntidadFinanciera: false } : {}) }));
+                              setError(null);
+                            }}
+                            // CVU de billetera copiado sin los ceros del principio: se completa (ver `completarCvu`).
+                            onBlur={() => camposDe(form.tipoEntidadFinanciera, tiposEntidad).cbuLabel === "CVU" && set("cbu", completarCvu(form.cbu))}
+                          />
+                          {/* El contador va siempre: es la única regla que hay que cumplir y contar 22
+                              dígitos a ojo es lo que nadie hace. */}
+                          {/* Contador, verificador y de qué entidad es (`EstadoCbu`, el mismo de Usuarios). */}
+                          <div className="dark">
+                            <EstadoCbu
+                              cbu={form.cbu}
+                              tipoEntidadFinanciera={form.tipoEntidadFinanciera}
+                              bancoId={form.bancoId}
+                              entidades={bancosComoCatalogo as never}
+                              rotulo={camposDe(form.tipoEntidadFinanciera, tiposEntidad).cbuLabel}
+                              onUsar={(c) => setForm((prev) => ({ ...prev, ...(c.tipoEntidadFinanciera ? { tipoEntidadFinanciera: c.tipoEntidadFinanciera } : {}), ...("bancoId" in c ? { bancoId: c.bancoId ? String(c.bancoId) : "" } : {}) }))}
+                            />
+                          </div>
+                        </div>
+                      {!form.cbu && <p className="self-center text-sm text-gray-400">Pegá tu CBU o CVU: el banco o la billetera se completan solos.</p>}
+                    </div>
+                  )}
+
+                  {/*
+                    Paso 1: tipo de entidad financiera. APARECE RECIÉN CON EL CBU PEGADO (14/12/2026, pedido del usuario):
+                    con los 22 dígitos el tipo se elige solo y queda a la vista para corregirlo. Sin banco no va.
+                  */}
+                  {tieneBanco === true && (form.cbu.length === CBU_DIGITOS || !!form.tipoEntidadFinanciera) && (
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div>
                       <label className={labelClass}>
@@ -1407,12 +1520,24 @@ export const RegistroPage: React.FC = () => {
                       <SearchableSelect
                         title="Tipo de entidad financiera"
                         value={form.tipoEntidadFinanciera}
-                        options={opcionesTipoEntidad(tiposEntidad, form.tipoEntidadFinanciera).map((o) => ({ id: o.value, name: o.label }))}
+                        options={opcionesTipoEntidad(tiposEntidad, form.tipoEntidadFinanciera).filter((o) => o.value !== SIN_BANCO).map((o) => ({ id: o.value, name: o.label }))}
                         onChange={onTipoEntidadChange}
                         invalid={!!fieldErrors.tipoEntidadFinanciera}
                       />
                     </div>
+                    {/* Paso 2: la entidad, AL LADO del tipo en escritorio y debajo en el celular (13/12/2026). Las dos
+                        se completan solas con el CBU; la lista se filtra por el tipo. */}
+                    {form.tipoEntidadFinanciera && form.tipoEntidadFinanciera !== SIN_BANCO && (
+                      <div>
+                        <label className={labelClass}>
+                          {labelTipo(form.tipoEntidadFinanciera, tiposEntidad)} <span className="text-red-500">*</span>
+                        </label>
+                        <SearchableSelect title={labelTipo(form.tipoEntidadFinanciera, tiposEntidad)} value={form.bancoId} options={bancosFiltrados} onChange={(v) => set("bancoId", v)} invalid={fieldErrors.bancoId} />
+                        {bancosFiltrados.length === 0 && <p className="mt-2 text-xs text-amber-400">No hay entidades cargadas de este tipo. Cargalas en el ABM de Entidades Financieras.</p>}
+                      </div>
+                    )}
                   </div>
+                  )}
 
                   {/* Aviso al elegir un tipo de entidad real (no aplica a "No tengo Banco", que ya tiene su propia leyenda). */}
                   {form.tipoEntidadFinanciera && form.tipoEntidadFinanciera !== SIN_BANCO && (
@@ -1464,21 +1589,9 @@ export const RegistroPage: React.FC = () => {
                     </div>
                   )}
 
-                  {/* Paso 2: entidad (aparece al elegir el tipo, filtrada por ese tipo) */}
-                  {form.tipoEntidadFinanciera && form.tipoEntidadFinanciera !== SIN_BANCO && (
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                      <div>
-                        <label className={labelClass}>
-                          {labelTipo(form.tipoEntidadFinanciera, tiposEntidad)} <span className="text-red-500">*</span>
-                        </label>
-                        <SearchableSelect title={labelTipo(form.tipoEntidadFinanciera, tiposEntidad)} value={form.bancoId} options={bancosFiltrados} onChange={(v) => set("bancoId", v)} invalid={fieldErrors.bancoId} />
-                        {bancosFiltrados.length === 0 && <p className="mt-2 text-xs text-amber-400">No hay entidades cargadas de este tipo. Cargalas en el ABM de Entidades Financieras.</p>}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Paso 3: datos de la cuenta (aparece al elegir la entidad; los campos dependen del tipo) */}
-                  {form.tipoEntidadFinanciera !== SIN_BANCO && form.tipoEntidadFinanciera && form.bancoId && (
+                  {/* Paso 3: datos de la cuenta. Aparecen con el tipo elegido, sin esperar la entidad: el CBU la elige
+                      solo (13/12/2026). Los campos dependen del tipo. */}
+                  {form.tipoEntidadFinanciera !== SIN_BANCO && form.tipoEntidadFinanciera && (
                     <>
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                         {camposDe(form.tipoEntidadFinanciera, tiposEntidad).tipoCuenta && (
@@ -1489,39 +1602,6 @@ export const RegistroPage: React.FC = () => {
                             <SearchableSelect title="Tipo de cuenta" value={form.tipoDeCuentaBancaria} options={TIPOS_CUENTA} onChange={(v) => set("tipoDeCuentaBancaria", v)} invalid={!!fieldErrors.tipoDeCuentaBancaria} />
                           </div>
                         )}
-                        <div>
-                          <label className={labelClass}>
-                            {camposDe(form.tipoEntidadFinanciera, tiposEntidad).cbuLabel} <span className="text-red-500">*</span>
-                          </label>
-                          {/*
-                            SOLO DÍGITOS, Y EXACTAMENTE 22. Misma regla que «Nuevo Usuario» (`utils/cbu.ts`).
-
-                            Tenía `minLength`/`maxLength` y texto libre: `maxLength` frena el largo pero
-                            no el contenido, y `minLength` solo actúa en la validación nativa del
-                            formulario, que este flujo no dispara — así que un CBU corto o con letras
-                            se enviaba igual. Y acá importa más que en el alta interna: del otro lado
-                            hay una persona sola, pegando el número del homebanking, sin nadie a quien
-                            preguntarle por qué no le toma lo que copió.
-                          */}
-                          <input
-                            className={inputClass("cbu")}
-                            autoComplete="off"
-                            inputMode="numeric"
-                            placeholder={`${CBU_DIGITOS} dígitos, sin guiones`}
-                            value={form.cbu}
-                            onChange={(e) => set("cbu", soloDigitosCbu(e.target.value))}
-                            // CVU de billetera copiado sin los ceros del principio: se completa (ver `completarCvu`).
-                            onBlur={() => camposDe(form.tipoEntidadFinanciera, tiposEntidad).cbuLabel === "CVU" && set("cbu", completarCvu(form.cbu))}
-                          />
-                          {/* El contador va siempre: es la única regla que hay que cumplir y contar 22
-                              dígitos a ojo es lo que nadie hace. */}
-                          <p className={`text-[11px] mt-1 ${cbuIncompleto(form.cbu) ? "text-amber-400" : "text-gray-400"}`}>
-                            {contadorCbu(form.cbu)}
-                            {cbuIncompleto(form.cbu) && camposDe(form.tipoEntidadFinanciera, tiposEntidad).cbuLabel === "CVU" && " El CVU de una billetera empieza con ceros (Mercado Pago: 000000…): si lo copiaste sin ellos, se completa solo al salir del campo."}
-                          </p>
-                        </div>
-                      </div>
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                         <div>
                           <label className={labelClass}>
                             Alias <span className="text-red-500">*</span>

@@ -74,7 +74,7 @@ export const ArcaSucursalesPage: React.FC = () => {
 
   const filtrados = useMemo(() => {
     if (!search.trim()) return items;
-    return items.filter((s) => fuzzyMatch(s.domicilio || "", search) || (s.codigo || "").includes(search.replace(/\D/g, "")));
+    return items.filter((s) => fuzzyMatch(s.domicilio || "", search) || (/\d/.test(search) && (s.codigo || "").includes(search.replace(/\D/g, ""))));
   }, [items, search]);
 
   const abrirCrear = () => {

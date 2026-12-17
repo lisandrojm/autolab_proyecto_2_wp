@@ -1,8 +1,10 @@
 import { matchPath } from "react-router-dom";
 import { esPermisoMobile, esPermisoPlataforma } from "../utils/permisosMobile";
-import { BANDEJAS, RUTA_CONTRATACION } from "./bandejasContratacion";
+import { BANDEJAS, RUTA_CONTRATACION, RUTA_VIEJA_CONTRATOS } from "./bandejasContratacion";
 import { RUTAS_REGLAS_VACACIONES } from "./seccionesReglasVacaciones";
 import { RUTAS_VACACIONES } from "./seccionesVacaciones";
+import { PASOS_CON_PANTALLA_PROPIA, PASOS_FLUJO_FIRMA, PERMISO_FLUJO, RUTA_TODOS_LOS_PEDIDOS } from "./flujoFirma";
+import { SECCIONES_COMPENSATORIOS } from "./seccionesCompensatorios";
 
 /**
  * ═══════════════════════════════════════════════════════════════════════
@@ -82,21 +84,32 @@ export const REGLAS_RUTAS: ReglaRuta[] = [
   { path: "/admin/contracts", permisos: ["admin_contracts:view"] },
   // Las bandejas de Contratación: cada una con el permiso de la pestaña que reemplaza (ver `config/bandejasContratacion.ts`).
   ...BANDEJAS.filter((b) => b.ruta.startsWith(RUTA_CONTRATACION)).map((b) => ({ path: b.ruta, permisos: b.permisos })),
+  // La URL vieja de «Contratos» (hoy «Todos», 12/12/2026): redirige, con el mismo permiso.
+  { path: RUTA_VIEJA_CONTRATOS, permisos: ["admin_contracts:view"] },
   { path: "/admin/renovaciones", permisos: ["admin_contracts:view"] },
   { path: "/admin/presentaciones-arca", permisos: ["admin_contracts:view"] },
+  // Configuración › Automatizaciones: las de Contratación (28/11/2026). Las ven quienes ven las bandejas.
+  { path: "/automatizaciones/generacion-documentos", permisos: ["admin_contracts:view"] },
+  { path: "/automatizaciones/validacion-cuit", permisos: ["admin_contracts:view"] },
   { path: "/admin/descargas-arca", permisos: ["admin_contracts:view"] },
   { path: "/admin/bajas-automaticas-arca", permisos: ["admin_contracts:view"] },
   { path: "/admin/recibos-sueldo", permisos: ["admin_contracts:view"] },
   { path: "/admin/arca-bajas", permisos: ["admin_contracts:view"] },
+  // Pestañas de «Contratos» (06/12/2026; antes estaban en Documentos): las ven quienes ven Contratos.
+  { path: "/admin/antiguedad-arca", permisos: ["admin_contracts:view"] },
+  { path: "/admin/auditoria-arca", permisos: ["admin_contracts:view"] },
   { path: "/admin/validacion-obras-sociales", permisos: ["admin_contracts:view"] },
   { path: "/admin/contratos-sin-dias", permisos: ["admin_contracts:view"] },
   { path: "/admin/plantillas-equipo", permisos: ["admin_hiring_templates:view"] },
   { path: "/admin/solicitudes", permisos: ["admin_users:view"] },
   { path: "/requests", permisos: ["admin_activity_logs:view"] },
   { path: "/orders", permisos: ["admin_orders:view"] },
+  // «Pedidos | Todos» (12/12/2026): la lista completa, con el mismo permiso que Solicitudes.
+  { path: RUTA_TODOS_LOS_PEDIDOS, permisos: ["admin_orders:view"] },
   // Solicitudes (`/vacations`) y cada sección del grupo Vacaciones de Admin GENERAL, con el mismo permiso.
   ...RUTAS_VACACIONES.map((path) => ({ path, permisos: ["admin_vacations:view"] })),
-  { path: "/vacations/calendar", permisos: ["admin_vacations:view"] },
+  // El flujo de vacaciones y de pedidos (08/12/2026): las bandejas 2 a 5 (la 1 es /vacations y /orders; «Todas» de vacaciones es una sección de arriba).
+  ...PASOS_FLUJO_FIRMA.filter((p) => !PASOS_CON_PANTALLA_PROPIA.includes(p.clave)).map((p) => ({ path: p.ruta, permisos: [PERMISO_FLUJO[p.entidad]] })),
   { path: "/documents", permisos: ["admin_hr_documents:view"] },
 
   // --- Configuración ---------------------------------------------------------------------------
@@ -112,9 +125,15 @@ export const REGLAS_RUTAS: ReglaRuta[] = [
   { path: "/nomenclatura-archivos", permisos: ["config_releases:view", "config_contratos_frame:view"] },
   { path: "/arca/categorias", permisos: ["config_categorias_sat:view", "config_frame_functions:view"] },
   { path: "/bancos", permisos: ["config_bancos:view"] },
+  // Tipos de entidad (14/12/2026): era una pestaña de Entidades Financieras; mismo permiso.
+  { path: "/tipos-entidad", permisos: ["config_bancos:view"] },
+  // Banco de Compensatorios (15/12/2026): cada sección con su permiso.
+  ...SECCIONES_COMPENSATORIOS.map((sec) => ({ path: sec.ruta, permisos: [sec.permiso] })),
   { path: "/obras-sociales", permisos: ["config_obras_sociales:view"] },
   { path: "/convenios", permisos: ["config_convenios:view"] },
   { path: "/sindicatos", permisos: ["config_sindicatos:view", "config_convenios:view"] },
+  // Qué hace cada estrella al calificar (01/12/2026). La ve quien califica en Usuarios; guardar es sólo de Admin (lo controla el server).
+  { path: "/calificaciones-config", permisos: ["admin_users:view"] },
   { path: "/paises-residencia", permisos: ["config_paises_residencia:view", "config_bancos:view"] },
   // `config_formas_pago:view` es nuevo: hasta que se tilde, la ve quien administra los tipos de contrato, que son los que la usan.
   { path: "/formas-de-pago", permisos: ["config_formas_pago:view", "config_contratos:view", "config_contratos_frame:view"] },

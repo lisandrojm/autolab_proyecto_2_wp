@@ -4,7 +4,7 @@ import { authenticateToken, AuthenticatedRequest } from "../middleware/auth.js";
 import { requireTenant, TenantRequest } from "../middleware/tenant.js";
 import { User } from "../models/User.js";
 import { RenovacionContrato } from "../models/RenovacionContrato.js";
-import { calificarFinDeContrato, leerCalificacion } from "../services/calificaciones.js";
+import { calificarFinDeContrato, leerCalificacion, reglasDeEstrellas } from "../services/calificaciones.js";
 import { ContratoPorVencer, DIAS_DE_AVISO, DIAS_DE_AVISO_MAX, listarContratosPorVencer, olvidarContratosPorVencer } from "../services/contratosPorVencer.js";
 
 /*
@@ -48,8 +48,9 @@ router.get("/", requireTenant, authenticateToken, async (req: AuthenticatedReque
 // Sólo el número: es el aviso de la tarjeta Contratación del inicio.
 router.get("/count", requireTenant, authenticateToken, async (req: AuthenticatedRequest & TenantRequest, res) => {
   try {
+    // Sólo lo urgente: con el preaviso largo, lo que recién entra a la ventana de 60 días no suma (ver el servicio).
     const contratos = await listarContratosPorVencer(req.tenantObjectId!, req.user!.userId);
-    res.json({ count: contratos.length });
+    res.json({ count: contratos.filter((c) => c.cuentaEnElInicio).length });
   } catch (error) {
     console.error("Contratos por vencer (count) error:", error);
     res.status(500).json({ error: "No se pudieron contar los contratos por vencer." });
@@ -91,7 +92,7 @@ router.post("/dejar-vencer", requireTenant, authenticateToken, async (req: Authe
       return;
     }
     // La calificación es obligatoria: se decide Y se califica.
-    const calificacion = leerCalificacion(req.body);
+    const calificacion = leerCalificacion(req.body, await reglasDeEstrellas(req.tenantObjectId));
     if ("error" in calificacion) {
       res.status(400).json({ error: calificacion.error });
       return;
@@ -141,7 +142,7 @@ router.post("/dejar-vencer", requireTenant, authenticateToken, async (req: Authe
 */
 router.post("/calificar", requireTenant, authenticateToken, async (req: AuthenticatedRequest & TenantRequest, res) => {
   try {
-    const calificacion = leerCalificacion(req.body);
+    const calificacion = leerCalificacion(req.body, await reglasDeEstrellas(req.tenantObjectId));
     if ("error" in calificacion) {
       res.status(400).json({ error: calificacion.error });
       return;

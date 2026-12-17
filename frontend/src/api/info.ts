@@ -3,6 +3,18 @@ import axios from "./axiosConfig";
 
 import type { InfoItem } from "@compartido/arca/tiposArca";
 export type { InfoItem } from "@compartido/arca/tiposArca";
+import type { DireccionSede, HorarioSede } from "@compartido/sedeDatos";
+
+/** Dirección, horario y días de una sede: en update, `undefined` no la toca y `null` la borra. */
+export interface SedePayload {
+  nombre?: string;
+  externalId?: string;
+  codigoSucursal?: string;
+  direccion?: DireccionSede | null;
+  horario?: HorarioSede | null;
+  /** Días en que abre (0 = domingo). */
+  dias?: number[] | null;
+}
 
 export interface EstadoPayload {
   name: string;
@@ -69,12 +81,12 @@ class InfoAPI {
     return this.listByType("sede");
   }
 
-  async createSede(payload: { nombre: string; externalId?: string; codigoSucursal?: string }): Promise<InfoItem> {
+  async createSede(payload: SedePayload & { nombre: string }): Promise<InfoItem> {
     const { data } = await axios.post(`/info/sede`, payload);
     return data;
   }
 
-  async updateSede(id: string, payload: { nombre?: string; externalId?: string; codigoSucursal?: string }): Promise<InfoItem> {
+  async updateSede(id: string, payload: SedePayload): Promise<InfoItem> {
     const { data } = await axios.patch(`/info/sede/${id}`, payload);
     return data;
   }

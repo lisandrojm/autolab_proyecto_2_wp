@@ -211,6 +211,33 @@ export const REGLAS_BASE: ReglaColocacion[] = [
     validaciones: [],
     descripcion: "Recibo de sueldo (MEMOSOFT): la línea del pie con «Firma Empleado» debajo, en el ORIGINAL. La COPIA trae «Firma Empleador» con la firma del empleador impresa y se descarta. Los rótulos del pie están dibujados: se leen por OCR",
   },
+  /*
+    VACACIONES Y PEDIDOS POR DROPBOX SIGN (08/12/2026). El generador (`utils/pdfGenerator.ts`) pone siempre, al pie y a
+    la izquierda, «Firma: ____» y debajo «Aclaración: <nombre>» (la firma de la empresa, cuando va, dice «Firma» sin los
+    dos puntos y queda al centro). Mismo ancla que el contrato de Jornada. Se reconocen por el número del archivo.
+  */
+  {
+    tipo: "Vacacion",
+    patronNombre: "-VAC-\\d{6}",
+    estado: "activo",
+    pagina: "ultima",
+    anclas: [{ tipo: "derechaDelRotulo", rotulo: "Firma:", ocurrencia: "ultima", excluir: EXCLUIR_SIEMPRE, offset: { dx: 0, dy: 0 } }],
+    ocr: null,
+    campo: { alto: 45, anchoFijo: 170 },
+    validaciones: [{ tipo: "lejosDeTexto", patron: "Aclaraci[oó]n", distanciaMin: 12 }],
+    descripcion: "Solicitud de vacaciones (plantilla «vacaciones»), última página: sobre la línea «Firma: ____» del empleado, al pie a la izquierda",
+  },
+  {
+    tipo: "Pedido",
+    patronNombre: "-ORD-\\d{6}",
+    estado: "activo",
+    pagina: "ultima",
+    anclas: [{ tipo: "derechaDelRotulo", rotulo: "Firma:", ocurrencia: "ultima", excluir: EXCLUIR_SIEMPRE, offset: { dx: 0, dy: 0 } }],
+    ocr: null,
+    campo: { alto: 45, anchoFijo: 170 },
+    validaciones: [{ tipo: "lejosDeTexto", patron: "Aclaraci[oó]n", distanciaMin: 12 }],
+    descripcion: "Pedido (cualquier categoría con firma), última página: sobre la línea «Firma: ____» del empleado, al pie a la izquierda",
+  },
 ];
 
 /* ─────────────────────────── texto ─────────────────────────── */

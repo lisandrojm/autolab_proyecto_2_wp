@@ -35,6 +35,14 @@ describe("una fila por contrato en el reporte de asistencia", () => {
     assert.deepEqual(filasPorContrato(PERSONA, [porContrato[0]], todo, sinTurnos), []);
     assert.deepEqual(filasPorContrato(PERSONA, porContrato, () => false, sinTurnos), []);
   });
+  it("el horario del turno se pide con la sede de la clave (el del proyecto en ESA sede), y null sin sede", () => {
+    const pedidos: [string, number | null][] = [];
+    filasPorContrato(PERSONA, [{ claves: [`${AREA}::${MANANA}::s3`] }, { claves: [`${AREA}::${TARDE}`] }], todo, (id, sede) => {
+      pedidos.push([id, sede]);
+      return undefined;
+    });
+    assert.deepEqual(pedidos, [[MANANA, 3], [TARDE, null]]);
+  });
   it("el contrato sin horario toma el del turno; con la sede en la clave, el turno se lee igual", () => {
     const [fila] = filasPorContrato(PERSONA, [{ claves: [`${AREA}::${MANANA}::s3`] }, porContrato[0]], todo, (id) => (id === MANANA ? { startTime: "07:00", endTime: "13:00" } : undefined));
     assert.deepEqual(fila.turnoDeFila, { areaId: AREA, shiftId: MANANA, startTime: "07:00", endTime: "13:00" });

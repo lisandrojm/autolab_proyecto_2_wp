@@ -15,9 +15,12 @@ import { Project } from "../models/Project.js";
 import { User } from "../models/User.js";
 import { Area } from "../models/Area.js";
 import { Shift } from "../models/Shift.js";
+import { sedeDeLaFila, sedePrincipalDe } from "../compartido/areaTurno.js";
+import { conHorarioDelProyecto, diaDeLaSemana } from "../compartido/horarioTurno.js";
 import { Holiday } from "../models/Holiday.js";
 import { armarConsolidado } from "../services/consolidadoNovedades.js";
 import { xlsxDesdeHojas } from "../utils/xlsxDesdeHojas.js";
+import { sincronizarNovedadSinFallar } from "../services/compensatorios/desdeNovedades.js";
 const router = Router();
 /** Los nombres que la pantalla muestra de cada parte. `populate` sobre objetos planos: la agregación no los trae sola. */
 const POPULADOS = [
@@ -184,6 +187,11 @@ router.get("/", async (req, res) => {
             filter.areaId = unoOVarios(areasPedidas);
         if (turnosPedidos.length)
             filter.shiftId = unoOVarios(turnosPedidos);
+        // Fecha de la novedad desde / hasta (16/12/2026): `date` es «AAAA-MM-DD», así que se compara como texto.
+        const desde = DATE_RE.test(String(req.query.desde || "")) ? String(req.query.desde) : "";
+        const hasta = DATE_RE.test(String(req.query.hasta || "")) ? String(req.query.hasta) : "";
+        if (desde || hasta)
+            filter.date = { ...(desde ? { $gte: desde } : {}), ...(hasta ? { $lte: hasta } : {}) };
         const busqueda = String(req.query.search || "").trim();
         if (busqueda) {
             const patron = createFuzzySearchRegex(busqueda);
@@ -234,13 +242,18 @@ router.get("/", async (req, res) => {
                 registros: { $size: { $ifNull: ["$attendance", []] } },
                 ausentes: contar(noVino("status")),
                 reemplazos: contar({ $and: [noVino("status"), tieneReemplazo] }),
-                otrosPresentes: contar({ $regexMatch: { input: { $ifNull: ["$a.absenceReason", ""] }, regex: "adicional", options: "i" } }),
+                otrosPresentes: contar({ $regexMatch: { input: { $ifNull: ["$$a.absenceReason", ""] }, regex: "adicional", options: "i" } }),
                 /*
                   Los que se tomaron un compensatorio. Es uno de los estados del parte, así que estas personas
                   TAMBIÉN cuentan en «ausentes» —ausente es todo lo que no sea presente ni tarde— y eso no
                   cambia: la columna nueva dice cuántas de esas ausencias fueron por compensatorio.
+        
+                  15/12/2026: daba siempre 0. Leía `$a` (un campo del parte que no existe) en vez de `$$a` (la fila), y el
+                  estado `compensatory` no lo escribe nadie: el parte guarda «ausente» con el motivo «Compensatorio(s)». Ahora
+                  cuenta las dos formas, con la misma regla que el Banco de Compensatorios (`esMotivoCompensatorio`).
+                  `otrosPresentes` tenía el mismo `$a`.
                 */
-                compensatorios: contar({ $eq: ["$a.status", "compensatory"] }),
+                compensatorios: contar({ $or: [{ $eq: ["$$a.status", "compensatory"] }, { $and: [{ $eq: ["$$a.status", "absent"] }, { $regexMatch: { input: { $ifNull: ["$$a.absenceReason", ""] }, regex: "compensatori", options: "i" } }] }] }),
                 conHorasExtra: contar({ $gt: [horasExtraDeLaFila, 0] }),
                 // El total de horas de la cabecera, que suma horas y no renglones.
                 sumaHorasExtra: { $sum: { $map: { input: { $ifNull: ["$attendance", []] }, as: "a", in: horasExtraDeLaFila } } },
@@ -257,12 +270,20 @@ router.get("/", async (req, res) => {
           base recorre los partes una vez. La página cuenta sus cinco números DESPUÉS de recortar —25
           documentos— y los totales se suman sin traer ningún detalle.
         */
+        /*
+          «NOVEDADES CON…» (16/12/2026): sólo los partes que tienen al menos uno de esos renglones. Se cuenta
+          antes de paginar, con los mismos números de la tabla.
+        */
+        const CONES = ["ausentes", "reemplazos", "otrosPresentes", "compensatorios", "conHorasExtra"];
+        const con = CONES.includes(String(req.query.con || "")) ? String(req.query.con) : "";
+        const filtroCon = con ? [numeros, { $match: { [con]: { $gt: 0 } } }] : [];
         const paginado = req.query.page !== undefined;
         const page = Math.max(1, Number(req.query.page) || 1);
         const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 25));
         if (paginado) {
             const [salida] = await Request.aggregate([
                 { $match: filter },
+                ...filtroCon,
                 { $sort: { date: -1, createdAt: -1 } },
                 {
                     $facet: {
@@ -314,6 +335,22 @@ router.get("/", async (req, res) => {
         res.status(500).json({ error: "Internal server error" });
     }
 });
+/*
+  UN REPORTE POR PERSONA, PROYECTO Y DÍA (07/12/2026, pedido del usuario: «No debería dejarme hacer el mismo reporte si
+  ya lo hice. Me debería avisar y poder rehacer el que ya hice, que sería lo mismo que editar el que tengo»). Es la
+  misma regla que ya usaba el calendario de la app (día verde = reportado, no se elige), ahora también acá: el parte
+  repetido llegaba igual si la fecha venía elegida de antes. Es por quien lo carga: dos supervisores del mismo
+  proyecto mandan cada uno el suyo. Se contesta 409 con el id del que ya está, para que la app ofrezca editarlo.
+*/
+async function reporteYaHecho(tenantId, duenio, data, excepto) {
+    if (!data.projectId || !mongoose.Types.ObjectId.isValid(data.projectId) || !data.date)
+        return null;
+    const filtro = { tenantId, userId: duenio, projectId: data.projectId, date: String(data.date).slice(0, 10) };
+    if (excepto)
+        filtro._id = { $ne: excepto };
+    return Request.findOne(filtro).select("_id date").lean();
+}
+const respuestaDeYaHecho = (r) => ({ error: `Ya hiciste el reporte de este proyecto para el ${String(r.date).slice(8, 10)}/${String(r.date).slice(5, 7)}/${String(r.date).slice(0, 4)}.`, codigo: "reporte_existente", reportId: String(r._id) });
 router.post("/", async (req, res) => {
     try {
         const userId = req.user.userId;
@@ -327,12 +364,19 @@ router.post("/", async (req, res) => {
             });
         }
         const data = createReportSchema.parse(body);
+        const yaHecho = await reporteYaHecho(req.tenantObjectId, userId, data);
+        if (yaHecho) {
+            res.status(409).json(respuestaDeYaHecho(yaHecho));
+            return;
+        }
         const report = await Request.create({
             tenantId: req.tenantObjectId,
             userId,
             ...data,
             submittedAt: new Date(),
         });
+        // Banco de Compensatorios (15/12/2026): feriado/franco trabajado y compensatorios tomados. Nunca hace fallar el parte.
+        sincronizarNovedadSinFallar(req.tenantObjectId, report._id, userId);
         res.status(201).json(report);
     }
     catch (error) {
@@ -514,14 +558,16 @@ router.get("/asistencias-del-periodo", async (req, res) => {
             .select(
         // El área y el turno son DEL PARTE, no de la ficha: es dónde y en qué turno se trabajó ese
         // día. El mismo criterio que usa el filtro «Área / Turno» (ver `filtrosDeNovedades`).
-        "date projectId areaId shiftId userId " +
+        "date projectId areaId shiftId sedeId userId " +
             // Los dos textos libres que el reporte exporta, que son cosas distintas: `comments` es UNO
             // por novedad (el del supervisor, el que cuenta la columna «Comentarios» del listado) y
             // `attendance.notes` es la observación de ESA persona ese día, que carga el móvil.
             "comments " +
             "attendance.employeeId attendance.status attendance.absenceReason attendance.notes " +
             "attendance.overtimeHours attendance.overtimeHours50 attendance.overtimeHours100 " +
-            "attendance.inTime attendance.outTime attendance.scheduleInTime attendance.scheduleOutTime attendance.shiftId")
+            "attendance.inTime attendance.outTime attendance.scheduleInTime attendance.scheduleOutTime attendance.shiftId " +
+            // Quién cubrió al ausente: lo muestra el detalle del parte y lo pide el Excel «Novedades».
+            "attendance.replacementId")
             .lean();
         /*
           Los nombres se resuelven con un `find` aparte y no con un `populate`: son unas pocas decenas de
@@ -531,12 +577,15 @@ router.get("/asistencias-del-periodo", async (req, res) => {
         const ids = [...new Set(partes.map((p) => String(p.projectId || "")).filter(Boolean))];
         // Quién cargó cada parte (el coordinador de esa área y turno), sólo el nombre.
         const idsCoordinadores = [...new Set(partes.map((p) => String(p.userId || "")).filter(Boolean))];
-        const [proyectos, areas, turnos, coordinadores] = await Promise.all([
-            Project.find({ _id: { $in: ids }, tenantId: req.tenantObjectId }).select("name coordinatorAssignments").lean(),
+        const idsReemplazos = [...new Set(partes.flatMap((p) => (p.attendance || []).map((a) => String(a.replacementId || ""))).filter(Boolean))];
+        const [proyectos, areas, turnos, coordinadores, reemplazos] = await Promise.all([
+            Project.find({ _id: { $in: ids }, tenantId: req.tenantObjectId }).select("name coordinatorAssignments areasConfig metadata.sedeIds metadata.sedeId metadata.horariosPorSede").lean(),
             Area.find({ tenantId: req.tenantObjectId }).select("name").lean(),
-            Shift.find({ tenantId: req.tenantObjectId }).select("name startTime endTime").lean(),
+            Shift.find({ tenantId: req.tenantObjectId }).select("name startTime endTime days horariosPorSede").lean(),
             User.find({ _id: { $in: idsCoordinadores }, tenantId: req.tenantObjectId }).select("firstName lastName email").lean(),
+            idsReemplazos.length ? User.find({ _id: { $in: idsReemplazos }, tenantId: req.tenantObjectId }).select("firstName lastName").lean() : Promise.resolve([]),
         ]);
+        const nombreDeReemplazo = new Map(reemplazos.map((u) => [String(u._id), `${u.firstName || ""} ${u.lastName || ""}`.trim()]));
         const nombreDeCoordinador = new Map(coordinadores.map((u) => [String(u._id), `${u.firstName || ""} ${u.lastName || ""}`.trim() || u.email || ""]));
         const nombreDeProyecto = new Map(proyectos.map((p) => [String(p._id), p.name]));
         const nombreDeArea = new Map(areas.map((a) => [String(a._id), a.name]));
@@ -551,31 +600,54 @@ router.get("/asistencias-del-periodo", async (req, res) => {
           del proyecto y, si ahí no está, entre todos. Sólo vale una coincidencia única; si no hay (un
           11:00–17:00), viaja el horario solo y el reporte lo muestra así.
         */
+        /*
+          HORARIOS POR PROYECTO Y SEDE (04/12/2026): el horario de un turno es el que fija el proyecto en esa
+          sede (`horarioDelTurno`), no el del catálogo. Los candidatos se comparan con ESE horario: si no,
+          un parte de 08:00–16:00 en Huidobro no encuentra «Mañana» (06:00–12:00 en el catálogo). La sede
+          es la del parte, o la de la asignación del coordinador; sin ninguna, la principal del proyecto.
+        */
+        const proyectoPorId = new Map(proyectos.map((p) => [String(p._id), p]));
         const turnosDelCoordinador = new Map();
+        const turnosDelProyecto = new Map();
+        const sumar = (m, clave, t) => {
+            const lista = m.get(clave) || [];
+            if (!lista.some((x) => String(x._id) === String(t._id) && x.startTime === t.startTime && x.endTime === t.endTime))
+                lista.push(t);
+            m.set(clave, lista);
+        };
         for (const pr of proyectos) {
+            const principal = sedePrincipalDe(pr.metadata);
             for (const ca of pr.coordinatorAssignments || []) {
                 const t = turnoPorId.get(String(ca.shiftId || ""));
                 if (!t)
                     continue;
-                const clave = `${String(pr._id)}|${String(ca.userId || "")}|${String(ca.areaId || "")}`;
-                const lista = turnosDelCoordinador.get(clave) || [];
-                if (!lista.includes(t))
-                    lista.push(t);
-                turnosDelCoordinador.set(clave, lista);
+                sumar(turnosDelCoordinador, `${String(pr._id)}|${String(ca.userId || "")}|${String(ca.areaId || "")}`, conHorarioDelProyecto(t, pr, sedeDeLaFila(ca, principal)));
+            }
+            for (const fila of pr.areasConfig || []) {
+                for (const s of fila.shiftIds || []) {
+                    const t = turnoPorId.get(String(s || ""));
+                    if (t)
+                        sumar(turnosDelProyecto, String(pr._id), conHorarioDelProyecto(t, pr, sedeDeLaFila(fila, principal)));
+                }
             }
         }
+        // Un mismo turno puede aparecer con su horario en dos sedes: cuenta como uno si coincide en uno solo.
         const unicoPorHorario = (candidatos, entrada, salida) => {
             const coinciden = candidatos.filter((t) => t.startTime === entrada && t.endTime === salida);
-            return coinciden.length === 1 ? coinciden[0] : null;
+            return new Set(coinciden.map((t) => String(t._id))).size === 1 ? coinciden[0] : null;
         };
         const turnoPorHorario = (parte, a) => {
             if (parte.shiftId || !a.scheduleInTime || !a.scheduleOutTime)
                 return null;
             const delCoordinador = turnosDelCoordinador.get(`${String(parte.projectId || "")}|${String(parte.userId || "")}|${String(parte.areaId || "")}`) || [];
-            return unicoPorHorario(delCoordinador, a.scheduleInTime, a.scheduleOutTime) || unicoPorHorario(turnos, a.scheduleInTime, a.scheduleOutTime);
+            return (unicoPorHorario(delCoordinador, a.scheduleInTime, a.scheduleOutTime) ||
+                unicoPorHorario(turnosDelProyecto.get(String(parte.projectId || "")) || [], a.scheduleInTime, a.scheduleOutTime) ||
+                unicoPorHorario(turnos, a.scheduleInTime, a.scheduleOutTime));
         };
+        /** El turno del parte (o de la fila) con el horario de su proyecto y sede. */
+        const resuelto = (parte, t) => (t ? conHorarioDelProyecto(t, proyectoPorId.get(String(parte.projectId || "")), parte.sedeId, diaDeLaSemana(parte.date)) : t);
         res.json(partes.map((p) => {
-            const turno = turnoPorId.get(String(p.shiftId || ""));
+            const turno = resuelto(p, turnoPorId.get(String(p.shiftId || "")));
             return {
                 date: p.date,
                 projectIdRaw: String(p.projectId || ""),
@@ -602,12 +674,13 @@ router.get("/asistencias-del-periodo", async (req, res) => {
                     // El horario de ESE día según el parte: contra él se reparten las extras entre 50% y 100%.
                     scheduleInTime: a.scheduleInTime || undefined,
                     scheduleOutTime: a.scheduleOutTime || undefined,
+                    replacementName: (a.replacementId && nombreDeReemplazo.get(String(a.replacementId))) || undefined,
                     // Sólo cuando el parte no tiene turno (ver `turnoPorHorario`).
                     ...(() => {
                         if (p.shiftId)
                             return {};
                         // La fila que dice su turno (quien va dos veces en el parte) no necesita deducirlo del horario.
-                        const t = (a.shiftId && turnoPorId.get(String(a.shiftId))) || turnoPorHorario(p, a);
+                        const t = (a.shiftId && resuelto(p, turnoPorId.get(String(a.shiftId)))) || turnoPorHorario(p, a);
                         if (t)
                             return { turnoPorHorario: { name: t.name, startTime: t.startTime || "", endTime: t.endTime || "" } };
                         return a.scheduleInTime && a.scheduleOutTime ? { horario: `${a.scheduleInTime} - ${a.scheduleOutTime}` } : {};
@@ -778,10 +851,85 @@ router.delete("/:id", async (req, res) => {
             res.status(404).json({ error: "Reporte no encontrado o no autorizado" });
             return;
         }
+        sincronizarNovedadSinFallar(req.tenantObjectId, report._id, userId);
         res.json({ message: "Reporte eliminado correctamente" });
     }
     catch (error) {
         console.error("Delete report error:", error);
+        res.status(500).json({ error: "Internal server error" });
+    }
+});
+/*
+  EDITAR UNA FILA DEL PARTE DESDE EL PANEL (16/12/2026, pedido del usuario): horario (entrada/salida del
+  turno), entrada/salida reales y las horas extras, desde el detalle de la novedad (lista de Novedades o
+  calendario de Cumplimiento). Toca sólo esos campos de ESA fila: el PUT de arriba reescribe el parte
+  entero con lo que manda el cliente, y lo que no viaja se pierde. Mismos permisos que el PUT.
+  Un horario vacío borra el campo.
+*/
+const HORA_RE = /^([01]?\d|2[0-3]):[0-5]\d$/;
+const filaEditableSchema = z.object({
+    scheduleInTime: z.string().refine((v) => v === "" || HORA_RE.test(v)).optional(),
+    scheduleOutTime: z.string().refine((v) => v === "" || HORA_RE.test(v)).optional(),
+    inTime: z.string().refine((v) => v === "" || HORA_RE.test(v)).optional(),
+    outTime: z.string().refine((v) => v === "" || HORA_RE.test(v)).optional(),
+    overtimeHours: z.number().min(0).max(24).optional(),
+    overtimeHours50: z.number().min(0).max(24).optional(),
+    overtimeHours100: z.number().min(0).max(24).optional(),
+});
+router.patch("/:id/asistencia/:filaId", async (req, res) => {
+    try {
+        const userId = req.user.userId;
+        const userRoles = (req.user?.roles || []).map((r) => r.toString().toLowerCase());
+        const primaryRole = req.user?.primaryRole?.toLowerCase();
+        const isAdmin = userRoles.includes("admin") || userRoles.includes("superadmin") || primaryRole === "admin" || primaryRole === "superadmin";
+        if (!mongoose.Types.ObjectId.isValid(req.params.id) || !mongoose.Types.ObjectId.isValid(req.params.filaId)) {
+            res.status(400).json({ error: "Id inválido" });
+            return;
+        }
+        const data = filaEditableSchema.parse(req.body || {});
+        const set = {};
+        const unset = {};
+        for (const [k, v] of Object.entries(data)) {
+            if (v === undefined)
+                continue;
+            if (v === "")
+                unset[`attendance.$.${k}`] = "";
+            else
+                set[`attendance.$.${k}`] = v;
+        }
+        if (Object.keys(set).length === 0 && Object.keys(unset).length === 0) {
+            res.status(400).json({ error: "No hay nada para cambiar" });
+            return;
+        }
+        const filaId = new mongoose.Types.ObjectId(req.params.filaId);
+        const filter = { _id: req.params.id, tenantId: req.tenantObjectId, "attendance._id": filaId };
+        if (!isAdmin)
+            filter.userId = userId;
+        // Quién lo editó, para mostrarlo en el detalle (16/12/2026, pedido del usuario).
+        const previo = await Request.findOne(filter).select({ attendance: { $elemMatch: { _id: filaId } } }).lean();
+        const editor = await User.findById(userId).select("firstName lastName email").lean();
+        const nombreEditor = `${editor?.firstName || ""} ${editor?.lastName || ""}`.trim() || editor?.email || "Usuario";
+        const update = {
+            $push: { edicionesPanel: { filaId, employeeId: previo?.attendance?.[0]?.employeeId, por: new mongoose.Types.ObjectId(String(userId)), nombre: nombreEditor, at: new Date(), cambios: data } },
+        };
+        if (Object.keys(set).length)
+            update.$set = set;
+        if (Object.keys(unset).length)
+            update.$unset = unset;
+        const report = await Request.findOneAndUpdate(filter, update, { new: true });
+        if (!report) {
+            res.status(404).json({ error: "Novedad o fila no encontrada, o sin permiso para editarla" });
+            return;
+        }
+        sincronizarNovedadSinFallar(req.tenantObjectId, report._id, userId);
+        res.json({ ok: true });
+    }
+    catch (error) {
+        if (error instanceof z.ZodError) {
+            res.status(400).json({ error: "Datos inválidos: los horarios van como HH:mm y las horas entre 0 y 24.", details: error.errors });
+            return;
+        }
+        console.error("Editar fila de novedad error:", error);
         res.status(500).json({ error: "Internal server error" });
     }
 });
@@ -809,11 +957,19 @@ router.put("/:id", async (req, res) => {
             });
         }
         const data = createReportSchema.parse(body);
+        // Al editar, que no choque con OTRO reporte del mismo dueño, proyecto y día (cambiar la fecha o el proyecto).
+        const actual = await Request.findOne(filter).select("userId").lean();
+        const yaHecho = actual ? await reporteYaHecho(req.tenantObjectId, String(actual.userId), data, String(actual._id)) : null;
+        if (yaHecho) {
+            res.status(409).json(respuestaDeYaHecho(yaHecho));
+            return;
+        }
         const report = await Request.findOneAndUpdate(filter, data, { new: true });
         if (!report) {
             res.status(404).json({ error: "Reporte no encontrado o no autorizado para editar" });
             return;
         }
+        sincronizarNovedadSinFallar(req.tenantObjectId, report._id, userId);
         res.json(report);
     }
     catch (error) {

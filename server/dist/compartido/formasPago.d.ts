@@ -78,11 +78,17 @@ export declare const CODIGO_POR_DEFECTO = "TRANSFERENCIA_BANCARIA";
  * por persona). Las de `formasPagoIds` (y la vieja `formaPagoDefaultId`, si quedó), en el orden del catálogo.
  */
 export declare function formasDelTipo<T extends FormaPagoLike>(todas: T[], tipo: FormasDelTipo | null | undefined): T[];
-/** Datos bancarios de la persona (`User.metadata`) que pide una forma con `requiereDatosBancarios`. */
+/**
+ * Datos bancarios de la persona (`User.metadata`) que pide una forma con `requiereDatosBancarios`.
+ * Una cuenta de tercero completa también sirve (13/12/2026, ver `cuentasDeTerceros.ts`): si se cobra en la de un
+ * tercero, no hace falta la propia.
+ */
 export declare function faltanDatosBancarios(metadata: {
     cbu?: string | null;
     aliasBancario?: string | null;
     bancoId?: number | string | null;
+    cobraEn?: unknown;
+    cuentasDeTerceros?: unknown;
 } | null | undefined): string[];
 /**
  * ¿Se puede dar de alta a esta persona con este tipo de contrato? Si TODAS sus formas de pago piden datos

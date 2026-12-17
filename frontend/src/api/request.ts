@@ -77,12 +77,12 @@ export const activityReportsAPI = {
    * `totales` son los de la cabecera y van sobre TODO lo filtrado, no sobre la página: si contaran
    * sólo lo que se ve, cambiarían al pasar de página.
    */
-  list: async (params: { page?: number; limit?: number; search?: string; projectId?: string; areaId?: string; shiftId?: string } = {}) => {
+  list: async (params: { page?: number; limit?: number; search?: string; projectId?: string; areaId?: string; shiftId?: string; desde?: string; hasta?: string; con?: string } = {}) => {
     const { data } = await axiosClient.get<{
       rows: ActivityReport[];
       pagination: { page: number; limit: number; total: number; totalPages: number };
       totales: { partes: number; ausentes: number; horasExtra: number };
-    }>("/activity-reports", { params: { page: params.page ?? 1, limit: params.limit ?? 25, search: params.search || undefined, projectId: params.projectId || undefined, areaId: params.areaId || undefined, shiftId: params.shiftId || undefined } });
+    }>("/activity-reports", { params: { page: params.page ?? 1, limit: params.limit ?? 25, search: params.search || undefined, projectId: params.projectId || undefined, areaId: params.areaId || undefined, shiftId: params.shiftId || undefined, desde: params.desde || undefined, hasta: params.hasta || undefined, con: params.con || undefined } });
     return {
       rows: data?.rows || [],
       pagination: data?.pagination || { page: 1, limit: 25, total: 0, totalPages: 1 },
@@ -107,6 +107,11 @@ export const activityReportsAPI = {
   update: async (id: string, data: any) => {
     const response = await axiosClient.put<ActivityReport>(`/activity-reports/${id}`, data);
     return response.data;
+  },
+
+  /** Cambia horario, entrada/salida y horas extras de UNA fila del parte (vacío = se borra el campo). */
+  editarFila: async (id: string, filaId: string, cambios: { scheduleInTime?: string; scheduleOutTime?: string; inTime?: string; outTime?: string; overtimeHours?: number; overtimeHours50?: number; overtimeHours100?: number }) => {
+    await axiosClient.patch(`/activity-reports/${id}/asistencia/${filaId}`, cambios);
   },
 
   /**
@@ -256,6 +261,8 @@ export interface ParteConAsistencia {
     /** El horario de ese día según el parte (contra él se reparten las extras entre 50% y 100%). */
     scheduleInTime?: string;
     scheduleOutTime?: string;
+    /** Quién cubrió a la persona ausente ese día (nombre y apellido). */
+    replacementName?: string;
     /**
      * Si el parte no tiene turno (un coordinador con varios turnos en el área carga uno solo por día),
      * el turno de ESTA persona deducido por su horario. Si el horario no es el de ningún turno, viaja

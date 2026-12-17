@@ -25,7 +25,7 @@ import { useAltoDeBarra } from './TablaConEncabezadoFijo';
 export const CLASE_BARRA_FIJA = 'sticky top-[var(--wp-sticky-top-pagina,64px)] z-20 bg-gray-100 dark:bg-gray-900 py-2';
 
 /**
- * Para lo que está ENCIMA de la barra dentro de la misma raíz (p. ej. la cola de envío en Para Firmar):
+ * Para lo que está ENCIMA de la barra dentro de la misma raíz (p. ej. la cola de envío en Para firmar):
  * mientras se recorre, la barra todavía no llegó a pegarse, así que sus tablas se pegan directo debajo
  * del encabezado de la página y no dejan el hueco de la barra.
  */

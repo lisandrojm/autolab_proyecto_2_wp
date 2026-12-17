@@ -28,13 +28,17 @@ import { RenovacionesPage } from "./pages/RenovacionesPage";
 import { PresentacionesArcaPage } from "./pages/PresentacionesArcaPage";
 import { ValidacionObrasSocialesPage } from "./pages/ValidacionObrasSocialesPage";
 import { ArcaAltasAutomaticasConfigPage } from "./pages/ArcaAltasAutomaticasConfigPage";
+import { AutomatizacionContratacionPage } from "./pages/AutomatizacionContratacionPage";
 import { ArcaDescargaConstanciasConfigPage } from "./pages/ArcaDescargaConstanciasConfigPage";
 import { DescargasArcaPage } from "./pages/DescargasArcaPage";
 import { BajasAutomaticasArcaPage } from "./pages/BajasAutomaticasArcaPage";
 import { RecibosSueldoPage } from "./pages/RecibosSueldoPage";
 import { BajasArcaPage } from "./pages/BajasArcaPage";
+import { AntiguedadArcaPage } from "./pages/AntiguedadArcaPage";
+import { AuditoriaArcaPage } from "./pages/AuditoriaArcaPage";
 import { SolicitudesPage } from "./pages/SolicitudesPage";
-import { BANDEJAS, RUTA_CONTRATACION, rutaNuevaDeContratos, type ClaveBandeja } from "./config/bandejasContratacion";
+import { BANDEJAS, RUTA_CONTRATACION, RUTA_CONTRATOS_TODOS, RUTA_VIEJA_CONTRATOS, rutaNuevaDeContratos, type ClaveBandeja } from "./config/bandejasContratacion";
+import { RUTA_TODOS_LOS_PEDIDOS } from "./config/flujoFirma";
 
 /**
  * /admin/contracts ya no es una pantalla (11/11/2026): cada paso es una bandeja con su URL. Los links
@@ -42,6 +46,8 @@ import { BANDEJAS, RUTA_CONTRATACION, rutaNuevaDeContratos, type ClaveBandeja } 
  * parámetros (`projectId`, `buscar`). Ver `rutaNuevaDeContratos`.
  */
 const RedirigirContratos: React.FC = () => <Navigate to={rutaNuevaDeContratos(useLocation().search)} replace />;
+/** «Contratos» pasó a llamarse «Todos» (12/12/2026): la ruta vieja lleva a la nueva con su query (avisos, favoritos). */
+const RedirigirContratosATodos: React.FC = () => <Navigate to={`${RUTA_CONTRATOS_TODOS}${useLocation().search}`} replace />;
 import { ContratosSinDiasPage } from "./pages/ContratosSinDiasPage";
 import { PlantillasGeneralesPage } from "./pages/PlantillasGeneralesPage";
 import { ProjectDetailPage } from "./pages/ProjectDetailPage";
@@ -59,6 +65,7 @@ import { RequestsConfigPage } from "./pages/RequestsConfigPage";
 import { OrdersPage } from "./pages/OrdersPage";
 import { OrderTypesPage } from "./pages/OrderTypesPage";
 import { VacationsPage } from "./pages/VacationsPage";
+import { FlujoFirmaPage } from "./pages/FlujoFirmaPage";
 import { VacationsRulesPage } from "./pages/VacationsRulesPage";
 import { MongoDbPage } from "./pages/MongoDbPage";
 import { DocumentsPage } from "./pages/DocumentsPage";
@@ -66,15 +73,18 @@ import { EscaneoDropboxConfigPage } from "./pages/EscaneoDropboxConfigPage";
 import { DropboxSignConfigPage } from "./pages/DropboxSignConfigPage";
 import { AfipConfigPage } from "./pages/AfipConfigPage";
 import { ArcaObrasSocialesConexionPage } from "./pages/ArcaObrasSocialesConexionPage";
-import { VacationsCalendarPage } from "./pages/VacationsCalendarPage";
 import { PdfTemplatesPage } from "./pages/PdfTemplatesPage";
 import { ReleasesPage } from "./pages/ReleasesPage";
 import { ReleaseTiposPage } from "./pages/ReleaseTiposPage";
 import { HolidaysPage } from "./pages/HolidaysPage";
 import { ArcaCategoriasPage } from "./pages/ArcaCategoriasPage";
 import { BancosPage } from "./pages/BancosPage";
+import { TiposEntidadPage } from "./pages/TiposEntidadPage";
+import { CompensatoriosPage } from "./pages/CompensatoriosPage";
+import { SECCIONES_COMPENSATORIOS } from "./config/seccionesCompensatorios";
 import { ObrasSocialesPage } from "./pages/ObrasSocialesPage";
 import { SindicatosPage } from "./pages/SindicatosPage";
+import { CalificacionesConfigPage } from "./pages/CalificacionesConfigPage";
 import { ValoracionesPage } from "./pages/ValoracionesPage";
 import { ModalidadesPage } from "./pages/ModalidadesPage";
 import { PaisesResidenciaPage } from "./pages/PaisesResidenciaPage";
@@ -352,6 +362,14 @@ function App() {
                   </ProtectedRoute>
                 }
               />
+              <Route
+                path={RUTA_VIEJA_CONTRATOS}
+                element={
+                  <ProtectedRoute>
+                    <RedirigirContratosATodos />
+                  </ProtectedRoute>
+                }
+              />
               {/* Las bandejas de Contratación (11/11/2026): una página por paso del circuito. Solicitudes tiene la suya. */}
               {BANDEJAS.filter((b) => b.ruta.startsWith(RUTA_CONTRATACION)).map((b) => (
                 <Route
@@ -401,6 +419,23 @@ function App() {
                 element={
                   <ProtectedRoute>
                     <RecibosSueldoPage />
+                  </ProtectedRoute>
+                }
+              />
+              {/* Antigüedad y Auditoría ARCA: pestañas de «Contratos» (06/12/2026; antes, de Documentos). */}
+              <Route
+                path="/admin/antiguedad-arca"
+                element={
+                  <ProtectedRoute>
+                    <AntiguedadArcaPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/admin/auditoria-arca"
+                element={
+                  <ProtectedRoute>
+                    <AuditoriaArcaPage />
                   </ProtectedRoute>
                 }
               />
@@ -560,6 +595,15 @@ function App() {
                   </ProtectedRoute>
                 }
               />
+              {/* «Pedidos | Todos» (12/12/2026): la misma pantalla, con todos los pedidos (ver OrdersPage). */}
+              <Route
+                path={RUTA_TODOS_LOS_PEDIDOS}
+                element={
+                  <ProtectedRoute>
+                    <OrdersPage />
+                  </ProtectedRoute>
+                }
+              />
               <Route
                 path="/order-types"
                 element={
@@ -585,14 +629,25 @@ function App() {
                   </ProtectedRoute>
                 }
               />
+              {/* El flujo de vacaciones y de pedidos (08/12/2026): bandejas 2 a 5, ver config/flujoFirma.ts. */}
               <Route
-                path="/vacations/calendar"
+                path="/vacations/flujo/:paso"
                 element={
                   <ProtectedRoute>
-                    <VacationsCalendarPage />
+                    <FlujoFirmaPage />
                   </ProtectedRoute>
                 }
               />
+              <Route
+                path="/orders/flujo/:paso"
+                element={
+                  <ProtectedRoute>
+                    <FlujoFirmaPage />
+                  </ProtectedRoute>
+                }
+              />
+              {/* El «Calendario de Vacaciones» se sacó (14/12/2026, pedido del usuario): el calendario está en cada campaña. */}
+              <Route path="/vacations/calendar" element={<Navigate to="/vacations/campania" replace />} />
               <Route
                 path="/vacations-rules"
                 element={
@@ -720,6 +775,26 @@ function App() {
                   </ProtectedRoute>
                 }
               />
+              {/* Banco de Compensatorios (15/12/2026): una ruta por sección, misma pantalla. */}
+              {SECCIONES_COMPENSATORIOS.map((sec) => (
+                <Route
+                  key={sec.ruta}
+                  path={sec.ruta}
+                  element={
+                    <ProtectedRoute>
+                      <CompensatoriosPage />
+                    </ProtectedRoute>
+                  }
+                />
+              ))}
+              <Route
+                path="/tipos-entidad"
+                element={
+                  <ProtectedRoute>
+                    <TiposEntidadPage />
+                  </ProtectedRoute>
+                }
+              />
               <Route
                 path="/obras-sociales"
                 element={
@@ -733,6 +808,14 @@ function App() {
                 element={
                   <ProtectedRoute>
                     <SindicatosPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/calificaciones-config"
+                element={
+                  <ProtectedRoute>
+                    <CalificacionesConfigPage />
                   </ProtectedRoute>
                 }
               />
@@ -805,6 +888,22 @@ function App() {
                 element={
                   <ProtectedRoute>
                     <GuiaObrasSocialesPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/automatizaciones/generacion-documentos"
+                element={
+                  <ProtectedRoute>
+                    <AutomatizacionContratacionPage clave="generacionDocumentos" />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/automatizaciones/validacion-cuit"
+                element={
+                  <ProtectedRoute>
+                    <AutomatizacionContratacionPage clave="validacionCuit" />
                   </ProtectedRoute>
                 }
               />

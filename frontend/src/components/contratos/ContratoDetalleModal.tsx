@@ -71,7 +71,7 @@ export const ContratoDetalleModal: React.FC<Props> = ({ isOpen, onClose, record,
   const m = useMemo(() => (record ? metadataDelContrato(record, estadoImpositivo?.data?.tipoImpositivo) : null), [record, estadoImpositivo]);
   if (!record || !m) return null;
 
-  const vigente = isContractVigente(record.fecha_alta_contrato, record.fecha_baja_contrato);
+  const vigente = isContractVigente(record.fecha_alta_contrato, record.fecha_baja_contrato, record.estadoContrato);
 
   return (
     <Modal

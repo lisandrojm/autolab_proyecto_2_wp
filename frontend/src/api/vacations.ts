@@ -50,6 +50,8 @@ export interface VacationRequest {
   rejectedAt?: string;
   requiresSignature?: boolean;
   signatureStatus?: "not_required" | "pending" | "sent" | "signed";
+  /** Estado de firma elegido dentro de su etapa (Estados de firma, 08/12/2026). */
+  estadoFirmaId?: string | null;
   signatureSentAt?: string;
   signatureNotifiedAt?: string;
   signedAt?: string;
@@ -146,6 +148,17 @@ export const vacationsAPI = {
   getAll: async (params?: { mine?: boolean }): Promise<VacationRequest[]> => {
     const response = await axios.get("/vacations", { params });
     return response.data;
+  },
+
+  /** Todas las solicitudes: `getAll` trae sólo las 50 más nuevas, porque el server corta en 100 por página. */
+  listAll: async (): Promise<VacationRequest[]> => {
+    const POR_PAGINA = 100;
+    const todas = new Map<string, VacationRequest>();
+    for (let page = 1; ; page++) {
+      const { data } = await axios.get<VacationRequest[]>("/vacations", { params: { page, limit: POR_PAGINA } });
+      for (const v of data) todas.set(String((v as any)._id), v);
+      if (data.length < POR_PAGINA) return [...todas.values()];
+    }
   },
 
   getById: async (id: string): Promise<VacationRequest> => {
@@ -258,8 +271,15 @@ export const vacationsAPI = {
 
   /** Con `userIds`, sólo esas personas (un server viejo los ignora y devuelve todas: igual sirve). */
   getUsersBalance: async (year: number, userIds?: string[]): Promise<any[]> => {
-    const response = await axios.get("/vacations/users-balance", { params: { year, ...(userIds?.length ? { userIds: userIds.join(",") } : {}) } });
+    // Sin `userIds` es la cuenta del tenant entero (2300+ personas): pasaba los 60 s del corte general y
+    // la pantalla decía «No se pudieron cargar los balances» (02/12/2026). Este pedido tiene su propio margen.
+    const response = await axios.get("/vacations/users-balance", { params: { year, ...(userIds?.length ? { userIds: userIds.join(",") } : {}) }, timeout: userIds?.length ? undefined : 180000 });
     return response.data;
+  },
+
+  /** Días Extra y Días Empresa de la campaña de ese año (11/12/2026: ya no son de la persona). Cada ítem, sólo lo que cambió. */
+  guardarDiasDeCampania: async (year: number, items: { userId: string; diasExtra?: number; usarDiasEmpresa?: boolean }[]): Promise<void> => {
+    await axios.put("/vacations/dias-campania", { year, items });
   },
 
   saveUsersBalance: async (updates: any[]): Promise<void> => {

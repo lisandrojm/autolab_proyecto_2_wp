@@ -329,6 +329,12 @@ interface IContract {
         logId?: Types.ObjectId;
         /** Altas Masivas por tandas: en qué tanda de la corrida fue. */
         tanda?: number;
+        /**
+         * `fallida` porque ARCA no mostró la relación al bajar la constancia (09/12/2026, ver
+         * `arca/vueltaAlTramite.ts`): el contrato volvió a Trámite impositivo para presentarla de nuevo.
+         */
+        sinConstancia?: boolean;
+        devueltaAlTramiteEl?: Date;
         /** Clave de alta temprana, si ARCA la mostró. */
         cat?: string;
         /** El alta se confirmó leyendo Relaciones Laborales → Consultas, no por el resultado de la presentación. */
@@ -430,6 +436,14 @@ interface IContract {
     constanciaAfipEstado?: "activo" | "inactivo" | "desconocido";
     constanciaAfipConsultadaAt?: Date;
     constanciaAfipRaw?: any;
+    constanciaAfipCuits?: Array<{
+        cuit: string;
+        tipo: "personal" | "tercero";
+        titular?: string;
+        estado?: "activo" | "inactivo" | "desconocido";
+        denominacion?: string;
+        consultadaAt?: Date;
+    }>;
     constanciaAfipDropboxSubidaAt?: Date;
     constanciaAfipDropboxPath?: string;
     firmaContratoUrl?: string;
@@ -508,6 +522,11 @@ interface IContract {
      */
     origen?: "agregar_miembro";
     /**
+     * AGREGADO A UN CONTRATO VIGENTE (16/12/2026): si el tipo es «Se suma a un contrato vigente» (p. ej. el franco
+     * trabajado), la clave del contrato vigente al que se suma y con el que se liquida. Ver `services/contratoAgregado.ts`.
+     */
+    contratoPadreKey?: Types.ObjectId | null;
+    /**
      * De qué proyecto vino, cuando la persona entró con «Agregar con contrato vigente»: el contrato es una
      * copia del que tiene en ese otro proyecto. La tabla de equipo lo muestra como «Contrato de: X».
      */
@@ -520,6 +539,7 @@ interface IContract {
      * El contrato se creó para una relación VIVA de ARCA que no tenía contrato en WeProdu (script
      * `contratosDesdeArca`, 23/11/2026): copia del último contrato con esa empleadora (`base`) y las fechas de ARCA.
      */
+    /** `historico` (06/12/2026): lo creó el pase de contratos de ARCA (`arca:contratos-historicos`); terminado, no va a Renovaciones. */
     creadoDesdeArca?: {
         el?: Date;
         empleadoraCuit?: string;
@@ -529,6 +549,7 @@ interface IContract {
             userProjectId?: string;
             posicion?: number;
         };
+        historico?: boolean;
     } | null;
     sinCuitValidacion?: {
         /** Documentación de respaldo cargada. Hace falta al menos una para poder marcar `validado`. */

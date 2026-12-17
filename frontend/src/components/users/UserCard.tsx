@@ -1,5 +1,6 @@
 import { esResponsable } from "../../utils/responsableProyecto";
 import React from "react";
+import { diasComoAniosMesesDias } from "../../utils/antiguedadTexto";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faUser, faUsers, faUserShield, faLayerGroup, faUserTie, faUserGraduate, faClock, faBuilding, faIdCard, faBriefcase, faFileContract, faUmbrellaBeach, faChevronDown, faChevronUp, faLock, faInfoCircle, faBell, faTriangleExclamation, faFileInvoice, faCircleCheck, faStar } from "@fortawesome/free-solid-svg-icons";
 import { formatCuit } from "../../utils/cuit";
@@ -17,6 +18,7 @@ import { InfoModal } from "../ui/InfoModal";
 import { MOBILE_ACTIVITY_LOGS } from "../../utils/permisosMobile";
 import { ResumenCalificacion } from "../../api/calificaciones";
 import { CalificacionPromedio } from "../calificaciones/Estrellas";
+import { CuentasBancariasResumen } from "./CuentasBancariasResumen";
 
 interface UserCardProps {
   estadoAcceso?: string;
@@ -52,9 +54,14 @@ interface UserCardProps {
    */
   calificacion?: ResumenCalificacion;
   onCalificar?: () => void;
+  /**
+   * El nombre de la entidad financiera por su id. Sólo la lista de Usuarios lo pasa, y sin él no se
+   * dibujan las cuentas bancarias (la propia y las de terceros que facturan por la persona).
+   */
+  nombreDeBanco?: (id?: number) => string | undefined;
 }
 
-export const UserCard: React.FC<UserCardProps> = ({ user, estadoAcceso, allProjects, allClients, vacations = [], projectContext, userConfig, userLookup, allRoleFrames = [], onClick, actions, seleccionado, seleccionable = true, motivoNoSeleccionable, onToggleSeleccion, calificacion, onCalificar }) => {
+export const UserCard: React.FC<UserCardProps> = ({ user, estadoAcceso, allProjects, allClients, vacations = [], projectContext, userConfig, userLookup, allRoleFrames = [], onClick, nombreDeBanco, actions, seleccionado, seleccionable = true, motivoNoSeleccionable, onToggleSeleccion, calificacion, onCalificar }) => {
   const [vacationModalOpen, setVacationModalOpen] = React.useState(false);
   const [selectedVacationUser, setSelectedVacationUser] = React.useState<{ id: string; name: string } | null>(null);
 
@@ -437,7 +444,7 @@ export const UserCard: React.FC<UserCardProps> = ({ user, estadoAcceso, allProje
                     {arca && <span className="px-1 rounded bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300 text-[8px]" title="Según las relaciones laborales registradas en ARCA (Documentos → Antigüedad ARCA)">ARCA</span>}
                   </label>
                   <div className="text-gray-900 dark:text-gray-100 text-sm font-semibold">
-                    {arca ? arca.texto : `${totalDaysCount} ${totalDaysCount === 1 ? "día" : "días"}`}
+                    {arca ? arca.texto : diasComoAniosMesesDias(totalDaysCount)}
                   </div>
                   {arca ? (
                     <div className="text-[9px] text-gray-400 mt-0.5 ml-1">({arca.diasTrabajados} días trabajados en {arca.cantidadContratos} {arca.cantidadContratos === 1 ? "relación" : "relaciones"}{totalDaysCount > 0 ? ` · ${totalDaysCount} jornadas en WeProdu` : ""})</div>
@@ -470,6 +477,8 @@ export const UserCard: React.FC<UserCardProps> = ({ user, estadoAcceso, allProje
           );
         })()}
       </div>
+
+      {nombreDeBanco && <CuentasBancariasResumen metadata={user.metadata} nombreDeBanco={nombreDeBanco} variante="tarjeta" />}
 
       {/* Roles */}
       <div className="mb-3">

@@ -4,6 +4,7 @@ import { User } from "../models/User.js";
 import { esLapida, lapidaDe, quedanContratosSiSeAnula } from "../utils/anulacionContrato.js";
 import { eliminarVinculo } from "./contratoDeSolicitud.js";
 import { referenciasDeContrato } from "./referenciasContrato.js";
+import { resincronizarPorContratoSinFallar } from "./compensatorios/desdeNovedades.js";
 export class AnulacionInvalida extends Error {
 }
 export async function anularContrato(o, 
@@ -62,7 +63,7 @@ deps = {}) {
     });
     try {
         if (vinculoEliminado) {
-            await eliminarVinculo(up);
+            await eliminarVinculo(up, { conservarEnElEquipo: !!o.conservarEnElEquipo });
         }
         else {
             up.contracts[idx] = lapidaDe(contrato, contratoKey, { el: anuladoEl, por, porNombre, motivo });
@@ -74,6 +75,8 @@ deps = {}) {
         await ContratoAnulado.deleteOne({ _id: archivo._id }).catch(() => { });
         throw e;
     }
+    // Si era un contrato de franco, el compensatorio de esos días deja de corresponder (16/12/2026).
+    resincronizarPorContratoSinFallar(o.tenantId, up.projectId, contrato, o.por ? String(o.por) : null);
     console.log(`[anular-contrato] ${up._id}#${idx} (clave ${contratoKey}) anulado por ${porNombre || o.por || "?"} desde ${o.origen}${vinculoEliminado ? "; era el último: se borró el vínculo" : ""}. Motivo: ${motivo}`);
     return { contratoKey: String(contratoKey), vinculoEliminado };
 }

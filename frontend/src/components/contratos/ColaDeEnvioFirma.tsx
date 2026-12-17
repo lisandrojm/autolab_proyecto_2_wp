@@ -1,11 +1,12 @@
 import React, { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faArrowUp, faArrowDown, faGripVertical, faLock, faSpinner, faTriangleExclamation, faChevronDown, faChevronRight, faRotateLeft, faEye, faCircleCheck, faPaperPlane } from "@fortawesome/free-solid-svg-icons";
+import { faArrowUp, faArrowDown, faGripVertical, faLock, faSpinner, faTriangleExclamation, faChevronDown, faChevronRight, faRotateLeft, faEye, faCircleCheck, faPaperPlane, faTrash } from "@fortawesome/free-solid-svg-icons";
 import { dropboxSignBotAPI, type BotCola, type GrupoTrabados, type ItemDeColaFirma } from "../../api/dropboxSign";
 import { sweetAlert } from "../../utils/sweetAlert";
 import { PrevisualizacionColocacion } from "../dropboxSign/PrevisualizacionColocacion";
 import { TablaConEncabezadoFijo } from "../ui/TablaConEncabezadoFijo";
+import { useTodasLasFilas } from "../ui/useTodasLasFilas";
 
 /**
  * LA COLA DE ENVÍO A LA FIRMA Y LO TRABADO, COMO SE ENTIENDE (25/10/2026).
@@ -54,6 +55,7 @@ export const ColaDeEnvioFirma: React.FC<{ vista: BotCola; actual: string | null;
   }, [items, filtro]);
   const paginas = Math.max(1, Math.ceil(filtrados.length / POR_PAGINA));
   const visibles = filtrados.slice(pagina * POR_PAGINA, (pagina + 1) * POR_PAGINA);
+  const { filas: enTabla, todas } = useTodasLasFilas(visibles, () => filtrados);
   // La línea de corte va después del último que entra (en el orden completo, no en el filtrado).
   const ultimoQueEntra = useMemo(() => [...items].reverse().find((x) => x.entra)?.codigo || null, [items]);
 
@@ -100,6 +102,29 @@ export const ColaDeEnvioFirma: React.FC<{ vista: BotCola; actual: string | null;
       await onCambio();
     } catch (e: any) {
       sweetAlert.error("No se pudo enviar", e?.response?.data?.error || e?.message || "");
+      await onCambio();
+    } finally {
+      setMoviendo(false);
+    }
+  };
+  /*
+    QUITAR DE LA COLA (09/12/2026, pedido del usuario: «poder borrar múltiple lo que quede trabado»): lo marcado sale de
+    la cola (el archivo no se toca: sigue donde esté). Y de una, todo lo que ya no está en el Outbox, que nunca se va a
+    enviar (se movió a Pendbox, se borró o se canceló).
+  */
+  const fueraDelOutbox = useMemo(() => items.filter((x) => !x.enOutbox).map((x) => x.codigo), [items]);
+  const quitar = async (codigos: string[], titulo: string) => {
+    if (bloqueada || codigos.length === 0) return;
+    const ok = await sweetAlert.confirm(titulo, `${codigos.length} documento${codigos.length === 1 ? "" : "s"} sale${codigos.length === 1 ? "" : "n"} de la cola de envío. El archivo no se toca: queda donde esté y se puede volver a encolar.`, "Sí, quitar");
+    if (!ok.isConfirmed) return;
+    setMoviendo(true);
+    try {
+      const r = await dropboxSignBotAPI.desencolar(codigos);
+      setMarcados(new Set());
+      sweetAlert.success("Fuera de la cola", `${r.quitados} documento${r.quitados === 1 ? "" : "s"}.`);
+      await onCambio();
+    } catch (e: any) {
+      sweetAlert.error("No se pudo quitar", e?.response?.data?.error || e?.message || "");
       await onCambio();
     } finally {
       setMoviendo(false);
@@ -158,6 +183,14 @@ export const ColaDeEnvioFirma: React.FC<{ vista: BotCola; actual: string | null;
             <button type="button" className={btn} disabled={bloqueada || moviendo || marcados.size === 0} onClick={() => void mover([...marcados], "fondo")}>
               <FontAwesomeIcon icon={faArrowDown} /> Al fondo
             </button>
+            <button type="button" className={btn} disabled={bloqueada || moviendo || marcados.size === 0} onClick={() => void quitar([...marcados], "¿Quitar de la cola?")} title="Los tildados salen de la cola (el archivo no se toca)">
+              <FontAwesomeIcon icon={faTrash} /> Quitar de la cola{marcados.size ? ` (${marcados.size})` : ""}
+            </button>
+            {fueraDelOutbox.length > 0 && (
+              <button type="button" disabled={bloqueada || moviendo} onClick={() => void quitar(fueraDelOutbox, "¿Quitar los que ya no están en el Outbox?")} title="Nunca se van a enviar: su archivo ya no está en el Outbox" className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-semibold border border-amber-400 text-amber-800 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-900/30 disabled:opacity-40">
+                <FontAwesomeIcon icon={faTrash} /> Quitar los que no están en el Outbox ({fueraDelOutbox.length})
+              </button>
+            )}
             {vista.ordenManual && (
               <button type="button" className={btn} disabled={bloqueada || moviendo} onClick={() => void ordenAutomatico()} title="De más reciente a menos reciente, por la fecha del archivo en el Outbox">
                 <FontAwesomeIcon icon={faRotateLeft} /> Volver al orden automático
@@ -178,7 +211,7 @@ export const ColaDeEnvioFirma: React.FC<{ vista: BotCola; actual: string | null;
           {items.length === 0 ? (
             <p className="py-2 text-xs text-gray-500">La cola está vacía. Se arma desde la lista: tildá y «Enviar a la firma», o «Encolar todo lo elegible».</p>
           ) : (
-            <TablaConEncabezadoFijo className="rounded border border-gray-200 dark:border-gray-700" tabla="min-w-full text-xs">
+            <TablaConEncabezadoFijo todasLasFilas={todas} className="rounded border border-gray-200 dark:border-gray-700" tabla="min-w-full text-xs">
               <thead className="bg-gray-50 text-[10px] uppercase text-gray-500 dark:bg-gray-900/40">
                 <tr>
                   <th className="w-6 px-2 py-1.5 text-left">
@@ -201,7 +234,7 @@ export const ColaDeEnvioFirma: React.FC<{ vista: BotCola; actual: string | null;
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
-                {visibles.map((x: ItemDeColaFirma) => {
+                {enTabla.map((x: ItemDeColaFirma) => {
                   const enviandoAhora = x.estado === "enviando" || x.archivo === actual;
                   return (
                     <React.Fragment key={x.codigo}>

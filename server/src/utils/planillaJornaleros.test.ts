@@ -52,6 +52,13 @@ test("escala: jornal = dailyRate ÷ 1,1; básico + Sattsaid = jornal × 22 ÷ 1,
   assert.equal((e.sattsaid / e.basico).toFixed(4), "0.2100");
 });
 
+test("escala: con el grupo en la configuración, básico y adicional son los de ahí y el jornal = (básico + adicional) × 1,5 ÷ 22", () => {
+  const p = armarPlanilla("2026-11", [sol({ categoriaNumero: 8 })], new Map([[8, { basico: 840322.85, adicional: 197475.87 }]]));
+  assert.deepEqual([p.escala[0].basico, p.escala[0].sattsaid], [840322.85, 197475.87]);
+  assert.equal(p.escala[0].jornal.toFixed(2), "70759.00");
+  assert.ok(!p.advertencias.some((a) => a.includes("Configuración ARCA")));
+});
+
 test("la escala ignora $0 y los montos de prueba, y avisa", () => {
   const p = armarPlanilla("2026-10", [sol({}), sol({ id: "x", apellido: "Veliz", dailyRate: 123456.79 }), sol({ id: "y", apellido: "Pérez", dailyRate: 0 })]);
   assert.equal(p.escala[0].jornal.toFixed(2), "60623.77");
@@ -66,12 +73,13 @@ test("avisa sin legajo (una sola vez por persona) y fechas fuera del mes", () =>
   assert.equal(p.reporte[0].legajo, "");
 });
 
-test("el Resumen toma hasta 9 categorías por nombre, de mayor a menor neto, y avisa si quedan afuera", () => {
+test("el Resumen toma todas las categorías por nombre, de mayor a menor neto", () => {
   const sols = Array.from({ length: 11 }, (_, i) => sol({ id: String(i), categoriaNombre: `Cat ${i}`, categoriaNumero: 10, fechas: Array.from({ length: i + 1 }, (_, d) => `2026-10-${String(d + 1).padStart(2, "0")}`) }));
   const p = armarPlanilla("2026-10", sols);
-  assert.equal(p.categoriasResumen.length, 9);
+  assert.equal(p.categoriasResumen.length, 11);
   assert.equal(p.categoriasResumen[0].nombre, "Cat 10");
-  assert.ok(p.advertencias.some((a) => a.includes("Cat 1,") && a.includes("Cat 0")));
+  assert.equal(p.categoriasResumen[10].nombre, "Cat 0");
+  assert.ok(!p.advertencias.some((a) => a.includes("quedan afuera")));
 });
 
 test("mes y nombre de archivo", () => {

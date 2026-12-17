@@ -19,7 +19,10 @@ import { fileURLToPath } from "node:url";
 
 const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
-const HISTORICOS = new Set<string>([]);
+const HISTORICOS = new Set<string>([
+  // Reparación puntual del 15/12/2026 (de `main`), ya corrida; se detiene después de la migración (`exigirContratosEmbebidos`).
+  "repararSolicitudesDeOtraPersona.ts",
+]);
 
 const LLAMADA = /(UserProject\s*\.\s*(?:updateOne|updateMany|findOneAndUpdate|findByIdAndUpdate)|escribirContratosAuditado|users_&_projects["'`]\)\s*\.\s*(?:updateOne|updateMany|findOneAndUpdate))\s*\(/g;
 const CAMPO = /contracts\.[^"'`\s]*\.?(fecha_alta_contrato|fecha_baja_contrato|contrato_id|nombre_contrato)["'`]\s*\]?\s*:/;

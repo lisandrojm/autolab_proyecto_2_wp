@@ -181,7 +181,8 @@ export async function conVinculosDeLaPersona(docs: any, opciones: { campo?: stri
 }
 
 /*
-  PERSONAS RELACIONADAS CON UN PROYECTO: con vínculo, que lo coordinan o que lo tienen a cargo. Es lo
+  PERSONAS RELACIONADAS CON UN PROYECTO: con vínculo, que lo coordinan, que lo tienen a cargo, o
+  coordinadores sumados al equipo con su contrato de otro proyecto (`Project.miembrosSinVinculo`). Es lo
   que mostraban las pantallas de usuarios con la copia (`projectIds`/`assignedUsers`), que mezclaba a
   los miembros con el personal. Los cálculos que dependen de contratos usan sólo los vínculos.
 */
@@ -192,13 +193,16 @@ export async function proyectosRelacionados(personaIds: unknown[]): Promise<Map<
   const resultado = new Map<string, Map<string, Types.ObjectId>>(ids.map((id) => [String(id), new Map()]));
   if (!ids.length) return new Map();
   const sumar = (persona: unknown, proyecto: unknown) => resultado.get(String(persona))?.set(String(proyecto), proyecto as Types.ObjectId);
-  const [vinculos, coordinados, cuentas] = await Promise.all([
+  const [vinculos, coordinados, sinVinculo, cuentas] = await Promise.all([
     UserProject.find({ userId: { $in: ids } }).select("userId projectId").lean(),
     Project.find({ "coordinatorAssignments.userId": { $in: ids } }).select("_id coordinatorAssignments.userId").lean(),
+    Project.find({ miembrosSinVinculo: { $in: ids } }).select("_id miembrosSinVinculo").lean(),
     Usuario.find({ personaId: { $in: ids } }).select("tenantId personaId").lean(),
   ]);
   for (const v of vinculos) sumar(v.userId, v.projectId);
   for (const p of coordinados) for (const a of (p as any).coordinatorAssignments ?? []) if (resultado.has(String(a.userId))) sumar(a.userId, p._id);
+  // Los coordinadores sumados al equipo con su contrato de otro proyecto (`Project.miembrosSinVinculo`).
+  for (const p of sinVinculo) for (const m of (p as any).miembrosSinVinculo ?? []) if (resultado.has(String(m))) sumar(m, p._id);
   // Los que tiene a cargo: el responsable es la cuenta de la persona, del mismo tenant que el proyecto.
   const personaDeCuenta = new Map(cuentas.map((c) => [String(c._id), { persona: String(c.personaId), tenant: String(c.tenantId) }]));
   if (personaDeCuenta.size) {
@@ -221,10 +225,11 @@ export async function personasRelacionadasPorProyecto(projectIds: unknown[]): Pr
   const sumar = (proyecto: unknown, persona: unknown) => persona && resultado.get(String(proyecto))?.set(String(persona), persona as Types.ObjectId);
   const [vinculos, proyectos] = await Promise.all([
     UserProject.find({ projectId: { $in: ids } }).select("userId projectId").sort({ _id: 1 }).lean(),
-    Project.find({ _id: { $in: ids } }).select("tenantId coordinatorAssignments.userId responsableUsuarioId").lean(),
+    Project.find({ _id: { $in: ids } }).select("tenantId coordinatorAssignments.userId responsableUsuarioId miembrosSinVinculo").lean(),
   ]);
   for (const v of vinculos) sumar(v.projectId, v.userId);
   for (const p of proyectos as any[]) for (const a of p.coordinatorAssignments ?? []) sumar(p._id, a.userId);
+  for (const p of proyectos as any[]) for (const m of p.miembrosSinVinculo ?? []) sumar(p._id, m);
   // El responsable: la persona de su cuenta, del mismo tenant que el proyecto.
   const conResponsable = (proyectos as any[]).filter((p) => p.responsableUsuarioId);
   if (conResponsable.length) {

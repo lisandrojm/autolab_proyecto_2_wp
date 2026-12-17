@@ -117,7 +117,7 @@ export const AntiguedadPorEmpresaConfig: React.FC<{ valor?: ComputoAntiguedad; o
       </label>
       <p className="mt-3 flex items-start gap-2 text-xs text-gray-500 dark:text-gray-400 max-w-2xl">
         <FontAwesomeIcon icon={faCircleInfo} className="h-3.5 w-3.5 mt-0.5 shrink-0" />
-        Los períodos ya cerrados conservan el número con que se calcularon (sumado). Los días extra, el beneficio y el arrastre son de la persona y no cambian.
+        Los períodos ya cerrados conservan el número con que se calcularon (sumado). Los días extra, el beneficio y el arrastre no dependen de la empresa y no cambian.
       </p>
     </div>
   );

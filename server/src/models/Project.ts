@@ -17,6 +17,13 @@ export interface IProjectMetadata {
    * proyectos de antes sólo tienen `sedeId`: ver `sedesDelProyecto` en `routes/projects.ts`.
    */
   sedeIds?: number[];
+  /**
+   * HORARIO DE CADA TURNO EN CADA SEDE DE ESTE PROYECTO (04/12/2026). El catálogo tiene pocos turnos
+   * genéricos (Mañana, Tarde…) y cada proyecto fija a qué hora van en cada sede. Es un override: sin
+   * fila para (sede, turno) vale el horario del catálogo. Se lee SIEMPRE con `horarioDelTurno`
+   * (`compartido/horarioTurno.ts`). Vale para todas las áreas del proyecto en esa sede.
+   */
+  horariosPorSede?: { sedeId: number; shiftId: Types.ObjectId; startTime: string; endTime: string; dias?: number[] }[];
   activo: boolean;
   centroCostoId: number;
   /**
@@ -144,6 +151,12 @@ export interface IProject extends Document {
    * estar ausente. Lo carga `herramientas-bd/migrar-responsables.mts` para los proyectos anteriores.
    */
   responsableUsuarioId: Types.ObjectId | null;
+  /**
+   * Coordinadores que están en el equipo SIN vínculo: los sumó «Agregar con contrato vigente» y trabajan con su
+   * contrato de otro proyecto (no se copia, para no trabar ARCA ni sumar antigüedad de más). Es la única fuente de
+   * esa relación (D1, `services/vinculos.ts`); lo saca `sacarDelEquipo`.
+   */
+  miembrosSinVinculo?: Types.ObjectId[];
   teamConfig?: {
     userId: Types.ObjectId;
     canRegister: boolean;
@@ -245,6 +258,8 @@ const projectSchema = new Schema<IProject>(
     createdBy: { type: String, required: true },
     responsableUsuarioId: { type: Schema.Types.ObjectId, ref: "Usuario", default: null },
 
+    miembrosSinVinculo: { type: [{ type: Schema.Types.ObjectId, ref: "Persona" }], default: undefined },
+
     // `assignedUsers`, la copia del equipo, se retiró (D1): el equipo sale de los vínculos
     // (`services/vinculos.ts`) y `herramientas-bd/retirar-copias.mts` borra el campo y su índice.
 
@@ -330,6 +345,22 @@ const projectSchema = new Schema<IProject>(
       fechaAlta: { type: String },
       sedeId: { type: Number },
       sedeIds: { type: [Number], default: undefined },
+      horariosPorSede: {
+        type: [
+          new Schema(
+            {
+              sedeId: { type: Number, required: true },
+              shiftId: { type: Schema.Types.ObjectId, ref: "Shift", required: true },
+              startTime: { type: String, required: true },
+              endTime: { type: String, required: true },
+              // Días en que vale (0 = domingo … 6). Sin días = los del turno que ninguna otra fila nombra.
+              dias: { type: [Number], default: undefined },
+            },
+            { _id: false },
+          ),
+        ],
+        default: undefined,
+      },
       activo: { type: Boolean },
       centroCostoId: { type: Number },
       centroCostoEmpresaTangoId: { type: Number },
@@ -367,6 +398,7 @@ projectSchema.index({ tenantId: 1, "metadata.responsableId": 1 });
 // Los proyectos que alguien COORDINA (Contratos por vencer, alcance del coordinador en Usuarios). Sin
 // esto la consulta recorre la colección entera, y los proyectos son documentos pesados.
 projectSchema.index({ tenantId: 1, "coordinatorAssignments.userId": 1 });
+projectSchema.index({ miembrosSinVinculo: 1 }, { sparse: true });
 
 projectSchema.index({ tenantId: 1, "teamConfig.userId": 1 });
 

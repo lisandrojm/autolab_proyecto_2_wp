@@ -4,7 +4,7 @@ import { tramiteSinConvenioNiCategoria } from "@compartido/tramiteSinEscala";
 import { Navigate, useNavigate, useParams } from "react-router-dom";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faArrowRight, faPen, faUsers } from "@fortawesome/free-solid-svg-icons";
-import { FilaPreview, plantillasEquipoAPI, Preview, Puntual } from "../../../../../api/plantillasEquipo";
+import { Equipo, FilaPreview, plantillasEquipoAPI, Preview, Puntual } from "../../../../../api/plantillasEquipo";
 import { ImportesDelContrato } from "../../../../../components/contratacion/ImportesDelContrato";
 import { SelectorHora } from "../../../../../components/contratacion/SelectorHora";
 import { CampoTipoContrato, ModalTipoContrato } from "../contratacion/SelectorTipoContrato";
@@ -24,7 +24,7 @@ import { usePlantilla, usePlantillas } from "./contexto";
 import { Pantalla, Seccion, Vacio } from "./Pantalla";
 import { HojaModal } from "./HojaModal";
 import { SelectorPersona } from "./SelectorPersona";
-import { clavePuntual, contratoDelPuesto, EstadoContratar, guardarEstado, leerEstado, pedidosDe, puntualLimpio } from "./estadoContratar";
+import { clavePuntual, contratoDelPuesto, EstadoContratar, firmaDePedidos, guardarEstado, leerEstado, pedidosDe, previewRecordado, puntualLimpio, recordarPreview } from "./estadoContratar";
 import { estadoDe, nombreRoles, proyectoDelEquipo, PuestoDelEquipo, puestosDe, rutas } from "./equipoUtil";
 import { AvisoSoloServicios, contratosParaElegir, porDiasSueltos } from "./Condiciones";
 import { reglaDelAlta, useAltaEnFechas } from "../../../../../hooks/useContratoEnFechas";
@@ -32,6 +32,11 @@ import { PASOS_CONTRATAR } from "./Pasos";
 import { AIRE, MARGEN, Rotulo, pastillaDe } from "./piezas";
 import { CLASE_HORA, fechaCorta, pesos, Pill, textoHorario } from "./comun";
 import { cambiosDeContrato } from "./Condiciones";
+import { SugerenciaEscalera } from "../../../../../components/contratos/SugerenciaEscalera";
+import { useSugerenciaEscalera } from "../../../../../hooks/useSugerenciaEscalera";
+import { usePrecargaEscalera } from "../../../../../hooks/usePrecargaEscalera";
+import { useConfigEscalera } from "../../../../../hooks/useConfigEscalera";
+import { AvisoPeriodoDePrueba, esTipoAPrueba } from "../../../../../components/contratos/AvisoPeriodoDePrueba";
 
 /*
   CONTRATAR · PASO 2 DE 3 · LAS PERSONAS, CADA UNA SÓLO PARA ESTA VEZ.
@@ -70,15 +75,26 @@ export default function ContratarPersonas() {
 
   const pedidos = useMemo(() => (p && estado ? pedidosDe(p, estado, catalogos) : []), [p, estado, catalogos]);
   // Se recalcula cuando cambia algo que cambia el cálculo: los comentarios no.
-  const firma = JSON.stringify(pedidos.map((x) => ({ ...x, puntuales: Object.fromEntries(Object.entries(x.puntuales).map(([k, v]) => [k, { ...v, comentarios: undefined }])) })));
+  const firma = firmaDePedidos(pedidos);
   useEffect(() => {
     if (!p || pedidos.length === 0) return;
+    // Lo mismo que se calculó hace un rato (al volver de la Revisión, por ejemplo) no se vuelve a pedir.
+    const recordado = previewRecordado(p._id, firma);
+    if (recordado) {
+      setPreviews(recordado);
+      setFallo("");
+      return;
+    }
     let vigente = true;
     setCalculando(true);
     setFallo("");
     plantillasEquipoAPI
       .previewVarios(p._id, pedidos)
-      .then((r) => vigente && setPreviews(Object.fromEntries(r.equipos.map((x) => [x.equipoId, x]))))
+      .then((r) => {
+        const porEquipo = Object.fromEntries(r.equipos.map((x) => [x.equipoId, x]));
+        recordarPreview(p._id, firma, porEquipo);
+        if (vigente) setPreviews(porEquipo);
+      })
       .catch((e) => vigente && setFallo(e?.response?.data?.error || "No se pudo calcular. Probá de nuevo."))
       .finally(() => vigente && setCalculando(false));
     return () => {
@@ -89,10 +105,19 @@ export default function ContratarPersonas() {
 
   if (!estado) return <Navigate to={rutas.contratar(id)} replace />;
   const atras = rutas.contratar(id);
-  if (!p)
+  /*
+    EL PRIMER CÁLCULO SE ESPERA CON EL SPINNER DE SIEMPRE, no con la lista a medias. Con 36 personas el
+    server tarda, y mientras tanto la lista mostraba «— / día» en cada fila y el botón apagado sin decir
+    por qué: tocarlo no hacía nada y parecía colgado. Los recálculos (después de ajustar a alguien) sí
+    dejan la lista a la vista, atenuada, y el botón gira hasta que termina.
+  */
+  // Cuántas van a ser, según la plantilla: el server todavía no lo dijo, pero el aviso tiene que decir qué espera.
+  const cuantas = p ? p.equipos.filter((e) => estado.equipos[e._id]?.incluido).reduce((s, e) => s + estadoDe(p, e).total, 0) : 0;
+  const avisoDemora = `Calculando ${cuantas === 1 ? "1 solicitud" : `${cuantas} solicitudes`}: se revisa a cada persona contra toda la base. Puede demorar unos segundos.`;
+  if (!p || (!previews && !fallo && pedidos.length > 0))
     return (
-      <Pantalla titulo="Personas" atras={atras} listo={false} pasos={{ actual: 2, etiquetas: PASOS_CONTRATAR }}>
-        <LoadingSpinner message="Cargando datos..." />
+      <Pantalla titulo="Personas" contexto={p?.nombre} atras={atras} listo={false} pasos={{ actual: 2, etiquetas: PASOS_CONTRATAR }}>
+        <LoadingSpinner message={p ? avisoDemora : "Cargando datos..."} />
       </Pantalla>
     );
 
@@ -135,12 +160,12 @@ export default function ContratarPersonas() {
       boton={{
         texto: `Revisar ${solicitudes} ${solicitudes === 1 ? "solicitud" : "solicitudes"}`,
         onClick: () => navigate(rutas.revision(id)),
-        deshabilitado: solicitudes === 0 || calculando,
+        deshabilitado: solicitudes === 0,
         motivo: solicitudes === 0 ? "No hay nadie para contratar" : undefined,
-
+        cargando: calculando,
       }}
       /* Los errores no frenan acá: se ven en la fila y se corrigen con el lápiz; la Revisión es la que no deja enviar. */
-      notaBoton={errores > 0 ? `${errores === 1 ? "1 fila tiene" : `${errores} filas tienen`} algo para corregir` : undefined}
+      notaBoton={calculando ? avisoDemora : errores > 0 ? `${errores === 1 ? "1 fila tiene" : `${errores} filas tienen`} algo para corregir` : undefined}
     >
       {fallo && <p className="mb-4 rounded-xl bg-red-50 p-3 text-sm font-semibold text-red-800 dark:bg-red-500/15 dark:text-red-200">{fallo}</p>}
       {equipos.length === 0 ? (
@@ -156,7 +181,7 @@ export default function ContratarPersonas() {
                   const k = clavePuntual(e._id, x.puesto._id);
                   const pt = estado.puntuales[k];
                   const fila = pv?.filas.find((f) => f.integranteId === x.puesto._id);
-                  const contratoRige = contratoDelPuesto(estado, e._id, x.puesto._id, x.efectivo.contratoId);
+                  const contratoRige = contratoDelPuesto(estado, e, x);
                   const nombre = fila?.nombre || (pt?.userId ? estado.nombres[pt.userId] : x.asignacion?.userId ? x.asignacion.nombre : "");
                   const excluido = !!pt?.excluido;
                   const reemplazo = pt?.isReplacement ? { nombre: pt.replacedUserId ? estado.nombres[pt.replacedUserId] || "alguien" : "", motivo: pt.motivoReemplazoId } : x.asignacion?.reemplazo ? { nombre: x.asignacion.reemplazo.nombre, motivo: x.asignacion.reemplazo.motivoReemplazoId } : null;
@@ -250,7 +275,7 @@ export default function ContratarPersonas() {
 /* ─────────────────────────────────────────────────────────────────────────────────────────── */
 
 interface HojaProps {
-  equipo: { _id: string; nombre: string; projectId: string | null; empresaContratoId: string | null; convenioId: string | null };
+  equipo: Pick<Equipo, "_id" | "nombre" | "projectId" | "empresaContratoId" | "convenioId" | "condiciones">;
   x: PuestoDelEquipo;
   fila: FilaPreview | undefined;
   estado: EstadoContratar;
@@ -286,7 +311,8 @@ export function HojaPuntual({ equipo, x, fila, estado, onCerrar, onGuardar }: Ho
   // Sin categoría en el puesto, rige la del nivel del proyecto (la misma que manda `pedidosDe`): ya viene elegida.
   const categoriaPorDefecto = x.efectivo.categoriaSatId ? "" : catalogos.categoriaPorDefectoPara(proyecto, empresaId, convenioId, x.efectivo.rolesFrame, x.efectivo.contratoId);
   const base = {
-    contratoId: estado.contratoId || x.efectivo.contratoId || "",
+    // El propio del puesto, o el general del paso 1 si el puesto va con el contrato del equipo (la cadena de `contratoDelPuesto`).
+    contratoId: contratoDelPuesto({ ...estado, puntuales: {} }, equipo, x),
     inTime: x.efectivo.inTime || "",
     outTime: x.efectivo.outTime || "",
     categoriaSatId: x.efectivo.categoriaSatId || categoriaPorDefecto || "",
@@ -325,6 +351,15 @@ export function HojaPuntual({ equipo, x, fila, estado, onCerrar, onGuardar }: Ho
   const periodo = periodoDeCalculo(desde, hasta, indeterminado);
   // Con un contrato de ARCA en SUS fechas, sólo Servicios (la regla del alta individual; el server la revisa al contratar).
   // Con la empresa del equipo: un alta por jornada con OTRA empresa no traba (ver `compartido/altaVigente.ts` del server).
+  /*
+    LA ESCALERA DE CONTRATACIÓN (29/11/2026): con un plazo fijo de alta temprana, qué plazo conviene para ESTA persona
+    según su antigüedad con la empresa del equipo. Se ofrece «Usar fecha sugerida» (el período viaja entero, como al
+    editarlo a mano); nunca se aplica sola. Con días sueltos no hay plazo que sugerir.
+  */
+  const sugerencia = useSugerenciaEscalera({ activo: !d.excluido && !sueltos, userId: persona?._id, empresaId: empresaId || null, contratoId: contratoRige, inicio: desdePropio, projectId: equipo.projectId || null });
+  // La baja sugerida se precarga sola (29/11/2026) si está vacía o la puso la escalera; la del equipo o una escrita a mano no se toca.
+  const precarga = usePrecargaEscalera({ activa: !d.excluido && !sueltos, sugerencia, baja: hastaPropio, ponerBaja: (f) => cambiar({ desde: desdePropio, hasta: f }) });
+  const configEscalera = useConfigEscalera();
   const altaEnFechas = useAltaEnFechas({ activo: !d.excluido, userId: persona?._id, desde, hasta: sueltos ? hasta : indeterminado ? "" : hasta || desde, fechas: sueltos ? fechas : undefined, empresaId: empresaId || null });
   const soloServicios = reglaDelAlta(altaEnFechas).soloServicios;
   const mult = Number(contratoDoc?.data?.multiplicadorDiario) > 0 ? Number(contratoDoc.data.multiplicadorDiario) : 1;
@@ -438,6 +473,8 @@ export function HojaPuntual({ equipo, x, fila, estado, onCerrar, onGuardar }: Ho
               {/* ── Contrato: el campo del alta individual, con el badge de trámite ── */}
               {catalogos.contratos.length > 0 && <CampoTipoContrato contratos={catalogos.contratos} contratoId={contratoRige} tramitePorContrato={catalogos.tramitePorContrato} estados={catalogos.estados} onAbrir={() => setHoja("contrato")} marca={marca(contratoRige !== base.contratoId)} />}
               <AvisoSoloServicios mensaje={soloServicios} contratoId={contratoRige} catalogos={catalogos} />
+              {/* La escalera, debajo del tipo (03/12/2026): qué contrato corresponde y por qué. */}
+              {sugerencia && <SugerenciaEscalera s={sugerencia} precarga={precarga} />}
 
               {/* ── Fechas: las suyas si son distintas de las del equipo; los mismos campos del individual ── */}
               <section className="space-y-2">
@@ -476,6 +513,7 @@ export function HojaPuntual({ equipo, x, fila, estado, onCerrar, onGuardar }: Ho
                     )}
                   </div>
                 )}
+                {esTipoAPrueba(configEscalera, contratoRige) && <AvisoPeriodoDePrueba className="mt-2" alta={desdePropio} meses={configEscalera!.mesesDePrueba} userId={persona?._id} empresaId={empresaId || null} />}
               </section>
 
               {/* ── Horario ── */}

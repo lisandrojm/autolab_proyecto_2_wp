@@ -1,3 +1,4 @@
+import { diaDeLaSemana } from "../utils/orderHelpers";
 import { useEffect, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faBriefcase, faCalendarAlt, faCircleCheck, faClock, faTriangleExclamation, faUsers } from "@fortawesome/free-solid-svg-icons";
@@ -109,7 +110,7 @@ export default function DetalleAprobacionModal({ vacationId, onClose, acciones }
             <Fila label="Vuelve" valor={<span className="capitalize">{regreso(s.hasta)}</span>} />
             <Fila label="Origen" valor={s.campania ? `${ORIGEN.campania} · ${s.campania.nombre}` : ORIGEN[s.origen] || s.origen} />
             {s.campania && <Fila label="Ventana" valor={`${fechaCorta(s.campania.ventanaDesde)} al ${fechaCorta(s.campania.ventanaHasta)}`} />}
-            <Fila label="Pedida el" valor={s.creadaAt ? new Date(s.creadaAt).toLocaleDateString("es-AR") : ""} />
+            <Fila label="Pedida el" valor={s.creadaAt ? diaDeLaSemana(new Date(s.creadaAt)) + new Date(s.creadaAt).toLocaleDateString("es-AR") : ""} />
             <Fila label="Paso" valor={s.etapa === "supervisor" ? "Espera al supervisor" : s.etapa === "coordinador" ? "Espera al coordinador" : STATUS[s.status]?.texto || s.status} />
             {s.aprobaciones.supervisor && (
               <Fila
@@ -118,7 +119,7 @@ export default function DetalleAprobacionModal({ vacationId, onClose, acciones }
                   <span className="text-emerald-600 dark:text-emerald-400">
                     <FontAwesomeIcon icon={faCircleCheck} className="mr-1" />
                     {s.aprobaciones.supervisor.nombre}
-                    {s.aprobaciones.supervisor.at ? ` · ${new Date(s.aprobaciones.supervisor.at).toLocaleDateString("es-AR")}` : ""}
+                    {s.aprobaciones.supervisor.at ? ` · ${diaDeLaSemana(new Date(s.aprobaciones.supervisor.at))}${new Date(s.aprobaciones.supervisor.at).toLocaleDateString("es-AR")}` : ""}
                   </span>
                 }
               />

@@ -7,7 +7,10 @@ import { esContratoVigente, fechaISO } from "./contratoVigencia.js";
  *     miembro» (importados de FRAME/WP), ya vencidos, y que todavía no entraron en ningún proceso.
  *   · Un contrato que vino por Solicitudes o por «Agregar miembro» ES el proceso de renovación: mientras
  *     recorre el circuito (trámite impositivo, documentos, firma) está «En proceso»; cuando lo terminó
- *     y todavía no venció, «Renovado»; cuando vence, no se renueva: se edita. Nunca «Renovar».
+ *     y todavía no venció, «Renovado».
+ *   · 16/12/2026 (pedido del usuario, caso Sofía Puelles): cuando un contrato del sistema VENCE sin otro
+ *     posterior, también es «Renovar», igual que uno viejo. Antes quedaba en nada («se edita») y la
+ *     persona no aparecía en Renovaciones.
  *   · El contrato viejo hereda eso de su renovación: si ya tiene un contrato posterior del sistema,
  *     dice «En proceso» o «Renovado» según cómo vaya ese posterior.
  *   · Una solicitud de renovación pendiente también es «En proceso».
@@ -44,14 +47,13 @@ export function estadoDeRenovacion(o: {
   const { contrato, contratos, hoy } = o;
   const estadoDe = (c: ContratoParaRenovacion): "en_proceso" | "renovado" => (o.procesoTerminado(String(c.nombre_estado_empleado || "")) ? "renovado" : "en_proceso");
 
-  if (contrato.delSistema) {
+  if (contrato.delSistema && !vencido(contrato, hoy)) {
     // Sólo es una renovación si hay un contrato anterior; el primero de la persona no «renueva» nada.
     const esRenovacion = contratos.some((c) => c !== contrato && alta(c) && alta(c) < alta(contrato));
-    if (!esRenovacion) return null;
-    return vencido(contrato, hoy) ? null : estadoDe(contrato);
+    return esRenovacion ? estadoDe(contrato) : null;
   }
 
-  // Contrato viejo: ¿ya tiene una renovación posterior?
+  // Vencido (sea viejo o del sistema) o viejo sin vencer: ¿ya tiene una renovación posterior?
   const posteriores = contratos.filter((c) => c !== contrato && alta(c) > fin(contrato)).sort((a, b) => alta(b).localeCompare(alta(a)));
   if (posteriores.length > 0) {
     const ultimo = posteriores[0];

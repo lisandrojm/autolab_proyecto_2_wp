@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faPlus, faSearch, faTimes, faXmark } from "@fortawesome/free-solid-svg-icons";
+import { faPlus, faSearch, faStar, faTimes, faXmark } from "@fortawesome/free-solid-svg-icons";
 import { Modal } from "./Modal";
 import { fuzzyMatch } from "../../utils/searchHelpers";
 
@@ -60,6 +60,8 @@ export const SeleccionMultiple: React.FC<Props> = ({ label, opciones, valor, onC
   const nombreDe = (id: string) => opciones.find((o) => o.id === id)?.nombre || (cargando ? "Cargando…" : "—");
   const etiquetasDe = (id: string) => opciones.find((o) => o.id === id)?.etiquetas;
   const quitar = (id: string) => onChange(valor.filter((x) => x !== id));
+  // Pasarla adelante: con `principal`, la primera es la principal (06/12/2026: la empresa por defecto del proyecto).
+  const hacerPrincipal = (id: string) => onChange([id, ...valor.filter((x) => x !== id)]);
   const alternar = (id: string) => (valor.includes(id) ? quitar(id) : onChange([...valor, id]));
   const filtradas = opciones.filter((o) => fuzzyMatch(o.nombre, busqueda));
   const abrir = () => {
@@ -74,6 +76,11 @@ export const SeleccionMultiple: React.FC<Props> = ({ label, opciones, valor, onC
           {nombreDe(id)}
           <Etiquetas etiquetas={etiquetasDe(id)} />
           {principal && i === 0 && valor.length > 1 && <span className="rounded bg-gray-100 px-1 py-px text-[9px] font-semibold uppercase tracking-wide text-gray-600 dark:bg-gray-700/70 dark:text-gray-300">{principal}</span>}
+          {principal && i > 0 && (
+            <button type="button" onClick={() => hacerPrincipal(id)} aria-label={`Marcar ${nombreDe(id)} como ${principal}`} title={`Marcar como ${principal}`} className="rounded-full p-0.5 text-blue-400 hover:bg-blue-200 hover:text-amber-500 dark:hover:bg-blue-800/60">
+              <FontAwesomeIcon icon={faStar} className="h-2.5 w-2.5" />
+            </button>
+          )}
           <button type="button" onClick={() => quitar(id)} aria-label={`Quitar ${nombreDe(id)}`} className="rounded-full hover:bg-blue-200 dark:hover:bg-blue-800/60 p-0.5">
             <FontAwesomeIcon icon={faXmark} className="h-2.5 w-2.5" />
           </button>

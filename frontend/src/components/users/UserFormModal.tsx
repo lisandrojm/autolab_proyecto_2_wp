@@ -10,11 +10,15 @@ import { CuitInput, isValidCuit } from "../ui/CuitInput";
 import { Modal } from "../ui/Modal";
 import { BloqueEstado } from "../ui/BloqueEstado";
 import { sweetAlert } from "../../utils/sweetAlert";
-import { CBU_DIGITOS, soloDigitosCbu, contadorCbu, cbuIncompleto as esCbuIncompleto, completarCvu } from "../../utils/cbu";
+import { CBU_DIGITOS, soloDigitosCbu, cbuIncompleto as esCbuIncompleto, completarCvu, cambiosPorCbu, entidadDelCbu, errorDeCbu } from "../../utils/cbu";
+import { EstadoCbu } from "./EstadoCbu";
 import { opcionesTipoEntidad, camposDe, labelTipo, declaraSinBanco, resumenSinBanco } from "../../utils/bancarios";
 import { tiposEntidadAPI, TipoEntidadFinanciera } from "../../api/tiposEntidadFinanciera";
 import { afipAPI } from "../../api/afip";
 import { cuitEsValido } from "../../utils/cuit";
+import { CuentasDeTerceros, lineaDeCuenta, PestanasCuentas, SelectorCobraEn, TarjetaCuenta, type PestanaCuentas } from "./CuentasDeTerceros";
+import { formatCuit } from "../ui/CuitInput";
+import { cobraEnDe, mensajeCuitPropioEnTercero, terceroConCuitPropio, tieneCuentaPropia, type CobraEn, type CuentaDeTercero } from "@compartido/cuentasDeTerceros";
 import { generarPassword } from "../../utils/password";
 import { mensajeErrorArca } from "../../utils/errorArca";
 import { fuzzyMatch } from "../../utils/searchHelpers";
@@ -123,7 +127,6 @@ interface UserFormData {
   /** Puede quedar a cargo de un proyecto. No sale de los roles: es un atributo de la persona. */
   isProjectResponsible: boolean;
   hireDate: string;
-  extraVacationDays: number;
   clientIds: string[];
   isSolicitud?: boolean;
   // Metadata fields
@@ -153,6 +156,9 @@ interface UserFormData {
   tipoDeCuentaBancaria?: string;
   nroDeCuentaBancaria?: string;
   aliasBancario?: string;
+  /** A nombre de quién se cobra: la propia, un tercero o ambas (ver `compartido/cuentasDeTerceros.ts`). */
+  cobraEn?: CobraEn;
+  cuentasDeTerceros?: CuentaDeTercero[];
   numeroLegajoTango?: string;
   afiliadoAlSindicato?: boolean;
   /** A qué sindicato/s. Solo con `afiliadoAlSindicato`; se vacía al apagarlo. */
@@ -172,7 +178,6 @@ const emptyForm = (): UserFormData => ({
   roles: [],
   isProjectResponsible: false,
   hireDate: new Date().toISOString().split("T")[0],
-  extraVacationDays: 0,
   clientIds: [],
   nacionalizado: false,
   afiliadoAlSindicato: false,
@@ -358,8 +363,8 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({ isOpen, onClose, u
     LOS ROLES, EN DOS SECCIONES CON SU INTERRUPTOR: APP MOBILE Y PLATAFORMA (24/11/2026), igual que el
     editor de roles. Un rol va a la sección de lo que abre: a App Mobile si tiene alguna tarjeta de la
     app (o sólo capacidades de proyecto, que son cosa del equipo de campo); a Plataforma si tiene algún
-    permiso de la web (o ninguno). Un rol con las dos cosas aparece en las dos listas, con su aviso: es
-    la misma casilla, y tildarla da las dos entradas.
+    permiso de la web (o ninguno). Un rol con las dos cosas va sólo a Plataforma, con el aviso de que
+    también abre la app (desde 04/12/2026; antes aparecía en las dos listas).
 
     Lo que se guarda NO cambia: sigue siendo la lista de roles tildados (`formData.roles`). Las
     secciones son una forma de verla y de apagar de una vez todo lo de un lado. Por eso cada sección
@@ -369,10 +374,16 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({ isOpen, onClose, u
   const esRolMobile = (r: Role) => (r.permissions || []).some(esPermisoMobile) || (!(r.permissions || []).some(esPermisoPlataforma) && (r.permissions || []).some(esCapacidad));
   const esRolPlataforma = (r: Role) => (r.permissions || []).some(esPermisoPlataforma) || (r.permissions || []).length === 0;
   const rolesVisibles = roles.filter((r) => r.name.toLowerCase() !== "superadmin");
-  const rolesMobile = rolesVisibles.filter(esRolMobile);
+  // Un rol con permisos de la web va sólo a Plataforma (04/12/2026): Admin y Admin RRHH son de la
+  // Plataforma aunque también abran la app, y listarlos en App Mobile confundía. Lo que ve en la app
+  // sigue saliendo de todos los roles tildados, también de esos.
+  const rolesMobile = rolesVisibles.filter((r) => esRolMobile(r) && !esRolPlataforma(r));
   const rolesPlataforma = rolesVisibles.filter(esRolPlataforma);
   /** Prendida a mano (true/false) o, si nadie la tocó, según tenga roles tildados. Se olvida al abrir el modal. */
   const [seccionForzada, setSeccionForzada] = useState<{ mobile?: boolean; plataforma?: boolean }>({});
+  // Estado del formulario. Va ANTES de las secciones: `tildadosDe` lo lee al renderizar y, declarado más abajo,
+  // tiraba «Cannot access 'formData' before initialization» y dejaba la pantalla en negro al editar (30/11/2026).
+  const [formData, setFormData] = useState<UserFormData>(emptyForm());
   const tildadosDe = (lista: Role[]) => lista.filter((r) => formData.roles.includes(r._id));
   const seccionMobile = seccionForzada.mobile ?? tildadosDe(rolesMobile).length > 0;
   const seccionPlataforma = seccionForzada.plataforma ?? tildadosDe(rolesPlataforma).length > 0;
@@ -416,7 +427,7 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({ isOpen, onClose, u
         <input type="checkbox" checked={tildado} onChange={(e) => toggleRol(r, e.target.checked, sec)} className="mt-0.5 rounded text-blue-500 focus:ring-blue-500" />
         <span className="min-w-0 flex-1">
           <span className="block text-sm font-medium text-gray-700 dark:text-gray-300">{r.name}</span>
-          {tambien && <span className="block text-[10px] text-gray-400 dark:text-gray-500">{sec === "mobile" ? "También abre la Plataforma" : "También abre la App Mobile"}</span>}
+          {tambien && <span className="block text-[10px] text-gray-400 dark:text-gray-500">También abre la App Mobile</span>}
           {(r.permissions || []).length === 0 && <span className="block text-[10px] text-amber-600 dark:text-amber-400">Sin permisos: no abre nada</span>}
         </span>
       </label>
@@ -433,12 +444,18 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({ isOpen, onClose, u
   const [nationalities, setNationalities] = useState<InfoItem[]>([]);
   const [educationLevels, setEducationLevels] = useState<InfoItem[]>([]);
   const [banks, setBanks] = useState<SimpleCatalogItem[]>([]);
+  // Cuentas de terceros: si hay una a medio cargar (no se guarda así) y si el alta se abre sola al elegir «Agregar un tercero».
+  const [terceroEnEdicion, setTerceroEnEdicion] = useState(false);
+  // Mientras viaja el guardado: el botón muestra el spinner y no se puede volver a apretar.
+  const [guardando, setGuardando] = useState(false);
+  const [abrirAltaTercero, setAbrirAltaTercero] = useState(false);
+  // Con «Ambas»: qué pestaña se mira. Y si la cuenta propia se está editando (si no, se ve como tarjeta).
+  const [pestanaCuentas, setPestanaCuentas] = useState<PestanaCuentas>("propia");
+  const [editandoPropia, setEditandoPropia] = useState(false);
   const [sindicatos, setSindicatos] = useState<SimpleCatalogItem[]>([]);
   // El catálogo de obras sociales ya no se carga acá: el campo se mudó al contrato.
   const [catalogsLoaded, setCatalogsLoaded] = useState(false);
 
-  // Estado del formulario
-  const [formData, setFormData] = useState<UserFormData>(emptyForm());
   /** Un CBU argentino tiene exactamente 22 dígitos. */
   // La regla del CBU —22 dígitos, sin guiones— vive en `utils/cbu.ts` y tiene tests: la comparten
   // este modal («Nuevo Usuario» y «Editar Usuario») y el link de registro público.
@@ -448,7 +465,6 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({ isOpen, onClose, u
   const [tieneCuil, setTieneCuil] = useState(true);
   /** Explicación del circuito "Sin CUIT" de Contratos (modal del ⓘ al lado del CUIT/CUIL). */
   const [sinCuitInfoOpen, setSinCuitInfoOpen] = useState(false);
-  const [vacacionesInfoOpen, setVacacionesInfoOpen] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
 
   // Password mode
@@ -598,7 +614,6 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({ isOpen, onClose, u
         roles: user.roles.map((r) => r._id),
         isProjectResponsible: !!(user as any).isProjectResponsible,
         hireDate,
-        extraVacationDays: user.extraVacationDays || 0,
         clientIds: user.clientIds ? user.clientIds.map((c) => c._id) : [],
         isSolicitud,
         generoId: user.metadata?.generoId,
@@ -624,6 +639,8 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({ isOpen, onClose, u
         tipoDeCuentaBancaria: user.metadata?.tipoDeCuentaBancaria || "",
         nroDeCuentaBancaria: user.metadata?.nroDeCuentaBancaria || "",
         aliasBancario: user.metadata?.aliasBancario || "",
+        cobraEn: cobraEnDe(user.metadata),
+        cuentasDeTerceros: (user.metadata?.cuentasDeTerceros || []) as CuentaDeTercero[],
         numeroLegajoTango: user.metadata?.numeroLegajoTango || "",
         afiliadoAlSindicato: user.metadata?.afiliadoAlSindicato || false,
         sindicatoIds: user.metadata?.sindicatoIds || [],
@@ -679,6 +696,10 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({ isOpen, onClose, u
         nacionalidadId: argentina ? Number(argentina.data?.id) : undefined,
       });
     }
+    setTerceroEnEdicion(false);
+    setAbrirAltaTercero(false);
+    setPestanaCuentas(cobraEnDe(user?.metadata) === "tercero" ? "terceros" : "propia");
+    setEditandoPropia(!tieneCuentaPropia(user?.metadata));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, user, mode, catalogsLoaded]);
 
@@ -688,6 +709,18 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({ isOpen, onClose, u
    * «CBU / CVU» daba a entender que acepta dos cosas distintas cuando el formato es uno solo.
    */
   const cbuIncompleto = esCbuIncompleto(formData.cbu || "");
+  /*
+    EL CBU ELIGE TIPO Y ENTIDAD (13/12/2026): completo y válido, los 3 primeros dígitos son el código
+    BCRA del banco —que es el `data.id` del ABM— y un CVU es de una billetera (ver `compartido/cbu.ts`).
+  */
+  const aplicarCambiosDeCbu = (prev: typeof formData, c: { tipoEntidadFinanciera?: string; bancoId?: number | null }): typeof formData => ({
+    ...prev,
+    ...(c.tipoEntidadFinanciera ? { tipoEntidadFinanciera: c.tipoEntidadFinanciera } : {}),
+    ...("bancoId" in c ? { bancoId: c.bancoId ?? undefined } : {}),
+  });
+  const conCbu = (prev: typeof formData, cbu: string): typeof formData => aplicarCambiosDeCbu({ ...prev, cbu }, cambiosPorCbu(cbu, prev, banks as never));
+  // Un CBU mal copiado no se guarda; uno viejo que ya estaba así se marca en rojo pero no frena el resto de la ficha.
+  const errorCbuNuevo = soloDigitosCbu(formData.cbu || "") !== soloDigitosCbu(String(user?.metadata?.cbu || "")) ? errorDeCbu(formData.cbu || "") : null;
 
   /**
    * DATOS BANCARIOS: LA CASCADA MUESTRA, PERO NUNCA ESCONDE LO QUE YA ESTÁ CARGADO.
@@ -706,6 +739,7 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({ isOpen, onClose, u
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (guardando) return;
     if (validadoEnArca && nombreAPartir && !mismasPalabras(nombreAPartir, `${formData.lastName} ${formData.firstName}`)) {
       sweetAlert.error("Nombre y apellido no coinciden con ARCA", `Tienen que tener las mismas palabras que «${nombreAPartir}». Solo se puede cambiar dónde se separan.`);
       setModalActiveTab("general");
@@ -722,6 +756,11 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({ isOpen, onClose, u
     */
     if (cbuIncompleto) {
       sweetAlert.error("CBU incompleto", `Un CBU tiene ${CBU_DIGITOS} dígitos y cargaste ${(formData.cbu || "").length}. Completalo o dejalo vacío.`);
+      setModalActiveTab("bancarios");
+      return;
+    }
+    if (errorCbuNuevo) {
+      sweetAlert.error("CBU no válido", errorCbuNuevo);
       setModalActiveTab("bancarios");
       return;
     }
@@ -774,11 +813,30 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({ isOpen, onClose, u
       setModalActiveTab("general");
       return;
     }
+    // Cuentas de terceros (13/12/2026): no se guarda con un tercero a medio cargar, ni «de un tercero» sin ninguno.
+    if (terceroEnEdicion) {
+      sweetAlert.error("Hay un tercero sin terminar", "En Bancarios: tocá «Agregar tercero» (o «Guardar cambios») para cargarlo, o «Cancelar» para descartarlo.");
+      setModalActiveTab("bancarios");
+      return;
+    }
+    if ((formData.cobraEn === "tercero" || formData.cobraEn === "ambas") && (formData.cuentasDeTerceros || []).length === 0) {
+      sweetAlert.error("Falta el tercero", "En Bancarios se eligió que cobra un tercero: agregalo con su CUIT y su cuenta, o elegí «Su cuenta».");
+      setModalActiveTab("bancarios");
+      return;
+    }
+    // Ningún tercero con el CUIT de Personales, guardado o recién cargado: ese es el de su cuenta.
+    const conCuitPropio = (formData.cobraEn || "propia") !== "propia" ? terceroConCuitPropio(formData.cuentasDeTerceros, formData.cuit) : undefined;
+    if (conCuitPropio) {
+      sweetAlert.error("Un tercero tiene el CUIT de la persona", mensajeCuitPropioEnTercero(conCuitPropio));
+      setModalActiveTab("bancarios");
+      return;
+    }
     if (bloqueadoHastaValidar) {
       sweetAlert.error("Falta validar el CUIT", "Apretá «Validar CUIT»: nombre, apellido y documento los trae ARCA, y así el alta queda confirmada contra el organismo.");
       setModalActiveTab("general");
       return;
     }
+    setGuardando(true);
     try {
       const submitData: any = {
         email: formData.email,
@@ -786,7 +844,6 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({ isOpen, onClose, u
         lastName: formData.lastName,
         roles: formData.roles,
         hireDate: formData.hireDate,
-        extraVacationDays: formData.extraVacationDays,
         clientIds: formData.clientIds,
         metadata: {
           ...(user?.metadata || {}),
@@ -818,6 +875,8 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({ isOpen, onClose, u
           tipoDeCuentaBancaria: formData.tipoDeCuentaBancaria,
           nroDeCuentaBancaria: formData.nroDeCuentaBancaria,
           aliasBancario: formData.aliasBancario,
+          cobraEn: formData.cobraEn || "propia",
+          cuentasDeTerceros: formData.cuentasDeTerceros || [],
           numeroLegajoTango: formData.numeroLegajoTango,
           afiliadoAlSindicato: formData.afiliadoAlSindicato,
           // Sin el switch no hay sindicatos que guardar: mandarlos igual dejaría en la base gremios
@@ -853,6 +912,8 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({ isOpen, onClose, u
     } catch (error: any) {
       const message = error.response?.data?.error || "Error al guardar el usuario";
       sweetAlert.error("Error", message);
+    } finally {
+      setGuardando(false);
     }
   };
 
@@ -1012,7 +1073,7 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({ isOpen, onClose, u
             lado. Editando no hace falta, porque ahí no hay recorrido.
           */
           ...(!user && ORDEN_TABS.indexOf(modalActiveTab) > 0 ? [{ label: "Anterior", onClick: () => setModalActiveTab(ORDEN_TABS[ORDEN_TABS.indexOf(modalActiveTab) - 1]), variant: "secondary" as const }] : []),
-          ...(user ? [{ label: formData.isSolicitud ? "Aprobar y Crear" : "Actualizar", onClick: () => document.querySelector<HTMLFormElement>("#user-form")?.requestSubmit(), variant: "primary" as const }] : modalActiveTab !== ORDEN_TABS[ORDEN_TABS.length - 1] ? [{ label: "Siguiente", onClick: () => setModalActiveTab(ORDEN_TABS[ORDEN_TABS.indexOf(modalActiveTab) + 1]), variant: "primary" as const, disabled: bloqueadoHastaValidar }] : [{ label: "Crear", onClick: () => document.querySelector<HTMLFormElement>("#user-form")?.requestSubmit(), variant: "primary" as const }]),
+          ...(user ? [{ label: guardando ? "Guardando…" : formData.isSolicitud ? "Aprobar y Crear" : "Actualizar", onClick: () => document.querySelector<HTMLFormElement>("#user-form")?.requestSubmit(), variant: "primary" as const, loading: guardando }] : modalActiveTab !== ORDEN_TABS[ORDEN_TABS.length - 1] ? [{ label: "Siguiente", onClick: () => setModalActiveTab(ORDEN_TABS[ORDEN_TABS.indexOf(modalActiveTab) + 1]), variant: "primary" as const, disabled: bloqueadoHastaValidar }] : [{ label: guardando ? "Creando…" : "Crear", onClick: () => document.querySelector<HTMLFormElement>("#user-form")?.requestSubmit(), variant: "primary" as const, loading: guardando }]),
           { label: "Cancelar", onClick: onClose, variant: "ghost" as const },
         ];
 
@@ -1581,6 +1642,90 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({ isOpen, onClose, u
                   ahí la persona se autoriza a sí misma, y un administrativo no puede hacerlo por
                   otro. Ese caso se ve como aviso en la ficha, para que alguien vaya a hacer el trámite.
                 */}
+                {/*
+                  PRIMERO, A NOMBRE DE QUIÉN SE COBRA (13/12/2026): su cuenta, la de un tercero o las dos. Lo que sigue
+                  depende de eso. Ver `CuentasDeTerceros.tsx`.
+                */}
+                <SelectorCobraEn
+                  value={(formData.cobraEn || "propia")}
+                  onChange={(v) => {
+                    setFormData((prev) => ({ ...prev, cobraEn: v }));
+                    setPestanaCuentas(v === "tercero" ? "terceros" : "propia");
+                  }}
+                />
+
+                {/*
+                  CON «AMBAS», PESTAÑAS (13/12/2026, pedido del usuario): Su cuenta | Terceros. Con una sola opción no
+                  hace falta elegir pestaña: se ve la que corresponde.
+                */}
+                {(formData.cobraEn || "propia") === "ambas" && <PestanasCuentas value={pestanaCuentas} onChange={setPestanaCuentas} cantidadTerceros={(formData.cuentasDeTerceros || []).length} />}
+
+                {(formData.cobraEn || "propia") === "tercero" && tieneCuentaPropia(formData) && (
+                  /* Cobra un tercero: la cuenta propia no se pide. Si ya había una cargada, se conserva y se dice. */
+                  <p className="rounded-lg border border-gray-200 dark:border-gray-700 px-4 py-3 text-[12.5px] text-gray-500 dark:text-gray-400">
+                    Tiene una cuenta propia cargada{formData.cbu ? ` (CBU ${formData.cbu})` : ""}: se conserva. Para verla o cambiarla, elegí «Su cuenta» o «Ambas».
+                  </p>
+                )}
+
+                {/* SU CUENTA COMO TARJETA (13/12/2026): con datos, se ve resumida con Editar y Eliminar, como los terceros. */}
+                {(formData.cobraEn || "propia") !== "tercero" && ((formData.cobraEn || "propia") === "propia" || pestanaCuentas === "propia") && !editandoPropia && (
+                  <TarjetaCuenta
+                    titulo={<>{`${formData.firstName || ""} ${formData.lastName || ""}`.trim() || "Su cuenta"} {formData.cuit && <span className="ml-1 font-mono text-[12px] font-normal text-gray-500 dark:text-gray-400">{formatCuit(formData.cuit)}</span>}</>}
+                    detalle="Cuenta a nombre de la persona"
+                    cuenta={lineaDeCuenta(formData, banks, tiposEntidad)}
+                    onEditar={() => setEditandoPropia(true)}
+                    onEliminar={() => {
+                      setFormData((prev) => ({ ...prev, tipoEntidadFinanciera: "", bancoId: undefined, cbu: "", tipoDeCuentaBancaria: "", nroDeCuentaBancaria: "", aliasBancario: "" }));
+                      setEditandoPropia(true);
+                    }}
+                  />
+                )}
+
+                {(formData.cobraEn || "propia") !== "tercero" && ((formData.cobraEn || "propia") === "propia" || pestanaCuentas === "propia") && editandoPropia && (
+                <div className="rounded-lg border border-blue-300 dark:border-blue-800 bg-blue-50/40 dark:bg-blue-900/10 p-4 space-y-4">
+                {/*
+                  EL CBU PRIMERO (13/12/2026, pedido del usuario): con los 22 dígitos se eligen solos el tipo
+                  de entidad y la entidad (`compartido/cbu.ts`). Con «No tengo Banco» no va, salvo que ya
+                  haya un dato de cuenta cargado (para poder verlo y borrarlo).
+                */}
+                {(!declaraSinBanco(formData.tipoEntidadFinanciera || "") || hayDatosDeCuenta) && (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">
+                      {/* CBU o CVU según la entidad: son los dos 22 dígitos, pero no se llaman igual y
+                          rotularlos mal hace dudar de si se está cargando lo correcto. */}
+                      {formData.tipoEntidadFinanciera ? camposDe(formData.tipoEntidadFinanciera, tiposEntidad).cbuLabel : "CBU/CVU"} <span className="normal-case tracking-normal font-medium text-gray-400">(sin guiones)</span>
+                    </label>
+                    {/*
+                      SOLO DÍGITOS, Y EXACTAMENTE 22. La regla vive en `utils/cbu.ts`, con tests.
+
+                      Era un campo de texto libre con `minLength`/`maxLength`: `maxLength` frena el
+                      largo pero no el contenido —entraba cualquier cosa tipeada— y `minLength` solo
+                      actúa en una validación nativa de formulario que este modal no dispara, así que
+                      un CBU de 12 caracteres se guardaba igual.
+
+                      Se filtra al escribir en vez de avisar después: pegar «0170 0999 2000 0012 3456
+                      78» del homebanking entra limpio y del tirón, que es como se carga en la vida
+                      real. Y el «(sin guiones)» del rótulo explica por qué desaparecen al pegarlos.
+                    */}
+                    {/* CVU de billetera: si lo copiaron sin los ceros del principio, se completa al salir (ver `completarCvu`). */}
+                    <input type="text" inputMode="numeric" value={formData.cbu || ""} onChange={(e) => setFormData((prev) => conCbu(prev, soloDigitosCbu(e.target.value)))} onBlur={() => camposDe(formData.tipoEntidadFinanciera || "", tiposEntidad).cbuLabel === "CVU" && setFormData((prev) => conCbu(prev, completarCvu(prev.cbu || "")))} className="input-field" placeholder={`${CBU_DIGITOS} dígitos, sin guiones`} />
+                    {/* El contador va SIEMPRE, no solo cuando falta: contar 22 dígitos a ojo es lo que
+                        nadie hace, y es cuando se cuela uno de 21. */}
+                    <EstadoCbu
+                      cbu={formData.cbu || ""}
+                      tipoEntidadFinanciera={formData.tipoEntidadFinanciera}
+                      bancoId={formData.bancoId}
+                      entidades={banks as never}
+                      rotulo={camposDe(formData.tipoEntidadFinanciera || "", tiposEntidad).cbuLabel}
+                      onUsar={(c) => setFormData((prev) => aplicarCambiosDeCbu(prev, c))}
+                    />
+                  </div>
+                  {!formData.cbu && <p className="self-center text-[12px] text-gray-500 dark:text-gray-400">Pegá el CBU o CVU: el banco o la billetera se completan solos.</p>}
+                </div>
+                )}
+                {/* Tipo y entidad lado a lado en escritorio, uno debajo del otro en el celular (13/12/2026); los dos salen del CBU. */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">Tipo de entidad financiera</label>
                   <select
@@ -1595,7 +1740,13 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({ isOpen, onClose, u
                         que se manda sean lo mismo.
                       */
                       const tipo = e.target.value;
-                      setFormData((prev) => ({ ...prev, tipoEntidadFinanciera: tipo, bancoId: undefined, tipoDeCuentaBancaria: "", nroDeCuentaBancaria: "", cbu: "", aliasBancario: prev.aliasBancario }));
+                      // Desde que el CBU va primero (13/12/2026) no se borra al cambiar el tipo: es lo que eligió la
+                      // entidad. Sólo con «No tengo Banco». La entidad se vuelve a sacar del CBU si es de ese tipo.
+                      setFormData((prev) => {
+                        const ent = entidadDelCbu(prev.cbu || "", banks as never);
+                        const sinBanco = declaraSinBanco(tipo);
+                        return { ...prev, tipoEntidadFinanciera: tipo, bancoId: !sinBanco && ent?.tipoEntidadFinanciera === tipo ? ent.bancoId : undefined, tipoDeCuentaBancaria: "", nroDeCuentaBancaria: "", cbu: sinBanco ? "" : prev.cbu, aliasBancario: prev.aliasBancario };
+                      });
                     }}
                     className="input-field"
                   >
@@ -1606,6 +1757,31 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({ isOpen, onClose, u
                       </option>
                     ))}
                   </select>
+                </div>
+                {/* La entidad. El rótulo lo pone el tipo elegido —«Billetera Virtual», no «Banco»—, igual que en el
+                    registro. Con «No tengo Banco» no va, salvo que ya haya datos de cuenta cargados. */}
+                {!(declaraSinBanco(formData.tipoEntidadFinanciera || "") && !hayDatosDeCuenta) && (
+                  <div>
+                    <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">{labelTipo(formData.tipoEntidadFinanciera || "", tiposEntidad)}</label>
+                    {/* Solo las entidades de ESE tipo: ofrecer los bancos cuando se eligió billetera
+                        virtual es ofrecer un error, y el listado es largo.
+
+                        Sin `tipoEntidad` cargado se asume banco: es el default del ABM y lo que ya
+                        asume el registro, así que las entidades viejas siguen apareciendo. */}
+                    <select value={formData.bancoId || ""} onChange={(e) => setFormData((prev) => ({ ...prev, bancoId: parseInt(e.target.value) || undefined }))} className="input-field" disabled={!formData.tipoEntidadFinanciera}>
+                      <option value="">{formData.tipoEntidadFinanciera ? "Seleccionar..." : "Elegí primero el tipo de entidad"}</option>
+                      {bancariosFiltrados.map((it) => (
+                        <option key={it._id} value={it.data?.id}>
+                          {it.name}
+                          {(it as { activo?: boolean }).activo === false ? " (inactiva)" : ""}
+                        </option>
+                      ))}
+                    </select>
+                    {/* El mismo aviso que el registro: la lista vacía no es un error de esta pantalla
+                        sino un ABM sin cargar, y sin decirlo se busca el problema donde no está. */}
+                    {formData.tipoEntidadFinanciera && bancariosFiltrados.length === 0 && <p className="mt-2 text-xs text-amber-600 dark:text-amber-400">No hay entidades cargadas de este tipo. Cargalas en el ABM de Entidades Financieras.</p>}
+                  </div>
+                )}
                 </div>
 
                 {/* El mismo aviso que ve quien se registra: la cuenta tiene que ser de la persona,
@@ -1630,31 +1806,6 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({ isOpen, onClose, u
                   </p>
                 ) : (
                   <>
-                {/* Paso 2: la entidad. El rótulo lo pone el tipo elegido —«Billetera Virtual», no
-                    «Banco»—, igual que en el registro: pedir «Banco» y listar Mercado Pago confunde. */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">{labelTipo(formData.tipoEntidadFinanciera || "", tiposEntidad)}</label>
-                    {/* Solo las entidades de ESE tipo: ofrecer los bancos cuando se eligió billetera
-                        virtual es ofrecer un error, y el listado es largo.
-
-                        Sin `tipoEntidad` cargado se asume banco: es el default del ABM y lo que ya
-                        asume el registro, así que las entidades viejas siguen apareciendo. */}
-                    <select value={formData.bancoId || ""} onChange={(e) => setFormData((prev) => ({ ...prev, bancoId: parseInt(e.target.value) || undefined }))} className="input-field" disabled={!formData.tipoEntidadFinanciera}>
-                      <option value="">{formData.tipoEntidadFinanciera ? "Seleccionar..." : "Elegí primero el tipo de entidad"}</option>
-                      {bancariosFiltrados.map((it) => (
-                        <option key={it._id} value={it.data?.id}>
-                          {it.name}
-                          {(it as { activo?: boolean }).activo === false ? " (inactiva)" : ""}
-                        </option>
-                      ))}
-                    </select>
-                    {/* El mismo aviso que el registro: la lista vacía no es un error de esta pantalla
-                        sino un ABM sin cargar, y sin decirlo se busca el problema donde no está. */}
-                    {formData.tipoEntidadFinanciera && bancariosFiltrados.length === 0 && <p className="mt-2 text-xs text-amber-600 dark:text-amber-400">No hay entidades cargadas de este tipo. Cargalas en el ABM de Entidades Financieras.</p>}
-                  </div>
-                </div>
-
                 {/*
                   Paso 3: los datos de la cuenta, cuando ya hay entidad elegida —como en el registro—,
                   O cuando la ficha ya trae algo cargado. Esa segunda mitad es lo que diferencia esta
@@ -1664,48 +1815,9 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({ isOpen, onClose, u
                   El orden también es el del registro: Tipo de cuenta / CBU arriba, Alias / Nro. de
                   cuenta abajo.
                 */}
-                {(formData.bancoId || hayDatosDeCuenta) && (
+                {/* Desde el 13/12/2026 aparece con el tipo elegido, sin esperar la entidad: el CBU la elige solo. */}
+                {(formData.tipoEntidadFinanciera || formData.bancoId || hayDatosDeCuenta) && (
                 <>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {(camposDe(formData.tipoEntidadFinanciera || "", tiposEntidad).tipoCuenta || !!formData.tipoDeCuentaBancaria) && (
-                    <div>
-                      <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">Tipo de cuenta</label>
-                      <select value={formData.tipoDeCuentaBancaria || ""} onChange={(e) => setFormData((prev) => ({ ...prev, tipoDeCuentaBancaria: e.target.value }))} className="input-field">
-                        <option value="">Seleccionar...</option>
-                        <option value="Caja de ahorro $">Caja de ahorro $</option>
-                        <option value="Cuenta Corriente $">Cuenta Corriente $</option>
-                        <option value="Caja de ahorro u$s">Caja de ahorro u$s</option>
-                      </select>
-                    </div>
-                  )}
-                  <div>
-                    <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">
-                      {/* CBU o CVU según la entidad: son los dos 22 dígitos, pero no se llaman igual y
-                          rotularlos mal hace dudar de si se está cargando lo correcto. */}
-                      {camposDe(formData.tipoEntidadFinanciera || "", tiposEntidad).cbuLabel} <span className="normal-case tracking-normal font-medium text-gray-400">(sin guiones)</span>
-                    </label>
-                    {/*
-                      SOLO DÍGITOS, Y EXACTAMENTE 22. La regla vive en `utils/cbu.ts`, con tests.
-
-                      Era un campo de texto libre con `minLength`/`maxLength`: `maxLength` frena el
-                      largo pero no el contenido —entraba cualquier cosa tipeada— y `minLength` solo
-                      actúa en una validación nativa de formulario que este modal no dispara, así que
-                      un CBU de 12 caracteres se guardaba igual.
-
-                      Se filtra al escribir en vez de avisar después: pegar «0170 0999 2000 0012 3456
-                      78» del homebanking entra limpio y del tirón, que es como se carga en la vida
-                      real. Y el «(sin guiones)» del rótulo explica por qué desaparecen al pegarlos.
-                    */}
-                    {/* CVU de billetera: si lo copiaron sin los ceros del principio, se completa al salir (ver `completarCvu`). */}
-                    <input type="text" inputMode="numeric" value={formData.cbu || ""} onChange={(e) => setFormData((prev) => ({ ...prev, cbu: soloDigitosCbu(e.target.value) }))} onBlur={() => camposDe(formData.tipoEntidadFinanciera || "", tiposEntidad).cbuLabel === "CVU" && setFormData((prev) => ({ ...prev, cbu: completarCvu(prev.cbu || "") }))} className="input-field" placeholder={`${CBU_DIGITOS} dígitos, sin guiones`} />
-                    {/* El contador va SIEMPRE, no solo cuando falta: contar 22 dígitos a ojo es lo que
-                        nadie hace, y es cuando se cuela uno de 21. */}
-                    <p className={`text-[11px] mt-1 ${cbuIncompleto ? "text-amber-700 dark:text-amber-400" : "text-gray-400"}`}>
-                      {contadorCbu(formData.cbu || "")}
-                      {cbuIncompleto && camposDe(formData.tipoEntidadFinanciera || "", tiposEntidad).cbuLabel === "CVU" && " El CVU de una billetera empieza con ceros (Mercado Pago: 000000…): si lo copiaste sin ellos, se completa solo al salir del campo."}
-                    </p>
-                  </div>
-                </div>
 
                 {/*
                   SE OCULTA UN CAMPO VACÍO, NUNCA UNO CON DATO.
@@ -1720,6 +1832,17 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({ isOpen, onClose, u
                   vea y se borre a mano; esconderlo no lo hace desaparecer de la base.
                 */}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {(camposDe(formData.tipoEntidadFinanciera || "", tiposEntidad).tipoCuenta || !!formData.tipoDeCuentaBancaria) && (
+                    <div>
+                      <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">Tipo de cuenta</label>
+                      <select value={formData.tipoDeCuentaBancaria || ""} onChange={(e) => setFormData((prev) => ({ ...prev, tipoDeCuentaBancaria: e.target.value }))} className="input-field">
+                        <option value="">Seleccionar...</option>
+                        <option value="Caja de ahorro $">Caja de ahorro $</option>
+                        <option value="Cuenta Corriente $">Cuenta Corriente $</option>
+                        <option value="Caja de ahorro u$s">Caja de ahorro u$s</option>
+                      </select>
+                    </div>
+                  )}
                   <div>
                     <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">Alias</label>
                     <input type="text" value={formData.aliasBancario || ""} onChange={(e) => setFormData((prev) => ({ ...prev, aliasBancario: e.target.value }))} className="input-field" placeholder="Ej: LUNES.MALETA.CUNA" />
@@ -1734,6 +1857,50 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({ isOpen, onClose, u
                 </>
                 )}
                   </>
+                )}
+                {/* «Listo» guarda en la ficha (se manda con Actualizar) y la vuelve tarjeta. Sin datos no hay tarjeta que mostrar. */}
+                {tieneCuentaPropia(formData) && (
+                  <div className="flex justify-end">
+                    <button type="button" onClick={() => setEditandoPropia(false)} className="px-4 py-2 rounded-md bg-blue-600 hover:bg-blue-700 text-sm font-semibold text-white">
+                      Listo
+                    </button>
+                  </div>
+                )}
+                </div>
+                )}
+
+                {/*
+                  «AGREGAR UN TERCERO» AL FINAL DE LOS DATOS PROPIOS (13/12/2026, pedido del usuario).
+
+                  Antes era un cartel ámbar ARRIBA de la cuenta propia, y se leía como un error antes de
+                  empezar a cargar. Ahora es el paso que sigue, cuando la persona cobra en su cuenta: si
+                  ya tiene la suya pasa a «Ambas» y abre la pestaña Terceros; si no, «De un tercero».
+                  Lo mismo se logra eligiendo esas opciones arriba.
+                */}
+                {(formData.cobraEn || "propia") === "propia" && (
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-t border-gray-200 dark:border-gray-700 pt-4">
+                    <p className="text-[12.5px] text-gray-500 dark:text-gray-400">¿Factura y cobra otra persona o empresa por ella? Agregala con su CUIT y su cuenta.</p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const conPropia = tieneCuentaPropia(formData);
+                        setAbrirAltaTercero(true);
+                        if (conPropia) setPestanaCuentas("terceros");
+                        setFormData((prev) => ({ ...prev, cobraEn: conPropia ? "ambas" : "tercero" }));
+                      }}
+                      className="shrink-0 inline-flex items-center gap-2 rounded-lg border border-blue-300 dark:border-blue-700 px-3 py-2 text-sm font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-50 dark:hover:bg-blue-900/30"
+                    >
+                      <FontAwesomeIcon icon={faPlus} className="h-3 w-3" />
+                      Agregar un tercero
+                    </button>
+                  </div>
+                )}
+
+                {/* Los terceros quedan montados aunque se mire la otra pestaña: así no se pierde uno a medio cargar. */}
+                {(formData.cobraEn || "propia") !== "propia" && (
+                  <div className={(formData.cobraEn || "propia") === "ambas" && pestanaCuentas !== "terceros" ? "hidden" : ""}>
+                    <CuentasDeTerceros cuentas={formData.cuentasDeTerceros || []} onChange={(c) => setFormData((prev) => ({ ...prev, cuentasDeTerceros: c }))} banks={banks} tiposEntidad={tiposEntidad} onEditando={setTerceroEnEdicion} abrirAlta={abrirAltaTercero} cuitPropio={formData.cuit} />
+                  </div>
                 )}
               </div>
             )}
@@ -1752,8 +1919,16 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({ isOpen, onClose, u
                   ARCA completa, y acá no hay ninguno. Igual la pestaña no se puede abrir sin validar,
                   como las otras dos.
                 */}
-                {/* La fecha de ingreso y los días extra son del VÍNCULO con la empresa, no de la
-                    persona: por eso viajan con los roles y el estado de la cuenta. */}
+                {/* El legajo va primero (15/12/2026, pedido del usuario). */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">Legajo Memo</label>
+                    <input type="text" value={formData.numeroLegajoTango || ""} onChange={(e) => setFormData((prev) => ({ ...prev, numeroLegajoTango: e.target.value }))} className="input-field" placeholder="Ej: 01505" />
+                  </div>
+                </div>
+
+                {/* La fecha de ingreso es del VÍNCULO con la empresa, no de la persona: por eso viaja con los
+                    roles y el estado de la cuenta. Los días extra se fueron a la campaña de vacaciones (11/12/2026). */}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
                     <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">
@@ -1763,31 +1938,10 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({ isOpen, onClose, u
                   </div>
                 </div>
 
-                {/* Debajo de la fecha de ingreso y no al lado: es una EXCEPCIÓN, y ponerla en la misma
-                    fila la hacía ver como un dato de carga habitual. El ⓘ va fuera del <label>: uno
-                    que contiene un control se asocia a él y toda la fila queda como área activa. */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div>
-                    <div className="flex items-center gap-1.5 mb-2">
-                      <span className="text-xs font-bold text-gray-500 uppercase tracking-wider">Vacaciones (Días Extra)</span>
-                      <button type="button" onClick={() => setVacacionesInfoOpen(true)} title="¿Para qué sirven los días extra?" className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300">
-                        <FontAwesomeIcon icon={faCircleInfo} className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                    <input type="number" min="0" value={formData.extraVacationDays} onChange={(e) => setFormData((prev) => ({ ...prev, extraVacationDays: parseInt(e.target.value) || 0 }))} className="input-field" />
-                  </div>
-                </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">Legajo Tango</label>
-                    <input type="text" value={formData.numeroLegajoTango || ""} onChange={(e) => setFormData((prev) => ({ ...prev, numeroLegajoTango: e.target.value }))} className="input-field" placeholder="Ej: 01505" />
-                  </div>
-                </div>
-
                 {/*
                   AFILIACIÓN SINDICAL — bloque propio, con el mismo marco que "Roles de Sistema".
 
-                  Antes era un checkbox suelto al lado de Legajo Tango, y ahí no se entendía: la
+                  Antes era un checkbox suelto al lado del legajo, y ahí no se entendía: la
                   afiliación es un dato con su propia pregunta de seguimiento (a QUÉ gremio), y un
                   tilde perdido en la fila de otro campo no deja lugar para hacerla.
                 */}
@@ -2125,22 +2279,6 @@ export const UserFormModal: React.FC<UserFormModalProps> = ({ isOpen, onClose, u
               <strong>Se puede elegir más de uno.</strong> Es lo normal: alguien puede ser Asistente de Cámara en un proyecto y Foquista en otro. Marcá todos los que correspondan.
             </p>
             <p className="text-[11px] text-gray-500">No tiene que ver con los permisos del sistema: eso se define en Usuarios → Roles.</p>
-          </div>
-        </Modal>
-      )}
-
-      {vacacionesInfoOpen && (
-        <Modal isOpen={vacacionesInfoOpen} onClose={() => setVacacionesInfoOpen(false)} title="Vacaciones: días extra" size="md" zIndex={90}>
-          <div className="space-y-3 text-sm text-gray-600 dark:text-gray-300">
-            <p>
-              Son días que <strong>se suman</strong> a los que ya le corresponden a la persona por antigüedad. No los reemplazan: el cálculo habitual sigue funcionando igual y esto se agrega arriba.
-            </p>
-            <p>
-              Es una <strong>excepción</strong>, no la regla. Se usa cuando la empresa decide reconocerle días adicionales a alguien en particular —una política interna, un acuerdo puntual, una situación que se quiera compensar— y por eso se carga persona por persona y no en una configuración general.
-            </p>
-            <p>
-              Se aplica solo a quienes la empresa defina. Si a esta persona no le corresponde ninguno, dejalo en <strong>0</strong>.
-            </p>
           </div>
         </Modal>
       )}

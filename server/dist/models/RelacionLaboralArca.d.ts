@@ -27,8 +27,22 @@ import { Document, Types } from "mongoose";
  *
  * Los textos se guardan como los escribe ARCA, acentos incluidos; donde ARCA perdió un carácter queda
  * U+FFFD (ver el parser). `rawLinea` es la fila entera del TXT, para auditar contra la fuente.
+ *
+ * EXCLUIDA DE LA ANTIGÜEDAD (03/12/2026). Una relación mal cargada en ARCA —el caso que lo motivó: un alta
+ * del 26/12/2025 tipeada como 26/12/2022, que le daba a la persona 1.099 días que no trabajó— sigue siendo
+ * una relación de ARCA (el espejo no miente sobre lo que ARCA dice), pero se la puede marcar para que NO
+ * cuente en `AntiguedadArca`: ni la primera alta, ni los días, ni `cantidadContratos`. Queda quién, cuándo y
+ * por qué. El sync y el seed no tocan este campo (escriben sólo los campos de contenido), así que la marca
+ * sobrevive a las sincronizaciones; si ARCA corrige la fecha, la terna cambia y la relación corregida nace
+ * sin marca, como corresponde.
  */
 export type OrigenRelacionArca = "seed-dropbox" | "sync";
+export interface ExclusionDeAntiguedad {
+    el: Date;
+    por: Types.ObjectId | null;
+    porNombre: string;
+    motivo: string;
+}
 export interface IRelacionLaboralArca extends Document {
     tenantId: Types.ObjectId;
     /** 11 dígitos, sin guiones. */
@@ -56,7 +70,16 @@ export interface IRelacionLaboralArca extends Document {
     origen: OrigenRelacionArca;
     /** Cuándo se leyó por última vez de ARCA (o del TXT) esta fila. */
     sincronizadoEl: Date;
+    /**
+     * EN QUÉ MESES ARCA INFORMÓ UN MOVIMIENTO DE ESTA RELACIÓN ("YYYY-MM", 06/12/2026). La sincronización consulta por
+     * «fecha de ingreso de movimientos, mes determinado»: si la relación vino en la consulta de un mes, su alta (o su baja)
+     * se registró en ARCA ese mes. El TXT no trae el día del registro; esto es lo más cerca que da. Se completa desde la
+     * primera sincronización con este campo, para los meses que esa corrida mira (por defecto, 12 hacia atrás).
+     */
+    mesesIngreso?: string[];
     rawLinea: string;
+    /** `null` = cuenta para la antigüedad (lo normal). Ver arriba. */
+    excluidaDeAntiguedad: ExclusionDeAntiguedad | null;
     createdAt: Date;
     updatedAt: Date;
 }

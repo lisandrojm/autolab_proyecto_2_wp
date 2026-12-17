@@ -41,6 +41,8 @@ import { requireTenant, TenantRequest } from "../middleware/tenant.js";
 import { Types } from "mongoose";
 import { getPlainOrderNumber } from "../utils/orderHelpers.js";
 import { generateOrderPDF } from "../utils/pdfGenerator.js";
+import { aplicarSiCorresponde, revalidarAlAprobar } from "../services/pedidoCambioDeTurno.js";
+import { alAprobarConFirma, yaEnDropboxSign } from "../services/firmaVacacionesPedidos.js";
 
 const router = Router();
 
@@ -444,7 +446,8 @@ router.put("/orders/:id", uploadOrderImage, async (req: AuthenticatedRequest & T
     Object.assign(order, data);
     await order.save();
 
-    if (req.body.customTextBlock !== undefined && order.pdfPreAprobacionUrl) {
+    // Con el documento ya en el circuito de Dropbox Sign no se regenera (le cambiaría el código; 08/12/2026).
+    if (req.body.customTextBlock !== undefined && order.pdfPreAprobacionUrl && !(await yaEnDropboxSign("pedido", order))) {
       // Regenerate the PDF automatically!
       try {
         console.log("[PDF REGENERATION] Automatically regenerating PDF due to customTextBlock update...");
@@ -462,6 +465,8 @@ router.put("/orders/:id", uploadOrderImage, async (req: AuthenticatedRequest & T
               templateCode = "dinero";
             } else if (category.categoryType === "objeto") {
               templateCode = "objeto";
+            } else if (category.categoryType === "cambio_turno") {
+              templateCode = "cambioTurno";
             } else {
               templateCode = "otros";
             }
@@ -667,6 +672,8 @@ router.put("/orders/:id/pre-approve", async (req: AuthenticatedRequest & TenantR
           templateCode = "dinero";
         } else if (pdfCategory.categoryType === "objeto") {
           templateCode = "objeto";
+        } else if (pdfCategory.categoryType === "cambio_turno") {
+          templateCode = "cambioTurno";
         } else {
           templateCode = "otros";
         }
@@ -763,19 +770,32 @@ router.put("/orders/:id/approve", async (req: AuthenticatedRequest & TenantReque
       return;
     }
 
+    const category = order.categoryId as any;
+    const requiresSignature = category?.requiresSignature || false;
+
+    // Cambio de turno: el contexto pudo cambiar desde que se pidió. Si ya no pasa, NO se aprueba (422).
+    const revalidacion = await revalidarAlAprobar(order, category, { tenantId: req.tenantObjectId!, porUserId: approverId });
+    if (!revalidacion.ok) {
+      res.status(422).json({ error: "El cambio de turno ya no se puede aplicar: el pedido no quedó aprobado.", errores: revalidacion.errores });
+      return;
+    }
+
     order.status = "approved";
     order.approvedBy = new Types.ObjectId(approverId);
     order.approvedAt = new Date();
-
-    const category = order.categoryId as any;
-    const requiresSignature = category?.requiresSignature || false;
 
     if (requiresSignature) {
       order.signatureStatus = "sent";
       order.signatureSentAt = new Date();
     }
 
+    // Cambio de turno sin firma y con la fecha ya llegada: se escribe el equipo ANTES de guardar el pedido
+    // (si falla, el pedido no queda aprobado). Con fecha futura lo aplica el cron ese día; con firma, al confirmarla.
+    await aplicarSiCorresponde(order, category, { tenantId: req.tenantObjectId!, porUserId: approverId });
+
     await order.save();
+    // Firma por Dropbox Sign prendida (08/12/2026): el PDF va al Outbox y queda en «Firma pendiente»; si no se puede, la manual.
+    if (requiresSignature) await alAprobarConFirma("pedido", order);
 
     // Datos personales: al aprobar, aplicar la propuesta al User (allowlist de la config).
     if (category?.categoryType === "datos_personales") {
@@ -1090,6 +1110,9 @@ router.put("/orders/:id/mark-signed", async (req: AuthenticatedRequest & TenantR
     order.signatureStatus = "signed";
     order.signedAt = new Date();
     order.signedBy = new Types.ObjectId(signedById);
+
+    // Cambio de turno con firma: con la firma confirmada, se aplica si la fecha ya llegó (si no, el cron ese día).
+    await aplicarSiCorresponde(order, category, { tenantId: req.tenantObjectId!, porUserId: signedById });
 
     await order.save();
 

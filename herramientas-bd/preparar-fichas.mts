@@ -51,7 +51,7 @@ try {
       if (sol) continue;
       if (p) {
         const agregar: Record<string,unknown> = {};
-        for (const k of ['areaId','extraVacationDays','carryOverVacationDays']) {
+        for (const k of ['areaId','extraVacationDays','carryOverVacationDays','usarDiasEmpresa']) {
           if (u[k] && p.perfil?.[k] === undefined) agregar['perfil.' + k] = u[k];
         }
         for (const k of ['estadoId','inHouse']) if (u.metadata?.[k] != null && p.perfil?.[k] === undefined) agregar['perfil.' + k] = u.metadata[k];

@@ -1,4 +1,7 @@
+import { soloSeleccionables } from "@compartido/proyectoSeleccionable";
 import React, { useState, useEffect, useMemo } from "react";
+import { flushSync } from "react-dom";
+import { useNavigate } from "react-router-dom";
 import { rolDelMiembroHoy } from '@compartido/configDelEquipo';
 import { LoadingSpinner } from "../ui/LoadingSpinner";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
@@ -8,19 +11,22 @@ import { companiesAPI, CLAVE_CACHE_EMPRESAS } from "../../api/companies";
 import { cachedFetch } from "../../utils/refCache";
 import { arcaRelacionesAPI, type RelacionResumida } from "../../api/arcaRelaciones";
 import { vacationsAPI } from "../../api/vacations";
-import { usersAPI } from "../../api/users";
+import { campaniasVacacionesAPI } from "../../api/campaniasVacaciones";
 import { InfoModal } from "../ui/InfoModal";
 import { Paginador, POR_PAGINA } from "../ui/Paginador";
 import { SearchAndFilters } from "../ui/SearchAndFilters";
 import { getContratoActivo, esContratoVigente, fechaISO } from "../../utils/contratoVigencia";
 import { projectsAPI, Project } from "../../api/projects";
 import { roleFrameAPI, RoleFrameItem } from "../../api/roleFrames";
+import { contratosAPI, CLAVE_CACHE_TIPOS_CONTRATO } from "../../api/contratos";
 import { sweetAlert } from "../../utils/sweetAlert";
 import { TablaConEncabezadoFijo } from '../ui/TablaConEncabezadoFijo';
+import { useTodasLasFilas } from '../ui/useTodasLasFilas';
 import { CLASE_BARRA_FIJA, useBarraFija } from '../ui/BarraFija';
 import { formatCuit } from '../../utils/cuit';
 import { explicacionDeEmpresaComputo, porQueDeLaEmpresa, RUTA_CONFIG_ANTIGUEDAD, type EmpresaComputo } from "../../utils/explicacionAntiguedad";
 import { LinkSiPuede } from "../LinkSiPuede";
+import { textoAntiguedad } from "@compartido/antiguedadTexto";
 
 type CuentaDeEmpresa = NonNullable<UserVacationBalance['porEmpresa']>[number];
 /** La cuenta de la persona con UNA empleadora (por CUIT); nada si no trabajó para ella. */
@@ -53,6 +59,16 @@ interface UserVacationBalance {
   empresas?: string[];
   /** La cuenta por cada empleadora (pestaña «Por empresa»): antigüedad en esa empresa, días por ley y las vacaciones tomadas estando contratado por ella. */
   porEmpresa?: Array<{ cuit: string; nombre: string; fuente: "arca" | "contratos"; dias: number; texto: string; tieneRelacionAbierta: boolean; totalAnnual: number; taken: number; pending: number; available: number; contratos?: Array<{ tipo: string; alta: string; baja: string; proyecto: string }> }>;
+  /** «Días Empresa» (10/12/2026): la antigüedad de todas las empresas sumada, con la escala de la LCT. */
+  diasEmpresa?: { antiguedadDias: number; texto: string; proyectaAl31: boolean; ley: number } | null;
+  /** Si su total anual sale de «Días Empresa» (switch de la persona, 10/12/2026). */
+  usarDiasEmpresa?: boolean;
+  /** La campaña del período, a la que pertenecen los Días Extra y el switch de Días Empresa. null = ese año no tiene. */
+  campania?: string | null;
+  /** El total por la empresa de cómputo (la configuración), aunque rija Días Empresa. */
+  totalAnualComputo?: number;
+  /** Sobre qué se cuentan los disponibles: el total anual, o el de Días Empresa con el switch prendido. */
+  baseDisponibles?: number;
   /** De dónde salió la antigüedad y cómo se llegó a los días por ley (ver el modal de la celda). */
   antiguedad?: {
     fuente: "arca" | "contratos" | "ingreso" | "ninguna";
@@ -218,7 +234,7 @@ const DetalleContratosEmpresa: React.FC<{ fila: FilaEmpresa; arca: RelacionResum
  * ella. Sólo lectura, ordenable por cualquier columna (como un datatables), y cada fila se despliega
  * con el detalle de los contratos.
  */
-const TablaPorEmpresa: React.FC<{ filas: FilaEmpresa[]; orden: Orden | null; onAlternar: (columna: string) => void; formatDate: (d: string | null) => string }> = ({ filas, orden, onAlternar, formatDate }) => {
+const TablaPorEmpresa: React.FC<{ filas: FilaEmpresa[]; /** Las de todas las páginas, para el Excel. */ filasCompletas: FilaEmpresa[]; orden: Orden | null; onAlternar: (columna: string) => void; formatDate: (d: string | null) => string }> = ({ filas, filasCompletas, orden, onAlternar, formatDate }) => {
   const [abierta, setAbierta] = useState<string | null>(null);
   /*
     LOS CONTRATOS DE ARCA DE TODA LA PÁGINA, EN UNA LLAMADA (`POST /arca/relaciones/personas`), por CUIL.
@@ -244,6 +260,18 @@ const TablaPorEmpresa: React.FC<{ filas: FilaEmpresa[]; orden: Orden | null; onA
     return () => { vivo = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clavePagina]);
+  // El Excel lleva todas las páginas: antes trae los contratos de quienes no pasaron por la pantalla.
+  const { filas: enTabla, todas } = useTodasLasFilas(filas, async () => {
+    const faltan = [...new Set(filasCompletas.map((f) => f.b.cuil || '').filter((x) => x.length === 11 && !(x in relPorCuil)))];
+    const nuevas: Record<string, RelacionResumida[]> = {};
+    for (let i = 0; i < faltan.length; i += 200) {
+      const tanda = faltan.slice(i, i + 200);
+      const r = await arcaRelacionesAPI.relacionesDePersonas(tanda);
+      for (const x of tanda) nuevas[x] = r.relaciones[x] || [];
+    }
+    if (faltan.length) flushSync(() => setRelPorCuil((prev) => ({ ...prev, ...nuevas })));
+    return filasCompletas;
+  });
   const relacionesDe = (f: FilaEmpresa): RelacionResumida[] | 'cargando' | 'error' => {
     if (!f.b.cuil || !f.e?.cuit) return [];
     if (errorRel && !(f.b.cuil in relPorCuil)) return 'error';
@@ -255,7 +283,7 @@ const TablaPorEmpresa: React.FC<{ filas: FilaEmpresa[]; orden: Orden | null; onA
   const num = (v: number, color: string) => <span className={`inline-flex min-w-[2.5rem] justify-center px-2 py-1 rounded border font-bold text-sm ${color}`}>{v}</span>;
   const claveDe = (f: FilaEmpresa) => `${f.b.userId}-${f.e?.cuit || f.e?.nombre || 'sin'}`;
   return (
-    <TablaConEncabezadoFijo className="rounded border border-gray-200 dark:border-gray-700 mb-6" tabla="min-w-full divide-y divide-gray-200 dark:divide-gray-700 relative">
+    <TablaConEncabezadoFijo todasLasFilas={todas} className="rounded border border-gray-200 dark:border-gray-700 mb-6" tabla="min-w-full divide-y divide-gray-200 dark:divide-gray-700 relative">
       <thead className="bg-gray-50 dark:bg-gray-800 shadow-sm">
         <tr>
           <th className={th()}><BotonOrden columna="empresa" orden={orden} onAlternar={onAlternar}>Empresa</BotonOrden></th>
@@ -274,7 +302,7 @@ const TablaPorEmpresa: React.FC<{ filas: FilaEmpresa[]; orden: Orden | null; onA
             <td colSpan={8} className="px-6 py-10 text-center text-sm text-gray-500">No hay filas para mostrar.</td>
           </tr>
         ) : (
-          filas.map((fila) => {
+          enTabla.map((fila) => {
             const { b, e } = fila;
             const clave = claveDe(fila);
             const desplegada = abierta === clave;
@@ -339,9 +367,41 @@ const TablaPorEmpresa: React.FC<{ filas: FilaEmpresa[]; orden: Orden | null; onA
   );
 };
 
+const normalizarTipo = (s: string | null | undefined) => (s || "").trim().toLowerCase();
+
 export const UserVacationManagementTab: React.FC = () => {
   const currentYear = new Date().getFullYear();
   const [selectedYear, setSelectedYear] = useState<number>(currentYear);
+  /*
+    ARRANCA EN EL PERÍODO DE LA CAMPAÑA ACTIVA (11/12/2026): la campaña 2026/2027 sigue en enero y febrero, y ahí el año
+    de hoy ya no es el suyo. Se averigua antes de pedir los saldos, para no calcular el tenant entero dos veces.
+  */
+  const [periodoListo, setPeriodoListo] = useState(false);
+  /*
+    SE ELIGE LA CAMPAÑA (13/12/2026, pedido del usuario: «en Gestión por usuario se debería elegir la campaña»). Los
+    saldos y los Días Extra / Días Empresa se guardan por el AÑO de la campaña: elegir una campaña fija `selectedYear`.
+    Dos campañas del mismo año comparten esos datos. Sin poder leer las campañas (no admin), queda el selector de años.
+  */
+  const [campanias, setCampanias] = useState<{ _id: string; nombre: string; anio: number; estado: string; createdAt: string }[] | null>(null);
+  const [campaniaElegidaId, setCampaniaElegidaId] = useState<string>("");
+  const navigate = useNavigate();
+  useEffect(() => {
+    campaniasVacacionesAPI
+      .listar()
+      .then((cs) => {
+        setCampanias(cs);
+        const activas = cs.filter((c) => c.estado === "lanzada").map((c) => c.anio);
+        // La lanzada; si no hay, la del año; si tampoco, la más reciente. Sin campañas, el año de hoy.
+        const masReciente = [...cs].sort((x, y) => y.anio - x.anio || String(y.createdAt).localeCompare(String(x.createdAt)))[0];
+        const anio = activas.length ? (activas.includes(currentYear) ? currentYear : Math.max(...activas)) : cs.some((c) => c.anio === currentYear) ? currentYear : masReciente?.anio ?? currentYear;
+        if (anio !== currentYear) setSelectedYear(anio);
+        const delAnio = cs.filter((c) => c.anio === anio).sort((a, b) => Number(b.estado === "lanzada") - Number(a.estado === "lanzada") || String(b.createdAt).localeCompare(String(a.createdAt)));
+        if (delAnio[0]) setCampaniaElegidaId(delAnio[0]._id);
+      })
+      .catch(() => undefined)
+      .finally(() => setPeriodoListo(true));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [balances, setBalances] = useState<UserVacationBalance[]>([]);
   const [filteredBalances, setFilteredBalances] = useState<UserVacationBalance[]>([]);
   const [loading, setLoading] = useState(true);
@@ -350,17 +410,50 @@ export const UserVacationManagementTab: React.FC = () => {
   const [projects, setProjects] = useState<Project[]>([]);
   const [roleFrames, setRoleFrames] = useState<RoleFrameItem[]>([]);
   const [contractTypes, setContractTypes] = useState<string[]>([]);
+  // Nombres de los tipos de contrato ACTIVOS del catálogo (Configuración → Contratos). El filtro «Contrato» sólo
+  // ofrece esos (09/12/2026, pedido del usuario: aparecían tipos inactivos). null = todavía no se leyó.
+  const [tiposActivos, setTiposActivos] = useState<Set<string> | null>(null);
 
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedProject, setSelectedProject] = useState<string>("");
   const [selectedRoleFrame, setSelectedRoleFrame] = useState<string>("");
-  const [selectedContract, setSelectedContract] = useState<string>("");
+  // Varios tipos a la vez, con badges (10/12/2026, pedido del usuario); vacío = todos.
+  const [selectedContract, setSelectedContract] = useState<string[]>([]);
   const [selectedStatus, setSelectedStatus] = useState<string>("active");
+  // Vigencia del contrato que se muestra en la columna «Contrato» (09/12/2026): "" = todas.
+  const [selectedVigencia, setSelectedVigencia] = useState<string>("");
 
   // Editing state: userId -> edited fields
   const [editedValues, setEditedValues] = useState<Record<string, { totalAnnual?: number; taken?: number; pending?: number; available?: number }>>({});
-  // Los días extra viven en el usuario (no en el balance del año), así que se editan y se guardan aparte.
+  // Los días extra son de la campaña del período (no del saldo cargado a mano), así que se guardan aparte.
   const [editedExtras, setEditedExtras] = useState<Record<string, number>>({});
+  /*
+    EL SWITCH «USAR DÍAS EMPRESA» (10/12/2026, pedido del usuario): por persona, el total anual sale de «Días Empresa»
+    en vez de la empresa de cómputo. Se guarda al tocarlo, en la campaña del período (11/12/2026, como los días extra), y se
+    vuelven a leer los saldos, que los calcula el server.
+  */
+  const [cambiandoDiasEmpresa, setCambiandoDiasEmpresa] = useState<string | null>(null);
+  const cambiarUsarDiasEmpresa = async (b: UserVacationBalance, usar: boolean) => {
+    const r = await sweetAlert.confirm(
+      usar ? "¿Forzar Días Empresa como total?" : "¿Volver a la empresa de cómputo?",
+      usar
+        ? `El total anual de ${b.firstName} ${b.lastName} queda igual, pero sus disponibles pasan a contarse con la antigüedad de todas las empresas sumada (${b.diasEmpresa?.ley ?? 0} días por ley), sólo en «${b.campania}». Es lo que va a ver en la app y lo que puede pedir.`
+        : `Los disponibles de ${b.firstName} ${b.lastName} vuelven a contarse con el total anual (empresa de cómputo) en «${b.campania}».`,
+      usar ? "Forzar" : "Volver",
+    );
+    if (!r.isConfirmed) return;
+    setCambiandoDiasEmpresa(b.userId);
+    try {
+      await vacationsAPI.guardarDiasDeCampania(selectedYear, [{ userId: b.userId, usarDiasEmpresa: usar }]);
+      // Sólo los saldos: sin borrar lo que se esté editando en otras filas (loadBalances lo limpia).
+      setBalances(await vacationsAPI.getUsersBalance(selectedYear));
+    } catch (e: any) {
+      console.error("Error al guardar usarDiasEmpresa:", e);
+      sweetAlert.error("No se pudo", e?.response?.data?.error || "No se pudo guardar el cambio. Probá de nuevo.");
+    } finally {
+      setCambiandoDiasEmpresa(null);
+    }
+  };
   const [submitting, setSubmitting] = useState(false);
   const [openInfo, setOpenInfo] = useState(false);
   /**
@@ -404,15 +497,15 @@ export const UserVacationManagementTab: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    loadBalances();
-  }, [selectedYear]);
+    if (periodoListo) loadBalances();
+  }, [selectedYear, periodoListo]);
 
   useEffect(() => {
     filterBalances();
     // Volver a la 1 al cambiar un filtro: quedarse en la página 7 de un resultado de 3 páginas es una
     // tabla vacía que parece "no hay nadie".
     setPagina(1);
-  }, [balances, searchTerm, selectedProject, selectedRoleFrame, selectedContract, selectedStatus]);
+  }, [balances, searchTerm, selectedProject, selectedRoleFrame, selectedContract, selectedVigencia, selectedStatus]);
 
   const loadFilters = async () => {
     try {
@@ -424,6 +517,12 @@ export const UserVacationManagementTab: React.FC = () => {
       setRoleFrames(roleFramesData);
     } catch (error) {
       console.error("Error loading filters:", error);
+    }
+    try {
+      const catalogo = await cachedFetch(CLAVE_CACHE_TIPOS_CONTRATO, () => contratosAPI.list());
+      setTiposActivos(new Set(catalogo.filter((c) => c.isActive !== false).map((c) => normalizarTipo(c.name))));
+    } catch (error) {
+      console.error("Error loading contract types:", error);
     }
   };
 
@@ -532,9 +631,20 @@ export const UserVacationManagementTab: React.FC = () => {
       });
     }
 
-    if (selectedContract) {
+    if (selectedContract.length > 0) {
       result = result.filter((b) => {
-        return getActiveContractType(b) === selectedContract;
+        const tipo = getActiveContractType(b);
+        return !!tipo && selectedContract.includes(tipo);
+      });
+    }
+
+    if (selectedVigencia) {
+      // Misma regla que el badge VIGENTE / NO VIGENTE de la columna «Contrato».
+      result = result.filter((b) => {
+        const c = contratoQueRige(b);
+        if (selectedVigencia === "sin") return !c;
+        if (!c) return false;
+        return selectedVigencia === "vigente" ? esContratoVigente(c) : !esContratoVigente(c);
       });
     }
 
@@ -561,7 +671,10 @@ export const UserVacationManagementTab: React.FC = () => {
       // Auto-calculate available if totalAnnual, taken, or pending changes
       const balance = balances.find((b) => b.userId === userId);
       if (balance && field !== "available") {
-        const t = userEdits.totalAnnual ?? balance.display.totalAnnual;
+        // Con «Días Empresa» forzado los disponibles se cuentan sobre esa base, no sobre el total anual (10/12/2026).
+        const forzado = balance.usarDiasEmpresa && balance.baseDisponibles != null;
+        if (forzado && field === "totalAnnual") return { ...prev, [userId]: userEdits };
+        const t = forzado ? balance.baseDisponibles! : userEdits.totalAnnual ?? balance.display.totalAnnual;
         const tk = userEdits.taken ?? balance.display.taken;
         const p = userEdits.pending ?? balance.display.pending;
         userEdits.available = Math.max(0, t - tk - p);
@@ -625,7 +738,7 @@ export const UserVacationManagementTab: React.FC = () => {
         })
         .filter(Boolean);
 
-      // Los días extra se guardan en el usuario, no como override del año: si se guardaran como
+      // Los días extra se guardan en la campaña del período, no como override del año: si se guardaran como
       // override del Total Anual quedarían congelados y el beneficio dejaría de recalcularse.
       const extras = Object.entries(editedExtras).filter(([userId]) => {
         const balance = balances.find((b) => b.userId === userId);
@@ -633,13 +746,13 @@ export const UserVacationManagementTab: React.FC = () => {
       });
 
       if (updates.length > 0) await vacationsAPI.saveUsersBalance(updates);
-      await Promise.all(extras.map(([userId, dias]) => usersAPI.update(userId, { extraVacationDays: dias })));
+      if (extras.length > 0) await vacationsAPI.guardarDiasDeCampania(selectedYear, extras.map(([userId, diasExtra]) => ({ userId, diasExtra })));
 
       sweetAlert.success("Cambios guardados correctamente");
       loadBalances();
-    } catch (error) {
+    } catch (error: any) {
       console.error("Error saving user vacation balances:", error);
-      sweetAlert.error("Error", "No se pudieron guardar los cambios");
+      sweetAlert.error("Error", error?.response?.data?.error || "No se pudieron guardar los cambios");
     } finally {
       setSubmitting(false);
     }
@@ -652,6 +765,7 @@ export const UserVacationManagementTab: React.FC = () => {
   const ordenAcumulado = useOrdenTabla(filteredBalances, {
     ...Object.fromEntries(empresasTabs.map((e) => [`emp:${e.cuit}`, (b: UserVacationBalance) => deLaEmpresa(b, e.cuit)?.totalAnnual ?? -1])),
     usuario: (b: UserVacationBalance) => `${b.lastName || ''} ${b.firstName || ''}`.trim(),
+    diasEmpresa: (b: UserVacationBalance) => b.diasEmpresa?.ley ?? -1,
     cuit: (b: UserVacationBalance) => b.cuil || '',
     ingreso: (b: UserVacationBalance) => b.hireDate || '',
     antiguedad: (b: UserVacationBalance) => b.antiguedad?.dias ?? 0,
@@ -691,10 +805,6 @@ export const UserVacationManagementTab: React.FC = () => {
     }
   };
 
-  if (loading) {
-    return <LoadingSpinner message="Cargando balances de vacaciones..." />;
-  }
-
   const yearsOptions = [];
   for (let y = currentYear - 2; y <= currentYear + 4; y++) {
     yearsOptions.push(y);
@@ -708,10 +818,17 @@ export const UserVacationManagementTab: React.FC = () => {
     mirando, esto la trae a la última que existe en vez de dibujar una tabla vacía.
   */
   const esPorEmpresa = vista !== 'acumulado';
+  // La campaña del período (la misma en todas las filas): da el título de Días Empresa y Días Extra.
+  const campaniaDelPeriodo = balances[0]?.campania || null;
   const totalItems = esPorEmpresa ? ordenEmpresa.ordenados.length : ordenAcumulado.ordenados.length;
   const totalPaginas = Math.max(1, Math.ceil(totalItems / POR_PAGINA));
   const paginaActual = Math.min(pagina, totalPaginas);
   const balancesDeLaPagina = ordenAcumulado.ordenados.slice((paginaActual - 1) * POR_PAGINA, paginaActual * POR_PAGINA);
+  const { filas: balancesEnTabla, todas: todosLosBalances } = useTodasLasFilas(balancesDeLaPagina, () => ordenAcumulado.ordenados);
+  // Después de TODOS los hooks (13/12/2026): con el return antes de useTodasLasFilas, al terminar de cargar había un hook más y la pantalla se rompía.
+  if (loading) {
+    return <LoadingSpinner message="Cargando balances de vacaciones..." />;
+  }
   const filasEmpresaDeLaPagina = ordenEmpresa.ordenados.slice((paginaActual - 1) * POR_PAGINA, paginaActual * POR_PAGINA);
 
   /*
@@ -719,7 +836,50 @@ export const UserVacationManagementTab: React.FC = () => {
     esa fila queda fija con el buscador. Arriba a la derecha del título se perdía al scrollear, y para
     cambiar de año había que volver al principio de la lista.
   */
-  const selectorDePeriodo = (
+  const ordenCampanias = [...(campanias || [])].sort((a, b) => b.anio - a.anio || String(b.createdAt).localeCompare(String(a.createdAt)));
+  const campaniaElegida = ordenCampanias.find((c) => c._id === campaniaElegidaId && c.anio === selectedYear) || ordenCampanias.find((c) => c.anio === selectedYear) || null;
+  const selectorDePeriodo = campanias && campanias.length ? (
+    <label className="inline-flex items-center gap-2 px-3 py-1 rounded text-sm font-medium border bg-gray-50 dark:bg-gray-800 border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300">
+      <FontAwesomeIcon icon={faCalendarAlt} className="text-blue-500 dark:text-blue-400" />
+      Campaña:
+      <select
+        value={campaniaElegida ? `c:${campaniaElegida._id}` : ""}
+        onChange={(e) => {
+          if (e.target.value === "crear") {
+            navigate("/vacations/campania");
+            return;
+          }
+          const [tipo, valor] = [e.target.value.slice(0, 1), e.target.value.slice(2)];
+          if (tipo === "c") {
+            const c = ordenCampanias.find((x) => x._id === valor);
+            if (!c) return;
+            setCampaniaElegidaId(c._id);
+            setSelectedYear(c.anio);
+          } else {
+            setCampaniaElegidaId("");
+            setSelectedYear(parseInt(valor));
+          }
+        }}
+        title="Los saldos, los Días Extra y Días Empresa son del año de la campaña"
+        className="bg-transparent border-none py-0.5 pl-0 text-sm font-bold text-blue-600 dark:text-blue-400 focus:ring-0 focus:outline-none"
+      >
+        {ordenCampanias.map((c) => (
+          <option key={c._id} value={`c:${c._id}`} className="bg-white dark:bg-gray-800 text-gray-900 dark:text-white">
+            {c.nombre}
+            {c.estado === "lanzada" ? " · lanzada" : c.estado === "cerrada" ? " · cerrada" : " · borrador"}
+          </option>
+        ))}
+        {/* Sin la campaña que hace falta, se crea (13/12/2026, pedido del usuario): lleva a Vacaciones › Campaña. */}
+        <option value="crear" className="bg-white dark:bg-gray-800 text-blue-600 dark:text-blue-400">＋ Crear campaña</option>
+      </select>
+    </label>
+  ) : campanias ? (
+    // No hay ninguna campaña: en vez de elegir un año, crearla (13/12/2026, pedido del usuario).
+    <button type="button" onClick={() => navigate("/vacations/campania")} title="Los Días Extra y Días Empresa son de una campaña: creala en Vacaciones › Campaña" className="inline-flex items-center gap-2 px-3 py-1 rounded text-sm font-semibold border bg-amber-50 dark:bg-amber-900/20 border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/40">
+      <FontAwesomeIcon icon={faCalendarAlt} />
+      Sin campaña · Crear campaña
+    </button>
+  ) : (
     <label className="inline-flex items-center gap-2 px-3 py-1 rounded text-sm font-medium border bg-gray-50 dark:bg-gray-800 border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300">
       <FontAwesomeIcon icon={faCalendarAlt} className="text-blue-500 dark:text-blue-400" />
       Período Anual:
@@ -770,7 +930,7 @@ export const UserVacationManagementTab: React.FC = () => {
               value: selectedProject,
               onChange: setSelectedProject,
               placeholder: "Todos los Proyectos",
-              options: projects.map((p) => ({ value: p._id, label: p.name })),
+              options: soloSeleccionables(projects, [selectedProject]).map((p) => ({ value: p._id, label: p.name })),
             },
             {
               label: "Rol Empresa",
@@ -780,11 +940,27 @@ export const UserVacationManagementTab: React.FC = () => {
               options: roleFrames.map((rf) => ({ value: rf._id, label: rf.name })),
             },
             {
+              label: "Vigencia del contrato",
+              value: selectedVigencia,
+              onChange: setSelectedVigencia,
+              placeholder: "Vigentes y no vigentes",
+              options: [
+                { value: "vigente", label: "Vigente" },
+                { value: "no_vigente", label: "No vigente" },
+                { value: "sin", label: "Sin contrato" },
+              ],
+            },
+          ]}
+          multiSelectFilters={[
+            {
               label: "Contrato",
-              value: selectedContract,
+              values: selectedContract,
               onChange: setSelectedContract,
               placeholder: "Todos los Contratos",
-              options: contractTypes.map((c) => ({ value: c, label: c })),
+              // Sólo los tipos activos; los elegidos se conservan aunque no lo estén, para no cambiarlos por debajo.
+              options: contractTypes
+                .filter((c) => !tiposActivos || tiposActivos.has(normalizarTipo(c)) || selectedContract.includes(c))
+                .map((c) => ({ value: c, label: c })),
             },
           ]}
           radioFilters={[
@@ -823,34 +999,35 @@ export const UserVacationManagementTab: React.FC = () => {
       </div>
 
       {esPorEmpresa ? (
-        <TablaPorEmpresa filas={filasEmpresaDeLaPagina} orden={ordenEmpresa.orden} onAlternar={ordenEmpresa.alternar} formatDate={formatDate} />
+        <TablaPorEmpresa filas={filasEmpresaDeLaPagina} filasCompletas={ordenEmpresa.ordenados} orden={ordenEmpresa.orden} onAlternar={ordenEmpresa.alternar} formatDate={formatDate} />
       ) : (
-      <TablaConEncabezadoFijo className="rounded border border-gray-200 dark:border-gray-700 mb-6" tabla="min-w-full divide-y divide-gray-200 dark:divide-gray-700 relative">
+      <TablaConEncabezadoFijo todasLasFilas={todosLosBalances} className="rounded border border-gray-200 dark:border-gray-700 mb-6" tabla="min-w-full divide-y divide-gray-200 dark:divide-gray-700 relative">
         <thead className="bg-gray-50 dark:bg-gray-800 shadow-sm">
           <tr>
-            <th className="px-6 py-3 text-left text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider bg-gray-50 dark:bg-gray-900"><BotonOrden columna="usuario" orden={ordenAcumulado.orden} onAlternar={ordenAcumulado.alternar}>Usuario</BotonOrden></th>
-            <th className="px-6 py-3 text-left text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider bg-gray-50 dark:bg-gray-900"><BotonOrden columna="cuit" orden={ordenAcumulado.orden} onAlternar={ordenAcumulado.alternar}>CUIT</BotonOrden></th>
-            <th className="px-6 py-3 text-left text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider bg-gray-50 dark:bg-gray-900"><span className="inline-flex items-center gap-2"><BotonOrden columna="ingreso" orden={ordenAcumulado.orden} onAlternar={ordenAcumulado.alternar}>Ingreso</BotonOrden><span className="text-gray-300">/</span><BotonOrden columna="antiguedad" orden={ordenAcumulado.orden} onAlternar={ordenAcumulado.alternar}>Antigüedad</BotonOrden></span></th>
+            {/* USUARIO FIJO A LA IZQUIERDA (10/12/2026, pedido del usuario): angosta y con el nombre en varias líneas. */}
+            <th rowSpan={2} className="sticky left-0 z-[15] w-56 min-w-[14rem] max-w-[14rem] px-4 py-3 text-left text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider bg-gray-50 dark:bg-gray-900"><BotonOrden columna="usuario" orden={ordenAcumulado.orden} onAlternar={ordenAcumulado.alternar}>Usuario</BotonOrden></th>
+            <th rowSpan={2} className="px-6 py-3 text-left text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider bg-gray-50 dark:bg-gray-900"><BotonOrden columna="cuit" orden={ordenAcumulado.orden} onAlternar={ordenAcumulado.alternar}>CUIT</BotonOrden></th>
+            <th rowSpan={2} className="px-6 py-3 text-left text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider bg-gray-50 dark:bg-gray-900"><span className="inline-flex items-center gap-2"><BotonOrden columna="ingreso" orden={ordenAcumulado.orden} onAlternar={ordenAcumulado.alternar}>Ingreso</BotonOrden><span className="text-gray-300">/</span><BotonOrden columna="antiguedad" orden={ordenAcumulado.orden} onAlternar={ordenAcumulado.alternar}>Antigüedad</BotonOrden></span></th>
             {/* Una columna por empleadora: los días que le corresponden por su antigüedad en ella. */}
             {empresasTabs.map((e) => (
-              <th key={e.cuit} title={`Días que le corresponden por su antigüedad en ${e.nombre}`} className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider whitespace-nowrap bg-gray-50 dark:bg-gray-900 text-violet-600 dark:text-violet-400"><BotonOrden columna={`emp:${e.cuit}`} orden={ordenAcumulado.orden} onAlternar={ordenAcumulado.alternar}>{e.nombre}</BotonOrden></th>
+              <th rowSpan={2} key={e.cuit} title={`Días que le corresponden por su antigüedad en ${e.nombre}`} className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider whitespace-nowrap bg-gray-50 dark:bg-gray-900 text-violet-600 dark:text-violet-400"><BotonOrden columna={`emp:${e.cuit}`} orden={ordenAcumulado.orden} onAlternar={ordenAcumulado.alternar}>{e.nombre}</BotonOrden></th>
             ))}
-            {hayOtrasEmpresas && <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider whitespace-nowrap bg-gray-50 dark:bg-gray-900">Otras empresas</th>}
-            <th className="px-6 py-3 text-left text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider bg-gray-50 dark:bg-gray-900"><BotonOrden columna="rol" orden={ordenAcumulado.orden} onAlternar={ordenAcumulado.alternar}>Rol Empresa</BotonOrden></th>
-            <th className="px-6 py-3 text-left text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider bg-gray-50 dark:bg-gray-900"><BotonOrden columna="contrato" orden={ordenAcumulado.orden} onAlternar={ordenAcumulado.alternar}>Contrato</BotonOrden></th>
-            <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider w-24 bg-gray-50 dark:bg-gray-900 text-violet-600 dark:text-violet-400"><BotonOrden columna="total" orden={ordenAcumulado.orden} onAlternar={ordenAcumulado.alternar}>Total Anual</BotonOrden></th>
-            <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider w-24 bg-gray-50 dark:bg-gray-900 text-red-600 dark:text-red-400"><BotonOrden columna="tomados" orden={ordenAcumulado.orden} onAlternar={ordenAcumulado.alternar}>Tomados (Gozados)</BotonOrden></th>
-            <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider w-24 bg-gray-50 dark:bg-gray-900 text-amber-600 dark:text-amber-400"><BotonOrden columna="pendientes" orden={ordenAcumulado.orden} onAlternar={ordenAcumulado.alternar}>Pendientes</BotonOrden></th>
-            <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider w-24 bg-gray-50 dark:bg-gray-900 text-emerald-600 dark:text-emerald-400"><BotonOrden columna="disponibles" orden={ordenAcumulado.orden} onAlternar={ordenAcumulado.alternar}>Disponibles</BotonOrden></th>
-            <th className="px-4 py-3 text-left text-xs font-semibold text-blue-600 dark:text-blue-400 uppercase tracking-wider w-24 bg-gray-50 dark:bg-gray-900">
+            {hayOtrasEmpresas && <th rowSpan={2} className="px-4 py-3 text-left text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider whitespace-nowrap bg-gray-50 dark:bg-gray-900">Otras empresas</th>}
+            <th rowSpan={2} className="px-6 py-3 text-left text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider bg-gray-50 dark:bg-gray-900"><BotonOrden columna="rol" orden={ordenAcumulado.orden} onAlternar={ordenAcumulado.alternar}>Rol Empresa</BotonOrden></th>
+            <th rowSpan={2} className="px-6 py-3 text-left text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider bg-gray-50 dark:bg-gray-900"><BotonOrden columna="contrato" orden={ordenAcumulado.orden} onAlternar={ordenAcumulado.alternar}>Contrato</BotonOrden></th>
+            {/* DÍAS EMPRESA Y DÍAS EXTRA SON DE LA CAMPAÑA (11/12/2026, pedido del usuario): juntos, con su campaña de título. */}
+            <th colSpan={2} title={campaniaDelPeriodo || `Creá la campaña ${selectedYear} en Vacaciones › Campaña para cargar estos días`} className={`px-4 pt-2 pb-1 text-center text-xs font-bold uppercase tracking-wider whitespace-nowrap bg-gray-50 dark:bg-gray-900 border-x border-b border-gray-200 dark:border-gray-700 ${campaniaDelPeriodo ? 'text-amber-600 dark:text-amber-400' : 'text-gray-400'}`}>{campaniaDelPeriodo ? campaniaElegida?.nombre || campaniaDelPeriodo : `Sin campaña ${selectedYear}/${selectedYear + 1}`}</th>
+            <th rowSpan={2} className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider w-24 bg-gray-50 dark:bg-gray-900 text-violet-600 dark:text-violet-400"><BotonOrden columna="total" orden={ordenAcumulado.orden} onAlternar={ordenAcumulado.alternar}>Total Anual</BotonOrden></th>
+            <th rowSpan={2} className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider w-24 bg-gray-50 dark:bg-gray-900 text-red-600 dark:text-red-400"><BotonOrden columna="tomados" orden={ordenAcumulado.orden} onAlternar={ordenAcumulado.alternar}>Tomados (Gozados)</BotonOrden></th>
+            <th rowSpan={2} className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider w-24 bg-gray-50 dark:bg-gray-900 text-amber-600 dark:text-amber-400"><BotonOrden columna="pendientes" orden={ordenAcumulado.orden} onAlternar={ordenAcumulado.alternar}>Pendientes</BotonOrden></th>
+            <th rowSpan={2} className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider w-24 bg-gray-50 dark:bg-gray-900 text-emerald-600 dark:text-emerald-400"><BotonOrden columna="disponibles" orden={ordenAcumulado.orden} onAlternar={ordenAcumulado.alternar}>Disponibles</BotonOrden></th>
+          </tr>
+          <tr>
+            <th title="Los días por la Escala Legal (LCT N° 20.744) con la antigüedad de todas las empresas sumada" className="px-4 py-2 text-left text-xs font-semibold uppercase tracking-wider whitespace-nowrap bg-gray-50 dark:bg-gray-900 text-indigo-600 dark:text-indigo-400 border-l border-gray-200 dark:border-gray-700"><BotonOrden columna="diasEmpresa" orden={ordenAcumulado.orden} onAlternar={ordenAcumulado.alternar}>Días Empresa</BotonOrden></th>
+            <th className="px-4 py-2 text-left text-xs font-semibold uppercase tracking-wider whitespace-nowrap bg-gray-50 dark:bg-gray-900 text-blue-600 dark:text-blue-400 border-r border-gray-200 dark:border-gray-700">
               <span className="inline-flex items-center gap-1.5">
                 <BotonOrden columna="extra" orden={ordenAcumulado.orden} onAlternar={ordenAcumulado.alternar}>Días Extra</BotonOrden>
-                <button
-                  type="button"
-                  onClick={() => setOpenInfoExtra(true)}
-                  title="Qué son los días extra"
-                  className="text-blue-500 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300"
-                >
+                <button type="button" onClick={() => setOpenInfoExtra(true)} title="Qué son los días extra" className="text-blue-500 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300">
                   <FontAwesomeIcon icon={faCircleInfo} className="h-3.5 w-3.5" />
                 </button>
               </span>
@@ -859,7 +1036,7 @@ export const UserVacationManagementTab: React.FC = () => {
         </thead>
         <tbody className="bg-white dark:bg-gray-900 divide-y divide-gray-200 dark:divide-gray-700">
           {filteredBalances.length > 0 ? (
-            balancesDeLaPagina.map((balance) => {
+            balancesEnTabla.map((balance) => {
               const edits = editedValues[balance.userId] || {};
               const isModified = hasRowChanges(balance) || hasExtraChange(balance);
 
@@ -870,17 +1047,17 @@ export const UserVacationManagementTab: React.FC = () => {
               const extraValue = editedExtras[balance.userId] ?? balance.extraVacationDays ?? 0;
 
               return (
-                <tr key={balance.userId} className={`hover:bg-gray-50 dark:hover:bg-gray-800/50 ${isModified ? "bg-amber-50/10 dark:bg-amber-900/5" : ""}`}>
-                  <td className="px-6 py-4 whitespace-nowrap">
-                    <div className="flex items-center gap-2">
-                      <div className="text-sm font-medium text-gray-900 dark:text-white">
+                <tr key={balance.userId} className={`group hover:bg-gray-50 dark:hover:bg-gray-800/50 ${isModified ? "bg-amber-50/10 dark:bg-amber-900/5" : ""}`}>
+                  <td className="sticky left-0 z-[5] w-56 min-w-[14rem] max-w-[14rem] px-4 py-4 bg-white dark:bg-gray-900 group-hover:bg-gray-50 dark:group-hover:bg-gray-800">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                      <div className="text-sm font-medium text-gray-900 dark:text-white break-words">
                         {balance.firstName} {balance.lastName}
                       </div>
                       <span className={`inline-flex items-center px-1.5 py-0.5 rounded text-[9px] uppercase font-bold ${balance.metadata?.activo !== false ? "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400" : "bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400"}`}>
                         {balance.metadata?.activo !== false ? "Activo" : "Inactivo"}
                       </span>
                     </div>
-                    <div className="text-xs text-gray-500">{balance.email}</div>
+                    <div className="text-xs text-gray-500 truncate" title={balance.email}>{balance.email}</div>
                   </td>
                   {/* El CUIT/CUIL de la ficha, con guiones como en Usuarios. */}
                   <td className="px-6 py-4 whitespace-nowrap text-xs font-mono text-gray-700 dark:text-gray-300">
@@ -920,6 +1097,53 @@ export const UserVacationManagementTab: React.FC = () => {
                         </button>
                       )}
                     </div>
+                    {/*
+                      LA ANTIGÜEDAD DISCRIMINADA POR EMPRESA, Y EL TOTAL (06/12/2026, pedido del usuario). La de arriba es la que
+                      cuenta para las vacaciones (la de la empresa de cómputo); acá, la de cada empleadora —en violeta la de
+                      cómputo, en gris las cerradas— y el total entre todas (ARCA, sin contar dos veces los días que se pisan).
+                      Con una sola empresa no se repite.
+                    */}
+                    {(() => {
+                      const empresas = (balance.porEmpresa || []).filter((e) => e.nombre !== "Sin empresa");
+                      /*
+                        SIEMPRE DICE DE DÓNDE SALE (10/12/2026, pedido del usuario): sin contratos ni ARCA la antigüedad
+                        es la fecha de ingreso de la ficha y no hay empresa; con una sola empresa, se nombra igual.
+                      */
+                      if (balance.antiguedad?.fuente === "ingreso" && empresas.length === 0) {
+                        return (
+                          <div className="mt-1 text-gray-400 dark:text-gray-500" title="No tiene contratos en WeProdu ni relaciones laborales de ARCA: la antigüedad se cuenta desde la fecha de ingreso de la ficha. Cuando tenga contrato o se lea ARCA, sale de la empresa.">
+                            Sin empresa: sale de la fecha de ingreso de la ficha (no tiene contratos ni ARCA)
+                          </div>
+                        );
+                      }
+                      if (empresas.length === 1) {
+                        const e = empresas[0];
+                        return (
+                          <div className="mt-1" title="La única empresa: es la que cuenta para las vacaciones">
+                            <span className="font-semibold text-violet-600 dark:text-violet-300">{e.nombre}</span>
+                            <span className="text-gray-700 dark:text-gray-300">: {e.texto}</span>
+                          </div>
+                        );
+                      }
+                      if (empresas.length < 2) return null;
+                      const computo = balance.antiguedad?.empresaComputo?.cuit || "";
+                      const total = balance.antiguedad?.arca?.diasTrabajados ?? null;
+                      return (
+                        <div className="mt-1 space-y-0.5">
+                          {empresas.map((e) => (
+                            <div key={e.cuit || e.nombre} title={e.cuit === computo ? "Es la empresa de cómputo: la que cuenta para las vacaciones" : e.tieneRelacionAbierta ? "Sigue trabajando ahí" : "Ya no trabaja ahí"}>
+                              <span className={e.cuit === computo ? "font-semibold text-violet-600 dark:text-violet-300" : e.tieneRelacionAbierta ? "text-gray-600 dark:text-gray-300" : "text-gray-400 dark:text-gray-500"}>{e.nombre}</span>
+                              <span className={e.tieneRelacionAbierta || e.cuit === computo ? "text-gray-700 dark:text-gray-300" : "text-gray-400 dark:text-gray-500"}>: {e.texto}</span>
+                            </div>
+                          ))}
+                          {total !== null && (
+                            <div className="pt-0.5 border-t border-gray-100 dark:border-gray-700" title="Todas las empleadoras juntas, según ARCA, sin contar dos veces los días que se pisan. No es la que cuenta para las vacaciones.">
+                              Total: <span className="text-gray-700 dark:text-gray-300">{textoAntiguedad(total)}</span>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
                   </td>
                   {/* Por empleadora: los días por ley con la antigüedad en ESA empresa (la antigüedad, al pasar el mouse). */}
                   {empresasTabs.map((emp) => {
@@ -984,6 +1208,43 @@ export const UserVacationManagementTab: React.FC = () => {
                       );
                     })()}
                   </td>
+                  {/* Días Empresa: la escala de la LCT con la antigüedad de todas las empresas sumada (10/12/2026). */}
+                  <td className="px-4 py-4 whitespace-nowrap text-xs text-gray-500 dark:text-gray-400">
+                    {balance.diasEmpresa ? (
+                      <div title={`Antigüedad sumando todas las empresas: ${balance.diasEmpresa.texto}${balance.diasEmpresa.proyectaAl31 ? ` (proyectada al 31/12/${selectedYear})` : ''}. Escala Legal (LCT N° 20.744).`}>
+                        <span className={`inline-flex w-fit items-center px-2 py-1 rounded border font-bold text-sm ${balance.usarDiasEmpresa ? "bg-emerald-50 dark:bg-emerald-900/30 border-emerald-400 dark:border-emerald-600 text-emerald-700 dark:text-emerald-300 ring-1 ring-emerald-400/50" : "bg-indigo-50 dark:bg-indigo-900/20 border-indigo-200 dark:border-indigo-800 text-indigo-700 dark:text-indigo-300"}`}>
+                          {balance.diasEmpresa.ley} {balance.diasEmpresa.ley === 1 ? 'día' : 'días'}
+                        </span>
+                        <p className="mt-1 text-[11px]">{balance.diasEmpresa.texto}</p>
+                        <label className="mt-1.5 inline-flex items-center gap-1.5 cursor-pointer select-none" title={balance.campania ? `Contar los disponibles de esta persona con Días Empresa en «${balance.campania}»` : `No hay una campaña ${selectedYear}: creala en Vacaciones › Campaña.`}>
+                          <input type="checkbox" className="sr-only peer" checked={!!balance.usarDiasEmpresa} disabled={!balance.campania || cambiandoDiasEmpresa === balance.userId} onChange={(e) => void cambiarUsarDiasEmpresa(balance, e.target.checked)} />
+                          <span className="relative w-8 h-4 rounded-full bg-gray-300 dark:bg-gray-600 peer-checked:bg-emerald-600 peer-disabled:opacity-50 transition-colors after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:w-3 after:h-3 after:rounded-full after:bg-white after:transition-transform peer-checked:after:translate-x-4" />
+                          {cambiandoDiasEmpresa === balance.userId ? (
+                            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-gray-500 dark:text-gray-400">
+                              <FontAwesomeIcon icon={faSpinner} spin className="h-3 w-3" />
+                              Guardando…
+                            </span>
+                          ) : (
+                            <span className={`text-[11px] font-semibold ${balance.usarDiasEmpresa ? 'text-emerald-700 dark:text-emerald-300' : 'text-gray-500'}`}>{balance.usarDiasEmpresa ? 'En disponibles' : 'Forzar como total'}</span>
+                          )}
+                        </label>
+                      </div>
+                    ) : (
+                      <span className="text-gray-400 dark:text-gray-500">—</span>
+                    )}
+                  </td>
+                  {/* Días Extra: de la campaña del período, como Días Empresa (11/12/2026). */}
+                  <td className="px-4 py-4 text-center">
+                    <input
+                      type="number"
+                      min="0"
+                      value={extraValue}
+                      disabled={!balance.campania}
+                      onChange={(e) => handleExtraChange(balance.userId, e.target.value)}
+                      title={balance.campania ? `Días extra de «${balance.campania}»: los que la empresa suma a los que fija la ley.` : `No hay una campaña ${selectedYear}: creala en Vacaciones › Campaña para cargar días extra.`}
+                      className={`${claseCampo("extra", hasExtraChange(balance))} disabled:opacity-50 disabled:cursor-not-allowed`}
+                    />
+                  </td>
                   {/* Total Annual */}
                   <td className="px-4 py-4 text-center">
                     {/* DE QUÉ EMPRESA SALE EL TOTAL (15/11/2026): sólo la (i) a la derecha del input; el texto al pasar el mouse, el click abre la cuenta. */}
@@ -1035,18 +1296,9 @@ export const UserVacationManagementTab: React.FC = () => {
                       min="0"
                       value={availableValue}
                       onChange={(e) => handleFieldChange(balance.userId, "available", e.target.value)}
-                      className={claseCampo("disponibles", edits.available !== undefined && edits.available !== balance.display.available)}
-                    />
-                  </td>
-                  {/* Días Extra (beneficio de la compañía): se guarda en el usuario, no en el balance del año */}
-                  <td className="px-4 py-4 text-center">
-                    <input
-                      type="number"
-                      min="0"
-                      value={extraValue}
-                      onChange={(e) => handleExtraChange(balance.userId, e.target.value)}
-                      title="Beneficio de la compañía: días de vacaciones que la empresa suma a los que fija la ley."
-                      className={claseCampo("extra", hasExtraChange(balance))}
+                      // Con «Días Empresa» forzado, los disponibles salen de ahí y no del total anual (10/12/2026, pedido del usuario).
+                      title={balance.usarDiasEmpresa ? `Contados con Días Empresa: ${balance.baseDisponibles ?? "—"} − tomados − pendientes (el total anual queda en ${balance.display.totalAnnual})` : undefined}
+                      className={`${claseCampo("disponibles", edits.available !== undefined && edits.available !== balance.display.available)} ${balance.usarDiasEmpresa ? "ring-2 ring-emerald-400" : ""}`}
                     />
                   </td>
                 </tr>
@@ -1054,7 +1306,7 @@ export const UserVacationManagementTab: React.FC = () => {
             })
           ) : (
             <tr>
-              <td colSpan={10 + empresasTabs.length + (hayOtrasEmpresas ? 1 : 0)} className="px-6 py-8 text-center text-gray-500">
+              <td colSpan={11 + empresasTabs.length + (hayOtrasEmpresas ? 1 : 0)} className="px-6 py-8 text-center text-gray-500">
                 No se encontraron usuarios con los filtros seleccionados
               </td>
             </tr>
@@ -1096,6 +1348,12 @@ export const UserVacationManagementTab: React.FC = () => {
             {/* En el mismo orden en que están en la tabla, para poder leerlas de corrido. */}
             <ul className="space-y-1">
               <li>
+                <span className="font-semibold text-indigo-600 dark:text-indigo-400">Días Empresa</span>: los días por ley con la antigüedad de todas las empresas sumada. El switch los usa para contar los disponibles.
+              </li>
+              <li>
+                <span className="font-semibold text-blue-600 dark:text-blue-400">Días Extra</span>: el beneficio de la compañía. Como el switch de Días Empresa, es de la campaña del período: cada campaña tiene los suyos.
+              </li>
+              <li>
                 <span className="font-semibold text-violet-600 dark:text-violet-400">Total Anual</span>: los días que le corresponden, ya con los Días Extra sumados.
               </li>
               <li>
@@ -1107,9 +1365,6 @@ export const UserVacationManagementTab: React.FC = () => {
               <li>
                 <span className="font-semibold text-emerald-600 dark:text-emerald-400">Disponibles</span>: lo que queda por tomar.
               </li>
-              <li>
-                <span className="font-semibold text-blue-600 dark:text-blue-400">Días Extra</span>: el beneficio de la compañía. Se guarda en la persona, no en el año.
-              </li>
             </ul>
           </div>
           <div>
@@ -1117,7 +1372,7 @@ export const UserVacationManagementTab: React.FC = () => {
             <p>
               <strong>Acumulado</strong> es una fila por persona (hay una columna por empresa: los días que le corresponden por su antigüedad en ella) y es lo que se edita. Su total sale de la antigüedad en UNA empresa —la «empresa de cómputo», que se ve debajo del total—: no se suman entre empresas (se configura en Configuración Global › Antigüedad por empresa). <strong>Por empresa</strong> abre esa fila en
               una por empleadora: la antigüedad en esa empresa, sus días por ley y las vacaciones tomadas estando contratado por ella (una vacación es de la empresa del contrato que regía el día que
-              empezó). Los días extra, el beneficio y el arrastre son de la persona: están sólo en el acumulado.
+              empezó). Los días extra, el beneficio y el arrastre no son de una empresa: están sólo en el acumulado.
             </p>
           </div>
           <div>
@@ -1199,7 +1454,7 @@ export const UserVacationManagementTab: React.FC = () => {
             </div>
             <p className="text-xs text-gray-500">
               El detalle de cada relación (fechas, modalidad, puesto, obra social) está en{" "}
-              <LinkSiPuede to="/documents?tab=antiguedad" target="_blank" className="font-semibold text-blue-600 hover:underline dark:text-blue-400">
+              <LinkSiPuede to="/admin/antiguedad-arca" target="_blank" className="font-semibold text-blue-600 hover:underline dark:text-blue-400">
                 Documentos → Antigüedad ARCA
               </LinkSiPuede>
               .
@@ -1224,7 +1479,7 @@ export const UserVacationManagementTab: React.FC = () => {
       <InfoModal isOpen={openInfoExtra} onClose={() => setOpenInfoExtra(false)} title="Días Extra" size="sm">
         <p className="text-sm text-gray-700 dark:text-gray-300">
           <span className="font-semibold text-blue-600 dark:text-blue-400">Días Extra</span> es un beneficio de la compañía: días que la empresa otorga por encima
-          de los que fija la ley por antigüedad. Se suman al Total Anual y no dependen del año seleccionado.
+          de los que fija la ley por antigüedad. Se suman al Total Anual y son de la campaña del período elegido: cada campaña tiene los suyos, y una campaña nueva arranca sin días extra.
         </p>
       </InfoModal>
     </div>

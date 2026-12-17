@@ -9,6 +9,7 @@ export interface IContractDayRule {
 export interface IOrderGeneralConfig extends Document {
     tenantId: Types.ObjectId;
     orderingEnabled: boolean;
+    firmaPorDropboxSign?: boolean;
     contractRules: IContractDayRule[];
     createdAt: Date;
     updatedAt: Date;

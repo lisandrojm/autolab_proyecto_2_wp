@@ -54,6 +54,15 @@ export const NivelDeAprobacion: React.FC<Props> = ({ vacation, nivel }) => {
       </div>
     );
   }
+  // Quien pide está por encima de este nivel (08/12/2026): lo de un coordinador va sólo a la administración.
+  if (estado === 'no_corresponde') {
+    const quienPide = vacation.cadena.nivelDeQuienPide;
+    return (
+      <span className="text-xs italic text-gray-500 dark:text-gray-400" title={quienPide === 'coordinador' ? 'Pide un coordinador: lo aprueba sólo la administración' : 'Pide un supervisor: lo aprueba sólo el coordinador'}>
+        No corresponde ({quienPide === 'coordinador' ? 'es coordinador' : 'es supervisor'})
+      </span>
+    );
+  }
   if (estado === 'sin_nadie') {
     return <span className="text-xs italic text-gray-500 dark:text-gray-400">Sin {nivel} en el proyecto</span>;
   }

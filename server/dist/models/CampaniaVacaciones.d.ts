@@ -29,6 +29,12 @@ export interface ICampaniaVacaciones extends Document {
     minDiasPorTramo: number;
     /** En qué días de la semana puede empezar un tramo (0 = domingo … 6 = sábado). Vacío = cualquier día. Se edita lanzada. */
     diasDeInicio: number[];
+    /**
+     * Con cuántos días de anticipación pide la persona (07/12/2026, pedido del usuario: «la lanzamos tarde: con 30 no
+     * podrían tomarse el 1 de enero»). 0 = desde mañana. La copia de la configuración al crearla y se edita lanzada.
+     * Sin el campo (campañas anteriores), rige la de la configuración.
+     */
+    anticipacionPersonaDias?: number | null;
     /** "YYYY-MM-DD": se fija al lanzarla (hoy + plazo). */
     fechaLimite?: string | null;
     /**
@@ -104,6 +110,12 @@ export interface IInvitacionVacaciones extends Document {
             fin: string;
         }[];
     };
+    /**
+     * ELIGE LIBRE (10/12/2026, pedido del usuario): excepción para esta persona. Puede empezar cualquier día de la
+     * semana. El tramo mínimo y los módulos de la campaña le siguen rigiendo (corregido el mismo día, pedido del
+     * usuario). Lo prende el administrador desde el tablero.
+     */
+    eleccionLibre?: boolean;
     fechaLimite: string;
     estado: EstadoInvitacion;
     invitadoAt?: Date;

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useAuthStore } from '../stores/authStore';
 import { ClientSelector } from './ClientSelector';
 import { ClientContextMenu } from './ClientContextMenu';
@@ -6,22 +6,26 @@ import { EmpresaSelector } from './EmpresaSelector';
 import { EmpresaContextMenu } from './EmpresaContextMenu';
 import { Link, useLocation } from 'react-router-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faXmark, faBars, faRightFromBracket, faUsers, faUserGear, faBuilding, faArrowUpRightFromSquare, faCalendar, faCog, faUser, faUserShield, faChevronDown, faChevronRight, faFileText, faShoppingCart, faFilePdf, faUsersGear, faLayerGroup, faUmbrellaBeach, faUserTag, faBriefcase, faFileContract, faClock, faListCheck, faBuildingColumns, faEarthAmericas, faBriefcaseMedical, faPiggyBank, faIdCard, faRocket, faLandmark, faPlug, faLocationDot, faSitemap, faIndustry, faShieldHeart, faTag, faPeopleGroup, faDatabase, faUserPlus, faFileSignature, faToggleOn, faRankingStar, faCalendarXmark, faRotateRight, faFileArrowDown, faReceipt, faMoneyBillTransfer, faHouseLaptop } from '@fortawesome/free-solid-svg-icons';
+import { faBolt, faPaperPlane, faXmark, faBars, faRightFromBracket, faUsers, faUserGear, faBuilding, faArrowUpRightFromSquare, faCalendar, faCog, faUser, faUserShield, faChevronDown, faChevronRight, faFileText, faShoppingCart, faFilePdf, faUsersGear, faLayerGroup, faUmbrellaBeach, faUserTag, faBriefcase, faFileContract, faClock, faListCheck, faBuildingColumns, faEarthAmericas, faBriefcaseMedical, faPiggyBank, faIdCard, faRocket, faLandmark, faPlug, faLocationDot, faSitemap, faIndustry, faShieldHeart, faTag, faPeopleGroup, faStar, faDatabase, faUserPlus, faFileSignature, faToggleOn, faRankingStar, faCalendarXmark, faFileArrowDown, faMoneyBillTransfer, faHouseLaptop, faScaleBalanced } from '@fortawesome/free-solid-svg-icons';
 import { usePermisoInactivo } from '../stores/permisosInactivosStore';
 import { usePuedeAbrir } from '../hooks/usePuedeAbrir';
 import { faDropbox } from '@fortawesome/free-brands-svg-icons';
 import { Logo } from '../components/ui/Logo';
 import axios from '../api/axiosConfig';
-import { arcaRelacionesAPI } from '../api/arcaRelaciones';
-import { arcaOperacionesAPI } from '../api/arcaOperaciones';
 import { SettingsModal } from './SettingsModal';
 import { useClientContextStore } from '../stores/clientContextStore';
 import { useEmpresaContextStore } from '../stores/empresaContextStore';
 import { createNavbarEventListener } from '../utils/navbarEvents';
-import { BANDEJAS, contadorDeBandeja, sumaAccionable } from '../config/bandejasContratacion';
+import { BANDEJAS, BANDEJAS_DEL_FLUJO, MODULO_CONTRATOS, RUTA_CONTRATOS_TODOS, contadorDeBandeja, sumaAccionable } from '../config/bandejasContratacion';
 import { useContadoresContratacionStore } from '../stores/contadoresContratacionStore';
 import { RUTAS_REGLAS_VACACIONES, SECCIONES_REGLAS_VACACIONES } from '../config/seccionesReglasVacaciones';
-import { RUTAS_VACACIONES, SECCIONES_VACACIONES } from '../config/seccionesVacaciones';
+import { RUTAS_VACACIONES, SECCIONES_VACACIONES, RUTA_CAMPANIAS, nombreCortoDeCampania } from '../config/seccionesVacaciones';
+import { campaniasVacacionesAPI } from '../api/campaniasVacaciones';
+import { pasosDeFlujo, PERMISO_FLUJO, RUTA_TODAS_LAS_VACACIONES, RUTA_TODOS_LOS_PEDIDOS, TODOS_DEL_FLUJO, type EntidadFlujo } from '../config/flujoFirma';
+import { useFlujoFirmaStore } from '../stores/flujoFirmaStore';
+import { SECCIONES_COMPENSATORIOS } from '../config/seccionesCompensatorios';
+import { compensatoriosAPI } from '../api/compensatorios';
+import { ITEMS_DE_TODOS, RUTAS_DE_TODOS, numeroDeItem, useNumerosDeTodos } from './contratos/PestanasContratos';
 
 interface AdminCounts {
   clients: number;
@@ -121,7 +125,19 @@ const ARCA_GUIA_OS_PATH = '/arca/guia-obras-sociales';
 const ARCA_ALTAS_AUTO_PATH = '/arca/altas-automaticas';
 /** El horario de la descarga automática de constancias de alta temprana (va debajo de Altas Automáticas). */
 const ARCA_CONSTANCIAS_AUTO_PATH = '/arca/descarga-constancias';
-const ARCA_PATHS = [...ARCA_NOMENCLADOR_PATHS, ARCA_CONEXION_PATH, ARCA_CONEXION_OS_PATH, ARCA_COMO_FUNCIONA_PATH, ARCA_GUIA_OS_PATH, ARCA_ALTAS_AUTO_PATH, ARCA_CONSTANCIAS_AUTO_PATH];
+const ARCA_PATHS = [...ARCA_NOMENCLADOR_PATHS, ARCA_CONEXION_PATH, ARCA_CONEXION_OS_PATH, ARCA_COMO_FUNCIONA_PATH, ARCA_GUIA_OS_PATH];
+
+/**
+ * Subgrupo «Automatizaciones» (dentro de Configuración, 28/11/2026, pedido del usuario): todo lo que la
+ * plataforma hace sola, en un lugar. Las dos de Contratación (generación y envío de documentos, validación del
+ * CUIT), las dos de ARCA (altas automáticas y descarga de constancias, que estaban al final del grupo ARCA) y el
+ * envío a la firma de Dropbox Sign (su pestaña «Envío»). Cada ítem lleva adelante de quién es («ARCA ·», …) y van
+ * alfabéticos, así quedan juntos los del mismo módulo.
+ */
+const AUTOMATIZACION_DOCUMENTOS_PATH = '/automatizaciones/generacion-documentos';
+const AUTOMATIZACION_CUIT_PATH = '/automatizaciones/validacion-cuit';
+const ENVIO_FIRMA_PATH = '/dropbox-sign?tab=envio';
+const AUTOMATIZACIONES_PATHS = [AUTOMATIZACION_DOCUMENTOS_PATH, AUTOMATIZACION_CUIT_PATH, ARCA_ALTAS_AUTO_PATH, ARCA_CONSTANCIAS_AUTO_PATH, ENVIO_FIRMA_PATH];
 
 /** ABM de Empresas. La ficha de cada una cuelga del mismo grupo: ver `empresasGroup`. */
 const EMPRESAS_PATH = '/empresas';
@@ -146,11 +162,11 @@ const USUARIOS_PATH = '/users';
 /**
  * Subgrupo «Usuarios» de Admin GENERAL. `/roles` NO está: ése tiene el suyo en Configuración.
  *
- * Se muestra alfabético, como el resto del menú. Áreas y Turnos son el mismo tipo de dato —el par
- * con el que se ubica a una persona en un proyecto— y antes iban pegados por eso; el orden por
- * nombre los separa, y a cambio los cuatro se encuentran sin recordar cuál era «la entidad».
+ * En ESTE orden, no alfabético (06/12/2026, pedido del usuario): Áreas y Turnos pegados —son el par con el que
+ * se ubica a una persona en un proyecto—, después Roles Empresa, Colaboradores (/users) y Modalidades al final.
+ * (Colaboradores cerraba la lista antes de llamarse así; el usuario pidió después Modalidades al final.)
  */
-const USUARIOS_PATHS_GENERAL = [USUARIOS_PATH, '/areas', '/modalidades', '/shifts', '/roles-empresa'];
+const USUARIOS_PATHS_GENERAL = ['/areas', '/shifts', '/roles-empresa', USUARIOS_PATH, '/modalidades'];
 
 /**
  * Subgrupo «Contratación» de Admin GENERAL: las BANDEJAS del circuito y lo que lo acompaña.
@@ -163,9 +179,16 @@ const USUARIOS_PATHS_GENERAL = [USUARIOS_PATH, '/areas', '/modalidades', '/shift
  *  · GESTIÓN: lo que se hace sobre contratos que ya existen.
  *  · AUTOMATIZACIONES Y ARCHIVO: lo que corre solo, y dónde queda lo firmado.
  */
+/*
+  LOS TRES MÓDULOS IGUAL (13/12/2026, pedido del usuario: «que diga otra cosa en vez de Todos, igual para todo, prolijo
+  y sencillo»): Contratación, Vacaciones y Pedidos tienen el mismo bloque «Gestión» —la lista completa, «Listado», y lo
+  que se consulta o se administra sobre lo que ya existe— y el mismo «Flujo» (los pasos numerados); en Contratación
+  cierra «Automatizaciones y archivo». ORDEN (13/12/2026, pedido del usuario): primero «Flujo», después «Gestión». Hasta hoy la lista era «Todos» / «Todas» sin rótulo y, en Contratación, un subgrupo
+  plegable. El nombre del ítem es exactamente lo que dice el título de la pantalla después de «Módulo |».
+*/
 const CONTRATACION_BLOQUES: { titulo: string; paths: string[] }[] = [
-  { titulo: 'Flujo', paths: BANDEJAS.map((b) => b.ruta) },
-  { titulo: 'Gestión', paths: ['/admin/renovaciones', '/admin/recibos-sueldo', '/admin/arca-bajas'] },
+  { titulo: 'Flujo', paths: BANDEJAS_DEL_FLUJO.map((b) => b.ruta) },
+  { titulo: 'Gestión', paths: [RUTA_CONTRATOS_TODOS] },
   { titulo: 'Automatizaciones y archivo', paths: ['/admin/validacion-obras-sociales', '/admin/presentaciones-arca', '/admin/descargas-arca', '/admin/bajas-automaticas-arca', '/documents', '/admin/plantillas-equipo', '/admin/contratos-sin-dias'] },
 ];
 const CONTRATACION_PATHS = CONTRATACION_BLOQUES.flatMap((b) => b.paths);
@@ -225,7 +248,22 @@ const VACACIONES_PATHS = RUTAS_REGLAS_VACACIONES;
  * Eran pestañas de `/vacations` (16/11/2026, pedido del usuario: lo mismo que Contratación). En el
  * orden de `config/seccionesVacaciones.ts`, no alfabético: de lo diario a lo de temporada.
  */
-const VACACIONES_GENERAL_PATHS = RUTAS_VACACIONES;
+/*
+  EL FLUJO DE VACACIONES Y DE PEDIDOS (08/12/2026, «el mismo flujo que Contratos»): dos bloques en Vacaciones —«Flujo»,
+  las bandejas numeradas (ver `config/flujoFirma.ts`), y «Gestión», las otras secciones— y Pedidos pasa a ser un
+  grupo con su «Flujo». Solicitudes (/vacations, /orders) es el paso 1.
+*/
+const VACACIONES_FLUJO_PATHS = pasosDeFlujo('vacacion').map((p) => p.ruta);
+const VACACIONES_BLOQUES: { titulo: string; paths: string[] }[] = [
+  { titulo: 'Flujo', paths: VACACIONES_FLUJO_PATHS },
+  { titulo: 'Gestión', paths: [RUTA_TODAS_LAS_VACACIONES, ...RUTAS_VACACIONES.filter((r) => !VACACIONES_FLUJO_PATHS.includes(r) && r !== RUTA_TODAS_LAS_VACACIONES)] },
+];
+const VACACIONES_GENERAL_PATHS = VACACIONES_BLOQUES.flatMap((b) => b.paths);
+const PEDIDOS_BLOQUES: { titulo: string; paths: string[] }[] = [
+  { titulo: 'Flujo', paths: pasosDeFlujo('pedido').map((p) => p.ruta) },
+  { titulo: 'Gestión', paths: [RUTA_TODOS_LOS_PEDIDOS] },
+];
+const PEDIDOS_GENERAL_PATHS = PEDIDOS_BLOQUES.flatMap((b) => b.paths);
 
 /**
  * Subgrupos colapsables de Configuración. `storageKey` persiste el abierto/cerrado y
@@ -235,15 +273,17 @@ const CONFIG_GROUPS = [
   { key: 'plantillas', storageKey: 'configPlantillasOpen', paths: PLANTILLAS_PATHS },
   { key: 'arca', storageKey: 'configArcaOpen', paths: ARCA_PATHS },
   { key: 'documentos', storageKey: 'configDocumentosOpen', paths: DOCUMENTOS_PATHS },
+  { key: 'automatizaciones', storageKey: 'configAutomatizacionesOpen', paths: AUTOMATIZACIONES_PATHS },
   { key: 'ddbb', storageKey: 'configDdbbOpen', paths: DDBB_PATHS },
   { key: 'vacacionesReglas', storageKey: 'configVacacionesOpen', paths: VACACIONES_PATHS },
   { key: 'vacacionesGeneral', storageKey: 'generalVacacionesOpen', paths: VACACIONES_GENERAL_PATHS },
+  { key: 'pedidosGeneral', storageKey: 'generalPedidosOpen', paths: PEDIDOS_GENERAL_PATHS },
   /*
     Los dos «Usuarios». El primero NO está en Configuración sino en Admin GENERAL — esta lista dejó de
     ser solo de esa sección y pasó a ser el registro de todos los grupos plegables del menú, que es lo
     que le da a cada uno su estado abierto/cerrado y su persistencia.
   */
-  { key: 'contratacion', storageKey: 'generalContratacionOpen', paths: CONTRATACION_PATHS },
+  { key: 'contratacion', storageKey: 'generalContratacionOpen', paths: [...CONTRATACION_PATHS, ...RUTAS_DE_TODOS] },
   { key: 'usuariosGeneral', storageKey: 'generalUsuariosOpen', paths: USUARIOS_PATHS_GENERAL },
   { key: 'usuariosConfig', storageKey: 'configUsuariosOpen', paths: ROLES_PATHS },
   // «Empresas»: el ABM y la ficha de una empleadora. Ver `empresasGroup` para por qué van juntos.
@@ -290,6 +330,24 @@ export const MobileNavbar: React.FC = () => {
     return guardado === 'config' ? 'config' : 'general';
   });
 
+  /*
+    AL ENTRAR A UNA PANTALLA SE ABRE SU SECCIÓN (13/12/2026, «saber dónde estoy parado»): si la ruta es de
+    Configuración y estaba abierta Admin GENERAL (o al revés), se abre la de la ruta. Una vez por ruta: si después
+    la persona la cierra a mano, no se vuelve a abrir hasta que cambie de pantalla. La sección de la ruta la calcula
+    el render (es donde están los ítems con permisos) y la deja en `seccionDeLaRuta`.
+  */
+  const seccionDeLaRuta = useRef<'general' | 'config' | null>(null);
+  const rutaYaAbierta = useRef<string | null>(null);
+  useEffect(() => {
+    const seccion = seccionDeLaRuta.current;
+    if (!seccion || rutaYaAbierta.current === location.pathname) return;
+    rutaYaAbierta.current = location.pathname;
+    if (openAdminSection !== seccion) {
+      setOpenAdminSection(seccion);
+      localStorage.setItem('adminOpenSection', seccion);
+    }
+  });
+
   const toggleAdminSection = (section: 'general' | 'config') => {
     const newVal = openAdminSection === section ? null : section;
     setOpenAdminSection(newVal);
@@ -321,6 +379,32 @@ export const MobileNavbar: React.FC = () => {
     const grupos = gruposDeRuta(location.pathname);
     if (grupos.length > 0) setOpenGroups((prev) => ({ ...prev, ...Object.fromEntries(grupos.map((g) => [g.key, true])) }));
   }, [location.pathname]);
+  /*
+    LAS CAMPAÑAS EN EL MENÚ (14/12/2026, pedido del usuario: «que Campañas tire un submenú con cada campaña y entre yo
+    a esa campaña»). Se leen con permiso de vacaciones y se releen al pasar por Campañas (una nueva aparece sola).
+    Sin permiso el server contesta 403 y el grupo queda sólo con «Todas las campañas».
+  */
+  // Campañas se pliega (15/12/2026, pedido del usuario); arranca abierta y se acuerda en este navegador.
+  const [campaniasAbiertas, setCampaniasAbiertas] = useState(() => localStorage.getItem('menu:campanias-plegadas') !== '1');
+  const alternarCampanias = () =>
+    setCampaniasAbiertas((v) => {
+      localStorage.setItem('menu:campanias-plegadas', v ? '1' : '0');
+      return !v;
+    });
+  const [campaniasDelMenu, setCampaniasDelMenu] = useState<{ _id: string; nombre: string; anio: number; estado: string; createdAt: string }[]>([]);
+  const enCampanias = location.pathname === RUTA_CAMPANIAS;
+  useEffect(() => {
+    if (!user || !hasPermission('admin_vacations:view')) return;
+    let vivo = true;
+    campaniasVacacionesAPI
+      .listar()
+      .then((cs) => vivo && setCampaniasDelMenu([...cs].sort((a, b) => b.anio - a.anio || String(b.createdAt).localeCompare(String(a.createdAt)))))
+      .catch(() => undefined);
+    return () => {
+      vivo = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.tenantSlug, enCampanias, location.search]);
   const [adminCounts, setAdminCounts] = useState<AdminCounts>({ clients: 0, tenants: 0, roles: 0, users: 0, areas: 0, projects: 0 });
   const SHOW_MENU_COUNTS = false;
 
@@ -352,6 +436,23 @@ export const MobileNavbar: React.FC = () => {
   }, [sesion, location.pathname]);
   // …y ya mismo cuando una pantalla avisa que algo cambió (aprobar desde Solicitudes no cambia de ruta).
   useEffect(() => createNavbarEventListener('pendientesChanged', () => useContadoresContratacionStore.getState().recontarBase(permisosDeConteo, true)), [permisosDeConteo]);
+  // Los números del flujo de vacaciones y de pedidos (a lo sumo una vez por minuto: ver el almacén).
+  const numerosFlujo = useFlujoFirmaStore((st) => st.numeros);
+  useEffect(() => {
+    if (user && (hasPermission('admin_vacations:view') || hasPermission('admin_orders:view'))) useFlujoFirmaStore.getState().cargar();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sesion, location.pathname]);
+  // Banco de Compensatorios (15/12/2026): lo que espera validación y las solicitudes que me tocan resolver.
+  const [numerosCompensatorios, setNumerosCompensatorios] = useState<{ validacion?: number; solicitudes?: number }>({});
+  useEffect(() => {
+    if (!user || !hasPermission('admin_compensatorios:view')) return;
+    const contar = () =>
+      Promise.all([compensatoriosAPI.contarPorValidar().catch(() => undefined), compensatoriosAPI.contarSolicitudes().catch(() => undefined)]).then(([validacion, solicitudes]) => setNumerosCompensatorios({ validacion, solicitudes }));
+    contar();
+    window.addEventListener('compensatorios:contadores', contar);
+    return () => window.removeEventListener('compensatorios:contadores', contar);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sesion, location.pathname]);
 
   useEffect(() => {
     const fetchAdminCounts = async () => {
@@ -418,46 +519,7 @@ export const MobileNavbar: React.FC = () => {
     tampoco se abre escribiendo la dirección. Un ítem nuevo necesita su regla en esa tabla.
   */
   const puedeAbrir = usePuedeAbrir();
-  /*
-    AUDITORÍA ARCA (etapa 5, 20/11/2026): el número de cosas que no encajan entre WeProdu y ARCA, al lado
-    de «Documentos», para que alguien lo vea sin ir a buscarlo. Son los totales que el server deja guardados
-    (cada corrida de las 06:00 y cada vez que se abre la pestaña): no recalcula nada.
-  */
-  const [auditoriaArca, setAuditoriaArca] = useState<number | undefined>(undefined);
-  useEffect(() => {
-    if (!user || !puedeAbrir('/documents')) return;
-    arcaRelacionesAPI.auditoriaResumen().then((r) => setAuditoriaArca(r.totales?.total ?? undefined)).catch(() => {});
-  }, [user, puedeAbrir]);
-
-  /*
-    BAJAS ARCA (22/11/2026): el número es LA CANTIDAD EXACTA de la lista —todas las relaciones vivas en ARCA—, el
-    mismo que muestra la pantalla al lado del título (pedido del usuario; antes era sólo lo pendiente, que ahora va
-    en el tooltip). Y ES DINÁMICO: se vuelve a leer al navegar (con tope de frecuencia), apenas alguien recalcula la
-    lista (abrirla, sincronizar, cargar un motivo: `bajasArcaChanged`) y, si el server avisa que lo guardado estaba
-    viejo y lo está recalculando, otra vez a los segundos.
-  */
-  const [bajasArca, setBajasArca] = useState<{ total: number; pendientes: number } | undefined>(undefined);
-  const ultimaLecturaBajas = useRef(0);
-  const leerBajasArca = useCallback(
-    (forzar = false) => {
-      if (!user || !puedeAbrir('/admin/arca-bajas')) return;
-      if (!forzar && Date.now() - ultimaLecturaBajas.current < 30_000) return;
-      ultimaLecturaBajas.current = Date.now();
-      arcaOperacionesAPI
-        .listaResumen()
-        .then((r) => {
-          const c = r.conteos;
-          // Unos conteos guardados antes de que existiera el total: se arma con lo que traen.
-          setBajasArca(c ? { total: c.total ?? c.pendientes + c.s5 + (c.s6 ?? 0), pendientes: c.pendientes } : undefined);
-          // El server lo está recalculando en segundo plano (tarda unos segundos): se vuelve a leer una vez.
-          if (r.actualizando) window.setTimeout(() => leerBajasArca(true), 12_000);
-        })
-        .catch(() => {});
-    },
-    [user, puedeAbrir],
-  );
-  useEffect(() => { leerBajasArca(); }, [leerBajasArca, location.pathname]);
-  useEffect(() => createNavbarEventListener('bajasArcaChanged', () => leerBajasArca(true)), [leerBajasArca]);
+  // Los números de Auditoría ARCA y de Bajas ARCA se fueron con ellas a las pestañas de «Contratos» (06/12/2026, ver PestanasContratos).
 
   const menuItems = useMemo(() => {
     const isSuperAdminTenant = user?.tenantSlug === 'superadmin';
@@ -498,7 +560,7 @@ export const MobileNavbar: React.FC = () => {
       if (puedeAbrir('/areas')) base.push({ permiso: 'admin_areas:view', path: '/areas', icon: faLayerGroup, label: 'Áreas', scope: 'global', count: adminCounts.areas });
       // Presencial, Remoto, Híbrido: se elige en cada contrato. Mismo permiso que Áreas (los roles están congelados en la base).
       if (puedeAbrir('/modalidades')) base.push({ permiso: 'admin_areas:view', path: '/modalidades', icon: faHouseLaptop, label: 'Modalidades', scope: 'global' });
-      if (puedeAbrir('/users')) base.push({ permiso: 'admin_users:view', path: '/users', icon: faUserGear, label: 'Usuarios', scope: 'global', count: adminCounts.users });
+      if (puedeAbrir('/users')) base.push({ permiso: 'admin_users:view', path: '/users', icon: faUserGear, label: 'Colaboradores', scope: 'global', count: adminCounts.users });
       if (puedeAbrir('/users/import-wp')) base.push({ permiso: 'admin_users_import:view', path: '/users/import-wp', icon: faArrowUpRightFromSquare, label: 'Import WP', scope: 'global' });
 
       // Admin GENERAL Items
@@ -521,14 +583,9 @@ export const MobileNavbar: React.FC = () => {
       // Las bandejas del circuito de Contratación, cada una con su número (el permiso, el de la pestaña que reemplaza).
       for (const b of BANDEJAS) {
         if (!puedeAbrir(b.ruta)) continue;
-        base.push({ permiso: b.permisos[0], path: b.ruta, icon: b.clave === 'solicitudes' ? faUserPlus : faFileContract, label: b.label, scope: 'global', paso: b.numero, accionable: b.accionable, title: `${b.label}: ${b.descripcion}`, pendientes: contadorDeBandeja(contadores, b.clave) ?? undefined });
+        base.push({ permiso: b.permisos[0], path: b.ruta, icon: b.clave === 'solicitudes' ? faUserPlus : faFileContract, label: b.label, scope: 'global', paso: b.todos ? undefined : b.numero, accionable: b.accionable, title: `${b.label}: ${b.descripcion}`, pendientes: contadorDeBandeja(contadores, b.clave) ?? undefined });
       }
-      // La sábana de recibos del mes, partida por persona y mandada a firmar por el mismo circuito que los contratos.
-      if (puedeAbrir('/admin/recibos-sueldo')) base.push({ permiso: 'admin_contracts:view', path: '/admin/recibos-sueldo', icon: faReceipt, label: 'Recibos de sueldo', scope: 'global' });
-      // Los contratos vencidos sin otro vigente en el proyecto: el acceso simple para renovarlos.
-      if (puedeAbrir('/admin/renovaciones')) base.push({ permiso: 'admin_contracts:view', path: '/admin/renovaciones', icon: faRotateRight, label: 'Renovaciones', scope: 'global' });
-      // Bajas ARCA: la lista de relaciones vivas en ARCA con su situación; el único lugar desde donde se da de baja.
-      if (puedeAbrir('/admin/arca-bajas')) base.push({ permiso: 'admin_contracts:view', path: '/admin/arca-bajas', icon: faLandmark, label: 'Bajas ARCA', scope: 'global', pendientes: bajasArca?.total, title: bajasArca ? `Bajas ARCA: ${bajasArca.total} ${bajasArca.total === 1 ? 'relación viva' : 'relaciones vivas'} en ARCA · ${bajasArca.pendientes} para resolver (situaciones 1 a 4)` : undefined });
+      // Recibos de sueldo, Renovaciones y Bajas ARCA ya no son ítems del menú: son pestañas de «Contratos» (06/12/2026, ver PestanasContratos).
       // Las altas que se presentan solas a las 14 h del día de alta, con su cuenta regresiva.
       if (puedeAbrir('/admin/presentaciones-arca')) base.push({ permiso: 'admin_contracts:view', path: '/admin/presentaciones-arca', icon: faClock, label: 'A.R.C.A Altas Automáticas', scope: 'global' });
       if (puedeAbrir('/admin/descargas-arca')) base.push({ permiso: 'admin_contracts:view', path: '/admin/descargas-arca', icon: faFileArrowDown, label: 'A.R.C.A Descargas Automáticas', scope: 'global' });
@@ -537,18 +594,36 @@ export const MobileNavbar: React.FC = () => {
       // Las obras sociales que esperan validarse solas, con el estado de cada una.
       if (puedeAbrir('/admin/validacion-obras-sociales')) base.push({ permiso: 'admin_contracts:view', path: '/admin/validacion-obras-sociales', icon: faShieldHeart, label: 'O.S Validación Automática', scope: 'global' });
       // Las plantillas GENERALES de equipo (puestos por rol): cada supervisor las copia en el móvil.
-      if (puedeAbrir('/admin/plantillas-equipo')) base.push({ permiso: 'admin_hiring_templates:view', path: '/admin/plantillas-equipo', icon: faPeopleGroup, label: 'Plantillas', scope: 'global' });
+      if (puedeAbrir('/admin/plantillas-equipo')) base.push({ permiso: 'admin_hiring_templates:view', path: '/admin/plantillas-equipo', icon: faPeopleGroup, label: 'Plantillas de equipo', scope: 'global' });
       // Los vigentes que no dicen qué días se trabaja (casi todos vienen de FRAME): se completan ahí.
       if (puedeAbrir('/admin/contratos-sin-dias')) base.push({ permiso: 'admin_contracts:view', path: '/admin/contratos-sin-dias', icon: faCalendarXmark, label: 'Sin días', scope: 'global' });
       if (puedeAbrir('/requests')) base.push({ permiso: 'admin_activity_logs:view', path: '/requests', icon: faFileText, label: 'Novedades', scope: 'global', dividerTop: true });
-      if (puedeAbrir('/orders')) base.push({ permiso: 'admin_orders:view', path: '/orders', icon: faShoppingCart, label: 'Pedidos', scope: 'global' });
+      // El flujo de pedidos y el de vacaciones: cada paso con su número y su contador (ver `config/flujoFirma.ts`).
+      for (const entidad of ['pedido', 'vacacion'] as EntidadFlujo[]) {
+        for (const p of pasosDeFlujo(entidad)) {
+          if (!puedeAbrir(p.ruta)) continue;
+          const n = numerosFlujo[entidad][p.clave];
+          base.push({ permiso: PERMISO_FLUJO[entidad], path: p.ruta, icon: entidad === 'pedido' ? faShoppingCart : faUmbrellaBeach, label: p.label, scope: 'global', paso: p.numero, accionable: p.accionable, title: `${p.label}: ${p.descripcion}`, pendientes: typeof n === 'number' ? n : undefined });
+        }
+      }
+      // Banco de Compensatorios (15/12/2026): cada sección es un ítem; «Configuración» va en Configuración como «Compensatorios».
+      for (const sec of SECCIONES_COMPENSATORIOS) {
+        if (!puedeAbrir(sec.ruta)) continue;
+        const n = sec.clave === 'validacion' ? numerosCompensatorios.validacion : sec.clave === 'solicitudes' ? numerosCompensatorios.solicitudes : undefined;
+        base.push({ permiso: sec.permiso, path: sec.ruta, icon: faScaleBalanced, label: sec.clave === 'config' ? 'Compensatorios' : sec.label, scope: 'global', accionable: n !== undefined, pendientes: typeof n === 'number' ? n : undefined });
+      }
+      // «Pedidos | Todos»: la lista completa, arriba del flujo (12/12/2026). La de vacaciones es una de sus secciones.
+      if (puedeAbrir(RUTA_TODOS_LOS_PEDIDOS)) base.push({ permiso: PERMISO_FLUJO.pedido, path: RUTA_TODOS_LOS_PEDIDOS, icon: faShoppingCart, label: TODOS_DEL_FLUJO.pedido.label, scope: 'global', title: `${TODOS_DEL_FLUJO.pedido.label}: ${TODOS_DEL_FLUJO.pedido.descripcion}` });
       // Las secciones de Vacaciones: cada una es un ítem del grupo «Vacaciones» (ver VACACIONES_GENERAL_PATHS).
       for (const s of SECCIONES_VACACIONES) {
+        // Solicitudes ya entró como paso 1 del flujo.
+        if (VACACIONES_FLUJO_PATHS.includes(s.ruta)) continue;
         if (puedeAbrir(s.ruta)) base.push({ permiso: 'admin_vacations:view', path: s.ruta, icon: faUmbrellaBeach, label: s.label, scope: 'global' });
       }
       // El ícono de Dropbox dice de dónde salen los documentos, así que el nombre no tiene que
       // repetirlo: la marca queda en la imagen y la etiqueta nombra la pantalla.
-      if (puedeAbrir('/documents')) base.push({ permiso: 'admin_hr_documents:view', path: '/documents', icon: faDropbox, label: 'Documentos', scope: 'global', pendientes: auditoriaArca, title: auditoriaArca ? `Auditoría ARCA: ${auditoriaArca} para que mire una persona` : undefined });
+      // El número de Auditoría ARCA se fue con ella a las pestañas de «Contratos» (06/12/2026).
+      if (puedeAbrir('/documents')) base.push({ permiso: 'admin_hr_documents:view', path: '/documents', icon: faDropbox, label: 'Documentos', scope: 'global' });
 
       // CONFIGURACION Items
       if (puedeAbrir('/requests/config')) base.push({ permiso: 'config_activity_logs:view', path: '/requests/config', icon: faFileText, label: 'Novedades', scope: 'global' });
@@ -571,6 +646,8 @@ export const MobileNavbar: React.FC = () => {
       if (puedeAbrir('/releases-tipos')) base.push({ permiso: 'config_releases:view', path: '/releases-tipos', icon: faRocket, label: 'Releases', scope: 'global' });
       if (puedeAbrir('/arca/categorias')) base.push({ path: '/arca/categorias', icon: faListCheck, label: 'Categorías', scope: 'global' });
       if (puedeAbrir('/bancos')) base.push({ permiso: 'config_bancos:view', path: '/bancos', icon: faBuildingColumns, label: 'Entidades Financieras', scope: 'global' });
+      // Tipos de entidad: ítem propio desde el 14/12/2026 (antes, pestaña de Entidades Financieras).
+      if (puedeAbrir('/tipos-entidad')) base.push({ permiso: 'config_bancos:view', path: '/tipos-entidad', icon: faTag, label: 'Tipos de entidad', scope: 'global' });
       if (puedeAbrir('/obras-sociales')) base.push({ permiso: 'config_obras_sociales:view', path: '/obras-sociales', icon: faBriefcaseMedical, label: 'Obras Sociales', scope: 'global' });
       if (puedeAbrir('/convenios')) base.push({ permiso: 'config_convenios:view', path: '/convenios', icon: faFileContract, label: 'Convenios', scope: 'global' });
       // `config_sindicatos:view` es nuevo: hasta que se tilde en los roles se muestra a quien ya
@@ -578,6 +655,8 @@ export const MobileNavbar: React.FC = () => {
       // Queda SUELTO en Configuración, no adentro del subgrupo ARCA: Convenios está ahí por ser un
       // nomenclador del organismo, y este catálogo es propio de la plataforma. Ver `configPaths`.
       if (puedeAbrir('/sindicatos')) base.push({ path: '/sindicatos', icon: faPeopleGroup, label: 'Sindicatos', scope: 'global' });
+      // Qué hace cada estrella al calificar (01/12/2026): antes se configuraba desde el modal de calificar.
+      if (puedeAbrir('/calificaciones-config')) base.push({ path: '/calificaciones-config', icon: faStar, label: 'Calificaciones', scope: 'global' });
       // `config_paises_residencia:view` es nuevo y los roles están congelados en la base: hasta que se
       // tilde, se muestra a quien ya administra Entidades Financieras, el otro catálogo propio que
       // alimenta los datos de la persona (registro y ficha). Suelto en Configuración, como Sindicatos.
@@ -617,8 +696,14 @@ export const MobileNavbar: React.FC = () => {
       if (puedeAbrir(ARCA_COMO_FUNCIONA_PATH)) base.push({ permiso: 'config_afip:view', path: ARCA_COMO_FUNCIONA_PATH, icon: faSitemap, label: 'Cómo funciona', scope: 'global' });
       if (puedeAbrir(ARCA_GUIA_OS_PATH)) base.push({ permiso: 'config_afip:view', path: ARCA_GUIA_OS_PATH, icon: faShieldHeart, label: 'Validar obras sociales', scope: 'global' });
       // Mismo permiso que la conexión: configura cuándo el servidor presenta solo, con esa conexión.
-      if (puedeAbrir(ARCA_ALTAS_AUTO_PATH)) base.push({ permiso: 'config_afip:view', path: ARCA_ALTAS_AUTO_PATH, icon: faClock, label: 'Altas Automáticas', scope: 'global' });
-      if (puedeAbrir(ARCA_CONSTANCIAS_AUTO_PATH)) base.push({ permiso: 'config_afip:view', path: ARCA_CONSTANCIAS_AUTO_PATH, icon: faFileArrowDown, label: 'Descarga de constancias', scope: 'global' });
+      // Las dos de ARCA viven en el subgrupo «Automatizaciones» (ver AUTOMATIZACIONES_PATHS): llevan «ARCA ·» adelante.
+      if (puedeAbrir(ARCA_ALTAS_AUTO_PATH)) base.push({ permiso: 'config_afip:view', path: ARCA_ALTAS_AUTO_PATH, icon: faClock, label: 'ARCA · Altas automáticas', scope: 'global' });
+      if (puedeAbrir(ARCA_CONSTANCIAS_AUTO_PATH)) base.push({ permiso: 'config_afip:view', path: ARCA_CONSTANCIAS_AUTO_PATH, icon: faFileArrowDown, label: 'ARCA · Descarga de constancias', scope: 'global' });
+      // Las de Contratación (28/11/2026): su página explica qué hacen; desde la bandeja se llega con «Configuración».
+      if (puedeAbrir(AUTOMATIZACION_DOCUMENTOS_PATH)) base.push({ permiso: 'admin_contracts:view', path: AUTOMATIZACION_DOCUMENTOS_PATH, icon: faBolt, label: 'Contratación · Generación y envío de documentos', scope: 'global' });
+      if (puedeAbrir(AUTOMATIZACION_CUIT_PATH)) base.push({ permiso: 'admin_contracts:view', path: AUTOMATIZACION_CUIT_PATH, icon: faBolt, label: 'Contratación · Validación del CUIT', scope: 'global' });
+      // El envío a la firma (el bot de Dropbox Sign): su pestaña «Envío» de la configuración de DropboxSign.
+      if (puedeAbrir('/dropbox-sign')) base.push({ permiso: 'config_escaneo_dropbox:view', path: ENVIO_FIRMA_PATH, icon: faPaperPlane, label: 'Dropbox Sign · Envío a la firma', scope: 'global' });
       // Tablas oficiales del organismo: comparten un solo permiso porque son el mismo tipo de
       // nomenclador (se siembran desde ARCA y casi no se editan), no tres módulos distintos.
       if (puedeAbrir('/arca/sucursales')) base.push({ permiso: 'config_arca_sucursales:view', path: '/arca/sucursales', icon: faLocationDot, label: 'Domicilios de Explotación', scope: 'global' });
@@ -645,11 +730,24 @@ export const MobileNavbar: React.FC = () => {
     }
 
     return base;
-  }, [puedeAbrir, adminCounts, user?.tenantSlug, contadores, auditoriaArca, bajasArca]);
+  }, [puedeAbrir, adminCounts, user?.tenantSlug, contadores, numerosFlujo, numerosCompensatorios]);
 
   const handleMenuClick = () => {};
 
-  const isActive = (path: string) => location.pathname === path;
+  // Renovaciones, Bajas, Recibos, Gestión colaboradores y Auditoría ARCA tienen su propio ítem en el submenú de «Todos»
+  // (13/12/2026): ya no marcan «Contratos» como cuando eran sus pestañas.
+  /*
+    Un ítem con query (una campaña: `/vacations/campania?campaniaId=…`) está activo si la ruta y sus parámetros
+    coinciden; «Todas las campañas» deja de estarlo cuando hay una campaña abierta.
+  */
+  const isActive = (path: string) => {
+    const [ruta, query] = path.split('?');
+    if (location.pathname !== ruta) return false;
+    const actual = new URLSearchParams(location.search);
+    if (!query) return !(ruta === RUTA_CAMPANIAS && actual.has('campaniaId'));
+    return [...new URLSearchParams(query).entries()].every(([k, v]) => actual.get(k) === v);
+  };
+  const numerosDeTodos = useNumerosDeTodos();
 
   const RoleChips: React.FC<{ className?: string }> = ({ className = 'text-[9px]' }) =>
     userRoleNames.length ? (
@@ -709,8 +807,8 @@ export const MobileNavbar: React.FC = () => {
       están en `configPaths` y ya no hay grupo que los recoja, así que habrían desaparecido del menú
       sin que nada avisara. Se suman acá para que la mudanza no le saque pantallas a nadie.
     */
-    // Subgrupo «Usuarios» de Admin GENERAL, alfabético como todo el resto del menú.
-    const usuariosGeneralChildren = (USUARIOS_PATHS_GENERAL.map((p) => adminItems.find((item) => item.path === p)).filter(Boolean) as typeof adminItems).sort(byLabel);
+    // Subgrupo «Usuarios» de Admin GENERAL, en el orden de USUARIOS_PATHS_GENERAL.
+    const usuariosGeneralChildren = USUARIOS_PATHS_GENERAL.map((p) => adminItems.find((item) => item.path === p)).filter(Boolean) as typeof adminItems;
     const usuariosGeneralGroup = { path: '#usuarios-general', groupKey: 'usuariosGeneral', icon: faUserGear, label: 'Usuarios', scope: 'global' as const, children: usuariosGeneralChildren };
 
     /*
@@ -721,18 +819,32 @@ export const MobileNavbar: React.FC = () => {
     // Cada bloque con su título; un bloque sin nada que mostrar no deja el título solo.
     const contratacionChildren = CONTRATACION_BLOQUES.flatMap((bloque) => {
       const items = contratacionItems.filter((item) => bloque.paths.includes(item.path));
-      return items.length > 0 ? [{ path: `#contratacion-${bloque.titulo}`, section: bloque.titulo } as any, ...items] : [];
+      if (items.length === 0) return [];
+      /*
+        «GESTIÓN» (13/12/2026): Listado (el padrón), Renovaciones, Bajas, Recibos de sueldo, Gestión colaboradores y
+        Auditoría ARCA, sueltos bajo el rótulo como los pasos de «Flujo» (ver PestanasContratos). Listado trae su número.
+      */
+      const conTodos = items.flatMap((item: any) => {
+        if (item.path !== RUTA_CONTRATOS_TODOS) return [item];
+        return ITEMS_DE_TODOS.filter((p) => p.ruta === RUTA_CONTRATOS_TODOS || puedeAbrir(p.ruta)).map((p) => {
+          if (p.ruta === RUTA_CONTRATOS_TODOS) return item;
+          const { numero, titulo } = numeroDeItem(p, numerosDeTodos);
+          return { path: p.ruta, icon: p.icono, label: p.label, scope: 'global' as const, title: titulo || p.label, pendientes: numero, accionable: false, entero: true };
+        });
+      });
+      return bloque.titulo ? [{ path: `#contratacion-${bloque.titulo}`, section: bloque.titulo } as any, ...conTodos] : conTodos;
     });
     /*
       El número del grupo es LO ACCIONABLE de adentro: lo que espera que alguien haga algo
-      (Solicitudes, Trámite impositivo, Generar documentos, Para Firmar). Sumar también enviados,
+      (Solicitudes, Trámite impositivo, Generar documentos, Para firmar). Sumar también enviados,
       firmados y el padrón daba un «99+» que no decía nada.
     */
     const contratacionGroup = {
       path: '#contratacion',
       groupKey: 'contratacion',
       icon: faFileSignature,
-      label: 'Contratación',
+      // El nombre del módulo, el mismo de los títulos («Contratación | Todos»): sale de MODULO_CONTRATOS (13/12/2026).
+      label: MODULO_CONTRATOS,
       scope: 'global' as const,
       children: contratacionChildren,
       accionable: true,
@@ -745,36 +857,68 @@ export const MobileNavbar: React.FC = () => {
     // Los sueltos de la sección. Los grupos entran aparte y ordenan por su propio rótulo.
     // Solicitudes, Contratos y Documentos ya NO están acá: se fueron adentro de «Contratación», y
     // dejarlos también sueltos los duplicaría en el menú.
-    const generalSueltos = isSuperAdminTenant ? ['/tenants'] : ['/admin/projects', '/orders', '/requests', '/valoraciones'];
+    const generalSueltos = isSuperAdminTenant ? ['/tenants'] : ['/admin/projects', '/requests', '/valoraciones', '/centros-costo', '/clients'];
     // Grupo «Vacaciones»: sus secciones en el orden de la config (ver VACACIONES_GENERAL_PATHS).
-    const vacacionesGeneralChildren = VACACIONES_GENERAL_PATHS.map((p) => adminItems.find((item) => item.path === p)).filter(Boolean) as typeof adminItems;
-    const vacacionesGeneralGroup = { path: '#vacaciones-general', groupKey: 'vacacionesGeneral', icon: faUmbrellaBeach, label: 'Vacaciones', scope: 'global' as const, children: vacacionesGeneralChildren };
+    // Cada bloque con su título (Flujo / Gestión), como Contratación; un bloque vacío no deja el título solo.
+    const conBloques = (bloques: { titulo: string; paths: string[] }[], clave: string) =>
+      bloques.flatMap((bloque) => {
+        const items = bloque.paths.map((p) => adminItems.find((item) => item.path === p)).filter(Boolean) as typeof adminItems;
+        if (items.length === 0) return [];
+        return bloque.titulo ? [{ path: `#${clave}-${bloque.titulo}`, section: bloque.titulo } as any, ...items] : items;
+      });
+    // El número del grupo: lo accionable del flujo (Solicitudes, Generar documentos, Para firmar).
+    const accionableDe = (entidad: EntidadFlujo) => pasosDeFlujo(entidad).filter((p) => p.accionable).reduce((acc, p) => acc + (numerosFlujo[entidad][p.clave] || 0), 0);
     /*
-      «Centros de Costos» y «Clientes» van AL FINAL, después de Vacaciones, y no en el orden alfabético
-      del resto de la sección.
-
-      Es deliberado: son dos catálogos que se mudaron desde Configuración porque se consultan a
-      diario, pero no son operación como Proyectos o Pedidos. Puestos por nombre caerían primeros y
-      encabezarían la sección con lo que menos se abre de ella.
-
-      La otra excepción al alfabético es el INTERIOR de «Contratación», por un motivo distinto: ahí
-      el orden cuenta el ciclo (ver `CONTRATACION_PATHS`).
+      CADA CAMPAÑA SIEMPRE A LA VISTA (14/12/2026, pedido del usuario: «no quiero tener que hacer click en Campañas para
+      que aparezca 2026/27»). Antes era un subgrupo plegable; ahora «Campañas» es un ítem (todas) y cada campaña va
+      debajo, sangrada, sin nada que desplegar.
     */
-    const generalAlFinal = isSuperAdminTenant ? [] : ['/centros-costo', '/clients'];
-    const generalAdminItems = [
-      ...[
-        ...adminItems.filter((item) => generalSueltos.includes(item.path)),
-        ...(contratacionChildren.length > 0 ? [contratacionGroup] : []),
-        ...(usuariosGeneralChildren.length > 0 ? [usuariosGeneralGroup] : []),
-        ...(vacacionesGeneralChildren.length > 0 ? [vacacionesGeneralGroup] : []),
-      ].sort(byLabel),
-      ...generalAlFinal.map((ruta) => adminItems.find((item) => item.path === ruta)).filter(Boolean),
-    ] as any[];
+    const vacacionesGeneralChildren = conBloques(VACACIONES_BLOQUES, 'vacaciones').flatMap((item: any) =>
+      item.path !== RUTA_CAMPANIAS
+        ? [item]
+        : [
+            // «Campañas» es el rótulo del submenú (15/12/2026, pedido del usuario): abajo, «Listado» y cada campaña.
+            { path: '#vacaciones-campanias', encabezado: true, icon: item.icon, label: 'Campañas', abierto: campaniasAbiertas, onAlternar: alternarCampanias },
+            ...(!campaniasAbiertas ? [] : [{ ...item, subItem: true, label: 'Listado', title: 'Todas las campañas: crear una nueva o abrir una' }]),
+            ...(!campaniasAbiertas ? [] : campaniasDelMenu).map((c) => ({ ...item, subItem: true, path: `${RUTA_CAMPANIAS}?campaniaId=${c._id}`, label: nombreCortoDeCampania(c.nombre), title: `${c.nombre} · ${c.estado === 'lanzada' ? 'lanzada' : c.estado === 'cerrada' ? 'cerrada' : 'borrador'}` })),
+          ],
+    );
+    const vacacionesGeneralGroup = { path: '#vacaciones-general', groupKey: 'vacacionesGeneral', icon: faUmbrellaBeach, label: 'Vacaciones', scope: 'global' as const, children: vacacionesGeneralChildren, accionable: true, pendientes: accionableDe('vacacion') || undefined };
+    const pedidosGeneralChildren = conBloques(PEDIDOS_BLOQUES, 'pedidos');
+    const compensatoriosChildren = SECCIONES_COMPENSATORIOS.filter((sec) => sec.clave !== 'config').map((sec) => adminItems.find((item) => item.path === sec.ruta)).filter(Boolean) as typeof adminItems;
+    const compensatoriosGroup = { path: '#compensatorios', groupKey: 'compensatorios', icon: faScaleBalanced, label: 'Compensatorios', scope: 'global' as const, children: compensatoriosChildren, accionable: true, pendientes: (numerosCompensatorios.validacion || 0) + (numerosCompensatorios.solicitudes || 0) || undefined };
+    const pedidosGeneralGroup = { path: '#pedidos-general', groupKey: 'pedidosGeneral', icon: faShoppingCart, label: 'Pedidos', scope: 'global' as const, children: pedidosGeneralChildren, accionable: true, pendientes: accionableDe('pedido') || undefined };
+    /*
+      ADMIN GENERAL EN DOS BLOQUES, EN ESTE ORDEN (13/12/2026, pedido del usuario), no alfabético:
+       · «Operación»: Novedades, Pedidos, Contratación, Vacaciones — lo que se trabaja todos los días.
+       · «Datos»: Clientes, Centros de Costos, Proyectos, Usuarios y Valoraciones — sobre qué y con quién se trabaja.
+      Valoraciones no estaba en la lista del usuario: va al final de «Datos» (es un catálogo de precios; decisión mía).
+      Un bloque sin nada que mostrar no deja el rótulo solo. El tenant SuperAdmin sigue con «Tenants» suelto.
+    */
+    const itemGeneral = (ruta: string): any => {
+      if (ruta === '#pedidos') return pedidosGeneralChildren.length > 0 ? pedidosGeneralGroup : null;
+      if (ruta === '#contratacion') return contratacionChildren.length > 0 ? contratacionGroup : null;
+      if (ruta === '#vacaciones') return vacacionesGeneralChildren.length > 0 ? vacacionesGeneralGroup : null;
+      if (ruta === '#compensatorios') return compensatoriosChildren.length > 0 ? compensatoriosGroup : null;
+      if (ruta === '#usuarios') return usuariosGeneralChildren.length > 0 ? usuariosGeneralGroup : null;
+      return generalSueltos.includes(ruta) ? adminItems.find((item) => item.path === ruta) ?? null : null;
+    };
+    const BLOQUES_GENERAL: { titulo: string; rutas: string[] }[] = isSuperAdminTenant
+      ? [{ titulo: '', rutas: ['/tenants'] }]
+      : [
+          { titulo: 'Operación', rutas: ['/requests', '#pedidos', '#contratacion', '#vacaciones', '#compensatorios'] },
+          { titulo: 'Datos', rutas: ['/clients', '/centros-costo', '/admin/projects', '#usuarios', '/valoraciones'] },
+        ];
+    const generalAdminItems = BLOQUES_GENERAL.flatMap((bloque) => {
+      const items = bloque.rutas.map(itemGeneral).filter(Boolean);
+      if (items.length === 0) return [];
+      return bloque.titulo ? [{ path: `#general-${bloque.titulo}`, section: bloque.titulo }, ...items] : items;
+    }) as any[];
 
     // Ojo: los paths de los grupos (Plantillas, ARCA, Documentos, Usuarios) NO van acá: se sacan
     // del listado plano para meterlos adentro de su subgrupo, y dejarlos también acá los duplicaría.
-    // «/clients» y «/centros-costo» ya NO están acá: se mudaron a Admin GENERAL (ver `generalAlFinal`).
-    const configPaths = ['/requests/config', '/order-types', '/holidays', '/formas-de-pago', '/bancos', '/sindicatos', '/paises-residencia', '/contratos', '/releases-tipos', '/admin/sedes'];
+    // «/clients» y «/centros-costo» ya NO están acá: se mudaron a Admin GENERAL (ver `BLOQUES_GENERAL`).
+    const configPaths = ['/compensatorios/config', '/requests/config', '/order-types', '/holidays', '/formas-de-pago', '/bancos', '/tipos-entidad', '/sindicatos', '/calificaciones-config', '/paises-residencia', '/contratos', '/releases-tipos', '/admin/sedes'];
     // "Mi Perfil" está en los DOS lados a propósito: como atajo en la barra de arriba (junto al
     // usuario) y acá, para quien lo busca recorriendo el menú. Entra en el orden alfabético.
     const profileItem = { path: '/mi-perfil', icon: faIdCard, label: 'Mi Perfil', scope: 'global' as const, permiso: 'config_profile:view' };
@@ -800,7 +944,7 @@ export const MobileNavbar: React.FC = () => {
       una cuarta lista a mano se desincroniza en cuanto alguien agregue una pantalla al módulo, y el
       síntoma sería un ítem que desaparece del menú sin que nada avise.
     */
-    const arcaOtros = ARCA_PATHS.filter((ruta) => !ARCA_NOMENCLADOR_PATHS.includes(ruta) && !ARCA_CONEXION_PATHS.includes(ruta) && ruta !== ARCA_ALTAS_AUTO_PATH && ruta !== ARCA_CONSTANCIAS_AUTO_PATH)
+    const arcaOtros = ARCA_PATHS.filter((ruta) => !ARCA_NOMENCLADOR_PATHS.includes(ruta) && !ARCA_CONEXION_PATHS.includes(ruta))
       .map(itemArca)
       .filter(Boolean) as any[];
     // El subgrupo «Conexión» entra en el orden por su propio rótulo, como un hermano más.
@@ -808,13 +952,7 @@ export const MobileNavbar: React.FC = () => {
       ...arcaOtros,
       ...(conexionChildren.length > 0 ? [{ path: '#arca-conexion', groupKey: 'arcaConexion', icon: faPlug, label: 'Conexión', scope: 'global' as const, children: conexionChildren }] : []),
     ].sort(byLabel);
-    // «Altas Automáticas» va ÚLTIMA, debajo de «Validar obras sociales» (pedido del 11/10/2026), fuera
-    // del orden alfabético que la dejaría primera: es lo que el módulo hace solo, después de lo que se configura.
-    const altasAutomaticas = itemArca(ARCA_ALTAS_AUTO_PATH);
-    if (altasAutomaticas) arcaResto.push(altasAutomaticas);
-    // Y debajo, la descarga automática de constancias: lo que el módulo hace solo después de presentar.
-    const descargaConstancias = itemArca(ARCA_CONSTANCIAS_AUTO_PATH);
-    if (descargaConstancias) arcaResto.push(descargaConstancias);
+    // «Altas Automáticas» y «Descarga de constancias» se mudaron al subgrupo «Automatizaciones» (28/11/2026).
     const arcaChildren: any[] = [
       ...(arcaNomencladores.length > 0 ? [{ path: '#arca-nomencladores', sectionKey: 'nomencladores', section: 'Nomencladores de ARCA', hint: 'Universales: se importan una vez y valen para todos los CUIT.' }] : []),
       ...arcaNomencladores,
@@ -827,6 +965,10 @@ export const MobileNavbar: React.FC = () => {
     // Subgrupo «Vacaciones»: las secciones de las reglas, alfabético (ver VACACIONES_PATHS).
     const vacacionesChildren = (VACACIONES_PATHS.map((p) => adminItems.find((item) => item.path === p)).filter(Boolean) as typeof adminItems).sort(byLabel);
     const vacacionesGroup = { path: '#vacaciones-reglas', groupKey: 'vacacionesReglas', icon: faUmbrellaBeach, label: 'Vacaciones', scope: 'global' as const, children: vacacionesChildren };
+
+    // Subgrupo «Automatizaciones»: lo que la plataforma hace sola, alfabético (ver AUTOMATIZACIONES_PATHS).
+    const automatizacionesChildren = (AUTOMATIZACIONES_PATHS.map((p) => adminItems.find((item) => item.path === p)).filter(Boolean) as typeof adminItems).sort(byLabel);
+    const automatizacionesGroup = { path: '#automatizaciones', groupKey: 'automatizaciones', icon: faBolt, label: 'Automatizaciones', scope: 'global' as const, children: automatizacionesChildren };
 
     // Subgrupo «DDBB»: la configuración de la base (ver DDBB_PATHS).
     const ddbbChildren = (DDBB_PATHS.map((p) => adminItems.find((item) => item.path === p)).filter(Boolean) as typeof adminItems).sort(byLabel);
@@ -872,22 +1014,75 @@ export const MobileNavbar: React.FC = () => {
     const empresasChildren = [...(fichaEmpresaItem ? [fichaEmpresaLabel, fichaEmpresaItem] : []), ...(empresasItem ? [empresasItem] : [])] as any[];
     const empresasGroup = { path: '#empresas', groupKey: 'empresas', icon: faBuilding, label: 'Empresas', scope: 'global' as const, children: empresasChildren };
 
-    const configItems = [
+    const configTodos = [
       ...adminItems.filter((item) => configPaths.includes(item.path)),
       ...(puedeAbrir('/mi-perfil') ? [profileItem] : []),
       ...(plantillasChildren.length > 0 ? [plantillasGroup] : []),
       ...(arcaChildren.length > 0 ? [arcaGroup] : []),
+      ...(automatizacionesChildren.length > 0 ? [automatizacionesGroup] : []),
       ...(ddbbChildren.length > 0 ? [ddbbGroup] : []),
       ...(vacacionesChildren.length > 0 ? [vacacionesGroup] : []),
       ...(documentosChildren.length > 0 ? [documentosGroup] : []),
       ...(usuariosConfigChildren.length > 0 ? [usuariosConfigGroup] : []),
       ...(empresasChildren.length > 0 ? [empresasGroup] : []),
-      // «Import WP» es un módulo temporal, y aun así entra por su nombre: colgado al final era el
-      // único ítem del menú que no se podía encontrar leyendo en orden.
       ...(adminItems.filter((item) => item.path === '/users/import-wp')),
-    ].sort(byLabel) as any[];
+    ] as any[];
+    /*
+      CONFIGURACIÓN EN BLOQUES CON TÍTULO (13/12/2026, pedido del usuario: «como Admin GENERAL»):
+       · «Operación»: las reglas de los módulos de Admin GENERAL, en el MISMO orden que allá (Novedades, Pedidos,
+         Contratos, Vacaciones), así quien busca la configuración de un módulo la encuentra en el mismo lugar.
+       · «Organización»: quién es la empresa y quién entra (Empresas, Sedes, Usuarios, Mi Perfil).
+       · «Catálogos»: las listas que se eligen en los formularios.
+       · «Sistema»: integraciones, documentos y la base.
+      Adentro de Organización, Catálogos y Sistema, alfabético. Lo que no esté en ninguna lista cae en «Sistema»,
+      para que una pantalla nueva no desaparezca del menú sin que nada avise.
+    */
+    const BLOQUES_CONFIG: { titulo: string; rutas: string[]; alfabetico?: boolean }[] = [
+      { titulo: 'Operación', rutas: ['/requests/config', '/order-types', '/contratos', '#vacaciones-reglas', '/compensatorios/config'] },
+      { titulo: 'Organización', rutas: ['#empresas', '/admin/sedes', '#usuarios-config', '/mi-perfil'], alfabetico: true },
+      { titulo: 'Catálogos', rutas: ['/calificaciones-config', '/bancos', '/tipos-entidad', '/holidays', '/formas-de-pago', '/paises-residencia', '/sindicatos'], alfabetico: true },
+      { titulo: 'Sistema', rutas: ['#arca', '#automatizaciones', '#ddbb', '#documentos', '/users/import-wp', '#plantillas', '/releases-tipos'], alfabetico: true },
+    ];
+    const rutasConBloque = BLOQUES_CONFIG.flatMap((bloque) => bloque.rutas);
+    const configSueltos = configTodos.filter((item) => !rutasConBloque.includes(item.path));
+    const configItems = BLOQUES_CONFIG.flatMap((bloque, i) => {
+      const items = [
+        ...bloque.rutas.map((ruta) => configTodos.find((item) => item.path === ruta)).filter(Boolean),
+        ...(i === BLOQUES_CONFIG.length - 1 ? configSueltos : []),
+      ] as any[];
+      if (bloque.alfabetico) items.sort(byLabel);
+      if (items.length === 0) return [];
+      return [{ path: `#config-${bloque.titulo}`, section: bloque.titulo }, ...items];
+    }) as any[];
 
-    const renderMenuItem = (item: any, isChild = false) => {
+    /*
+      EL COLOR DE CADA SECCIÓN (13/12/2026, pedido del usuario: «saber dónde estoy parado», «sólo el fondo de los
+      íconos, transparente, y el hover o la selección; no los textos»): Admin GENERAL en celeste y Configuración en
+      amarillo. Se pinta la cajita del ícono (un tinte transparente), el hover de la fila y la fila elegida. Los textos
+      quedan como estaban. Tonos SUAVES (pedido del usuario): tintes bajos y el ícono apagado, no saturado.
+      Sin tono (otros menús) se ve como antes.
+    */
+    const TONOS = {
+      general: {
+        caja: 'bg-sky-50 text-sky-600/80 dark:bg-sky-400/10 dark:text-sky-200/70 group-hover:bg-sky-100 dark:group-hover:bg-sky-400/15',
+        cajaActiva: 'bg-sky-200/70 text-sky-800 dark:bg-sky-400/25 dark:text-sky-100',
+        hover: 'hover:bg-sky-50/70 dark:hover:bg-sky-400/5',
+        filaActiva: 'bg-sky-50 dark:bg-sky-400/10 border-sky-200 dark:border-sky-400/20',
+        hijoActivo: 'bg-sky-50/70 dark:bg-sky-400/5',
+        paso: 'bg-sky-500/70',
+      },
+      config: {
+        caja: 'bg-yellow-50 text-yellow-600/80 dark:bg-yellow-400/10 dark:text-yellow-200/70 group-hover:bg-yellow-100 dark:group-hover:bg-yellow-400/15',
+        cajaActiva: 'bg-yellow-200/70 text-yellow-800 dark:bg-yellow-400/25 dark:text-yellow-100',
+        hover: 'hover:bg-yellow-50/70 dark:hover:bg-yellow-400/5',
+        filaActiva: 'bg-yellow-50 dark:bg-yellow-400/10 border-yellow-200 dark:border-yellow-400/20',
+        hijoActivo: 'bg-yellow-50/70 dark:bg-yellow-400/5',
+        paso: 'bg-yellow-500/70',
+      },
+    } as const;
+    const renderMenuItem = (item: any, isChild = false, tono?: keyof typeof TONOS) => {
+      const t = tono ? TONOS[tono] : null;
+      const hoverFila = t ? t.hover : 'hover:bg-gray-100 dark:hover:bg-blue-900/50';
       /*
         Hijo que NO es un link: un componente propio (hoy, el selector de ficha de empresa).
 
@@ -940,7 +1135,7 @@ export const MobileNavbar: React.FC = () => {
             <button
               type="button"
               onClick={() => toggleGroup(item.groupKey)}
-              className="w-full group flex items-center justify-between px-2 py-2 rounded transition-all text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-blue-900/50"
+              className={`w-full group flex items-center justify-between px-2 py-2 rounded transition-all text-gray-700 dark:text-gray-300 ${hoverFila}`}
             >
               <div className="flex items-center space-x-3 lg:space-x-2 flex-1 min-w-0">
                 {/*
@@ -956,7 +1151,7 @@ export const MobileNavbar: React.FC = () => {
                     <FontAwesomeIcon icon={item.icon} className="h-4 w-4" />
                   </span>
                 ) : (
-                  <div className="h-8 w-8 flex items-center justify-center rounded-md transition-colors bg-gray-200 text-gray-600 dark:bg-gray-700 dark:text-gray-300 group-hover:bg-gray-300 dark:group-hover:bg-blue-800">
+                  <div className={`h-8 w-8 flex items-center justify-center rounded-md transition-colors ${t ? t.caja : 'bg-gray-200 text-gray-600 dark:bg-gray-700 dark:text-gray-300 group-hover:bg-gray-300 dark:group-hover:bg-blue-800'}`}>
                     <FontAwesomeIcon icon={item.icon} className="h-4 w-4" />
                   </div>
                 )}
@@ -967,7 +1162,7 @@ export const MobileNavbar: React.FC = () => {
               <FontAwesomeIcon icon={isOpen ? faChevronDown : faChevronRight} className="ml-2 h-3 w-3 shrink-0" />
             </button>
 
-            {isOpen && <nav className="space-y-1 mt-1 ml-5 lg:ml-4 pl-2 border-l-2 border-gray-200 dark:border-gray-700">{item.children.map((child: any) => renderMenuItem(child, true))}</nav>}
+            {isOpen && <nav className="space-y-1 mt-1 ml-5 lg:ml-4 pl-2 border-l-2 border-gray-200 dark:border-gray-700">{item.children.map((child: any) => renderMenuItem(child, true, tono))}</nav>}
           </div>
         );
       }
@@ -1013,8 +1208,29 @@ export const MobileNavbar: React.FC = () => {
         );
       }
 
+      // Rótulo de un submenú siempre abierto (Vacaciones › Campañas): no navega, sólo agrupa lo que va debajo.
+      if (item.encabezado) {
+        return (
+          <button key={item.path} type="button" onClick={item.onAlternar} aria-expanded={!!item.abierto} className="w-full flex items-center justify-between px-2 py-2 rounded border border-transparent text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700/50 transition-all select-none">
+            <span className="flex items-center space-x-3 lg:space-x-2 min-w-0">
+              <span className="h-8 w-8 flex items-center justify-center shrink-0 text-gray-500 dark:text-gray-400">
+                <FontAwesomeIcon icon={item.icon} className="h-4 w-4" />
+              </span>
+              <span className="font-medium truncate">{item.label}</span>
+            </span>
+            <FontAwesomeIcon icon={item.abierto ? faChevronDown : faChevronRight} className="ml-2 h-3 w-3 shrink-0" />
+          </button>
+        );
+      }
+
       // Disabled state (también las funciones en desarrollo: ver `usePermisoInactivo`)
-      const enDesarrollo = inactivo(item.permiso);
+      /*
+        EN DESARROLLO APAGA EL USO, NO LA CONFIGURACIÓN (08/12/2026, pedido del usuario: «que esté desactivado en Admin
+        pero no en Configuración»). Un permiso `config_…` marcado en desarrollo no apaga su ítem: la configuración es
+        justamente lo que se deja listo mientras la función se termina (p. ej. Configuración › Pedidos con Pedidos en
+        desarrollo). El ítem de uso (`admin_…`) sí se apaga.
+      */
+      const enDesarrollo = !String(item.permiso || '').startsWith('config_') && inactivo(item.permiso);
       if (item.disabled || enDesarrollo) {
         const rotulo = enDesarrollo ? 'En desarrollo' : item.badge;
         return (
@@ -1030,24 +1246,24 @@ export const MobileNavbar: React.FC = () => {
         );
       }
       return (
-        <Link key={item.path} to={item.path} onClick={onItemClick} title={item.title || item.label} aria-current={isActive(item.path) ? 'page' : undefined} className={`group relative flex items-center justify-between px-2 py-2 rounded border transition-all ${isActive(item.path) ? (isChild ? 'border-transparent text-primary-700 dark:text-primary-300 font-semibold hover:bg-gray-100 dark:hover:bg-blue-900/50' : 'bg-primary-100 dark:bg-primary-900/30 text-primary-700 dark:text-primary-300 border-blue-300 dark:border-blue-800') : 'border-transparent text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-blue-900/50'}`}>
+        <Link key={item.path} to={item.path} onClick={onItemClick} title={item.title || item.label} aria-current={isActive(item.path) ? 'page' : undefined} className={`${item.subItem ? 'ml-6 ' : ''}group relative flex items-center justify-between px-2 py-2 rounded border transition-all ${isActive(item.path) ? (isChild ? `border-transparent text-primary-700 dark:text-primary-300 font-semibold ${t ? t.hijoActivo : ''} ${hoverFila}` : `text-primary-700 dark:text-primary-300 ${t ? t.filaActiva : 'bg-primary-100 dark:bg-primary-900/30 border-blue-300 dark:border-blue-800'}`) : `border-transparent text-gray-700 dark:text-gray-300 ${hoverFila}`}`}>
           <div className="flex items-center space-x-3 lg:space-x-2 flex-1 min-w-0">
             {item.paso ? (
               // Paso del circuito: el número dice el orden, que es el dato.
               <span className="h-8 w-8 flex items-center justify-center shrink-0">
-                <span className={`flex items-center justify-center h-5 w-5 rounded-full text-[11px] font-bold ${isActive(item.path) ? 'bg-blue-600 text-white' : 'bg-gray-200 text-gray-500 dark:bg-gray-700 dark:text-gray-400'}`}>{item.paso}</span>
+                <span className={`flex items-center justify-center h-5 w-5 rounded-full text-[11px] font-bold ${isActive(item.path) ? `${t ? t.paso : 'bg-blue-600'} text-white` : 'bg-gray-200 text-gray-500 dark:bg-gray-700 dark:text-gray-400'}`}>{item.paso}</span>
               </span>
             ) : isChild ? (
               <span className="h-8 w-8 flex items-center justify-center shrink-0 text-gray-500 dark:text-gray-400">
                 <FontAwesomeIcon icon={item.icon} className="h-4 w-4" />
               </span>
             ) : (
-              <div className={`h-8 w-8 flex items-center justify-center rounded-md transition-colors ${isActive(item.path) ? 'bg-primary-600 text-white dark:bg-primary-700/30' : 'bg-gray-200 text-gray-600 dark:bg-gray-700 dark:text-gray-300 group-hover:bg-gray-300 dark:group-hover:bg-blue-800'}`}>
+              <div className={`h-8 w-8 flex items-center justify-center rounded-md transition-colors ${isActive(item.path) ? (t ? t.cajaActiva : 'bg-primary-600 text-white dark:bg-primary-700/30') : (t ? t.caja : 'bg-gray-200 text-gray-600 dark:bg-gray-700 dark:text-gray-300 group-hover:bg-gray-300 dark:group-hover:bg-blue-800')}`}>
                 <FontAwesomeIcon icon={item.icon} className="h-4 w-4" />
               </div>
             )}
             {/* El nombre de un paso entra entero (en dos renglones si hace falta): cortado con «…» no se distinguía uno de otro. */}
-            <span className={`font-medium ${item.paso ? 'leading-tight' : 'truncate'}`}>{item.label}</span>
+            <span className={`font-medium ${item.paso || item.entero ? 'leading-tight' : 'truncate'}`}>{item.label}</span>
             {item.badge && <span className={`ml-1 px-2 py-0.5 rounded text-[8px] font-bold ${item.badgeColor || 'bg-green-500'} text-white uppercase`}>{item.badge}</span>}
             {pill}
           </div>
@@ -1057,6 +1273,15 @@ export const MobileNavbar: React.FC = () => {
       );
     };
 
+    /*
+      CADA SECCIÓN CON SU COLOR (13/12/2026, pedido del usuario: «saber dónde estoy parado»): el ícono de Admin GENERAL
+      va en celeste y el de Configuración en amarillo, siempre (el texto del rótulo, no: ver TONOS).
+    */
+    const contieneLaRuta = (items: any[]): boolean => items.some((item) => item.path === location.pathname || (Array.isArray(item.children) && contieneLaRuta(item.children)));
+    const enGeneral = contieneLaRuta(generalAdminItems);
+    const enConfig = !enGeneral && contieneLaRuta(configItems);
+    seccionDeLaRuta.current = enGeneral ? 'general' : enConfig ? 'config' : null;
+
     return (
       <div className="lg:text-[13px]">
         {/* ADMIN GENERAL (RRHH) */}
@@ -1064,13 +1289,13 @@ export const MobileNavbar: React.FC = () => {
           <div className="px-2 mb-2">
             <button onClick={() => toggleAdminSection('general')} className="w-full flex items-center justify-between text-sm lg:text-xs font-medium text-gray-500 dark:text-gray-400 tracking-wider hover:text-gray-700 dark:hover:text-gray-300 transition-colors pb-2 pt-2">
               <span>
-                <FontAwesomeIcon icon={faUsersGear} className="mr-2 h-4 w-4" />
+                <FontAwesomeIcon icon={faUsersGear} className="mr-2 h-4 w-4 text-sky-500/80 dark:text-sky-300/70" />
                 Admin <span className="uppercase">General</span>
               </span>
               <FontAwesomeIcon icon={openAdminSection === 'general' ? faChevronDown : faChevronRight} className="h-3 w-3" />
             </button>
 
-            {openAdminSection === 'general' && <nav className="space-y-1 pb-2">{generalAdminItems.map((item) => renderMenuItem(item))}</nav>}
+            {openAdminSection === 'general' && <nav className="space-y-1 pb-2">{generalAdminItems.map((item) => renderMenuItem(item, false, 'general'))}</nav>}
           </div>
         )}
 
@@ -1082,13 +1307,13 @@ export const MobileNavbar: React.FC = () => {
           <div className="px-2 mb-2">
             <button onClick={() => toggleAdminSection('config')} className="w-full flex items-center justify-between text-sm lg:text-xs font-medium text-gray-500 dark:text-gray-400 tracking-wider hover:text-gray-700 dark:hover:text-gray-300 transition-colors pb-2 pt-2">
               <span>
-                <FontAwesomeIcon icon={faCog} className="mr-2 h-4 w-4" />
+                <FontAwesomeIcon icon={faCog} className="mr-2 h-4 w-4 text-yellow-500/80 dark:text-yellow-200/70" />
                 Configuración
               </span>
               <FontAwesomeIcon icon={openAdminSection === 'config' ? faChevronDown : faChevronRight} className="h-3 w-3" />
             </button>
 
-            {openAdminSection === 'config' && <nav className="space-y-1 pb-2">{configItems.map((item) => renderMenuItem(item))}</nav>}
+            {openAdminSection === 'config' && <nav className="space-y-1 pb-2">{configItems.map((item) => renderMenuItem(item, false, 'config'))}</nav>}
           </div>
         )}
       </div>

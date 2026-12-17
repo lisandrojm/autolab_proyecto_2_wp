@@ -261,8 +261,7 @@ export const MiPerfilPage: React.FC = () => {
             <div className="space-y-6 animate-fadeIn">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <Field label="Fecha de Ingreso" value={formatDate(user.hireDate)} />
-                <Field label="Vacaciones (Días Extra)" value={user.extraVacationDays ?? 0} />
-                <Field label="Legajo Tango" value={(md as any)?.numeroLegajoTango} />
+                <Field label="Legajo Memo" value={(md as any)?.numeroLegajoTango} />
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">

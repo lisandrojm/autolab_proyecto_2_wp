@@ -49,6 +49,24 @@ const requestSchema = new Schema({
     comments: { type: String },
     attendance: [attendanceRecordSchema],
     submittedAt: { type: Date, default: Date.now },
+    /*
+      QUIÉN EDITÓ UNA FILA DESDE EL PANEL (16/12/2026). Va en el parte y no en la fila porque el PUT (la app
+      al reguardar) reescribe `attendance` entero y se llevaría el dato puesto. Se reconoce la fila por su
+      _id o, si la app la regeneró, por el empleado.
+    */
+    edicionesPanel: {
+        type: [
+            new Schema({
+                filaId: { type: Schema.Types.ObjectId },
+                employeeId: { type: Schema.Types.ObjectId },
+                por: { type: Schema.Types.ObjectId, ref: "User" },
+                nombre: { type: String },
+                at: { type: Date, default: Date.now },
+                cambios: { type: Schema.Types.Mixed },
+            }, { _id: false }),
+        ],
+        default: undefined,
+    },
 }, { timestamps: true, collection: "requests" });
 // Indexes
 requestSchema.index({ tenantId: 1, userId: 1, date: -1 });

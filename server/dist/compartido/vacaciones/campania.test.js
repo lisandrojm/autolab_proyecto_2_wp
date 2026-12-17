@@ -1,14 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { armarTurnos, erroresDePropuesta, erroresDelTramo, estadoDelTurno, minimoDelTramo, normalizarDiasDeInicio, textoDiasDeInicio, motivoDeNoInvitar, normalizarTiposContrato, resumenDeInvitables, alertasDeInvitacion, alertasDeLanzamiento, contarDiasTramo, estadoVisible, hastaParaDias, normalizarConfigCampania, sugerirTramoUnico, validarOtorgamiento, validarPropuesta, ventanaDeLaTemporada } from "./campania.js";
+import { armarTurnos, erroresDePropuesta, erroresDelTramo, estadoDelTurno, minimoDelTramo, normalizarDiasDeInicio, textoDiasDeInicio, motivoDeNoInvitar, normalizarTiposContrato, resumenDeInvitables, alertasDeInvitacion, alertasDeLanzamiento, contarDiasTramo, estadoVisible, hastaParaDias, normalizarConfigCampania, anticipacionDeLaPersona, errorAlEliminarCampania, errorDeNombreDeCampania, lanzadaQueBloquea, nombreLibre, nombrePorDefecto, ordenarCampanias, parametrosParaCopiar, errorDeVentanaDeCampania, puedeEmpezar, siguienteDiaHabil, sugerirTramoUnico, textoSiCaeFeriado, validarOtorgamiento, validarPropuesta, ventanaDeLaTemporada } from "./campania.js";
 /** Dos tipos del catálogo (`contratos`): la campaña elige por su `_id`, no por el número de FRAME. */
 const TI = "6a6a6d75bcadd1748056908d";
 const PF = "6a6a6d74bcadd17480569075";
 const VENTANA = { desde: "2026-11-01", hasta: "2027-04-30" };
 const base = { ventana: VENTANA, hoy: "2026-11-15", avisoDias: 30, minPorTramo: 7, diasCorridos: true };
 test("config: lo que falta o viene mal cae al de por defecto", () => {
-    assert.deepEqual(normalizarConfigCampania(undefined), { activa: false, plazoParaDefinirDias: 14, avisoMinimoDias: 30, minDiasPorTramo: 7, tiposContratoInvitar: [], diasDeInicio: [] });
-    assert.deepEqual(normalizarConfigCampania({ activa: true, plazoParaDefinirDias: "20", avisoMinimoDias: -3, minDiasPorTramo: 0 }), { activa: true, plazoParaDefinirDias: 20, avisoMinimoDias: 30, minDiasPorTramo: 7, tiposContratoInvitar: [], diasDeInicio: [] });
+    assert.deepEqual(normalizarConfigCampania(undefined), { activa: false, plazoParaDefinirDias: 14, avisoMinimoDias: 30, minDiasPorTramo: 7, tiposContratoInvitar: [], diasDeInicio: [], anticipacionPersona: false, anticipacionPersonaDias: 30, ventanaInicio: "10-01", ventanaFin: "04-30" });
+    assert.deepEqual(normalizarConfigCampania({ activa: true, plazoParaDefinirDias: "20", avisoMinimoDias: -3, minDiasPorTramo: 0 }), { activa: true, plazoParaDefinirDias: 20, avisoMinimoDias: 30, minDiasPorTramo: 7, tiposContratoInvitar: [], diasDeInicio: [], anticipacionPersona: false, anticipacionPersonaDias: 30, ventanaInicio: "10-01", ventanaFin: "04-30" });
     assert.deepEqual(normalizarConfigCampania({ tiposContratoInvitar: [PF, 3, TI, null, "x", PF] }).tiposContratoInvitar, [TI, PF].sort());
 });
 test("días: corridos o de lunes a viernes", () => {
@@ -52,7 +52,17 @@ test("propuesta: fuera de la ventana, ya empezada, suma distinta, tramos que se 
     // El aviso no rige para lo que elige la persona: puede empezar mañana, pero no hoy.
     assert.deepEqual(validarPropuesta({ ...base, tramos: [{ desde: "2026-11-16", hasta: "2026-11-29" }], diasDisponibles: 14 }), []);
     assert.ok(validarPropuesta({ ...base, tramos: [{ desde: "2026-11-15", hasta: "2026-11-28" }], diasDisponibles: 14 }).some((m) => /empieza hoy/.test(m)));
-    assert.ok(validarPropuesta({ ...base, tramos: [{ desde: "2027-01-04", hasta: "2027-01-13" }], diasDisponibles: 14 }).some((m) => /faltan repartir 4/.test(m)));
+    // Menos días que los disponibles está bien (28/11/2026): el resto queda en el saldo. Pasarse, no.
+    assert.deepEqual(validarPropuesta({ ...base, tramos: [{ desde: "2027-01-04", hasta: "2027-01-10" }], diasDisponibles: 14 }), []);
+    // En módulos (09/12/2026): 10 de 14 no (ni 7 justos ni todos); 14 de 21 sí (dos módulos seguidos).
+    assert.ok(validarPropuesta({ ...base, tramos: [{ desde: "2027-01-04", hasta: "2027-01-13" }], diasDisponibles: 14 }).some((m) => /van de a 7/.test(m)));
+    assert.deepEqual(validarPropuesta({ ...base, tramos: [{ desde: "2027-01-04", hasta: "2027-01-17" }], diasDisponibles: 21 }), []);
+    assert.deepEqual(validarPropuesta({ ...base, tramos: [{ desde: "2027-01-04", hasta: "2027-01-10" }, { desde: "2027-02-01", hasta: "2027-02-03" }], diasDisponibles: 10 }), []);
+    assert.ok(validarPropuesta({ ...base, tramos: [{ desde: "2027-01-04", hasta: "2027-01-20" }], diasDisponibles: 14 }).some((m) => /Te pasaste por 3/.test(m)));
+    // Uno solo más corto que el mínimo: no (es fraccionar igual); con menos del mínimo en total, van todos.
+    assert.ok(validarPropuesta({ ...base, tramos: [{ desde: "2027-01-04", hasta: "2027-01-07" }], diasDisponibles: 14 }).some((m) => /al menos 7/.test(m)));
+    assert.ok(validarPropuesta({ ...base, tramos: [{ desde: "2027-01-04", hasta: "2027-01-06" }], diasDisponibles: 5 }).some((m) => /van todos juntos/.test(m)));
+    assert.deepEqual(validarPropuesta({ ...base, tramos: [{ desde: "2027-01-04", hasta: "2027-01-08" }], diasDisponibles: 5 }), []);
     assert.ok(validarPropuesta({ ...base, tramos: [{ desde: "2027-01-04", hasta: "2027-01-12" }, { desde: "2027-01-10", hasta: "2027-01-16" }], diasDisponibles: 14 }).some((m) => /se pisan/.test(m)));
 });
 test("propuesta: respeta la ventana de la persona (su área o proyecto)", () => {
@@ -139,8 +149,8 @@ test("fraccionar: en orden de fecha, cada tramo con el mínimo salvo el último 
     assert.ok(p(10, ["2027-01-04", "2027-01-06"], ["2027-02-01", "2027-02-07"]).some((m) => /tramo 1 tiene menos de 7/.test(m)));
     // El orden es el de las fechas, no el de carga: 3 (en febrero) + 7 (en enero) está bien.
     assert.deepEqual(p(10, ["2027-02-01", "2027-02-03"], ["2027-01-04", "2027-01-10"]), []);
-    // 14 días: 8 + 6 está bien (después del primero quedan 6); 7 + 3 + 4 no (con 7 que quedan, el segundo lleva 7).
-    assert.deepEqual(p(14, ["2027-01-04", "2027-01-11"], ["2027-02-01", "2027-02-06"]), []);
+    // 14 días: 8 + 6 ya no (09/12/2026: en módulos de 7, el 8 deja 6 sueltos); 7 + 3 + 4 no (con 7 que quedan, el segundo lleva 7).
+    assert.ok(p(14, ["2027-01-04", "2027-01-11"], ["2027-02-01", "2027-02-06"]).some((m) => /tramo 1 tiene 8 días/.test(m)));
     assert.ok(p(14, ["2027-01-04", "2027-01-10"], ["2027-02-01", "2027-02-03"], ["2027-03-01", "2027-03-04"]).some((m) => /tramo 2 tiene menos de 7/.test(m)));
     // 17 días: 7 + 7 + 3 está bien.
     assert.deepEqual(p(17, ["2027-01-04", "2027-01-10"], ["2027-02-01", "2027-02-07"], ["2027-03-01", "2027-03-03"]), []);
@@ -168,6 +178,81 @@ test("días de inicio: la propuesta y la sugerencia empiezan un día permitido",
     assert.ok(validarPropuesta({ ...base, diasDeInicio: [1], tramos: [{ desde: "2027-01-05", hasta: "2027-01-18" }], diasDisponibles: 14 }).some((m) => /empieza un martes.*sólo los lunes/.test(m)));
     // 15/12/2026 es martes: la sugerencia arranca el lunes 21.
     assert.equal(sugerirTramoUnico({ dias: 14, ventana: VENTANA, desdeMinimo: "2026-12-15", diasCorridos: true, diasDeInicio: [1] })?.desde, "2026-12-21");
+});
+test("feriado en el día de inicio: se empieza el día hábil siguiente", () => {
+    // 08/02/2027 es lunes. Lunes feriado → el martes 09; lunes y martes feriados → el miércoles 10.
+    const lunes = ["2027-02-08"];
+    assert.equal(puedeEmpezar("2027-02-08", [1], lunes), false);
+    assert.equal(puedeEmpezar("2027-02-09", [1], lunes), true);
+    assert.equal(puedeEmpezar("2027-02-10", [1], lunes), false);
+    assert.equal(puedeEmpezar("2027-02-09", [1], []), false);
+    assert.equal(puedeEmpezar("2027-02-10", [1], ["2027-02-08", "2027-02-09"]), true);
+    // Viernes 12/02 feriado con «sólo los viernes» → el lunes 15 (se saltea el fin de semana).
+    assert.equal(puedeEmpezar("2027-02-15", [5], ["2027-02-12"]), true);
+    assert.equal(siguienteDiaHabil("2027-02-12", ["2027-02-12"]), "2027-02-15");
+    // Sin días de inicio, cualquier día (también el feriado), como siempre.
+    assert.equal(puedeEmpezar("2027-02-08", [], lunes), true);
+    // La propuesta y la sugerencia.
+    assert.deepEqual(validarPropuesta({ ...base, diasDeInicio: [1], feriados: lunes, tramos: [{ desde: "2027-02-09", hasta: "2027-02-22" }], diasDisponibles: 14 }), []);
+    assert.ok(validarPropuesta({ ...base, diasDeInicio: [1], feriados: lunes, tramos: [{ desde: "2027-02-08", hasta: "2027-02-21" }], diasDisponibles: 14 }).some((m) => /que es feriado.*Ma 09\/02\/2027/.test(m)));
+    assert.equal(sugerirTramoUnico({ dias: 7, ventana: VENTANA, desdeMinimo: "2027-02-06", diasCorridos: true, diasDeInicio: [1], feriados: lunes })?.desde, "2027-02-09");
+    assert.equal(textoSiCaeFeriado([1]), "Si el lunes es feriado, empiezan el día hábil siguiente: el martes (o el miércoles, si el martes también es feriado).");
+    assert.equal(textoSiCaeFeriado([]), "");
+});
+test("anticipación de la persona: apagada desde mañana; prendida, desde hoy + los días", () => {
+    assert.equal(anticipacionDeLaPersona(normalizarConfigCampania({})), 0);
+    assert.equal(anticipacionDeLaPersona(normalizarConfigCampania({ anticipacionPersona: true })), 30);
+    assert.equal(anticipacionDeLaPersona(normalizarConfigCampania({ anticipacionPersona: true, anticipacionPersonaDias: 45 })), 45);
+    // hoy = 15/11/2026: con 30 días, desde el 15/12.
+    assert.deepEqual(validarPropuesta({ ...base, tramos: [{ desde: "2026-12-15", hasta: "2026-12-28" }], diasDisponibles: 14, anticipacionDias: 30 }), []);
+    assert.ok(validarPropuesta({ ...base, tramos: [{ desde: "2026-12-01", hasta: "2026-12-14" }], diasDisponibles: 14, anticipacionDias: 30 }).some((m) => /al menos 30 días de anticipación.*15\/12\/2026/.test(m)));
+    // Apagada, el mismo tramo está bien.
+    assert.deepEqual(validarPropuesta({ ...base, tramos: [{ desde: "2026-12-01", hasta: "2026-12-14" }], diasDisponibles: 14 }), []);
+});
+test("ventana de la campaña: por defecto del 1/10 al 30/4 del año siguiente, y se valida al editarla", () => {
+    const cfg = normalizarConfigCampania({});
+    assert.deepEqual(ventanaDeLaTemporada("2026-12-07", { inicio: cfg.ventanaInicio, fin: cfg.ventanaFin }), { desde: "2026-10-01", hasta: "2027-04-30" });
+    assert.deepEqual(ventanaDeLaTemporada("2027-06-01", { inicio: cfg.ventanaInicio, fin: cfg.ventanaFin }), { desde: "2027-10-01", hasta: "2028-04-30" });
+    assert.equal(normalizarConfigCampania({ ventanaInicio: "13-01", ventanaFin: "02-30" }).ventanaInicio, "10-01");
+    assert.equal(errorDeVentanaDeCampania({ desde: "2026-10-01", hasta: "2027-04-30" }, "2026-12-07"), "");
+    assert.match(errorDeVentanaDeCampania({ desde: "2027-04-30", hasta: "2026-10-01" }, "2026-12-07"), /después del inicio/);
+    assert.match(errorDeVentanaDeCampania({ desde: "2026-01-01", hasta: "2026-11-30" }, "2026-12-07"), /antes de hoy/);
+    assert.match(errorDeVentanaDeCampania({ desde: "2026-10-01", hasta: "2028-04-30" }, "2026-12-07"), /más de un año/);
+});
+test("campañas de una temporada: varios borradores, una sola lanzada", () => {
+    const lanzada = { _id: "L", anio: 2026, nombre: "Vacaciones 2026/27", estado: "lanzada" };
+    const b1 = { _id: "B1", anio: 2026, nombre: "Vacaciones 2026/27 (2)", estado: "borrador" };
+    const cerrada = { _id: "C", anio: 2026, nombre: "Prueba", estado: "cerrada" };
+    // Crear dos borradores de la misma temporada: el nombre por defecto se numera; las cerradas no cuentan.
+    assert.equal(nombrePorDefecto(2026), "Vacaciones 2026/27");
+    assert.equal(nombreLibre("Vacaciones 2026/27", 2026, [lanzada]), "Vacaciones 2026/27 (2)");
+    assert.equal(nombreLibre("Vacaciones 2026/27", 2026, [lanzada, b1]), "Vacaciones 2026/27 (3)");
+    assert.equal(nombreLibre("Prueba", 2026, [cerrada]), "Prueba");
+    assert.equal(errorDeNombreDeCampania("vacaciones 2026/27 (2)", 2026, [lanzada, b1]), "Ya hay una campaña «Vacaciones 2026/27 (2)» en la temporada 2026: elegí otro nombre.");
+    assert.equal(errorDeNombreDeCampania("Vacaciones 2026/27 (2)", 2026, [lanzada, b1], { _id: "B1" }), "");
+    assert.equal(errorDeNombreDeCampania("Vacaciones 2026/27", 2027, [lanzada]), "");
+    // Lanzar un segundo con otra lanzada en la temporada: lo bloquea la lanzada; la propia no se bloquea a sí misma.
+    assert.equal(lanzadaQueBloquea(b1, [lanzada, b1])?.nombre, "Vacaciones 2026/27");
+    assert.equal(lanzadaQueBloquea(lanzada, [lanzada, b1]), null);
+    assert.equal(lanzadaQueBloquea({ _id: "X", anio: 2027 }, [lanzada]), null);
+    // Borrar: un borrador sí; una lanzada sólo confirmando con su nombre.
+    assert.equal(errorAlEliminarCampania(b1), "");
+    assert.match(errorAlEliminarCampania(lanzada), /escribí su nombre/);
+    assert.equal(errorAlEliminarCampania(lanzada, " vacaciones 2026/27 "), "");
+    // Orden: lanzada, borradores (el más nuevo primero), cerradas.
+    const orden = ordenarCampanias([
+        { ...cerrada, createdAt: "2026-12-07" },
+        { ...b1, createdAt: "2026-12-01" },
+        { ...lanzada, createdAt: "2026-11-01" },
+        { _id: "B2", anio: 2026, nombre: "B2", estado: "borrador", createdAt: "2026-12-05" },
+    ]).map((c) => c._id);
+    assert.deepEqual(orden, ["L", "B2", "B1", "C"]);
+});
+test("copiar de otra campaña: los parámetros, nunca invitaciones ni fecha límite", () => {
+    const origen = { anio: 2026, nombre: "Vacaciones 2026/27", ventanaDesde: "2026-10-01", ventanaHasta: "2027-04-30", plazoParaDefinirDias: 14, avisoMinimoDias: 30, minDiasPorTramo: 7, diasDeInicio: [1], tiposContratoInvitar: [TI], anticipacionPersonaDias: 0, fechaLimite: "2026-12-18", invitaciones: 72 };
+    assert.deepEqual(parametrosParaCopiar(origen), { anio: 2026, ventanaDesde: "2026-10-01", ventanaHasta: "2027-04-30", plazoParaDefinirDias: 14, avisoMinimoDias: 30, minDiasPorTramo: 7, diasDeInicio: [1], tiposContratoInvitar: [TI], anticipacionPersonaDias: 0 });
+    // Una campaña de antes de la anticipación por campaña: queda sin valor propio (rige la configuración).
+    assert.equal(parametrosParaCopiar({ ...origen, anticipacionPersonaDias: undefined }).anticipacionPersonaDias, null);
 });
 test("turnos: la más antigua primero, uno cada N días, recortado a la fecha límite", () => {
     const miembros = [
@@ -199,7 +284,8 @@ test("errores con código y tramo: el calendario muestra sólo los del tramo que
     assert.deepEqual(erroresDelTramo(e, 1).map((x) => x.codigo), ["se_pisan"]);
     assert.deepEqual(erroresDelTramo(e, 2).map((x) => x.codigo), ["dia_inicio", "se_pisan"]);
     // Los mensajes son los mismos que validarPropuesta.
-    assert.deepEqual(validarPropuesta({ ...base, diasDisponibles: 14, tramos: [{ desde: "2027-01-04", hasta: "2027-01-07" }] }), e.filter((x) => x.codigo === "faltan" || x.codigo === "sobran").length ? ["Te faltan repartir 10 día(s): tenés 14."] : []);
+    // Los mensajes son los mismos que erroresDePropuesta.
+    assert.deepEqual(validarPropuesta({ ...base, diasDisponibles: 14, tramos: [{ desde: "2027-01-04", hasta: "2027-01-07" }] }), erroresDePropuesta({ ...base, diasDisponibles: 14, tramos: [{ desde: "2027-01-04", hasta: "2027-01-07" }] }).map((x) => x.mensaje));
     // Con menos del mínimo en total, «no se puede fraccionar» apunta a todos los tramos.
     const nf = erroresDePropuesta({ ...base, diasDisponibles: 5, tramos: [{ desde: "2027-01-04", hasta: "2027-01-05" }, { desde: "2027-02-01", hasta: "2027-02-03" }] });
     assert.deepEqual(nf.find((x) => x.codigo === "no_fraccionar")?.tramos, [0, 1]);
@@ -221,4 +307,16 @@ test("mínimo del tramo, para avisarlo en el calendario antes de confirmar", () 
     assert.equal(m("2027-02-01", [["2027-01-04", "2027-01-05"]], 5), 5);
     // Los otros tramos incompletos no cuentan.
     assert.equal(m("2027-02-01", [["", ""]]), 7);
+});
+test("resetear: sólo lanzada y con su nombre; se respeta quien tiene algo aprobado o entregado", async () => {
+    const { errorAlResetearCampania, seRespetaAlResetear } = await import("./campania.js");
+    const lanzada = { nombre: "Vacaciones 2026/27", estado: "lanzada" };
+    assert.match(errorAlResetearCampania(lanzada), /escribí su nombre/);
+    assert.equal(errorAlResetearCampania(lanzada, " vacaciones 2026/27 "), "");
+    assert.match(errorAlResetearCampania({ ...lanzada, estado: "borrador" }, "Vacaciones 2026/27"), /sólo se resetea una campaña lanzada/);
+    assert.match(errorAlResetearCampania({ ...lanzada, estado: "cerrada" }, "Vacaciones 2026/27"), /sólo se resetea/);
+    assert.equal(seRespetaAlResetear([]), false);
+    assert.equal(seRespetaAlResetear(["pending", "pre_approved", "rejected", "cancelled"]), false);
+    assert.equal(seRespetaAlResetear(["pending", "approved"]), true);
+    assert.equal(seRespetaAlResetear(["delivered"]), true);
 });

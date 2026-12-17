@@ -1,0 +1,25 @@
+{
+ "coleccion": "users_&_projects",
+ "userProjectId": "6a2eba38feba0437c8a9b8c3",
+ "contratoKey": "6afdb3ca0fc132faeab8b021",
+ "posicion": 5,
+ "antes": {
+  "dias_por_semana": null,
+  "dias_semana": null,
+  "dias_rotativos": false
+ },
+ "despues": {
+  "dias_por_semana": 5,
+  "dias_semana": [
+   1,
+   2,
+   3,
+   4,
+   5
+  ],
+  "dias_rotativos": false
+ },
+ "motivo": "Pedido del usuario 02/12: trabaja de lunes a viernes; sin días no se puede agregar con su contrato",
+ "por": "script corregirDiasContrato",
+ "el": "2026-12-02T19:39:05.634Z"
+}

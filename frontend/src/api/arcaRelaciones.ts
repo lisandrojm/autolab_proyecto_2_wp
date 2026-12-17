@@ -25,6 +25,21 @@ export interface AntiguedadFila {
   tieneRelacionAbierta: boolean;
   empresas: string[];
   calculadoEl: string;
+  /**
+   * La relación más reciente en ARCA (la abierta si hay): su modalidad y su modalidad de liquidación, como las declara
+   * ARCA, y el tipo corto (`tipoDeModalidadArca`: Indeterminado, Plazo fijo, Directores (LRT)…). `null` si no hay.
+   */
+  ultimaRelacion?: { modalidad: string; liquidacion: string; tipo: string; abierta: boolean; empleadoraCuit: string; inicio: string | null } | null;
+  /** El contrato que rige en WeProdu (en cualquier proyecto), con alta y baja ISO. `null` sin usuario o sin contratos. */
+  ultimoContrato?: { vigente: boolean; alta: string; baja: string; tipo: string; proyecto?: { nombre: string; centroCosto: string } | null } | null;
+  /** Por qué no hay `ultimoContrato`: sin usuario con ese CUIL, o con usuario pero sin contratos. */
+  enWeprodu?: "con_contrato" | "sin_contratos" | "sin_usuario";
+  /** La antigüedad por empleadora (días trabajados en cada una), la más reciente primero. */
+  porEmpresa?: Array<{ cuit: string; dias: number; anios: number; primeraAlta: string | null; ultimaFecha: string | null; abierta: boolean }>;
+  /** El próximo contrato según la escalera (como si se renovara el que rige); `null` si no aplica o la escalera está apagada. */
+  proximoSugerido?: { resultado: "plazo_fijo" | "indeterminado"; tipoNombre: string; plazoMeses: number | null; fin: string | null; inicio: string | null; motivo: string; alertas: Array<{ codigo: string; texto: string }> } | null;
+  /** «Sigue / No sigue» en la razón social de la fila (`empresaCuit`). */
+  continuidad?: { empresaCuit: string; decision: "sigue" | "no_sigue" | null; motivo: string; decididoPorNombre: string; decididoEl: string | null };
 }
 
 export interface RelacionLaboral {
@@ -46,6 +61,15 @@ export interface RelacionLaboral {
   tipoServicio: string;
   origen: "seed-dropbox" | "sync";
   sincronizadoEl: string;
+  /** Marcada para NO contar en la antigüedad (relación mal cargada en ARCA); `null` o ausente = cuenta. */
+  excluidaDeAntiguedad?: { el: string; por: string | null; porNombre: string; motivo: string } | null;
+  /**
+   * Cuándo se registró el alta, si pasó por WeProdu (el TXT de ARCA no lo trae). `via` carga_masiva/altas_masivas: la
+   * presentó WeProdu ese día; externa/verificacion: se hizo en ARCA y WeProdu la encontró ese día.
+   */
+  registro?: { fecha: string; via: string } | null;
+  /** Meses ("YYYY-MM") en que ARCA informó un movimiento de la relación (la consulta por fecha de ingreso de la sincronización). */
+  mesesIngreso?: string[];
 }
 
 export interface ConfigSyncRelaciones {
@@ -225,12 +249,25 @@ export const arcaRelacionesAPI = {
     const { data } = await axios.post("/arca/relaciones/personas", { cuils });
     return data;
   },
-  async antiguedad(params: { empresaCuit?: string; cuil?: string; q?: string; limit?: number } = {}): Promise<{ total: number; empresas: EmpresaConCuit[]; filas: AntiguedadFila[] }> {
+  /** Paginada en el server: `orden` es la columna (colaborador, primeraAlta, antiguedad, trabajados, contratos, ultima). */
+  async antiguedad(
+    params: { empresaCuit?: string; cuil?: string; q?: string; pagina?: number; porPagina?: number; orden?: string; direccion?: "asc" | "desc"; relacion?: string; contrato?: string; tipos?: string; liquidaciones?: string } = {},
+  ): Promise<{ total: number; pagina: number; porPagina: number; empresas: EmpresaConCuit[]; opciones?: { tipos: string[]; liquidaciones: string[] }; filas: AntiguedadFila[] }> {
     const { data } = await axios.get("/arca/relaciones/antiguedad", { params });
     return data;
   },
   async relacionesDe(cuil: string): Promise<RelacionLaboral[]> {
     const { data } = await axios.get(`/arca/relaciones/persona/${cuil}`);
+    return data;
+  },
+  /** Marca (o desmarca) una relación para que no cuente en la antigüedad; el server recalcula a la persona. */
+  /** «Sigue / No sigue» de una persona en una razón social (`null` la borra). «No sigue» pide motivo. */
+  async continuidad(p: { cuil: string; empresaCuit: string; decision: "sigue" | "no_sigue" | null; motivo?: string }): Promise<{ ok: boolean; decision: "sigue" | "no_sigue" | null }> {
+    const { data } = await axios.put("/arca/relaciones/continuidad", p);
+    return data;
+  },
+  async excluirDeAntiguedad(relacionId: string, excluir: boolean, motivo?: string): Promise<{ cuil: string; excluidaDeAntiguedad: RelacionLaboral["excluidaDeAntiguedad"] }> {
+    const { data } = await axios.put(`/arca/relaciones/relacion/${relacionId}/exclusion`, { excluir, motivo });
     return data;
   },
   async estado(): Promise<EstadoSyncRelaciones> {

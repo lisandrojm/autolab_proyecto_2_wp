@@ -1,18 +1,185 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faArrowUpRightFromSquare, faCircleInfo, faDownload, faFilePdf, faFileZipper, faFolderOpen, faPen, faRotateRight, faSpinner, faTrash, faTriangleExclamation, faPaperPlane, faListCheck } from "@fortawesome/free-solid-svg-icons";
+import { faArrowUpRightFromSquare, faCircleInfo, faDownload, faFilePdf, faFileZipper, faFolderOpen, faPen, faRotateRight, faSpinner, faTrash, faTriangleExclamation, faPaperPlane, faListCheck, faEdit, faBullhorn } from "@fortawesome/free-solid-svg-icons";
 import { dropboxAPI, DropboxEntry } from "../../api/dropbox";
 import { dropboxSignBotAPI } from "../../api/dropboxSign";
 import { firmaDigitalAPI } from "../../api/firmaDigital";
+import { estadosFirmaAPI } from "../../api/estadosFirma";
 import { useBotFirma, PanelBotFirma, BadgeFirma, InstructivoParaFirmar, ordenDeFirma } from "./FirmaBotParaFirmar";
 import { LoadingSpinner } from "../ui/LoadingSpinner";
 import { EmptyState } from "../ui/EmptyState";
 import { Modal } from "../ui/Modal";
 import { sweetAlert } from "../../utils/sweetAlert";
+import { CLASE_SALIENDO, estiloDeSalida, useSalidaDeFilas } from "../ui/salidaDeFilas";
 import { BotonOrden, useOrdenTabla } from "../ui/OrdenTabla";
 import { TablaConEncabezadoFijo } from "../ui/TablaConEncabezadoFijo";
 import { CLASE_BARRA_FIJA, ENCIMA_DE_LA_BARRA, useBarraFija } from "../ui/BarraFija";
+import { Paginador, usePaginado } from "../ui/PaginadoDeTabla";
+import { SearchAndFilters, type RadioFilter } from "../ui/SearchAndFilters";
+import type { Orden } from "../ui/OrdenTabla";
+import type { InfoItem } from "../../api/info";
+import type { ContratoFrameItem } from "../../api/contratosFrame";
+import type { Release } from "../../api/release";
+import { isContractVigente } from "../team/ContractCard";
+import { usersAPI } from "../../api/users";
+import { CeldaColaborador, CeldasDelPadron, EncabezadosDelPadron, accesoresDelPadron, traerContratosDelPadron, useDatosDelPadron, useTiposDeContrato, type FilaPadron } from "./ContractBulkTabs";
+import { busquedaDePersona, busquedasDelArchivo, clavesDelArchivo, esCodigoDeContrato, contratoDelPeriodo, esDeLaPersona, indiceDeContratos, indiceDePersonas, periodoDelArchivo, type ContratoDelArchivo } from "./contratoDelArchivo";
+import { cachedFetch } from "../../utils/refCache";
+import { esClicDeLaFila, useEditarContratoEnModal, useVerContratoEnModal } from "./editarContratoEnModal";
+
+/*
+  ENVIADO A LA FIRMA Y FIRMADOS NO TARDAN EN APARECER (13/12/2026, pedido del usuario: «paginar firmados y enviado a la
+  firma para que no tarde tanto en la carga»). Eran dos esperas:
+
+  1. La de Dropbox: la carpeta se lee entera cada vez que se abre la bandeja (Requested signatures pasa los 2000
+     archivos). Pero el menú ya la lee para poner los números (`contarCarpetasDropbox`), así que esa lectura se guarda
+     acá y la bandeja la muestra al instante mientras vuelve a leer Dropbox por detrás (el botón de recargar gira).
+     Lo guardado vive mientras la pestaña del navegador esté abierta; al recargar la página se lee de nuevo.
+  2. La del navegador: se dibujaban todas las filas juntas. Ahora van de a `FILAS_POR_PAGINA_DROPBOX`, con el mismo
+     paginado que Contratación | Todos. El buscador, el orden, «seleccionar todos», el ZIP, el borrado masivo y el
+     Excel siguen trabajando sobre la carpeta entera, no sobre la página.
+*/
+const FILAS_POR_PAGINA_DROPBOX = 50;
+/*
+  LAS COLUMNAS DE CONTRATOS EN LAS BANDEJAS DE FIRMA (13/12/2026, pedido del usuario: «que Para firmar, Enviado a la firma
+  y Firmados tengan las mismas columnas que Contratos, pero que las acciones sean Editar, Descargar, Eliminar. Para que
+  todo tenga la misma UX/UI»). Cada fila sigue siendo un archivo de la carpeta, pero se dibuja con las columnas de
+  Contratación | Todos (`CeldasDelPadron`) del contrato al que pertenece (`contratoDelArchivo`); en «Documentos» va el
+  archivo mismo, con su fecha en la carpeta y su peso. El buscador y el orden van como en Todos, con el orden adentro
+  de «Filtros». Tocar la fila abre el resumen del contrato.
+
+  Acciones: «Editar» es el lápiz de Todos (edita el contrato); en un archivo sin contrato (recibos de sueldo, documentos
+  que no se pudieron relacionar) renombra el archivo. «Descargar» y «Eliminar», sobre el archivo, como antes.
+
+  Sólo en Contratación (`padron`): Vacaciones y Pedidos usan esta misma bandeja con sus archivos, que no tienen contrato,
+  y siguen con la tabla de archivos.
+*/
+export interface DatosDelPadronParaBandeja {
+  allEstados: InfoItem[];
+  contratoFrames: ContratoFrameItem[];
+  releases?: Release[];
+}
+const SIN_ESTADOS: InfoItem[] = [];
+const SIN_PLANTILLAS: ContratoFrameItem[] = [];
+const SIN_CONTRATOS: FilaPadron[] = [];
+const SIN_BUSQUEDAS: string[] = [];
+/** El orden de siempre: lo último que entró a la carpeta, arriba. */
+const ORDEN_DE_LA_CARPETA: Orden = { columna: "fecha", direccion: "desc" };
+const OPCIONES_ORDEN_CARPETA: { valor: string; texto: string; orden: Orden }[] = [
+  { valor: "", texto: "Llegada a la carpeta, lo último primero", orden: ORDEN_DE_LA_CARPETA },
+  { valor: "fecha_asc", texto: "Llegada a la carpeta, lo primero primero", orden: { columna: "fecha", direccion: "asc" } },
+  { valor: "solicitud_desc", texto: "Fecha Solicitud de mayor a menor", orden: { columna: "fechaCarga", direccion: "desc" } },
+  { valor: "alta_desc", texto: "Fecha Alta de mayor a menor", orden: { columna: "altaBaja", direccion: "desc" } },
+];
+function filtroOrdenCarpeta(orden: Orden | null, setOrden: (o: Orden) => void): RadioFilter {
+  const elegida = OPCIONES_ORDEN_CARPETA.find((o) => orden && o.orden.columna === orden.columna && o.orden.direccion === orden.direccion)?.valor;
+  const value = elegida ?? "columna";
+  return {
+    label: "Ordenar",
+    value,
+    onChange: (v) => {
+      if (v === "") setOrden({ ...ORDEN_DE_LA_CARPETA, porDefecto: true });
+      else if (v !== "columna") setOrden(OPCIONES_ORDEN_CARPETA.find((o) => o.valor === v)!.orden);
+    },
+    options: [...OPCIONES_ORDEN_CARPETA.map((o) => ({ value: o.valor, label: o.texto })), ...(value === "columna" ? [{ value: "columna", label: "Ordenado desde la tabla" }] : [])],
+  };
+}
+const OPCIONES_VER: { value: string; label: string }[] = [
+  { value: "", label: "Todo" },
+  { value: "solicitudes", label: "De solicitudes" },
+  { value: "recibos", label: "Recibos de sueldo" },
+];
+
+/**
+ * LOS CONTRATOS DE LAS PERSONAS DE LOS ARCHIVOS QUE NO SON DE UN CONTRATO (recibos de sueldo, vacaciones). La lista de
+ * Todos tiene sólo los creados en WeProdu; la completa son casi 10.000 contratos (demasiados bytes). Así que se suman,
+ * una sola vez, los VIGENTES de todos los orígenes (unos 135: quien cobra sueldo trabaja con uno), y sólo para quien
+ * no aparece en ninguna de las dos se pide su lista por persona (ver `busquedaDePersona`): una vez por sesión, de a dos
+ * a la vez y sólo para la página a la vista, porque cada búsqueda recorre todos los contratos en el server.
+ */
+const traerVigentesDeTodosLosOrigenes = (): Promise<FilaPadron[]> =>
+  cachedFetch("contracts-overview:vigentes-todos-los-origenes", () => usersAPI.listContractsOverview({ limit: 2000, todosLosContratos: true, vigencia: "vigente" })).then((r) => r.rows as FilaPadron[]);
+const contratosPorBusqueda = new Map<string, Promise<FilaPadron[]>>();
+/**
+ * Varias personas en UN pedido (`busquedas`, server del 13/12/2026). Devuelve `null` si el server todavía no lo entiende:
+ * ahí se sigue con un pedido por persona.
+ */
+let servidorEntiendeBusquedas: boolean | null = null;
+/** El server entiende `codigos` (13/12/2026): `null` mientras no se sabe. */
+let servidorEntiendeCodigos: boolean | null = null;
+/**
+ * Un pedido con todas sus páginas: el tope es de 1500 filas y lo que pasaba de ahí se perdía (así quedaban «Sin
+ * contrato» archivos cuya persona sí lo tenía). Hasta 4 páginas: más que eso es pedir la historia de medio padrón.
+ */
+const conTodasLasPaginas = async (params: Parameters<typeof usersAPI.listContractsOverview>[0]) => {
+  const r = await usersAPI.listContractsOverview({ ...params, limit: 1500, todosLosContratos: true });
+  let rows = r.rows;
+  for (let pagina = 2; pagina <= Math.min(r.totalPages, 4); pagina++) rows = rows.concat((await usersAPI.listContractsOverview({ ...params, limit: 1500, todosLosContratos: true, page: pagina })).rows);
+  return { ...r, rows };
+};
+/**
+ * `claves`: los códigos «ID-…» de los archivos que lo traen y las búsquedas por persona de los que no (`clavesDelArchivo`).
+ * `personasDeLosCodigos`: las búsquedas por persona de los archivos con código, para un server que todavía no entiende
+ * `codigos` (ahí se piden por persona, como antes). Sin búsquedas por persona va una que no encuentra a nadie: sin ninguna,
+ * un server anterior devolvería el padrón entero.
+ */
+const SIN_PERSONAS = "sinpersonasbuscadas";
+const pedirContratosDeVariasPersonas = async (claves: string[], personasDeLosCodigos: string[] = []): Promise<FilaPadron[] | null> => {
+  if (servidorEntiendeBusquedas === false) return null;
+  const codigos = claves.filter(esCodigoDeContrato);
+  const busquedas = claves.filter((c) => !esCodigoDeContrato(c));
+  let filas: FilaPadron[] = [];
+  let faltanPersonas = busquedas;
+  if (codigos.length && servidorEntiendeCodigos !== false) {
+    const r = await conTodasLasPaginas({ codigos, busquedas: busquedas.length ? busquedas : [SIN_PERSONAS] });
+    if (!r.busquedasAplicadas) return (servidorEntiendeBusquedas = false), null;
+    servidorEntiendeBusquedas = true;
+    filas = r.rows as FilaPadron[];
+    if (r.codigosAplicados) return (servidorEntiendeCodigos = true), filas;
+    // Un server anterior ignoró los códigos: las personas de esos archivos se piden aparte, como antes.
+    servidorEntiendeCodigos = false;
+    faltanPersonas = [];
+  }
+  const personas = [...new Set([...faltanPersonas, ...(servidorEntiendeCodigos === false ? personasDeLosCodigos : [])])];
+  if (!personas.length) return filas;
+  const r = await conTodasLasPaginas({ busquedas: personas });
+  servidorEntiendeBusquedas = !!r.busquedasAplicadas;
+  return r.busquedasAplicadas ? [...filas, ...(r.rows as FilaPadron[])] : null;
+};
+const pedirContratosDePersona = (busqueda: string): Promise<FilaPadron[]> => {
+  let p = contratosPorBusqueda.get(busqueda);
+  if (!p) {
+    p = usersAPI.listContractsOverview({ search: busqueda, limit: 200, todosLosContratos: true }).then((r) => r.rows as FilaPadron[]);
+    p.catch(() => contratosPorBusqueda.delete(busqueda));
+    contratosPorBusqueda.set(busqueda, p);
+  }
+  return p;
+};
+
+/**
+ * Lo pedido página por página (ver `modo` en el componente): las búsquedas ya pedidas (y las que están en camino) y las
+ * filas que volvieron. Se comparten entre las tres bandejas y entre visitas: volver a una página no vuelve a pedirla.
+ */
+const busquedasPedidas = new Set<string>();
+const busquedasEnCamino = new Set<string>();
+/** Código «ID-…» → las búsquedas por persona de su archivo (para un server que no entiende `codigos`). */
+const personasPorCodigo = new Map<string, string[]>();
+let filasDeLasPaginas: FilaPadron[] = [];
+const agregarFilasDeLasPaginas = (filas: FilaPadron[]) => {
+  const vistos = new Set(filasDeLasPaginas.map((f) => `${f._id}-${f.contractIndex}`));
+  const nuevas = filas.filter((f) => !vistos.has(`${f._id}-${f.contractIndex}`));
+  if (nuevas.length) filasDeLasPaginas = [...filasDeLasPaginas, ...nuevas];
+};
+/** Para «↻»: lo pedido se vuelve a pedir (puede haber cambiado un contrato). */
+const olvidarLoPedido = () => {
+  busquedasPedidas.clear();
+  filasDeLasPaginas = [];
+};
+
+/** La última lectura de cada carpeta: sólo archivos, sin filtrar por circuito. */
+const ultimaLectura = new Map<TipoBandejaDropbox, { carpeta: string | null; archivos: DropboxEntry[] }>();
+const soloArchivos = (entries: DropboxEntry[] | undefined) => (entries || []).filter((e) => e.tag === "file");
 
 /** Dropbox Sign (ex HelloSign): donde se firman los contratos que se mandan desde acá. */
 const DROPBOX_SIGN_URL = "https://www.dropbox.com/sign";
@@ -69,7 +236,13 @@ export const esReciboDeSueldo = (nombre: string): boolean => /(?:^|_)REC_SUELDO_
 
 /** Qué se ve en la bandeja: todo, sólo lo que sale de una Solicitud, o sólo los recibos de sueldo. */
 type VerEnBandeja = "todo" | "solicitudes" | "recibos";
-const esDeContratos = (e: DropboxEntry): boolean => e.tag === "file" && !esReciboDeSueldo(e.name);
+/**
+ * VACACIONES Y PEDIDOS POR DROPBOX SIGN (08/12/2026): usan las mismas carpetas que contratos. Se reconocen por su número
+ * (-VAC-000123 / -ORD-000123) y, como los recibos, no cuentan en el número de la bandeja ni se ven como solicitudes.
+ */
+export const esVacacionDelCircuito = (nombre: string): boolean => /-VAC-\d{6}/i.test(nombre);
+export const esPedidoDelCircuito = (nombre: string): boolean => /-ORD-\d{6}/i.test(nombre);
+const esDeContratos = (e: DropboxEntry): boolean => e.tag === "file" && !esReciboDeSueldo(e.name) && !esVacacionDelCircuito(e.name) && !esPedidoDelCircuito(e.name);
 
 /**
  * Cuenta los archivos de las 3 carpetas de Dropbox para el número del menú, sin esperar a que se abra
@@ -90,7 +263,9 @@ export const contarCarpetasDropbox = async (alContar: (tipo: TipoBandejaDropbox,
       if (!path) return;
       try {
         const res = await dropboxAPI.list(path, true);
-        alContar(tipo, (res.entries || []).filter(esDeContratos).length);
+        const archivos = soloArchivos(res.entries);
+        ultimaLectura.set(tipo, { carpeta: path, archivos });
+        alContar(tipo, archivos.filter(esDeContratos).length);
       } catch {
         /* sin número */
       }
@@ -98,9 +273,41 @@ export const contarCarpetasDropbox = async (alContar: (tipo: TipoBandejaDropbox,
   );
 };
 
+const TH_COLUMNAS = "px-4 py-3 text-xs font-bold text-gray-500 uppercase tracking-wider whitespace-nowrap bg-gray-50 dark:bg-gray-900";
+/** Cuántas columnas del padrón hay entre «Colaborador» y «Fecha Solicitud» (ver `EncabezadosDelPadron`). */
+const COLUMNAS_DEL_PADRON = 16;
+
+/**
+ * La fila de un archivo sin contrato (un recibo de sueldo, un documento viejo que no se pudo relacionar): la persona,
+ * si se la reconoce por el CUIT o el email del nombre, y el archivo en «Documentos», con el resto vacío.
+ */
+const SinContrato: React.FC<{ persona: FilaPadron | null; buscando: boolean; archivo: React.ReactNode }> = ({ persona, buscando, archivo }) => {
+  const vacia = <td className="px-4 py-3 text-sm text-gray-300 dark:text-gray-600">—</td>;
+  return (
+    <>
+      <td className="sticky left-10 z-[5] w-[220px] min-w-[220px] max-w-[220px] px-4 py-3 bg-white dark:bg-gray-800 group-hover:bg-gray-50 dark:group-hover:bg-[#1c2634]">
+        {persona ? <CeldaColaborador r={persona} /> : null}
+        <p className="text-[11px] text-gray-400" title={buscando ? "" : "No se encontró el contrato de este archivo: ni por su código, ni por su nombre, ni por la persona y las fechas."}>
+          {buscando ? "Buscando el contrato…" : "Sin contrato"}
+        </p>
+      </td>
+      {/* Alta/Baja y Contrato: vacías; «Documentos» con el archivo (detrás de Contrato, como en las filas con contrato);
+          Horario … ARCA: vacías; CUIT de la persona si se la conoce; Cliente, Proyecto y Fecha Solicitud: vacías. */}
+      {vacia}
+      {vacia}
+      <td className="px-4 py-3">{archivo}</td>
+      {Array.from({ length: COLUMNAS_DEL_PADRON - 8 }, (_, i) => <React.Fragment key={i}>{vacia}</React.Fragment>)}
+      <td className="px-4 py-3 text-xs text-gray-600 dark:text-gray-400 whitespace-nowrap font-mono">{persona?.cuit || "—"}</td>
+      {vacia}
+      {vacia}
+      {vacia}
+    </>
+  );
+};
+
 /**
  * Instructivo de cómo enviar a firmar en Dropbox Sign. Se muestra en dos lugares (el ⓘ del paso
- * "Para Firmar" del stepper y el ⓘ de la propia pestaña), así que vive acá para no duplicarlo.
+ * "Para firmar" del stepper y el ⓘ de la propia pestaña), así que vive acá para no duplicarlo.
  */
 export { InstructivoParaFirmar } from "./FirmaBotParaFirmar";
 
@@ -124,12 +331,22 @@ export { InstructivoParaFirmar } from "./FirmaBotParaFirmar";
  * "enviado_firma" la solicitud ya está en curso en Dropbox Sign: no se ofrece ninguna acción para no
  * pisar lo que está pasando ahí.
  */
-export const ContractDropboxTab: React.FC<{ tipo: TipoBandejaDropbox; onCount?: (n: number) => void }> = ({ tipo, onCount }) => {
-  const [entries, setEntries] = useState<DropboxEntry[]>([]);
+/**
+ * `circuito` (08/12/2026, flujos de Vacaciones y Pedidos): la misma bandeja, pero sólo con los archivos de ese circuito
+ * (-VAC- / -ORD-). Sin él, la de Contratación de siempre (todo, con los recibos y lo de vacaciones/pedidos marcados).
+ */
+export const ContractDropboxTab: React.FC<{ tipo: TipoBandejaDropbox; onCount?: (n: number) => void; circuito?: "vacacion" | "pedido"; padron?: DatosDelPadronParaBandeja }> = ({ tipo, onCount, circuito, padron }) => {
+  /** Con las columnas de Contratación | Todos (ver arriba). */
+  const conColumnas = !!padron && !circuito;
+  const delCircuito = useCallback((archivos: DropboxEntry[]) => (circuito === "vacacion" ? archivos.filter((e) => esVacacionDelCircuito(e.name)) : circuito === "pedido" ? archivos.filter((e) => esPedidoDelCircuito(e.name)) : archivos), [circuito]);
+  const guardada = ultimaLectura.get(tipo);
+  const [entries, setEntries] = useState<DropboxEntry[]>(() => (guardada ? delCircuito(guardada.archivos) : []));
   /** Qué se muestra: todo (por defecto), sólo lo de solicitudes o sólo los recibos de sueldo (ver `esReciboDeSueldo`). */
   const [ver, setVer] = useState<VerEnBandeja>("todo");
-  const [carpeta, setCarpeta] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [carpeta, setCarpeta] = useState<string | null>(() => guardada?.carpeta ?? null);
+  /** `loading`: no hay nada para mostrar todavía. `refrescando`: se ve lo guardado y se vuelve a leer Dropbox por detrás. */
+  const [loading, setLoading] = useState(!guardada);
+  const [refrescando, setRefrescando] = useState(false);
   const [error, setError] = useState("");
   const [descargando, setDescargando] = useState<string | null>(null);
   const [eliminando, setEliminando] = useState<string | null>(null);
@@ -140,7 +357,7 @@ export const ContractDropboxTab: React.FC<{ tipo: TipoBandejaDropbox; onCount?: 
   const [filtro, setFiltro] = useState("");
   /** Explicación de cómo se importan los contratos desde Outbox (modal del ⓘ). */
   const [infoOpen, setInfoOpen] = useState(false);
-  // El bot de envío a la firma: estado por archivo, corrida en vivo y acciones (sólo en «Para Firmar»).
+  // El bot de envío a la firma: estado por archivo, corrida en vivo y acciones (sólo en «Para firmar»).
   const nombresDeArchivos = useMemo(() => entries.map((e) => e.name), [entries]);
   // El hash de cada archivo: con eso, una verificación de un PDF que después cambió sale como desactualizada.
   const hashesDeArchivos = useMemo(() => Object.fromEntries(entries.filter((e) => e.contentHash).map((e) => [e.name, e.contentHash as string])), [entries]);
@@ -163,28 +380,45 @@ export const ContractDropboxTab: React.FC<{ tipo: TipoBandejaDropbox; onCount?: 
   const enColaTotal = useMemo(() => [...bot.estados.values()].filter((e) => e.estado === "en_cola" || e.estado === "seco" || e.estado === "limite").length, [bot.estados]);
   const seleccionadosNombres = useMemo(() => entries.filter((e) => selected.has(e.path)).map((e) => e.name), [entries, selected]);
 
+  /**
+   * Lee la carpeta. Si ya hay algo en pantalla (lo guardado o la lectura anterior) no se tapa con el spinner: se
+   * reemplaza al llegar, y la selección se queda con lo tildado que sigue en la carpeta.
+   */
   const load = useCallback(async () => {
-    setLoading(true);
+    const hayAlgo = ultimaLectura.has(tipo);
+    if (hayAlgo) setRefrescando(true);
+    else setLoading(true);
     setError("");
-    setSelected(new Set()); // la selección es por carpeta; al recargar se limpia
     try {
       const cfg = await firmaDigitalAPI.config();
       const path = tipo === "para_firmar" ? cfg?.outboxCarpeta : tipo === "enviado_firma" ? cfg?.pendienteFirmaCarpeta : cfg?.firmadosCarpeta;
       setCarpeta(path || null);
       if (!path) {
+        ultimaLectura.delete(tipo);
         setEntries([]);
+        setSelected(new Set());
         return;
       }
       const res = await dropboxAPI.list(path, true);
       // Solo archivos: las subcarpetas que arma Dropbox Sign no son contratos. Los recibos de sueldo entran, marcados.
-      setEntries((res.entries || []).filter((e) => e.tag === "file"));
+      const archivos = soloArchivos(res.entries);
+      ultimaLectura.set(tipo, { carpeta: path, archivos });
+      const nuevas = delCircuito(archivos);
+      const siguen = new Set(nuevas.map((e) => e.path));
+      setEntries(nuevas);
+      setSelected((prev) => (prev.size === 0 ? prev : new Set([...prev].filter((p) => siguen.has(p)))));
     } catch (e: any) {
-      setEntries([]);
-      setError(e?.response?.data?.error || e?.message || "No se pudo leer la carpeta de Dropbox.");
+      // Con lo guardado a la vista, un error al refrescar no borra la lista: se avisa y se sigue viendo lo último leído.
+      if (hayAlgo) sweetAlert.error("No se pudo volver a leer la carpeta", e?.response?.data?.error || e?.message || "");
+      else {
+        setEntries([]);
+        setError(e?.response?.data?.error || e?.message || "No se pudo leer la carpeta de Dropbox.");
+      }
     } finally {
       setLoading(false);
+      setRefrescando(false);
     }
-  }, [tipo]);
+  }, [tipo, delCircuito]);
 
   useEffect(() => {
     load();
@@ -194,13 +428,100 @@ export const ContractDropboxTab: React.FC<{ tipo: TipoBandejaDropbox; onCount?: 
   const cantidadDeSolicitudes = useMemo(() => entries.filter(esDeContratos).length, [entries]);
   const cantidadDeRecibos = entries.length - cantidadDeSolicitudes;
   // Sin recibos en la carpeta no hay nada que elegir: se ve todo.
-  const verEfectivo: VerEnBandeja = cantidadDeRecibos > 0 ? ver : "todo";
+  const verEfectivo: VerEnBandeja = cantidadDeRecibos > 0 && !circuito ? ver : "todo";
+
+  /*
+    EL CONTRATO DE CADA ARCHIVO SE PIDE PÁGINA POR PÁGINA (13/12/2026, pedido del usuario: «que en los paginados cargue
+    por página, no todo junto»). Antes había que bajar los 2302 contratos de Todos (unos 2 MB) y los vigentes de todos
+    los orígenes antes de mostrar nada. Ahora cada página pide, en UN pedido, los contratos de las personas de sus 50
+    archivos (`busquedasDelArchivo`: CUIT, email o nombre; server del 13/12/2026).
+
+    `modo`: «pagina» cuando el server entiende `busquedas`; «todo» con un server anterior (se vuelve a lo de antes: el
+    padrón, los vigentes y un pedido por persona); `null` mientras no se sabe (la primera página lo averigua). El padrón
+    entero se baja igual si se ordena por una columna del contrato: sin él, el orden miraría sólo las páginas ya vistas.
+  */
+  const [modo, setModo] = useState<"pagina" | "todo" | null>(() => (servidorEntiendeBusquedas === true ? "pagina" : servidorEntiendeBusquedas === false ? "todo" : null));
+  const [conocidas, setConocidas] = useState<FilaPadron[]>(() => filasDeLasPaginas);
+  const [versionPedidas, setVersionPedidas] = useState(0);
+  const [contratos, setContratos] = useState<FilaPadron[] | null>(null);
+  // Los archivos que no son de un contrato: el contrato de su persona que regía en el período (ver `traerVigentesDeTodosLosOrigenes`).
+  const [vigentes, setVigentes] = useState<FilaPadron[] | null>(null);
+  useEffect(() => {
+    if (!conColumnas || modo !== "todo") return;
+    let vigente = true;
+    traerVigentesDeTodosLosOrigenes()
+      .then((filas) => vigente && setVigentes(filas))
+      .catch(() => vigente && setVigentes([]));
+    return () => {
+      vigente = false;
+    };
+  }, [conColumnas, modo]);
+  const filasConocidas = useMemo(() => {
+    const vistos = new Set<string>();
+    const juntas: FilaPadron[] = [];
+    for (const f of [...(contratos || []), ...(modo === "todo" ? vigentes || [] : []), ...conocidas]) {
+      const k = `${f._id}-${f.contractIndex}`;
+      if (!vistos.has(k)) vistos.add(k), juntas.push(f);
+    }
+    return juntas;
+  }, [contratos, vigentes, conocidas, modo]);
+  const delArchivo = useMemo(() => {
+    const m = new Map<string, ContratoDelArchivo<FilaPadron>>();
+    if (!conColumnas) return m;
+    const buscar = indiceDeContratos(filasConocidas);
+    for (const e of entries) m.set(e.path, buscar(e.name));
+    return m;
+  }, [conColumnas, filasConocidas, entries]);
+  const personasDe = useMemo(() => {
+    // Con la lista de Todos ya alcanza para resolver a quien está ahí: no se espera a los vigentes (el pedido más lento).
+    if (modo === "todo" && !contratos) return null;
+    return indiceDePersonas(filasConocidas);
+  }, [filasConocidas, modo, contratos, vigentes]);
+  const [dePersona, setDePersona] = useState<Map<string, FilaPadron[]>>(() => new Map());
+  /** `sinPersona`: los archivos sin contrato propio cuya persona no está en ninguna lista (path → búsqueda): hay que pedir sus contratos. */
+  const { resuelto, sinPersona } = useMemo(() => {
+    if (!personasDe) return { resuelto: delArchivo, sinPersona: new Map<string, string>() };
+    const m = new Map(delArchivo);
+    const faltan = new Map<string, string>();
+    for (const e of entries) {
+      const d = delArchivo.get(e.path);
+      if (!d || d.contrato) continue;
+      let suyos = personasDe(e.name);
+      // Con un server anterior (modo «todo»), la persona que no está en ninguna lista se pide aparte, de a una.
+      // Sólo cuando ya llegaron los vigentes: si no, se pediría de a una a gente que viene en esa lista.
+      if (suyos.length === 0 && modo === "todo" && vigentes) {
+        const b = busquedaDePersona(e.name);
+        if (b) {
+          faltan.set(e.path, b);
+          suyos = (dePersona.get(b) || []).filter((f) => esDeLaPersona(e.name, f));
+        }
+      }
+      const c = contratoDelPeriodo(suyos, periodoDelArchivo(e.name, e.serverModified));
+      if (c) m.set(e.path, { contrato: c, persona: null, por: "persona" });
+    }
+    return { resuelto: m, sinPersona: faltan };
+  }, [delArchivo, personasDe, dePersona, entries, modo, vigentes]);
+  const contratoDe = useCallback((e: DropboxEntry) => resuelto.get(e.path)?.contrato ?? null, [resuelto]);
+  const contratosALaVista = useMemo(() => {
+    const s = new Set<FilaPadron>();
+    resuelto.forEach((d) => d.contrato && s.add(d.contrato));
+    return s.size ? [...s] : SIN_CONTRATOS;
+  }, [resuelto]);
+  const tiposContrato = useTiposDeContrato();
+  const { situacionDe, llevaDe } = useDatosDelPadron(contratosALaVista, { allEstados: padron?.allEstados ?? SIN_ESTADOS, contratoFrames: padron?.contratoFrames ?? SIN_PLANTILLAS, releases: padron?.releases, tiposContrato });
 
   const filtradas = useMemo(() => {
     const q = filtro.trim().toLowerCase();
-    const delTipo = verEfectivo === "todo" ? entries : entries.filter((e) => esReciboDeSueldo(e.name) === (verEfectivo === "recibos"));
-    return q ? delTipo.filter((e) => e.name.toLowerCase().includes(q)) : delTipo;
-  }, [entries, filtro, verEfectivo]);
+    const delTipo = verEfectivo === "todo" ? entries : verEfectivo === "recibos" ? entries.filter((e) => esReciboDeSueldo(e.name)) : entries.filter(esDeContratos);
+    if (!q) return delTipo;
+    // Con columnas se busca también por el contrato (colaborador, CUIT, cliente, proyecto, tipo), como en Todos.
+    return delTipo.filter((e) => {
+      if (e.name.toLowerCase().includes(q)) return true;
+      const d = resuelto.get(e.path);
+      const r = d?.contrato || d?.persona;
+      return !!r && [r.userName, r.userEmail, r.cuit, r.clientName, r.projectName, d?.contrato ? r.nombre_contrato : ""].some((v) => String(v || "").toLowerCase().includes(q));
+    });
+  }, [entries, filtro, verEfectivo, resuelto]);
 
   /**
    * Peso de lo tildado, sumado a medida que se selecciona. Sobre `entries` y no sobre lo filtrado: el
@@ -214,20 +535,194 @@ export const ContractDropboxTab: React.FC<{ tipo: TipoBandejaDropbox; onCount?: 
   const [zipTotal, setZipTotal] = useState<number | undefined>(undefined);
 
   // Una copia nueva cuando llegan los estados de la firma: si se ordena por «Firma», se reordena solo.
-  const filasParaOrdenar = useMemo(() => filtradas.slice(), [filtradas, bot.estados]);
-  const { ordenados, orden, alternar } = useOrdenTabla(
+  // (y cuando llegan los contratos: se puede estar ordenando por una columna del contrato).
+  const filasParaOrdenar = useMemo(() => filtradas.slice(), [filtradas, bot.estados, resuelto]);
+  const porContrato = useMemo(() => {
+    const acc = accesoresDelPadron(situacionDe) as Record<string, (r: FilaPadron) => string | number | undefined>;
+    return Object.fromEntries(Object.entries(acc).map(([k, f]) => [k, (e: DropboxEntry) => { const c = contratoDe(e); return c ? f(c) : undefined; }]));
+  }, [situacionDe, contratoDe]);
+  const { ordenados, orden, setOrden, alternar } = useOrdenTabla(
     filasParaOrdenar,
-    { fecha: (e) => e.serverModified || "", contrato: (e) => e.name, tamanio: (e) => e.size || 0, firma: (e) => ordenDeFirma(bot.estados.get(e.name)) },
-    { columna: "fecha", direccion: "desc" },
+    { ...porContrato, fecha: (e) => e.serverModified || "", contrato: (e) => e.name, tamanio: (e) => e.size || 0, firma: (e) => ordenDeFirma(bot.estados.get(e.name)) },
+    ORDEN_DE_LA_CARPETA,
   );
+  // Sólo se dibuja una página; todo lo demás (contadores, selección, ZIP, Excel) sigue sobre la carpeta entera.
+  const pag = usePaginado(ordenados, FILAS_POR_PAGINA_DROPBOX);
+
+  // El padrón entero, sólo con un server anterior o si se ordena por una columna del contrato (ver `modo`).
+  const ordenaPorContrato = !!orden && !orden.porDefecto && orden.columna in porContrato;
+  const cargarPadron = conColumnas && (modo === "todo" || ordenaPorContrato);
+  useEffect(() => {
+    if (!cargarPadron || contratos) return;
+    let vigente = true;
+    traerContratosDelPadron()
+      .then((filas) => vigente && setContratos(filas))
+      .catch(() => vigente && setContratos([]));
+    return () => {
+      vigente = false;
+    };
+  }, [cargarPadron, contratos]);
+
+  // Lo que falta pedir para los archivos de ESTA página que todavía no tienen contrato.
+  const busquedasDeLaPagina = useMemo(() => {
+    if (!conColumnas || modo === "todo") return SIN_BUSQUEDAS;
+    const bs = new Set<string>();
+    for (const e of pag.visibles) {
+      if (resuelto.get(e.path)?.contrato) continue;
+      // Por código si lo trae (sólo ese contrato); si ya se pidió y no apareció, por la persona (para mostrar al menos de quién es).
+      let claves = clavesDelArchivo(e.name);
+      const codigo = claves.find(esCodigoDeContrato);
+      if (codigo) {
+        personasPorCodigo.set(codigo, busquedasDelArchivo(e.name));
+        if (busquedasPedidas.has(codigo) && !busquedasEnCamino.has(codigo)) claves = busquedasDelArchivo(e.name);
+      }
+      for (const b of claves) if (!busquedasPedidas.has(b)) bs.add(b);
+    }
+    return bs.size ? [...bs] : SIN_BUSQUEDAS;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [conColumnas, modo, pag.visibles, resuelto, versionPedidas]);
+  useEffect(() => {
+    if (busquedasDeLaPagina.length === 0) return;
+    // Se marcan antes de pedir: al cambiar de página no se vuelven a pedir las que están en camino.
+    busquedasDeLaPagina.forEach((b) => (busquedasPedidas.add(b), busquedasEnCamino.add(b)));
+    const personasDeLosCodigos = busquedasDeLaPagina.filter(esCodigoDeContrato).flatMap((c) => personasPorCodigo.get(c) || []);
+    pedirContratosDeVariasPersonas(busquedasDeLaPagina, personasDeLosCodigos)
+      .then((filas) => {
+        if (filas === null) {
+          busquedasDeLaPagina.forEach((b) => busquedasPedidas.delete(b));
+          setModo("todo");
+          return;
+        }
+        agregarFilasDeLasPaginas(filas);
+        setModo("pagina");
+        setConocidas(filasDeLasPaginas);
+      })
+      .catch(() => {
+        // Si nunca respondió bien (un server anterior que tarda hasta cortarse), se vuelve a lo de antes: el padrón.
+        // Si ya andaba, esos archivos quedan «Sin contrato» hasta recargar (↻): no se reintenta solo, en vuelta.
+        if (servidorEntiendeBusquedas !== true) {
+          busquedasDeLaPagina.forEach((b) => busquedasPedidas.delete(b));
+          servidorEntiendeBusquedas = false;
+          setModo("todo");
+        }
+      })
+      .finally(() => {
+        busquedasDeLaPagina.forEach((b) => busquedasEnCamino.delete(b));
+        setVersionPedidas((v) => v + 1);
+      });
+  }, [busquedasDeLaPagina]);
+  /** ¿Todavía se está pidiendo el contrato de este archivo? */
+  const buscandoElContrato = (e: DropboxEntry) => {
+    if (resuelto.get(e.path)?.contrato) return false;
+    if (modo === "todo") return !personasDe || !vigentes || (sinPersona.has(e.path) && !dePersona.has(sinPersona.get(e.path)!));
+    const claves = clavesDelArchivo(e.name);
+    if (claves.some((b) => !busquedasPedidas.has(b) || busquedasEnCamino.has(b))) return true;
+    // El código ya se pidió y no apareció: se está buscando por la persona.
+    return claves.some(esCodigoDeContrato) && busquedasDelArchivo(e.name).some((b) => !busquedasPedidas.has(b) || busquedasEnCamino.has(b));
+  };
+
+  // Con un server anterior: los archivos de la página cuya persona no está en ninguna lista, de a una persona (dos a la vez).
+  const busquedasPendientes = useMemo(() => {
+    if (modo !== "todo") return SIN_BUSQUEDAS;
+    const bs = pag.visibles.map((e) => sinPersona.get(e.path) || "").filter((b) => b && !dePersona.has(b));
+    return bs.length ? [...new Set(bs)] : SIN_BUSQUEDAS;
+  }, [pag.visibles, sinPersona, dePersona, modo]);
+  useEffect(() => {
+    if (busquedasPendientes.length === 0) return;
+    let vigente = true;
+    let i = 0;
+    const trabajar = async () => {
+      while (vigente && i < busquedasPendientes.length) {
+        const b = busquedasPendientes[i++];
+        const filas = await pedirContratosDePersona(b).catch(() => SIN_CONTRATOS);
+        if (vigente) setDePersona((prev) => new Map(prev).set(b, filas));
+      }
+    };
+    // Primero toda la página en un pedido; con un server anterior, de a una persona (dos a la vez).
+    void (async () => {
+      const juntas = await pedirContratosDeVariasPersonas(busquedasPendientes).catch(() => null);
+      if (!vigente) return;
+      if (juntas) {
+        setDePersona((prev) => {
+          const m = new Map(prev);
+          for (const b of busquedasPendientes) m.set(b, juntas);
+          return m;
+        });
+        return;
+      }
+      await Promise.all([trabajar(), trabajar()]);
+    })();
+    return () => {
+      vigente = false;
+    };
+  }, [busquedasPendientes]);
+
+  // Al buscar o cambiar «Todo / De solicitudes / Recibos», lo encontrado empieza en la primera página.
+  const irAPagina = pag.setPagina;
+  useEffect(() => irAPagina(1), [filtro, verEfectivo, irAPagina]);
 
   const bytesSeleccionados = useMemo(() => entries.reduce((acc, e) => (selected.has(e.path) ? acc + (e.size || 0) : acc), 0), [entries, selected]);
   const excedePeso = bytesSeleccionados > ZIP_MAX_BYTES;
 
+  /*
+    LO ENVIADO SE VA DE «PARA FIRMAR» (11/12/2026, pedido del usuario): cuando el bot termina de mandar un
+    documento (estado «enviado»), Dropbox Sign ya lo movió a la carpeta de pendientes. La fila se despide
+    como en las demás bandejas (aviso «pasa a Enviado a la firma» y se desliza a la izquierda) y sale de la
+    lista sin esperar a que alguien recargue.
+  */
+  const salida = useSalidaDeFilas();
+  const despedidos = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (tipo !== "para_firmar") return;
+    const seVan = entries.filter((e) => bot.estados.get(e.name)?.estado === "enviado" && !despedidos.current.has(e.path));
+    if (seVan.length === 0) return;
+    for (const e of seVan) despedidos.current.add(e.path);
+    const claves = new Set(seVan.map((e) => e.path));
+    void salida.despedir(
+      [...claves],
+      seVan.map((e) => ({ nombre: e.name.replace(/\.pdf$/i, ""), destino: "Enviado a la firma" })),
+      () => {
+        setEntries((prev) => prev.filter((e) => !claves.has(e.path)));
+        setSelected((prev) => new Set([...prev].filter((k) => !claves.has(k))));
+      },
+      "Enviado a la firma",
+    );
+  }, [tipo, entries, bot.estados, salida]);
+
+  /*
+    LA CAMPAÑA DE CADA DOCUMENTO DE VACACIONES (13/12/2026, «cómo identifico a qué campaña pertenece»): en el circuito
+    de vacaciones, la columna «Campaña». La pide al server por los nombres de los archivos; null = el server publicado
+    todavía no la sabe dar, y la columna no se dibuja.
+  */
+  const [campaniaDe, setCampaniaDe] = useState<Record<string, { _id: string; nombre: string }> | null>(null);
+  const nombresDelCircuito = useMemo(() => (circuito === "vacacion" ? entries.map((e) => e.name).sort().join("\n") : ""), [circuito, entries]);
+  useEffect(() => {
+    if (!nombresDelCircuito) return;
+    let vivo = true;
+    estadosFirmaAPI
+      .campaniasPorArchivo(nombresDelCircuito.split("\n"))
+      .then((m) => vivo && setCampaniaDe(m))
+      .catch(() => undefined);
+    return () => {
+      vivo = false;
+    };
+  }, [nombresDelCircuito]);
+  const conCampania = circuito === "vacacion" && !!campaniaDe;
+
   // El padre muestra la cantidad en la pestaña: lo que sale de una Solicitud, sin los recibos (igual que `contarCarpetasDropbox`).
   useEffect(() => {
-    onCount?.(cantidadDeSolicitudes);
-  }, [cantidadDeSolicitudes, onCount]);
+    onCount?.(circuito ? entries.length : cantidadDeSolicitudes);
+  }, [cantidadDeSolicitudes, onCount, circuito, entries.length]);
+
+  const verContrato = useVerContratoEnModal();
+  const editarContrato = useEditarContratoEnModal();
+  const recargarTodo = () => {
+    // Los contratos de las páginas se vuelven a pedir: el que se acaba de editar pudo cambiar.
+    olvidarLoPedido();
+    setConocidas(filasDeLasPaginas);
+    setVersionPedidas((v) => v + 1);
+    void load();
+  };
 
   const descargar = async (entry: DropboxEntry) => {
     setDescargando(entry.path);
@@ -329,12 +824,30 @@ export const ContractDropboxTab: React.FC<{ tipo: TipoBandejaDropbox; onCount?: 
     }
   };
 
+  /*
+    BORRAR EL DOCUMENTO DE UNA VACACIÓN O UN PEDIDO RESETEA (09/12/2026, «la eliminé, debe resetear todo»): después de
+    borrarlo de Dropbox, la solicitud de vacaciones se resetea como con el tacho de Solicitudes (la persona vuelve a
+    pedir; en la campaña, a elegir) y el pedido vuelve a Generar documentos. Ver `/estados-firma/flujo/resetear-por-archivo`.
+  */
+  const avisoReseteo = (nombres: string[]) => {
+    const v = nombres.filter(esVacacionDelCircuito).length;
+    const p = nombres.filter(esPedidoDelCircuito).length;
+    const vac = v ? (v === 1 ? "Es el documento de una solicitud de vacaciones: la solicitud se resetea (se borra, los días vuelven al saldo y la persona la puede pedir de nuevo; si es de la campaña, vuelve a elegir)." : `${v} son de solicitudes de vacaciones: se resetean (la persona las puede pedir de nuevo).`) : "";
+    const ped = p ? (p === 1 ? "Es el documento de un pedido: vuelve a Generar documentos." : `${p} son de pedidos: vuelven a Generar documentos.`) : "";
+    return [vac, ped].filter(Boolean).map((t) => `\n\n${t}`).join("");
+  };
+  const resetearLosDelCircuito = async (nombres: string[]) => {
+    const delCircuito = nombres.filter((n) => esVacacionDelCircuito(n) || esPedidoDelCircuito(n));
+    if (delCircuito.length) await estadosFirmaAPI.resetearPorArchivo(delCircuito).catch(() => {});
+  };
+
   const handleDelete = async (entry: DropboxEntry) => {
-    const res = await sweetAlert.confirm("¿Eliminar el archivo?", `Se va a eliminar "${entry.name}" de Dropbox. Esta acción no se puede deshacer.`, "Sí, eliminar");
+    const res = await sweetAlert.confirm("¿Eliminar el archivo?", `Se va a eliminar "${entry.name}" de Dropbox. Esta acción no se puede deshacer.${avisoReseteo([entry.name])}`, "Sí, eliminar");
     if (!res.isConfirmed) return;
     setEliminando(entry.path);
     try {
       await dropboxAPI.remove(entry.path, true);
+      await resetearLosDelCircuito([entry.name]);
       setSelected((prev) => {
         const next = new Set(prev);
         next.delete(entry.path);
@@ -350,7 +863,7 @@ export const ContractDropboxTab: React.FC<{ tipo: TipoBandejaDropbox; onCount?: 
 
   /**
    * ELIMINAR LOS TILDADOS. Se borran de a uno con el mismo endpoint que el tacho de cada fila (no hay
-   * borrado en lote en Dropbox desde acá) y se informa cuántos salieron y cuáles no. En «Para Firmar»,
+   * borrado en lote en Dropbox desde acá) y se informa cuántos salieron y cuáles no. En «Para firmar»,
    * los que estaban en la cola del bot se sacan de la cola: si quedaran, el planificador los marcaría
    * «requiere revisión» por no estar más en Outbox, que es ruido para algo que se borró a propósito.
    */
@@ -363,7 +876,7 @@ export const ContractDropboxTab: React.FC<{ tipo: TipoBandejaDropbox; onCount?: 
     const avisoCola = enCola.length ? `\n\n${enCola.length} de ellos está${enCola.length === 1 ? "" : "n"} en la cola de envío a la firma: también sale${enCola.length === 1 ? "" : "n"} de la cola.` : "";
     const res = await sweetAlert.confirm(
       `¿Eliminar ${elegidos.length} archivo${elegidos.length === 1 ? "" : "s"}?`,
-      `Se van a eliminar de Dropbox. Esta acción no se puede deshacer.\n\n${muestra}${resto}${avisoCola}`,
+      `Se van a eliminar de Dropbox. Esta acción no se puede deshacer.\n\n${muestra}${resto}${avisoCola}${avisoReseteo(elegidos.map((e) => e.name))}`,
       `Sí, eliminar ${elegidos.length}`,
     );
     if (!res.isConfirmed) return;
@@ -384,6 +897,7 @@ export const ContractDropboxTab: React.FC<{ tipo: TipoBandejaDropbox; onCount?: 
       if (codigos.length) await dropboxSignBotAPI.desencolar(codigos).catch(() => {});
       await bot.refrescar().catch(() => {});
     }
+    await resetearLosDelCircuito(borrados.map((e) => e.name));
     setEliminandoMasivo(null);
     setSelected(new Set(fallidos.length ? entries.filter((e) => fallidos.includes(e.name)).map((e) => e.path) : []));
     await load();
@@ -419,6 +933,25 @@ export const ContractDropboxTab: React.FC<{ tipo: TipoBandejaDropbox; onCount?: 
         </Modal>
       )}
 
+      {conColumnas ? (
+        <div ref={barra.ref} className={`flex flex-col lg:flex-row gap-3 lg:items-start justify-between ${CLASE_BARRA_FIJA}`}>
+          <div className="flex-1 w-full">
+            <SearchAndFilters
+              searchTerm={filtro}
+              onSearchChange={setFiltro}
+              searchPlaceholder="Buscar por colaborador, CUIT, proyecto, contrato o archivo..."
+              radioFilters={[
+                filtroOrdenCarpeta(orden, setOrden),
+                // Qué se ve: lo que sale de una Solicitud, los recibos de sueldo o todo (sólo si hay recibos en la carpeta).
+                ...(cantidadDeRecibos > 0 ? [{ label: "Mostrar", value: verEfectivo === "todo" ? "" : verEfectivo, onChange: (v: string) => setVer((v || "todo") as VerEnBandeja), options: OPCIONES_VER.map((o) => ({ ...o, label: `${o.label} (${o.value === "" ? entries.length : o.value === "recibos" ? cantidadDeRecibos : cantidadDeSolicitudes})` })) }] : []),
+              ]}
+            />
+          </div>
+          <button type="button" onClick={() => load()} disabled={loading || refrescando} title={refrescando ? "Leyendo la carpeta de Dropbox… (se ve la última lectura)" : "Volver a leer la carpeta"} className="inline-flex items-center justify-center h-10 w-10 rounded-lg border border-gray-200 dark:border-gray-700 text-gray-500 hover:bg-gray-50 dark:hover:bg-gray-800 shrink-0 disabled:opacity-60">
+            <FontAwesomeIcon icon={faRotateRight} className={`h-4 w-4 ${loading || refrescando ? "animate-spin" : ""}`} />
+          </button>
+        </div>
+      ) : (
       <div ref={barra.ref} className={`flex items-center gap-3 ${CLASE_BARRA_FIJA}`}>
         <input
           type="text"
@@ -427,10 +960,11 @@ export const ContractDropboxTab: React.FC<{ tipo: TipoBandejaDropbox; onCount?: 
           placeholder="Filtrar por nombre de archivo..."
           className="flex-1 px-4 py-2.5 rounded-lg text-sm bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200 outline-none focus:ring-2 focus:ring-blue-500/30"
         />
-        <button type="button" onClick={() => load()} disabled={loading} title="Volver a leer la carpeta" className="px-3 py-2.5 rounded-lg border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors disabled:opacity-50">
-          <FontAwesomeIcon icon={loading ? faSpinner : faRotateRight} spin={loading} className="h-4 w-4" />
+        <button type="button" onClick={() => load()} disabled={loading || refrescando} title={refrescando ? "Leyendo la carpeta de Dropbox… (se ve la última lectura)" : "Volver a leer la carpeta"} className="px-3 py-2.5 rounded-lg border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors disabled:opacity-50">
+          <FontAwesomeIcon icon={loading || refrescando ? faSpinner : faRotateRight} spin={loading || refrescando} className="h-4 w-4" />
         </button>
       </div>
+      )}
 
       {/* Barra de selección masiva — igual que en "Dropbox | Documentos" */}
       {selected.size > 0 && (
@@ -496,7 +1030,7 @@ export const ContractDropboxTab: React.FC<{ tipo: TipoBandejaDropbox; onCount?: 
         </div>
       )}
 
-      {!loading && cantidadDeRecibos > 0 && (
+      {!loading && cantidadDeRecibos > 0 && !circuito && !conColumnas && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-gray-500 dark:text-gray-400">
           <div className="inline-flex rounded-lg border border-gray-300 dark:border-gray-600 overflow-hidden" role="group" aria-label="Qué mostrar">
             {(
@@ -551,9 +1085,110 @@ export const ContractDropboxTab: React.FC<{ tipo: TipoBandejaDropbox; onCount?: 
         />
       ) : filtradas.length === 0 ? (
         <EmptyState icon={faFilePdf} title={entries.length === 0 ? "No hay contratos en esta carpeta" : "Sin resultados"} description={entries.length === 0 ? carpeta : "Probá con otro texto en el filtro."} />
+      ) : conColumnas ? (
+        <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-100 dark:border-gray-700 shadow-sm overflow-clip">
+          {pag.visibles.some(buscandoElContrato) && (
+            <p className="flex items-center gap-2 px-4 pt-3 text-xs text-blue-700 dark:text-blue-300">
+              <FontAwesomeIcon icon={faSpinner} spin className="h-3.5 w-3.5" />
+              Buscando el contrato de los archivos de esta página…
+            </p>
+          )}
+          <TablaConEncabezadoFijo todasLasFilas={pag.todas} tabla="w-full text-left border-separate border-spacing-0 min-w-[2500px]">
+            <thead className="bg-gray-50 dark:bg-gray-900 shadow-sm">
+              <tr>
+                <th className={`${TH_COLUMNAS} sticky left-0 z-[15] w-10 min-w-10 max-w-10`}>
+                  <input
+                    type="checkbox"
+                    className="cursor-pointer accent-blue-600"
+                    checked={allSelected}
+                    ref={(el) => {
+                      if (el) el.indeterminate = !allSelected && filtradas.some((e) => selected.has(e.path));
+                    }}
+                    onChange={toggleSelectAll}
+                    title={`Seleccionar los ${filtradas.length} archivos (todas las páginas, no sólo la que se ve)`}
+                  />
+                </th>
+                <EncabezadosDelPadron th={TH_COLUMNAS} ordenProps={{ orden, onAlternar: alternar }} izquierda="left-10" documentosAdelante />
+                {tipo === "para_firmar" && (
+                  <th className={TH_COLUMNAS}>
+                    <BotonOrden columna="firma" orden={orden} onAlternar={alternar} title="Ordenar por cuándo sale a la firma: lo más cercano primero">
+                      Firma
+                    </BotonOrden>
+                  </th>
+                )}
+                <th className={`${TH_COLUMNAS} col-acciones`}>Acciones</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
+              {pag.enTabla.map((e) => {
+                const d = resuelto.get(e.path);
+                const r = d?.contrato || null;
+                const marcado = selected.has(e.path);
+                const alTocar = (ev: React.MouseEvent<HTMLElement>) => {
+                  if (r && esClicDeLaFila(ev)) verContrato?.(r, recargarTodo);
+                };
+                const archivo = (
+                  <div className="flex flex-col items-start gap-1 min-w-0">
+                    <button type="button" onClick={() => descargar(e)} title={`Descargar ${e.name}`} className="inline-flex items-center gap-1.5 text-[11px] text-gray-700 dark:text-gray-200 hover:underline max-w-[360px]">
+                      <FontAwesomeIcon icon={faFilePdf} className={`h-3.5 w-3.5 shrink-0 ${esReciboDeSueldo(e.name) ? "text-amber-500" : "text-violet-600"}`} />
+                      <span className="truncate">{e.name}</span>
+                    </button>
+                    {esReciboDeSueldo(e.name) && <span title="Es un recibo de sueldo: no sale de una Solicitud de contratación ni cuenta en el número de la bandeja. Se gestiona en Contratación › Recibos de sueldo." className="inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-tight whitespace-nowrap border bg-amber-100 text-amber-800 border-amber-200 dark:bg-amber-900/30 dark:text-amber-300 dark:border-amber-800">Recibo de sueldo</span>}
+                    {(esVacacionDelCircuito(e.name) || esPedidoDelCircuito(e.name)) && <span className="inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-tight whitespace-nowrap border bg-sky-100 text-sky-800 border-sky-200 dark:bg-sky-900/30 dark:text-sky-300 dark:border-sky-800">{esVacacionDelCircuito(e.name) ? "Vacaciones" : "Pedido"}</span>}
+                    <span className="text-[11px] text-gray-400 whitespace-nowrap" title="Cuándo entró a la carpeta y cuánto pesa">{fmtFecha(e.serverModified)} · {fmtTamanio(e.size)}</span>
+                  </div>
+                );
+                return (
+                  <tr key={e.path} onClick={alTocar} style={estiloDeSalida(salida.saliendo.has(e.path))} className={`group ${salida.saliendo.has(e.path) ? CLASE_SALIENDO : ""} hover:bg-gray-50 dark:hover:bg-gray-900/20 ${r && verContrato ? "cursor-pointer" : ""} ${marcado ? "bg-blue-50/60 dark:bg-blue-900/10" : ""}`}>
+                    <td className="sticky left-0 z-[5] w-10 min-w-10 max-w-10 px-4 py-3 bg-white dark:bg-gray-800 group-hover:bg-gray-50 dark:group-hover:bg-[#1c2634]">
+                      <input type="checkbox" className="cursor-pointer accent-blue-600" checked={marcado} onChange={() => toggleSelected(e.path)} />
+                    </td>
+                    {r ? (
+                      <CeldasDelPadron r={r} pendiente={false} vigente={isContractVigente(r.fecha_alta_contrato, r.fecha_baja_contrato, r.estadoContrato)} contratoFrames={padron!.contratoFrames} allEstados={padron!.allEstados} situacion={situacionDe.get(r)} lleva={llevaDe.get(r)} onCambio={recargarTodo} documentos={archivo} izquierda="left-10" documentosAdelante />
+                    ) : (
+                      <SinContrato persona={d?.persona || null} buscando={buscandoElContrato(e)} archivo={archivo} />
+                    )}
+                    {tipo === "para_firmar" && (
+                      <td className="px-4 py-3">
+                        <BadgeFirma e={bot.estados.get(e.name)} ahora={bot.ahora} />
+                      </td>
+                    )}
+                    <td className="px-4 py-3" onClick={(ev) => ev.stopPropagation()}>
+                      <div className="flex items-center justify-end gap-1">
+                        {tipo === "para_firmar" && ["error", "requiere_revision"].includes(bot.estados.get(e.name)?.estado || "") && (
+                          <button type="button" onClick={() => void reencolar(e.name)} disabled={reencolando === e.name} title="Volver a encolar (lo valida otra vez: tipo, firmante, que siga en Outbox)" className="p-1.5 rounded text-gray-600 dark:text-gray-300 hover:bg-green-100 dark:hover:bg-green-900/40 hover:text-green-700 dark:hover:text-green-400 transition-colors disabled:opacity-50">
+                            <FontAwesomeIcon icon={reencolando === e.name ? faSpinner : faRotateRight} spin={reencolando === e.name} className="h-4 w-4" />
+                          </button>
+                        )}
+                        {r ? (
+                          <button type="button" onClick={() => editarContrato?.({ projectId: r.projectId, userId: r.userId, contractIndex: r.contractIndex }, recargarTodo)} disabled={!editarContrato} title="Editar este contrato" className="p-1.5 rounded text-gray-600 dark:text-gray-300 hover:bg-blue-100 dark:hover:bg-blue-900/40 transition-colors disabled:opacity-50">
+                            <FontAwesomeIcon icon={faEdit} className="h-4 w-4" />
+                          </button>
+                        ) : (
+                          <button type="button" onClick={() => handleRename(e)} title="Este archivo no tiene contrato: renombrar el archivo" className="p-1.5 rounded text-gray-600 dark:text-gray-300 hover:bg-amber-100 dark:hover:bg-amber-900/40 transition-colors">
+                            <FontAwesomeIcon icon={faPen} className="h-4 w-4" />
+                          </button>
+                        )}
+                        <button type="button" onClick={() => descargar(e)} disabled={descargando === e.path} title="Descargar el archivo" className="p-1.5 rounded text-gray-600 dark:text-gray-300 hover:bg-blue-100 dark:hover:bg-blue-900/40 transition-colors disabled:opacity-50">
+                          <FontAwesomeIcon icon={descargando === e.path ? faSpinner : faDownload} spin={descargando === e.path} className="h-4 w-4" />
+                        </button>
+                        <button type="button" onClick={() => handleDelete(e)} disabled={eliminando === e.path} title="Eliminar el archivo de Dropbox" className="p-1.5 rounded text-gray-600 dark:text-gray-300 hover:bg-red-100 dark:hover:bg-red-900/40 hover:text-red-600 dark:hover:text-red-400 transition-colors disabled:opacity-50">
+                          <FontAwesomeIcon icon={eliminando === e.path ? faSpinner : faTrash} spin={eliminando === e.path} className="h-4 w-4" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </TablaConEncabezadoFijo>
+          <div className="px-3 pb-3">
+            <Paginador pagina={pag.pagina} totalPaginas={pag.totalPaginas} total={pag.total} desde={pag.desde} mostrados={pag.visibles.length} onPagina={pag.setPagina} />
+          </div>
+        </div>
       ) : (
         <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-100 dark:border-gray-700 shadow-sm overflow-clip">
-          <TablaConEncabezadoFijo tabla="w-full text-left border-collapse">
+          <TablaConEncabezadoFijo todasLasFilas={pag.todas} tabla="w-full text-left border-collapse">
             <thead className="bg-gray-50 dark:bg-gray-900 shadow-sm">
               <tr className="border-b border-gray-100 dark:border-gray-800">
                 <th className="px-4 py-3 w-10 bg-gray-50 dark:bg-gray-900">
@@ -565,7 +1200,7 @@ export const ContractDropboxTab: React.FC<{ tipo: TipoBandejaDropbox; onCount?: 
                       if (el) el.indeterminate = !allSelected && filtradas.some((e) => selected.has(e.path));
                     }}
                     onChange={toggleSelectAll}
-                    title="Seleccionar todos los archivos"
+                    title={`Seleccionar los ${filtradas.length} archivos (todas las páginas, no sólo la que se ve)`}
                   />
                 </th>
                 {/* La fecha primero: es por lo que se ordena y lo primero que se mira. */}
@@ -579,6 +1214,7 @@ export const ContractDropboxTab: React.FC<{ tipo: TipoBandejaDropbox; onCount?: 
                     Contrato
                   </BotonOrden>
                 </th>
+                {conCampania && <th className="px-4 py-3 text-xs font-bold text-gray-500 uppercase tracking-wider whitespace-nowrap bg-gray-50 dark:bg-gray-900">Campaña</th>}
                 <th className="px-4 py-3 text-xs font-bold text-gray-500 uppercase tracking-wider whitespace-nowrap bg-gray-50 dark:bg-gray-900">
                   <BotonOrden columna="tamanio" orden={orden} onAlternar={alternar}>
                     Tamaño
@@ -595,8 +1231,8 @@ export const ContractDropboxTab: React.FC<{ tipo: TipoBandejaDropbox; onCount?: 
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
-              {ordenados.map((e) => (
-                <tr key={e.path} className={`hover:bg-gray-50 dark:hover:bg-gray-900/20 ${selected.has(e.path) ? "bg-blue-50/60 dark:bg-blue-900/10" : ""}`}>
+              {pag.enTabla.map((e) => (
+                <tr key={e.path} style={estiloDeSalida(salida.saliendo.has(e.path))} className={`${salida.saliendo.has(e.path) ? CLASE_SALIENDO : ""} hover:bg-gray-50 dark:hover:bg-gray-900/20 ${selected.has(e.path) ? "bg-blue-50/60 dark:bg-blue-900/10" : ""}`}>
                   <td className="px-4 py-3">
                     <input type="checkbox" className="cursor-pointer accent-blue-600" checked={selected.has(e.path)} onChange={() => toggleSelected(e.path)} />
                   </td>
@@ -616,8 +1252,27 @@ export const ContractDropboxTab: React.FC<{ tipo: TipoBandejaDropbox; onCount?: 
                           Recibo de sueldo
                         </span>
                       )}
+                      {(esVacacionDelCircuito(e.name) || esPedidoDelCircuito(e.name)) && (
+                        <span
+                          title="Es el documento de una solicitud de vacaciones o de un pedido: firma por Dropbox Sign, no sale de una Solicitud de contratación ni cuenta en el número de la bandeja."
+                          className="shrink-0 inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-tight whitespace-nowrap border bg-sky-100 text-sky-800 border-sky-200 dark:bg-sky-900/30 dark:text-sky-300 dark:border-sky-800"
+                        >
+                          {esVacacionDelCircuito(e.name) ? "Vacaciones" : "Pedido"}
+                        </span>
+                      )}
                     </span>
                   </td>
+                  {conCampania && (
+                    <td className="px-4 py-3">
+                      {campaniaDe?.[e.name] ? (
+                        <Link to={`/vacations/campania?campaniaId=${encodeURIComponent(campaniaDe[e.name]._id)}`} title={`Elegida en la campaña «${campaniaDe[e.name].nombre}»: ver la campaña`} className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs font-semibold border bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-900/20 dark:text-amber-300 dark:border-amber-800 hover:underline whitespace-nowrap">
+                          <FontAwesomeIcon icon={faBullhorn} className="h-2.5 w-2.5" /> {campaniaDe[e.name].nombre}
+                        </Link>
+                      ) : (
+                        <span className="text-xs text-gray-400">—</span>
+                      )}
+                    </td>
+                  )}
                   <td className="px-4 py-3 text-xs text-gray-500 dark:text-gray-400 whitespace-nowrap">{fmtTamanio(e.size)}</td>
                   {tipo === "para_firmar" && (
                     <td className="px-4 py-3">
@@ -654,6 +1309,9 @@ export const ContractDropboxTab: React.FC<{ tipo: TipoBandejaDropbox; onCount?: 
               ))}
             </tbody>
           </TablaConEncabezadoFijo>
+          <div className="px-3 pb-3">
+            <Paginador pagina={pag.pagina} totalPaginas={pag.totalPaginas} total={pag.total} desde={pag.desde} mostrados={pag.visibles.length} onPagina={pag.setPagina} />
+          </div>
         </div>
       )}
     </div>

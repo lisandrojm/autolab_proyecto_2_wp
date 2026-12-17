@@ -24,7 +24,7 @@ type Pestana = "casilla" | "envio";
  * "DropboxSign", en dos pestañas (23/10/2026):
  *  · CASILLA DE CORREO: la que recibe las copias de «documento enviado» de Dropbox Sign. Es lo que
  *    permite detectar qué contratos ya se mandaron a firmar y moverlos de "Outbox" a "Pendbox" —o sea,
- *    lo que separa la bandeja "Para Firmar" de "Enviado a la firma".
+ *    lo que separa la bandeja "Para firmar" de "Enviado a la firma".
  *  · ENVÍO AUTOMÁTICO A LA FIRMA: el bot que manda a firmar lo de Outbox, y las reglas de dónde va la firma.
  * Las dos con el mismo esquema: estado de la conexión arriba (con «Probar conexión»), el formulario,
  * las cajas de estado (activada/desactivada, última actividad) y la barra de acciones con «Activar…».
@@ -121,7 +121,7 @@ export const DropboxSignConfigPage: React.FC = () => {
             <p className="p-2.5 rounded-lg bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 text-blue-800 dark:text-blue-300">
               Esta pantalla tiene dos partes. <strong>Casilla de correo</strong>: configura un <strong>correo</strong>, no la cuenta de Dropbox (la conexión con Dropbox y el escaneo de carpetas se configuran en{" "}
               <strong>Dropbox</strong>): la casilla donde llegan los avisos de Dropbox Sign, que es lo que marca un contrato como enviado a firmar. <strong>Envío automático a la firma</strong>: el bot que manda a
-              firmar lo que está en Para Firmar, con las reglas de dónde va la firma en cada tipo de documento.
+              firmar lo que está en Para firmar, con las reglas de dónde va la firma en cada tipo de documento.
             </p>
             <p>
               Dropbox Sign no avisa por API qué contratos ya se enviaron a firmar, pero sí manda una <strong>copia por correo de cada envío</strong> (se activa en Dropbox Sign → Configuración → Perfil →
@@ -152,7 +152,7 @@ export const DropboxSignConfigPage: React.FC = () => {
             </p>
             <p>
               Con esos datos busca el archivo en <span className="font-mono text-xs">Outbox</span> y, si está, lo <strong>mueve a</strong> <span className="font-mono text-xs">Pendbox</span>. Ese
-              movimiento es el único efecto: no se genera ningún archivo extra. Es lo que hace avanzar el contrato de <strong>Para Firmar</strong> a <strong>Enviado a la firma</strong>, y evita que se
+              movimiento es el único efecto: no se genera ningún archivo extra. Es lo que hace avanzar el contrato de <strong>Para firmar</strong> a <strong>Enviado a la firma</strong>, y evita que se
               mande a firmar dos veces.
             </p>
             <p className="flex items-start gap-1.5 p-2.5 rounded-lg bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300">
@@ -166,7 +166,7 @@ export const DropboxSignConfigPage: React.FC = () => {
         ),
       }}
     >
-      {/* Las dos pestañas; `?tab=envio` abre la segunda (es el link «Configuración» del tab Para Firmar). */}
+      {/* Las dos pestañas; `?tab=envio` abre la segunda (es el link «Configuración» del tab Para firmar). */}
       <div className="mb-4 flex gap-1 border-b border-gray-200 dark:border-gray-700">
         {(
           [
@@ -202,7 +202,7 @@ export const DropboxSignConfigPage: React.FC = () => {
                 <FontAwesomeIcon icon={faEnvelope} /> Casilla de correo
               </p>
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
-                Recibe la copia de cada envío de Dropbox Sign. Leyéndola, el sistema mueve el PDF de <strong>Outbox</strong> a <strong>Pendbox</strong> y el contrato pasa de Para Firmar a Enviado a la firma. Es también el CC obligatorio de cada envío del bot.
+                Recibe la copia de cada envío de Dropbox Sign. Leyéndola, el sistema mueve el PDF de <strong>Outbox</strong> a <strong>Pendbox</strong> y el contrato pasa de Para firmar a Enviado a la firma. Es también el CC obligatorio de cada envío del bot.
               </p>
             </div>
 

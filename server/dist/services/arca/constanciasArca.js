@@ -4,10 +4,11 @@ import { Project } from "../../models/Project.js";
 import { User } from "../../models/User.js";
 import { Company } from "../../models/Company.js";
 import { ConstanciaArca } from "../../models/ConstanciaArca.js";
-import { carpetaMasAvanzada, categoriaDe, claveConstancia, elegirEncadenadas, elegirParaCorrida, estadoPorCarpeta, puedeRetomarCircuito, puedeVolverABajarse, siguienteEstado, trasUnFallo, yaTieneConstancia, } from "./cicloConstancia.js";
+import { carpetaMasAvanzada, categoriaDe, claveConstancia, elegirEncadenadas, elegirParaCorrida, esDelPaseHistorico, estadoPorCarpeta, puedeRetomarCircuito, puedeVolverABajarse, siguienteEstado, trasUnFallo, yaTieneConstancia, vuelveAlTramite, } from "./cicloConstancia.js";
 import { borradoEl, copyEntry, downloadFileContent, listFolder, ubicarArchivo } from "../dropboxService.js";
 import { evaluarConstancia, leerConstanciaTrabajador, leerConstanciaTrabajadorPdf } from "../../utils/constanciaTrabajadorPdf.js";
 import { resolverCarpetaPorProposito } from "../../utils/estadoCarpetas.js";
+import { devolverAlTramiteImpositivo } from "./vueltaAlTramite.js";
 /**
  * LAS CONSTANCIAS DE ARCA EN LA BASE (`constancias_arca`): de dónde salen, quién las pide, qué pasó en
  * cada intento y dónde está hoy cada documento. Las reglas son de `cicloConstancia.ts` (puro); esto
@@ -90,7 +91,7 @@ export async function filasPresentadas(tenantObjectId, o = {}) {
     if (o.empresaId && Types.ObjectId.isValid(o.empresaId))
         match.empresaContratoId = { $in: [new Types.ObjectId(o.empresaId), o.empresaId] };
     const ups = await UserProject.find({ projectId: { $in: proyectos.map((p) => p._id) }, contracts: { $elemMatch: match } })
-        .select("userId contracts.empresaContratoId contracts.altaArcaPresentada contracts.altaConstancia contracts.fecha_alta_contrato contracts.fecha_baja_contrato contracts.estadoContrato contracts.contratoKey")
+        .select("userId contracts.empresaContratoId contracts.altaArcaPresentada contracts.altaConstancia contracts.fecha_alta_contrato contracts.fecha_baja_contrato contracts.estadoContrato contracts.contratoKey contracts.creadoDesdeArca")
         .lean();
     const usuarios = await User.find({ _id: { $in: ups.map((u) => u.userId) }, tenantId: tenantObjectId }).select("firstName lastName metadata.cuit").lean();
     const porId = new Map(usuarios.map((u) => [String(u._id), u]));
@@ -101,6 +102,9 @@ export async function filasPresentadas(tenantObjectId, o = {}) {
             if (!empresa || c.altaArcaPresentada?.resultado !== "presentada")
                 return;
             if (o.empresaId && String(empresa._id) !== o.empresaId)
+                return;
+            // El pase histórico de ARCA no lleva constancia (ver `esDelPaseHistorico`).
+            if (esDelPaseHistorico(c))
                 return;
             const f = filaDesdeContrato({ up, idx, c, user: porId.get(String(up.userId)), empresa });
             if (f)
@@ -135,6 +139,19 @@ export async function sincronizarConstancias(tenantObjectId, o = {}) {
         if (base.contratoKey) {
             ops.push({ updateOne: { filter: { tenantId, clave: f.clave, userProjectId: base.userProjectId, contractIndex: f.contractIndex, contratoKey: null }, update: { $set: { contratoKey: base.contratoKey } } } });
         }
+        /*
+          EL ALTA VUELTA A PRESENTAR (09/12/2026): si la fila se había devuelto al trámite (ARCA no mostraba la
+          relación) y el contrato tiene una presentación posterior, la fila se reabre como recién presentada:
+          intentos en cero, y entra en la cola como nueva.
+        */
+        if (f.presentadaEl) {
+            ops.push({
+                updateOne: {
+                    filter: { tenantId, clave: f.clave, estado: "requiere_revision", devueltaAlTramiteEl: { $ne: null, $lt: f.presentadaEl } },
+                    update: { $set: { estado: "presentada", presentadaEl: f.presentadaEl, logId: base.logId, intentos: [], proximoIntentoEl: null, motivoRevision: null, devueltaAlTramiteEl: null, redescarga: null }, $push: { historial: { estado: "presentada", fecha: ahora, motivo: "El alta se volvió a presentar" } } },
+                },
+            });
+        }
         if (yaTieneConstancia(f.estado)) {
             /*
               En revisión se reconoce sólo una constancia DISTINTA de la que ya conoce la fila (otro código: se
@@ -160,7 +177,20 @@ export async function sincronizarConstancias(tenantObjectId, o = {}) {
 export async function colaDeDescarga(tenantObjectId, empresaId, o) {
     await sincronizarConstancias(tenantObjectId, { empresaId });
     const docs = await ConstanciaArca.find({ tenantId: tenantObjectId, empresaId: new Types.ObjectId(empresaId) }).select("clave estado proximoIntentoEl fechaAlta userProjectId contractIndex").lean();
-    const sinConstancia = docs.filter((d) => !yaTieneConstancia(d.estado));
+    /*
+      Las filas que ya existían de contratos del pase histórico (ver `esDelPaseHistorico`) no se piden aunque sigan en la
+      colección: `sincronizarConstancias` ya no las crea, pero las de antes del 13/12/2026 quedan hasta que se corra
+      `constancias:sacar-pase-historico`.
+    */
+    const idsUp = [...new Set(docs.map((d) => String(d.userProjectId)))].filter((i) => Types.ObjectId.isValid(i)).map((i) => new Types.ObjectId(i));
+    const delPase = new Set();
+    if (idsUp.length > 0) {
+        const ups = await UserProject.find({ _id: { $in: idsUp }, "contracts.creadoDesdeArca.historico": { $exists: true } }).select("contracts.creadoDesdeArca").lean();
+        for (const up of ups)
+            (up.contracts || []).forEach((c, i) => { if (esDelPaseHistorico(c))
+                delPase.add(`${up._id}#${i}`); });
+    }
+    const sinConstancia = docs.filter((d) => !yaTieneConstancia(d.estado) && !delPase.has(`${d.userProjectId}#${d.contractIndex}`));
     if (o.soloItems && o.encadenada) {
         // Un fallo acá cuenta como intento automático y sigue el ciclo normal (reintento → barrido), no va derecho a revisión.
         const pedidas = elegirEncadenadas(sinConstancia, o.soloItems, o.ahora);
@@ -212,6 +242,12 @@ export async function anotarFallo(tenantObjectId, clave, fallo, o = {}) {
     });
     if (r.estado === "requiere_revision")
         await cerrarRedescarga(tenantObjectId, clave, ahora);
+    // ARCA no mostró la relación: el alta no está, vuelve a Trámite impositivo (09/12/2026, ver `vueltaAlTramite.ts`).
+    if (vuelveAlTramite(fallo, r.estado)) {
+        const v = await devolverAlTramiteImpositivo(tenantObjectId, clave, { ahora }).catch((e) => ({ ok: false, motivo: e?.message || String(e) }));
+        if (!v.ok)
+            console.warn(`[constancias] ${clave}: no volvió al trámite: ${v.motivo}`);
+    }
     return r;
 }
 /*
@@ -611,8 +647,10 @@ export async function constanciasPorContrato(tenantObjectId, userProjectIds) {
     if (ids.length === 0)
         return porContrato;
     const docs = await ConstanciaArca.find({ tenantId: tenantObjectId, userProjectId: { $in: ids } }).select("-historial").sort({ updatedAt: 1 }).lean();
+    // Una fila devuelta al trámite (ARCA no mostraba la relación) no es un alta: el padrón la ve como «sin alta».
     for (const d of docs)
-        porContrato.set(`${d.userProjectId}:${d.contractIndex}`, aPantalla(d));
+        if (!(d.estado === "requiere_revision" && d.devueltaAlTramiteEl))
+            porContrato.set(`${d.userProjectId}:${d.contractIndex}`, aPantalla(d));
     return porContrato;
 }
 /** «24/10/2026 17:59» en hora argentina (el `toLocaleString` de Node daba «05:59» sin el p. m.). */

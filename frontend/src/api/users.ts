@@ -1,3 +1,4 @@
+import type { CobraEn, CuentaDeTercero } from "@compartido/cuentasDeTerceros";
 import axios from "./axiosConfig";
 import { emitUsersChanged } from "../utils/navbarEvents";
 
@@ -21,6 +22,8 @@ export interface SolicitudPendienteDeContrato {
   /** El centro de costo del primer proyecto ("" si no tiene). */
   centroCosto: string;
   nombreContrato: string;
+  /** «Rol empresa»: los roles pedidos, separados por coma. */
+  rolEmpresa?: string;
   desde: string;
   hasta: string;
   creadaEl: string;
@@ -32,6 +35,10 @@ export interface SolicitudPendienteDeContrato {
   solicitante?: { nombre: string; roles: string[] } | null;
   /** Las áreas y turnos que pidió (con la sede, si la eligió), para la columna «Área / Turno». */
   areasTurnos?: { area: string; turnos: string[]; sede?: string }[];
+  /** Si entra en reemplazo de otra persona, de quién y el motivo, por nombre. */
+  reemplazo?: boolean;
+  reemplazaA?: string;
+  motivoReemplazo?: string;
 }
 
 /* ---------- Tipos base ---------- */
@@ -162,6 +169,26 @@ export interface Contract {
   }[];
 }
 
+/** Una persona en la lista de próximos cumpleaños (`GET /users/cumpleanios`). */
+export interface PersonaCumple {
+  userId: string;
+  nombre: string;
+  email: string;
+  activo: boolean;
+  /** "YYYY-MM-DD" de nacimiento. */
+  fechaNac: string;
+  /** "YYYY-MM-DD" del próximo cumpleaños (hoy incluido). */
+  fecha: string;
+  /** Cuántos días faltan: 0 = hoy. */
+  dias: number;
+  /** Los años que cumple. */
+  edad: number;
+  mes: number;
+  dia: number;
+  /** Sus proyectos, con el centro de costo y el tipo del contrato que rige en cada uno (vigente o el último). */
+  proyectos: { nombre: string; centroCosto: string; contrato: string; vigente: boolean; tipoId?: string; tipo?: string }[];
+}
+
 /** Fila de la página global "Contratos" (`GET /users/contracts-overview`): usuario × proyecto, con su contrato activo. */
 
 
@@ -180,6 +207,11 @@ export interface Contract {
  */
 export interface SolicitudOverviewRow {
   _id: string;
+  /** Si la persona entra como reemplazo, y el motivo (id del catálogo de Novedades). */
+  esReemplazo?: boolean;
+  motivoReemplazoId?: string | null;
+  /** El nombre de la persona a la que reemplaza (lo resuelve el server). */
+  reemplazaA?: string | null;
   nombre: string;
   email: string;
   estado: "pendiente" | "aprobada" | "rechazada" | "cancelada";
@@ -218,7 +250,7 @@ export interface SolicitudOverviewRow {
   /** Sólo las aprobadas: la obra social del contrato que dejó la aprobación. */
   obraSocial?: ObraSocialDeSolicitud | null;
   /** El último contrato de la persona, en cualquier proyecto (fechas YYYY-MM-DD). null = no tiene. */
-  ultimoContrato?: { alta: string; baja: string | null; nombre: string; proyecto: string } | null;
+  ultimoContrato?: { alta: string; baja: string | null; nombre: string; proyecto: string; estadoContrato?: string } | null;
   /** Con qué se superpone lo pedido: la foto `metadata.avisosSuperposicion` (lo mismo que muestra el detalle). */
   superposiciones?: Array<{ tipo: "horario" | "fechas"; mensaje: string }>;
 }
@@ -359,6 +391,8 @@ export interface User {
   contratoQueRige?: ({ fecha_alta_contrato: string; fecha_baja_contrato: string; nombre_proyecto?: string } & Partial<Contract>) | null;
   contractCount?: number;
   lastContractIndex?: number;
+  /** Sólo en la tabla de equipo, para quien no tiene contrato en este proyecto: el que rige en otro. */
+  contratoEnOtroProyecto?: { projectId?: string | null; nombre_contrato?: string | null; nombre_proyecto?: string | null; nombre_estado_empleado?: string | null; fecha_alta_contrato?: string; fecha_baja_contrato?: string; estadoContrato?: string } | null;
   metadata?: {
     id?: number;
     projects?: UserProjectMetadata[];
@@ -457,6 +491,9 @@ export interface User {
     tipoDeCuentaBancaria?: string;
     nroDeCuentaBancaria?: string;
     aliasBancario?: string;
+    /** A nombre de quién se cobra y quiénes facturan por la persona (13/12/2026, ver `compartido/cuentasDeTerceros.ts`). */
+    cobraEn?: CobraEn | null;
+    cuentasDeTerceros?: CuentaDeTercero[] | null;
     /** Nº de legajo en Tango. Estaba en el modelo del server pero faltaba acá. */
     numeroLegajoTango?: string;
     afiliadoAlSindicato?: boolean;
@@ -642,6 +679,12 @@ function normalizeUser(raw: any): User {
     contratoQueRige: raw?.contratoQueRige,
     contractCount: typeof raw?.contractCount === "number" ? raw.contractCount : undefined,
     lastContractIndex: typeof raw?.lastContractIndex === "number" ? raw.lastContractIndex : undefined,
+    /*
+      Quien está en el equipo sin contrato acá (el coordinador, cuyo contrato es de su proyecto de origen):
+      el que rige en otro proyecto. Faltaba en esta lista y se perdía: la tabla mostraba «-» y el proyecto
+      actual en vez de «Tiempo Indeterminado · PRODUCTORA» (02/12/2026).
+    */
+    contratoEnOtroProyecto: raw?.contratoEnOtroProyecto ?? null,
     metadata: raw?.metadata,
   };
 }
@@ -733,14 +776,20 @@ class UsersAPI {
       tiposContrato?: string[];
       /** `sistema`: sólo los contratos creados en WeProdu (Solicitudes o «Agregar miembro»). */
       origen?: "sistema";
+      /** Varias personas en un pedido: filas cuyo nombre o email coincide con CUALQUIERA (sólo letras y números en cada una). */
+      busquedas?: string[];
+      /** Contratos por su código «ID-000123» (el del documento, un release o la constancia de alta): vuelven sólo ésos. */
+      codigos?: string[];
       /** Sólo los vencidos sin renovar: sin contrato posterior, sin futuro, sin renovación pedida. */
       renovables?: boolean;
       /** Columna por la que ordena el server (ver `COLUMNAS_ORDEN` en la ruta) y su dirección. */
       sort?: string;
       dir?: "asc" | "desc";
     } = {},
-  ): Promise<{ rows: ContractOverviewRow[]; total: number; page: number; totalPages: number }> {
+  ): Promise<{ rows: ContractOverviewRow[]; total: number; page: number; totalPages: number; /** El server entendió `busquedas` (uno anterior lo ignora). */ busquedasAplicadas?: boolean; /** Ídem `codigos`. */ codigosAplicados?: boolean }> {
     const searchParams = new URLSearchParams();
+    if (params.busquedas?.length) searchParams.append("busquedas", params.busquedas.join(","));
+    if (params.codigos?.length) searchParams.append("codigos", params.codigos.join(","));
     if (params.page) searchParams.append("page", params.page.toString());
     if (params.limit) searchParams.append("limit", params.limit.toString());
     if (params.search) searchParams.append("search", params.search);
@@ -768,6 +817,8 @@ class UsersAPI {
 
     const { data } = await axios.get(`/users/contracts-overview?${searchParams.toString()}`, { headers: this.getHeaders() });
     return {
+      busquedasAplicadas: !!data?.busquedasAplicadas,
+      codigosAplicados: !!data?.codigosAplicados,
       rows: Array.isArray(data?.rows) ? data.rows : [],
       total: Number(data?.total ?? 0),
       page: Number(data?.page ?? 1),
@@ -811,7 +862,6 @@ class UsersAPI {
       roles?: string[];
       isProjectResponsible?: boolean;
       hireDate?: string;
-      extraVacationDays?: number;
       clientIds?: string[];
       projectIds?: string[];
     },
@@ -883,6 +933,12 @@ class UsersAPI {
 
 
 
+  /** Lo mismo que `contratosDelProyecto` más el alta temprana de ARCA de cada contrato, por índice (03/12/2026). */
+  async contratosYAltasDelProyecto(userId: string, projectId: string): Promise<{ contracts: Contract[]; altasArca: Record<number, AltaArcaDelContrato> }> {
+    const { data } = await axios.get(`/users/${userId}/contracts`, { params: { projectId }, headers: this.getHeaders() });
+    return { contracts: Array.isArray(data?.contracts) ? data.contracts : [], altasArca: data?.altasArca && typeof data.altasArca === "object" ? data.altasArca : {} };
+  }
+
   /**
    * El historial de contratos de una persona EN UN PROYECTO, en el orden de la base.
    *
@@ -901,6 +957,12 @@ class UsersAPI {
    * Lo cuenta el server con una agregación: antes se contaba en el cliente recorriendo la lista
    * completa de personas, que es justamente lo que el buscador dejó de bajarse.
    */
+  /** Los próximos cumpleaños (pestaña «Cumpleaños» de Usuarios), ya ordenados por cuántos días faltan. */
+  async cumpleanios(todos = false): Promise<{ hoy: string; personas: PersonaCumple[] }> {
+    const { data } = await axios.get(`/users/cumpleanios${todos ? "?todos=true" : ""}`, { headers: this.getHeaders() });
+    return { hoy: String(data?.hoy || ""), personas: Array.isArray(data?.personas) ? data.personas : [] };
+  }
+
   async rolesFrameCounts(): Promise<{ name: string; count: number }[]> {
     const { data } = await axios.get(`/users/roles-frame-counts`, { headers: this.getHeaders() });
     return Array.isArray(data) ? data : [];
@@ -1161,3 +1223,10 @@ function paramsDelListado(params: ListadoUsuariosParams): URLSearchParams {
 
 export const usersAPI = new UsersAPI();
 
+
+/** El alta temprana de ARCA de un contrato, según el ciclo de constancias: dónde está hoy el PDF y en qué estado. */
+export interface AltaArcaDelContrato {
+  estado: string;
+  presentadaEl: string | null;
+  documento: { codigo: string; nombre: string; path: string; carpeta: string | null; etiquetaCarpeta: string; firmada: boolean } | null;
+}

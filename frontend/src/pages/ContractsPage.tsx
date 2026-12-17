@@ -20,7 +20,7 @@ import { AprobarSolicitudEnModalContext, EditarContratoEnModalContext, VerContra
 import { ContratoDetalleModal } from '../components/contratos/ContratoDetalleModal';
 import { ProjectTeamPage } from './ProjectTeamPage';
 import { invalidateRefCache } from '../utils/refCache';
-import { bandejaPorClave, contadorDeBandeja, varianteDeQuery, VARIANTES_TRAMITE, type CarpetaFirma, type ClaveBandeja, type VarianteTramite } from '../config/bandejasContratacion';
+import { bandejaPorClave, contadorDeBandeja, tituloDeContratos, varianteDeQuery, VARIANTES_TRAMITE, type CarpetaFirma, type ClaveBandeja, type VarianteTramite } from '../config/bandejasContratacion';
 import { PasoDelFlujo } from '../components/contratos/PasoDelFlujo';
 import { useContadoresContratacionStore } from '../stores/contadoresContratacionStore';
 import { emitPendientesChanged } from '../utils/navbarEvents';
@@ -75,6 +75,8 @@ export const ContractsPage: React.FC<{ bandeja: Exclude<ClaveBandeja, 'solicitud
   const [contratoFrames, setContratoFrames] = useState<ContratoFrameItem[]>([]);
   const [allEstados, setAllEstados] = useState<InfoItem[]>([]);
   const [releases, setReleases] = useState<Release[]>([]);
+  // Para firmar, Enviado a la firma y Firmados se dibujan con las columnas de Todos (13/12/2026): necesitan lo mismo que el padrón.
+  const padronParaBandejas = useMemo(() => ({ allEstados, contratoFrames, releases }), [allEstados, contratoFrames, releases]);
   /** Carpetas reales de Dropbox Sign (Outbox/Pendbox/Requested signatures) según la configuración. */
   const [firmaCfg, setFirmaCfg] = useState<FirmaDigitalConfig | null>(null);
   useEffect(() => {
@@ -145,7 +147,7 @@ export const ContractsPage: React.FC<{ bandeja: Exclude<ClaveBandeja, 'solicitud
    * Qué carpetas de Dropbox alimentan la bandeja. Salen de la configuración real, no de una lista fija:
    *  - Generar documentos: las carpetas vigiladas del estado al que llegan los contratos con el
    *    trámite impositivo terminado (Alta temprana de Arca, Constancia de cuit, Sin cuit).
-   *  - Para Firmar / Enviado / Firmados: las de Dropbox Sign (Outbox, Pendbox, Requested signatures).
+   *  - Para firmar / Enviado / Firmados: las de Dropbox Sign (Outbox, Pendbox, Requested signatures).
    */
   const carpetas = useMemo<string[]>(() => {
     if (contenido.tipo === 'generar') {
@@ -207,7 +209,7 @@ export const ContractsPage: React.FC<{ bandeja: Exclude<ClaveBandeja, 'solicitud
     </div>
   );
 
-  /** El ⓘ de la bandeja: qué hay acá (era el modal «Qué es cada pestaña»), de qué carpetas sale y, en Para Firmar, el instructivo. */
+  /** El ⓘ de la bandeja: qué hay acá (era el modal «Qué es cada pestaña»), de qué carpetas sale y, en Para firmar, el instructivo. */
   const infoDeBandeja = (
     <div className="space-y-4">
       <p className="text-sm text-gray-600 dark:text-gray-300">{bandeja.explicacion}</p>
@@ -283,9 +285,10 @@ export const ContractsPage: React.FC<{ bandeja: Exclude<ClaveBandeja, 'solicitud
           />
         )}
         <PageLayout
-          title={bandeja.label}
+          title={tituloDeContratos(bandeja.label)}
           subtitle={bandeja.descripcion}
           faIcon={{ icon: faFileContract }}
+          // «Contratos» agrupa en pestañas Renovaciones, Bajas, Recibos de sueldo, Antigüedad y Auditoría ARCA (06/12/2026).
           // Solo cuando se entró desde otra pantalla (ej. Gestionar Equipo del proyecto): volver ahí.
           // Se usa la ruta del proyecto y no history(-1) para que también funcione al recargar la URL.
           onBack={initialProjectId ? () => navigate(`/projects/${initialProjectId}/team`) : undefined}
@@ -301,7 +304,7 @@ export const ContractsPage: React.FC<{ bandeja: Exclude<ClaveBandeja, 'solicitud
           searchAndFilters={filaVariantes || undefined}
         >
           {contenido.tipo === 'dropbox' ? (
-            <ContractDropboxTab key={contenido.carpeta} tipo={contenido.carpeta} onCount={contarEnCarpeta[contenido.carpeta]} />
+            <ContractDropboxTab key={contenido.carpeta} tipo={contenido.carpeta} onCount={contarEnCarpeta[contenido.carpeta]} padron={padronParaBandejas} />
           ) : contenido.tipo === 'padron' ? (
             <ContractBulkContratadosTab allEstados={allEstados} contratoFrames={contratoFrames} releases={releases} onCount={alContarPadron} initialProjectId={initialProjectId} />
           ) : contenido.tipo === 'generar' ? (

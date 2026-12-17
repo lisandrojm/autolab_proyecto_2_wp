@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from "react";
+import { soloSeleccionables } from "@compartido/proyectoSeleccionable";
+import React, { useCallback, useEffect, useState } from "react";
 import { faRotateRight } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { PageLayout } from "../components/ui/PageLayout";
@@ -10,6 +11,8 @@ import { infoAPI, InfoItem } from "../api/info";
 import { EstadoImpositivoCell, Paginador } from "../components/contratos/ContractBulkTabs";
 import { ProjectTeamPage } from "./ProjectTeamPage";
 import { ContractActionsButtons, ContractActionsHeader } from "../components/contratos/ContractRowDocs";
+import { EditarContratoEnModalContext, type ContratoAEditar } from "../components/contratos/editarContratoEnModal";
+import { invalidateRefCache } from "../utils/refCache";
 import { EstadoBadge } from "../components/EstadoSelect";
 import { formatDate } from "../components/team/ContractCard";
 import { cuitDisplay } from "../components/contratos/ConstanciaBulk";
@@ -18,6 +21,8 @@ import { projectsAPI } from "../api/projects";
 import { cachedFetch } from "../utils/refCache";
 import { BotonOrden, useOrden } from "../components/ui/OrdenTabla";
 import { TablaConEncabezadoFijo } from "../components/ui/TablaConEncabezadoFijo";
+import { traerTodas, useTodasLasFilas } from "../components/ui/useTodasLasFilas";
+import { tituloDeContratos } from "../config/bandejasContratacion";
 
 /*
   RENOVACIONES: el acceso simple para renovar contratos vencidos.
@@ -48,7 +53,7 @@ const IZQ_ULTIMO = "left-[15rem]";
 const FIJA_ULTIMO = "w-40 min-w-[10rem] max-w-[10rem]";
 const IZQ_USUARIO = "left-[25rem]";
 /** La última fija lleva el borde y la sombra que marcan dónde empieza lo que se desplaza. */
-const FIN_FIJAS = "border-r-2 border-gray-300 dark:border-gray-600 shadow-[4px_0_6px_-4px_rgba(0,0,0,0.25)]";
+const FIN_FIJAS = ""; // 13/12/2026: las fijas se notan por el fondo más claro (index.css), ya no por un borde.
 /** Fondo opaco: por una celda fija transparente se verían pasar las de atrás. */
 const celdaFija = "px-4 py-3 z-[5] bg-white dark:bg-gray-800 group-hover:bg-gray-50 dark:group-hover:bg-[#1c2634]";
 
@@ -86,6 +91,12 @@ export const RenovacionesPage: React.FC = () => {
     recarga: la persona ya tiene un contrato vigente y sale de acá.
   */
   const [renovando, setRenovando] = useState<{ projectId: string; userId: string; contractIndex: number } | null>(null);
+  /*
+    EL LÁPIZ TAMBIÉN EDITA ACÁ (30/11/2026, pedido del usuario: «se va a Gestionar Equipo y marea»). Como en Contratos:
+    el mismo wizard encima, por el contexto que lee `ContractActionsButtons`, y al guardar se recarga la lista.
+  */
+  const [editando, setEditando] = useState<{ contrato: ContratoAEditar; alGuardar?: () => void } | null>(null);
+  const editarEnModal = useCallback((contrato: ContratoAEditar, alGuardar?: () => void) => setEditando({ contrato, alGuardar }), []);
   const ordenProps = { orden, onAlternar: alternar };
   /*
     LOS FILTROS DE CONTRATOS, hasta Proyecto, más el tipo de contrato. Sin «Contratos» (vigentes / no
@@ -102,19 +113,20 @@ export const RenovacionesPage: React.FC = () => {
   const [tiposElegidos, setTiposElegidos] = useState<string[]>([]);
 
   const [clientOptions, setClientOptions] = useState<{ id: string; name: string }[]>([]);
-  const [projectOptions, setProjectOptions] = useState<{ id: string; name: string; clientId: string }[]>([]);
+  const [projectOptions, setProjectOptions] = useState<{ id: string; name: string; clientId: string; status?: string }[]>([]);
 
   useEffect(() => {
     // Los mismos catálogos (y la misma caché) que Contratos.
     void Promise.all([cachedFetch("clients:all", () => clientsAPI.listAll({ limit: 500 })), cachedFetch("projects:all", () => projectsAPI.listAll({ limit: 500 }))])
       .then(([clients, projects]) => {
         setClientOptions((clients as any[]).map((c) => ({ id: String(c._id), name: String(c.name || "") })).sort((a, b) => a.name.localeCompare(b.name)));
-        setProjectOptions((projects as any[]).map((p) => ({ id: String(p._id), name: String(p.name || ""), clientId: String(p.clientId?._id || p.clientId || "") })).sort((a, b) => a.name.localeCompare(b.name)));
+        setProjectOptions((projects as any[]).map((p) => ({ id: String(p._id), name: String(p.name || ""), clientId: String(p.clientId?._id || p.clientId || ""), status: p.status })).sort((a, b) => a.name.localeCompare(b.name)));
       })
       .catch(() => {});
   }, []);
   // Con un cliente elegido, el proyecto se elige entre los suyos; si el elegido no es de ese cliente, se suelta.
-  const proyectosOfrecidos = filterClientId ? projectOptions.filter((p) => p.clientId === filterClientId) : projectOptions;
+  // Sólo proyectos activos (07/12/2026, pedido del usuario): ver compartido/proyectoSeleccionable.
+  const proyectosOfrecidos = soloSeleccionables(projectOptions, [filterProjectId]).filter((p) => !filterClientId || p.clientId === filterClientId);
   useEffect(() => {
     if (filterProjectId && filterClientId && !projectOptions.some((p) => p.id === filterProjectId && p.clientId === filterClientId)) setFilterProjectId("");
   }, [filterClientId, filterProjectId, projectOptions]);
@@ -130,6 +142,25 @@ export const RenovacionesPage: React.FC = () => {
     setPagina(1);
   }, [busqueda, filterUserStatus, filterClientId, filterProjectId, tiposElegidos, orden, porPagina]);
 
+  const filtrosDelListado: Parameters<typeof usersAPI.listContractsOverview>[0] = {
+    search: busqueda.trim() || undefined,
+    vigencia: "novigente",
+    // Sólo lo que de verdad está sin renovar (sin contrato posterior, sin futuro, sin renovación pedida).
+    renovables: true,
+    metadataActivo: filterUserStatus ? String(filterUserStatus === "active") : undefined,
+    clientId: filterClientId || undefined,
+    projectId: filterProjectId || undefined,
+    tiposContrato: tiposElegidos.length > 0 ? tiposElegidos : undefined,
+    sort: orden ? orden.columna : "altaBaja",
+    dir: orden ? orden.direccion : "desc",
+  };
+  const { filas: enTabla, todas } = useTodasLasFilas(filas || [], () =>
+    traerTodas(async (n) => {
+      const r = await usersAPI.listContractsOverview({ page: n, limit: 1000, ...filtrosDelListado });
+      return { filas: r.rows, total: r.total };
+    }),
+  );
+
   useEffect(() => {
     let cancelado = false;
     setCargando(true);
@@ -138,16 +169,7 @@ export const RenovacionesPage: React.FC = () => {
         .listContractsOverview({
           page: pagina,
           limit: porPagina,
-          search: busqueda.trim() || undefined,
-          vigencia: "novigente",
-          // Sólo lo que de verdad está sin renovar (sin contrato posterior, sin futuro, sin renovación pedida).
-          renovables: true,
-          metadataActivo: filterUserStatus ? String(filterUserStatus === "active") : undefined,
-          clientId: filterClientId || undefined,
-          projectId: filterProjectId || undefined,
-          tiposContrato: tiposElegidos.length > 0 ? tiposElegidos : undefined,
-          sort: orden ? orden.columna : "altaBaja",
-          dir: orden ? orden.direccion : "desc",
+          ...filtrosDelListado,
         })
         .then((r) => {
           if (cancelado) return;
@@ -167,8 +189,9 @@ export const RenovacionesPage: React.FC = () => {
   const th = "px-4 py-3 text-xs font-bold text-gray-500 uppercase tracking-wider whitespace-nowrap bg-gray-50 dark:bg-gray-900";
 
   return (
+    <EditarContratoEnModalContext.Provider value={editarEnModal}>
     <PageLayout
-      title="Renovaciones"
+      title={tituloDeContratos("Renovaciones")}
       subtitle="Contratos vencidos, sin otro vigente en el proyecto: renovarlos desde acá."
       faIcon={{ icon: faRotateRight }}
       itemCount={total}
@@ -260,7 +283,7 @@ export const RenovacionesPage: React.FC = () => {
                 <LoadingSpinner message="Filtrando..." />
               </div>
             )}
-          <TablaConEncabezadoFijo className="rounded-xl border border-gray-100 bg-white shadow-sm dark:border-gray-800 dark:bg-gray-800/50" tabla="w-full text-left min-w-[1400px]">
+          <TablaConEncabezadoFijo todasLasFilas={todas} className="rounded-xl border border-gray-100 bg-white shadow-sm dark:border-gray-800 dark:bg-gray-800/50" tabla="w-full text-left min-w-[1400px]">
             <thead>
               <tr className="border-b border-gray-100 dark:border-gray-800">
                 <th className={`${th} sticky left-0 z-[15] ${FIJA_FECHA}`}>
@@ -309,7 +332,7 @@ export const RenovacionesPage: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
-              {filas.map((r) => (
+              {enTabla.map((r) => (
                 <tr key={`${r._id}:${r.contractIndex}`} className="group hover:bg-gray-50 dark:hover:bg-gray-900/20">
                   <td className={`${celdaFija} sticky left-0 text-sm text-gray-500 dark:text-gray-400 whitespace-nowrap ${FIJA_FECHA}`}>
                     {fechaDeCreacion(r.fecha_carga) || <span className="text-gray-300 dark:text-gray-600" title="Contrato importado sin fecha de carga">—</span>}
@@ -364,6 +387,22 @@ export const RenovacionesPage: React.FC = () => {
           <Paginador pagina={pagina} totalPaginas={totalPaginas} total={total} desde={(pagina - 1) * porPagina} mostrados={filas.length} onPagina={setPagina} />
         </>
       )}
+      {editando && (
+        <ProjectTeamPage
+          soloAprobacion={{
+            projectId: editando.contrato.projectId,
+            solicitudId: "",
+            editarContrato: { userId: editando.contrato.userId, contractIndex: editando.contrato.contractIndex },
+            onCerrar: () => setEditando(null),
+            onAprobada: () => {
+              const alGuardar = editando.alGuardar;
+              setEditando(null);
+              invalidateRefCache("contracts-overview:");
+              alGuardar?.();
+            },
+          }}
+        />
+      )}
       {renovando && (
         <ProjectTeamPage
           soloAprobacion={{
@@ -379,6 +418,7 @@ export const RenovacionesPage: React.FC = () => {
         />
       )}
     </PageLayout>
+    </EditarContratoEnModalContext.Provider>
   );
 };
 

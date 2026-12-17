@@ -5,14 +5,12 @@ const vencido = (c, hoy) => !!alta(c) && !esContratoVigente(c, hoy) && alta(c) <
 export function estadoDeRenovacion(o) {
     const { contrato, contratos, hoy } = o;
     const estadoDe = (c) => (o.procesoTerminado(String(c.nombre_estado_empleado || "")) ? "renovado" : "en_proceso");
-    if (contrato.delSistema) {
+    if (contrato.delSistema && !vencido(contrato, hoy)) {
         // Sólo es una renovación si hay un contrato anterior; el primero de la persona no «renueva» nada.
         const esRenovacion = contratos.some((c) => c !== contrato && alta(c) && alta(c) < alta(contrato));
-        if (!esRenovacion)
-            return null;
-        return vencido(contrato, hoy) ? null : estadoDe(contrato);
+        return esRenovacion ? estadoDe(contrato) : null;
     }
-    // Contrato viejo: ¿ya tiene una renovación posterior?
+    // Vencido (sea viejo o del sistema) o viejo sin vencer: ¿ya tiene una renovación posterior?
     const posteriores = contratos.filter((c) => c !== contrato && alta(c) > fin(contrato)).sort((a, b) => alta(b).localeCompare(alta(a)));
     if (posteriores.length > 0) {
         const ultimo = posteriores[0];

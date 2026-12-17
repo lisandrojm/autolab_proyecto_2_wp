@@ -72,6 +72,10 @@ interface FormState {
   requiereFirmaAlta: boolean;
   /** «Valida el CUIT en ARCA antes de Contratos»: sólo se muestra con un estado de constancia de CUIT. */
   validaCuit: boolean;
+  /** «Es franco trabajado» (16/12/2026): el día de este contrato es un franco y genera compensatorio. */
+  esFrancoTrabajado: boolean;
+  /** «Se suma a un contrato vigente» (16/12/2026): agregado al contrato que ya tiene; sin firmas ni alta propia. */
+  seSumaAVigente: boolean;
   isActive: boolean;
   /** Estados (no globales) que van a quedar vinculados a TODAS las Plantillas de este Contrato. */
   estadoIds: string[];
@@ -82,7 +86,7 @@ interface FormState {
   generaAlta: boolean;
 }
 
-const FORM_VACIO: FormState = { name: '', descripcion: '', importesEnCero: false, formasPagoIds: [], cantidadJornadas: '', multiplicadorDiario: '', horasPorJornada: '', diasPorSemana: '', esTiempoIndeterminado: false, modoFechas: 'periodo', requiereFirma: true, requiereFirmaRelease: true, requiereFirmaAlta: true, validaCuit: true, isActive: true, estadoIds: [], afipModalidadContrato: '', afipTipoServicio: '', afipModalidadLiquidacion: '', generaAlta: true };
+const FORM_VACIO: FormState = { name: '', descripcion: '', importesEnCero: false, formasPagoIds: [], cantidadJornadas: '', multiplicadorDiario: '', horasPorJornada: '', diasPorSemana: '', esTiempoIndeterminado: false, modoFechas: 'periodo', requiereFirma: true, requiereFirmaRelease: true, requiereFirmaAlta: true, validaCuit: true, esFrancoTrabajado: false, seSumaAVigente: false, isActive: true, estadoIds: [], afipModalidadContrato: '', afipTipoServicio: '', afipModalidadLiquidacion: '', generaAlta: true };
 
 const BadgeTiempoIndeterminado: React.FC = () => (
   <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-blue-50 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300 border border-blue-100 dark:border-blue-800">
@@ -105,6 +109,14 @@ const BadgeFirma: React.FC<{ activo: boolean; que?: string }> = ({ activo, que =
 );
 
 /** Sólo cuando está apagado: lo normal es validar, y un badge en cada fila diciendo lo normal no aporta. */
+const BadgeFranco: React.FC = () => (
+  <span className="inline-flex w-fit items-center px-1.5 py-0.5 rounded text-[10px] uppercase font-bold bg-teal-100 text-teal-700 dark:bg-teal-900/30 dark:text-teal-300" title="Es franco trabajado: genera compensatorio si figura presente">Franco</span>
+);
+
+const BadgeAgregado: React.FC = () => (
+  <span className="inline-flex w-fit items-center px-1.5 py-0.5 rounded text-[10px] uppercase font-bold bg-indigo-100 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-300" title="Se suma a un contrato vigente: se liquida con él, sin firmas ni alta propia">Se suma al vigente</span>
+);
+
 const BadgeSinValidarCuit: React.FC = () => (
   <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold border bg-amber-50 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300 border-amber-100 dark:border-amber-800">
     <FontAwesomeIcon icon={faIdCard} className="h-2.5 w-2.5" />
@@ -731,6 +743,8 @@ export const ContractTypesTab = forwardRef<ContractTypesTabHandle>((_props, ref)
       requiereFirmaRelease: contrato.data?.requiereFirmaRelease !== false,
       requiereFirmaAlta: contrato.data?.requiereFirmaAlta !== false,
       validaCuit: contrato.data?.validaCuit !== false,
+      esFrancoTrabajado: !!contrato.data?.esFrancoTrabajado,
+      seSumaAVigente: !!contrato.data?.seSumaAVigente,
       isActive: contrato.isActive !== false,
       // Si el contrato no tenía ninguno —quedaron así los de antes de esta regla— se muestra el
       // default elegido, a la vista y editable, en vez de dejar el formulario a medio llenar.
@@ -926,6 +940,8 @@ export const ContractTypesTab = forwardRef<ContractTypesTabHandle>((_props, ref)
       requiereFirmaRelease: form.requiereFirmaRelease,
       requiereFirmaAlta: form.requiereFirmaAlta,
       validaCuit: form.validaCuit,
+      esFrancoTrabajado: form.esFrancoTrabajado,
+      seSumaAVigente: form.seSumaAVigente,
       isActive: form.isActive,
       afipModalidadContrato: form.afipModalidadContrato.trim(),
       afipTipoServicio: form.afipTipoServicio.trim(),
@@ -991,6 +1007,22 @@ export const ContractTypesTab = forwardRef<ContractTypesTabHandle>((_props, ref)
     domingo—. Ese día no se paga: al elegir este tipo, todos los importes del contrato quedan en cero y
     bloqueados (y el server los guarda en cero aunque llegue otra cosa).
   */
+  /*
+    «ES FRANCO TRABAJADO» (16/12/2026). Con rotativos no se sabe de antemano qué día es franco: el coordinador
+    lo dice al contratar con un tipo marcado así (p. ej. «Servicios Franco», con sus propias jornadas y
+    multiplicador para pagar ese día). Si la persona figura presente en el parte, genera un compensatorio.
+  */
+  const bloqueFranco = (
+    <div className="space-y-1.5 rounded-lg border border-gray-200 dark:border-gray-700 px-3 py-2.5">
+      <span className="text-[11px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-widest">Compensatorios</span>
+      <label className="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300 cursor-pointer">
+        <input type="checkbox" checked={form.esFrancoTrabajado} onChange={(e) => setForm((p) => ({ ...p, esFrancoTrabajado: e.target.checked }))} className="rounded border-gray-300 text-blue-600 focus:ring-blue-500 cursor-pointer" />
+        Es franco trabajado
+      </label>
+      <p className="text-[11px] text-gray-500 dark:text-gray-400">Los días de este contrato son francos que la persona trabaja: si figura presente en la novedad, se le genera un compensatorio (por validar).</p>
+    </div>
+  );
+
   const bloqueImportes = (
     <div className="space-y-1.5 rounded-lg border border-gray-200 dark:border-gray-700 px-3 py-2.5">
       <span className="text-[11px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-widest">Importes</span>
@@ -1067,6 +1099,26 @@ export const ContractTypesTab = forwardRef<ContractTypesTabHandle>((_props, ref)
           <FontAwesomeIcon icon={faCircleInfo} className="h-3.5 w-3.5" />
         </button>
       </div>
+      {/*
+        «SE SUMA A UN CONTRATO VIGENTE» (16/12/2026). Un agregado al contrato que la persona ya tiene (el franco
+        trabajado de un Plazo fijo): se liquida con él, así que no se firma nada ni se da otra alta en ARCA.
+        Marcarlo apaga y bloquea los tres envíos; el server hace lo mismo.
+      */}
+      <label className="flex items-start gap-2 text-sm cursor-pointer pb-1.5 mb-0.5 border-b border-gray-200 dark:border-gray-700">
+        <input
+          type="checkbox"
+          checked={form.seSumaAVigente}
+          onChange={(e) => {
+            const si = e.target.checked;
+            setForm((p) => ({ ...p, seSumaAVigente: si, ...(si ? { requiereFirma: false, requiereFirmaRelease: false, requiereFirmaAlta: false } : {}) }));
+          }}
+          className="mt-0.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+        />
+        <span>
+          <span className="text-gray-700 dark:text-gray-300 font-medium">Se suma a un contrato vigente</span>
+          <span className="block text-[11px] text-gray-500 dark:text-gray-400">Se liquida con el contrato que la persona ya tiene en el proyecto: no se firma nada ni se da otra alta en ARCA, y sin uno vigente no se puede contratar.</span>
+        </span>
+      </label>
       {(
         [
           { campo: 'requiereFirma', texto: 'Se envía a firmar el contrato', ver: true },
@@ -1076,8 +1128,8 @@ export const ContractTypesTab = forwardRef<ContractTypesTabHandle>((_props, ref)
       )
         .filter((x) => x.ver)
         .map((x) => (
-          <label key={x.campo} className="flex items-center gap-2 text-sm cursor-pointer">
-            <input type="checkbox" checked={form[x.campo]} onChange={(e) => setForm((p) => ({ ...p, [x.campo]: e.target.checked }))} className="rounded border-gray-300 text-blue-600 focus:ring-blue-500 cursor-pointer" />
+          <label key={x.campo} className={`flex items-center gap-2 text-sm ${form.seSumaAVigente ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}`}>
+            <input type="checkbox" disabled={form.seSumaAVigente} checked={form[x.campo]} onChange={(e) => setForm((p) => ({ ...p, [x.campo]: e.target.checked }))} className="rounded border-gray-300 text-blue-600 focus:ring-blue-500 cursor-pointer disabled:cursor-not-allowed" />
             <span className="text-gray-700 dark:text-gray-300">{x.texto}</span>
           </label>
         ))}
@@ -1221,6 +1273,9 @@ export const ContractTypesTab = forwardRef<ContractTypesTabHandle>((_props, ref)
                       <span className="inline-flex items-center gap-2">
                         {contrato.name}
                         {tienePlantillaCustom(contrato._id) && <BadgeCustom />}
+                        {contrato.data?.esFrancoTrabajado && <BadgeFranco />}
+                  {contrato.data?.seSumaAVigente && <BadgeAgregado />}
+                        {contrato.data?.seSumaAVigente && <BadgeAgregado />}
                       </span>
                     </td>
                     <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-400">{contrato.data?.cantidadJornadas ?? '—'}</td>
@@ -1306,6 +1361,7 @@ export const ContractTypesTab = forwardRef<ContractTypesTabHandle>((_props, ref)
                     {contrato.isActive === false ? 'Inactivo' : 'Activo'}
                   </span>
                   <span className="text-sm font-bold text-gray-900 dark:text-gray-100 truncate">{contrato.name}</span>
+                  {contrato.data?.esFrancoTrabajado && <BadgeFranco />}
                   {contrato.data?.importesEnCero && <span className="inline-flex w-fit items-center px-1.5 py-0.5 rounded text-[10px] uppercase font-bold bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300" title="Cambio de franco: todos los importes en cero">Importes en 0</span>}
                   {contrato.data?.descripcion && <span className="text-xs text-gray-500 dark:text-gray-400 line-clamp-2 whitespace-pre-line" title={contrato.data.descripcion}>{contrato.data.descripcion}</span>}
                   {/* Las formas de pago del tipo (Configuración → Formas de pago). */}
@@ -1729,6 +1785,7 @@ export const ContractTypesTab = forwardRef<ContractTypesTabHandle>((_props, ref)
                     <div className="space-y-3">
                       <p className="text-[11px] text-gray-500 dark:text-gray-400 ml-1">Vas a poder elegir sus Estados una vez que le asignes una Plantilla.</p>
                       {bloqueImportes}
+                      {bloqueFranco}
                       {bloqueFormasPago}
                       {bloqueFirma}
                     </div>
@@ -1926,6 +1983,7 @@ export const ContractTypesTab = forwardRef<ContractTypesTabHandle>((_props, ref)
                       )}
 
                       {bloqueImportes}
+                      {bloqueFranco}
                       {bloqueFormasPago}
                       {bloqueFirma}
 

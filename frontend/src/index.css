@@ -59,10 +59,29 @@
 
 @layer components {
   /*
+    LAS COLUMNAS FIJAS SE NOTAN POR EL FONDO, NO POR UN BORDE (13/12/2026, pedido del usuario: «me gustó más el cambio
+    de color de los fondos a un poco más claro, como en Novedades, que los bordes. En absolutamente todas las tablas»).
+    Toda celda fija lleva encima un velo apenas más claro (en modo claro, apenas más gris) que se suma al color de la
+    fila —hover y seleccionada incluidos—, y ya no hay bordes ni sombras de separación.
+      · `col-acciones`, `col-fija-izq` y `fija-izq`: abajo, con un ::after.
+      · Las armadas a mano con Tailwind (`sticky left-…` / `sticky right-…` en un <td>/<th>): esta regla, que pinta el
+        velo como imagen de fondo sobre su `bg-*`. Una columna fija nueva no tiene que hacer nada más.
+  */
+  :root {
+    --fija-tinte: rgba(15, 23, 42, 0.035);
+  }
+  .dark {
+    --fija-tinte: rgba(255, 255, 255, 0.05);
+  }
+  :is(td, th).sticky:is([class^="left-"], [class*=" left-"], [class^="right-"], [class*=" right-"]) {
+    background-image: linear-gradient(var(--fija-tinte), var(--fija-tinte));
+  }
+
+  /*
     «ACCIONES» FIJA A LA DERECHA, EN TODAS LAS TABLAS (pedido del 01/11/2026). Con poner `col-acciones`
     en el <th> alcanza: la regla fija ese encabezado y la última celda de cada fila de esa tabla (las
-    filas de una sola celda con colSpan —vacío, detalle— quedan como están), con un borde a la
-    izquierda y una sombra para que al correr la tabla se note que queda fija.
+    filas de una sola celda con colSpan —vacío, detalle— quedan como están). Se nota que queda fija por el fondo
+    más claro (desde el 13/12/2026; antes, un borde a la izquierda con sombra).
 
     EL FONDO, sin tocar cada tabla. Una celda fija tiene que ser opaca, pero el color lo pone la fila
     (hover, seleccionada) o el tbody. La cadena: la fila hereda el fondo del tbody/thead (con
@@ -107,16 +126,102 @@
     background-color: inherit;
     pointer-events: none;
   }
+  /* El velo más claro (ver arriba): encima del color de la fila, debajo del contenido. Antes, un borde con sombra. */
   th.col-acciones::after,
   table:has(> thead > tr > th.col-acciones) > tbody > tr > td:last-child:not([colspan])::after {
     content: "";
     position: absolute;
-    top: 0;
-    bottom: 0;
+    inset: 0;
+    z-index: -1;
+    background-color: var(--fija-tinte);
+    pointer-events: none;
+  }
+
+  /*
+    LA PRIMERA COLUMNA FIJA A LA IZQUIERDA (06/12/2026, Antigüedad ARCA: «Colaborador»), espejo de `col-acciones`: con
+    `col-fija-izq` en el <th> se fijan ese encabezado y la primera celda de cada fila. Fondo opaco con la misma cadena
+    que Acciones (la fila pone el color, la celda lo pinta encima de una base), y los bordes con pseudo-elementos y
+    sombras: en una tabla `border-collapse` los bordes de una celda sticky se quedan atrás al correr la tabla.
+  */
+  th.col-fija-izq,
+  table:has(> thead > tr > th.col-fija-izq) > tbody > tr > td:first-child:not([colspan]) {
+    --fija-base: #ffffff;
+    --fija-borde: #d1d5db;
+    position: sticky;
     left: 0;
-    width: 2px;
-    background-color: var(--acciones-borde);
-    box-shadow: -4px 0 6px -2px rgba(0, 0, 0, 0.25);
+    z-index: 5;
+    background-image: linear-gradient(var(--fija-base), var(--fija-base));
+  }
+  th.col-fija-izq {
+    z-index: 7;
+  }
+  .dark th.col-fija-izq,
+  .dark table:has(> thead > tr > th.col-fija-izq) > tbody > tr > td:first-child:not([colspan]) {
+    --fija-base: #1f2937;
+    --fija-borde: #4b5563;
+  }
+  :where(table:has(> thead > tr > th.col-fija-izq) > thead > tr, table:has(> thead > tr > th.col-fija-izq) > tbody > tr),
+  :where(th.col-fija-izq, table:has(> thead > tr > th.col-fija-izq) > tbody > tr > td:first-child:not([colspan])) {
+    background-color: inherit;
+  }
+  th.col-fija-izq::before,
+  table:has(> thead > tr > th.col-fija-izq) > tbody > tr > td:first-child:not([colspan])::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background-color: inherit;
+    pointer-events: none;
+  }
+  /* El velo más claro, como en `col-acciones`. Antes, un borde con sombra. */
+  th.col-fija-izq::after,
+  table:has(> thead > tr > th.col-fija-izq) > tbody > tr > td:first-child:not([colspan])::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background-color: var(--fija-tinte);
+    pointer-events: none;
+  }
+
+  /*
+    VARIAS COLUMNAS FIJAS A LA IZQUIERDA (06/12/2026, Antigüedad ARCA). `fija-izq` en el <th> y en el <td> de cada columna,
+    con su `left-[…]` (la suma de los anchos de las de su izquierda) y un ancho fijo. Mismo fondo opaco y el mismo velo
+    más claro que `col-acciones` (`fija-izq-primera` / `fija-izq-ultima` llevaban bordes; desde el 13/12/2026 no pintan nada).
+  */
+  .fija-izq {
+    --fija-base: #ffffff;
+    --fija-borde: #d1d5db;
+    position: sticky;
+    z-index: 5;
+    background-color: inherit;
+    background-image: linear-gradient(var(--fija-base), var(--fija-base));
+  }
+  th.fija-izq {
+    z-index: 7;
+  }
+  .dark .fija-izq {
+    --fija-base: #1f2937;
+    --fija-borde: #4b5563;
+  }
+  :where(table:has(> thead > tr > th.fija-izq) > thead > tr, table:has(> thead > tr > th.fija-izq) > tbody > tr) {
+    background-color: inherit;
+  }
+  .fija-izq::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background-color: inherit;
+    pointer-events: none;
+  }
+  /* El velo más claro en todas las `fija-izq`. `fija-izq-primera` / `fija-izq-ultima` llevaban los bordes: ya no pintan nada. */
+  .fija-izq::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background-color: var(--fija-tinte);
     pointer-events: none;
   }
 

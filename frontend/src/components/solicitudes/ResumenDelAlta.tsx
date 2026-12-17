@@ -14,6 +14,7 @@ import { textoDeDias } from "../../utils/jerarquiaTurnos";
 import { mesesEquivalentes, mesesParaImportes, periodoDeCalculo } from "../../utils/jornadas";
 import { importePorJornadaDeCategoria, proporcionNetoDeCategoria } from "../../utils/seleccionConvenioCategoria";
 import type { ProyectoDeSolicitud, useCatalogosDeSolicitudes } from "./SolicitudesTable";
+import { horarioDelTurno, textoHorarioTurno } from "@compartido/horarioTurno";
 
 /*
   EL RESUMEN DE UN ALTA: quién, contrato, convenio e importes, área y turno, reemplazo.
@@ -121,21 +122,24 @@ export const ResumenDelAlta: React.FC<Props> = ({ m, catalogos, proyectos, perso
   */
   const idsProyectos = ((m.projectIds || []) as any[]).map((p) => String(typeof p === "object" ? p?._id : p)).filter(Boolean).join(",");
   const hayProyectos = !!proyectos && proyectos.length > 0;
+  // Con turnos elegidos hace falta el proyecto entero (sus horarios por sede), aunque la pantalla pase el nombre.
+  const hayTurnos = ((m.areaShiftAssignments || []) as any[]).some((a) => (a?.shiftIds || []).length > 0);
+  const faltaHorarioDelProyecto = hayProyectos && hayTurnos && !proyectos!.some((p) => p.metadata);
   useEffect(() => {
     const ids = idsProyectos ? idsProyectos.split(",") : [];
-    if (hayProyectos || ids.length === 0) return;
+    if ((hayProyectos && !faltaHorarioDelProyecto) || ids.length === 0) return;
     let vivo = true;
     projectsAPI
       .listAll({ slim: true })
       .then((ps) => {
         if (!vivo) return;
-        setProyectosPropios(ps.filter((p) => ids.includes(String(p._id))).map((p) => ({ _id: String(p._id), name: p.name, clienteNombre: typeof p.clientId === "object" ? p.clientId?.name : undefined })));
+        setProyectosPropios(ps.filter((p) => ids.includes(String(p._id))).map((p) => ({ _id: String(p._id), name: p.name, clienteNombre: typeof p.clientId === "object" ? p.clientId?.name : undefined, metadata: (p as any).metadata })));
       })
       .catch(() => {});
     return () => {
       vivo = false;
     };
-  }, [idsProyectos, hayProyectos]);
+  }, [idsProyectos, hayProyectos, faltaHorarioDelProyecto]);
 
   const nombreDe = <T extends { _id: string }>(lista: T[], idBuscado: any, campo: (x: T) => string) => {
     const buscado = String(typeof idBuscado === "object" && idBuscado ? idBuscado._id : idBuscado || "");
@@ -216,11 +220,13 @@ export const ResumenDelAlta: React.FC<Props> = ({ m, catalogos, proyectos, perso
     ÁREA Y TURNO, CON HORARIO Y DÍAS. El nombre del turno solo («Tarde») no dice a qué hora ni qué
     días: eso es lo que define el turno en el ABM y lo que se quiere ver, abreviado.
   */
+  // El horario, el que fija el proyecto (el primero de la solicitud) en la sede de la fila (`compartido/horarioTurno.ts`).
+  const proyectoDelHorario = [...(proyectos || []), ...proyectosPropios].find((p) => p.metadata) || null;
   const areasTurnos: { area: string; turnos: string[]; detalle: { nombre: string; horario: string; dias: string }[] }[] = (m.areaShiftAssignments || []).map((a: any) => {
     const detalle = (a.shiftIds || [])
       .map((s: any) => {
         const t = turnos.find((x) => String(x._id) === String(typeof s === "object" && s ? s._id : s));
-        return t ? { nombre: t.name, horario: t.startTime && t.endTime ? `${t.startTime}–${t.endTime}` : "", dias: textoDeDias(t.days) } : null;
+        return t ? { nombre: t.name, horario: textoHorarioTurno(horarioDelTurno(proyectoDelHorario, a.sedeId ?? null, t)), dias: textoDeDias(t.days) } : null;
       })
       .filter(Boolean) as { nombre: string; horario: string; dias: string }[];
     const areaNombre = (typeof a.areaId === "object" && a.areaId?.name) || nombreDe(areas, a.areaId, (x) => x.name) || "Área";

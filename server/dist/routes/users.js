@@ -9,6 +9,7 @@ import { Tenant } from "../models/Tenant.js";
 import { getTenantAfipConfig, consultarPadron } from "../services/afipService.js";
 import { usuarioExistenteConCuit } from "../services/arca/consultaCuit.js";
 import { cuitEsValido, normalizarCuit } from "../utils/constanciaPdf.js";
+import { detectorDePruebaEnCurso } from "../services/pruebasPorVencer.js";
 import { MOBILE_ACTIVITY_LOGS, MOBILE_USERS, permisosDeRoles, permisosDeRolesIds, PROJECT_COORDINATOR, PROJECT_SUPERVISOR } from "../utils/permisosMobile.js";
 import { NOVEDAD_SOLICITUD, NOVEDAD_SOLICITUD_APROBADA, NOVEDAD_SOLICITUD_CANCELADA, NOVEDAD_SOLICITUD_REABIERTA, NOVEDAD_SOLICITUD_RECHAZADA, nombreDePersona, notificar, responsablesDeProyectos } from "../services/novedadesNotificaciones.js";
 import { filaSegunContratos, superponerContratos } from "../services/equipoSegunContratos.js";
@@ -23,7 +24,8 @@ import { quitarDelConteo, sumarAlConteo } from "../services/conteoUsuariosTenant
 import { decisionAltaDePersona, pedidoDesdeSolicitud, rechazoAltaArcaConContrato, superposicionesDeAlta, tramiteDelTipo } from "../services/superposicion.js";
 import { avisoSinFechas } from "../compartido/altaVigente.js";
 import { ultimoNoAnulado } from "../utils/anulacionContrato.js";
-import { efectosDeSolicitudEditada, efectosDeSolicitudNueva, prepararSolicitudNueva, rolesPorDefecto } from "../services/solicitudes.js";
+import { MENSAJE_SIN_VIGENTE, contratoVigenteParaAgregado, esTipoAgregado, rangoDelAgregado } from "../services/contratoAgregado.js";
+import { efectosDeSolicitudEditada, efectosDeSolicitudNueva, personaDeLaSolicitudNoCoincide, prepararSolicitudNueva, rolesPorDefecto } from "../services/solicitudes.js";
 import { Area } from "../models/Area.js";
 import { Shift } from "../models/Shift.js";
 import { Client } from "../models/Client.js";
@@ -43,6 +45,7 @@ import "../models/UserProject.js";
 import "../models/Area.js";
 import "../models/Client.js";
 import { ImportConfig } from "../models/ImportConfig.js";
+import { RequestConfig } from "../models/RequestConfig.js";
 import { ImportHistory } from "../models/ImportHistory.js";
 import { AuditoriaContrato } from "../models/AuditoriaContrato.js";
 import { IMPORT_FRAME_DEPRECADO, IMPORT_FRAME_PAUSADO, confirmacionValida, fechaDeCorrida } from "../utils/importFramePausado.js";
@@ -54,7 +57,10 @@ import { toObjectIdArray } from "../utils/mongoIds.js";
 import { createUserSchema, normalizarRolesFrame } from "../validators/usuarioSchemas.js";
 import { createFuzzySearchRegex } from "../utils/searchHelpers.js";
 import { esContratoVigente, fechaISO, getContratoActivo, hoyArgentina } from "../utils/contratoVigencia.js";
+import { compararPorCumple, proximoCumple } from "../compartido/cumpleanios.js";
 import { contratosQueRigenDeLasPersonas, contratosQueRigenDelProyecto, fechaISOExpr } from "../utils/contratosQueRigen.js";
+import { cargarCatalogoDeTipos } from "../services/vacaciones/tiposDeContrato.js";
+import { tipoDelCatalogo } from "../compartido/vacaciones/tipoDeContrato.js";
 import { momentoDeCarga } from "../utils/archivoDeContrato.js";
 import { claveEstado } from "../utils/estadoClave.js";
 import { contarBandejasDeLaBase, noPoseeCuit } from "../utils/contadoresContratacion.js";
@@ -64,8 +70,11 @@ import { antiguedadArcaPorCuil } from "../services/arca/relacionesArcaStore.js";
 import { nombreParaSellar } from "../services/arca/nombreArca.js";
 import { etiquetaCentroCostoDe, resolverCentroCostoDeProyectos } from "../services/centroCostoDeProyectos.js";
 import { constanciasPorContrato } from "../services/arca/constanciasArca.js";
+import { ConstanciaArca } from "../models/ConstanciaArca.js";
 import { AnulacionInvalida } from "../services/anulacionContrato.js";
 import { ContratoAnulado } from "../models/ContratoAnulado.js";
+import { cuitsParaConstancia, prepararCuentasDeTerceros, regexCuitParcial } from "../compartido/cuentasDeTerceros.js";
+import { errorDeCbu } from "../compartido/cbu.js";
 const router = Router();
 /* ------------------- Filtros del equipo de un proyecto (client-side → server) -------------------
  * Estos filtros dependen del ÚLTIMO contrato del miembro en el proyecto o de su asignación de
@@ -83,7 +92,7 @@ const router = Router();
 */
 const estadoCanonico = claveEstado;
 async function resolveProjectTeamFilterIds(projectId, filtros) {
-    const project = await Project.findById(projectId).select("teamConfig coordinatorAssignments areasConfig metadata.sedeIds metadata.sedeId").lean();
+    const project = await Project.findById(projectId).select("tenantId teamConfig coordinatorAssignments areasConfig metadata.sedeIds metadata.sedeId").lean();
     if (!project)
         return [];
     /*
@@ -99,8 +108,10 @@ async function resolveProjectTeamFilterIds(projectId, filtros) {
     */
     const [members, contratoDe] = await Promise.all([
         User.find({ projectIds: projectId }).select("_id firstName lastName roles").populate({ path: "roles", select: "name permissions", model: Role }).lean(),
-        contratosQueRigenDelProyecto(projectId, hoyArgentina(), ["nombre_contrato", "nombre_estado_empleado", "reemplazo"]),
+        contratosQueRigenDelProyecto(projectId, hoyArgentina(), ["nombre_contrato", "nombre_estado_empleado", "reemplazo", "contrato_id", "tipo_contrato_id", "estadoContrato"]),
     ]);
+    // «En período de prueba» (Pruebas por vencer, 29/11/2026): el contrato que rige es del tipo «a prueba» y la prueba no terminó.
+    const enPrueba = filtros.vigencia === "prueba" ? await detectorDePruebaEnCurso(project.tenantId) : null;
     // El área de cada miembro, del contrato que rige (12/11/2026).
     const configByUser = new Map(superponerContratos(project.teamConfig, contratoDe).map((c) => [String(c.userId), c]));
     /*
@@ -124,7 +135,12 @@ async function resolveProjectTeamFilterIds(projectId, filtros) {
         // El contrato que representa su situación actual en ESTE proyecto, elegido en la base con la
         // regla de `getContratoActivo`. `undefined` = la persona no tiene ningún contrato acá.
         const contratoActivo = contratoDe.get(String(member._id));
-        if (filtros.vigencia) {
+        if (filtros.vigencia === "prueba") {
+            // Con el módulo apagado no hay nadie «en período de prueba».
+            if (!enPrueba || !enPrueba(contratoActivo))
+                continue;
+        }
+        else if (filtros.vigencia) {
             // Sin contratos se considera vigente, como se venía comportando el filtro.
             const vigente = !contratoActivo || esContratoVigente(contratoActivo);
             if (filtros.vigencia === "vigente" ? !vigente : vigente)
@@ -165,6 +181,23 @@ async function resolveProjectTeamFilterIds(projectId, filtros) {
     return ids;
 }
 /*
+  A QUIÉN REEMPLAZA CADA SOLICITUD Y POR QUÉ, por nombre (11/12/2026): la solicitud guarda sólo los ids. Las
+  que no son reemplazo no están en el mapa. Dos consultas para todas.
+*/
+async function reemplazosDeSolicitudes(tenantId, solicitudes) {
+    const conReemplazo = solicitudes.filter((s) => s.metadata?.isReplacement);
+    const idsDe = (campo) => [...new Set(conReemplazo.map((s) => String(s.metadata?.[campo] || "")).filter((id) => Types.ObjectId.isValid(id)))].map((id) => new Types.ObjectId(id));
+    const idsPersonas = idsDe("replacedUserId");
+    const idsMotivos = idsDe("motivoReemplazoId");
+    const [personas, motivos] = await Promise.all([
+        idsPersonas.length ? User.find({ tenantId, _id: { $in: idsPersonas } }).select("firstName lastName email metadata.fullName").lean() : [],
+        idsMotivos.length ? RequestConfig.find({ _id: { $in: idsMotivos } }).select("name").lean() : [],
+    ]);
+    const persona = new Map(personas.map((p) => [String(p._id), String(p.metadata?.fullName || `${p.firstName || ""} ${p.lastName || ""}`.trim() || p.email || "")]));
+    const motivo = new Map(motivos.map((m) => [String(m._id), String(m.name || "")]));
+    return new Map(conReemplazo.map((s) => [String(s._id), { reemplazaA: persona.get(String(s.metadata?.replacedUserId || "")) || "", motivo: motivo.get(String(s.metadata?.motivoReemplazoId || "")) || "" }]));
+}
+/*
   QUIÉN CARGÓ CADA SOLICITUD (`solicitudCreadaPor`), con nombre y roles: la tabla de Solicitudes lo
   muestra en su columna «Solicitó», con los roles de coordinación o supervisión debajo. Una consulta
   para toda la página. La usan la pestaña del proyecto (`GET /users?solicitudAny`) y la pantalla
@@ -192,7 +225,7 @@ const updateUserSchema = z
         .or(z.date())
         .transform((val) => new Date(val))
         .optional(),
-    extraVacationDays: z.number().optional(),
+    // Días Extra y Días Empresa ya no se editan acá (11/12/2026): son de la campaña (`PUT /vacations/dias-campania`).
     clientIds: z.array(z.string()).optional(),
     projectIds: z.array(z.string()).optional(),
     name: z.string().optional(),
@@ -203,6 +236,81 @@ const updatePasswordSchema = z.object({
     password: z.string().min(6),
 });
 // GET /users/count - Contar usuarios
+/*
+ * GET /users/cumpleanios - Los próximos cumpleaños (30/11/2026, pedido del usuario): la pestaña «Cumpleaños» de
+ * Usuarios. Una fila por persona con fecha de nacimiento (`metadata.fechaNac`), ordenada por cuántos días faltan.
+ * Las solicitudes de contratación no son personas y no entran. Sólo las activas, salvo `todos=true`. La cuenta es
+ * pura (`compartido/cumpleanios.ts`): el día argentino entra como «hoy».
+ */
+/** La respuesta de /cumpleanios, un minuto por tenant: cambiar de pestaña o de filtro no vuelve a Atlas (unos 5 s). */
+const CACHE_CUMPLEANIOS_MS = 60_000;
+const cacheCumpleanios = new Map();
+router.get("/cumpleanios", requireTenant, authenticateToken, requirePermission("admin_users:view"), async (req, res) => {
+    try {
+        const todos = req.query.todos === "true";
+        const hoy = hoyArgentina();
+        const claveCache = `${String(req.tenantObjectId)}:${todos ? "todos" : "activos"}:${hoy}`;
+        const guardado = cacheCumpleanios.get(claveCache);
+        if (guardado && guardado.hasta > Date.now()) {
+            res.json(await guardado.promesa);
+            return;
+        }
+        const promesa = (async () => {
+            const filtro = { tenantId: req.tenantObjectId, "metadata.isSolicitud": { $ne: true }, "metadata.fechaNac": { $nin: [null, ""] } };
+            if (!todos)
+                filtro["metadata.activo"] = true;
+            const docs = await User.find(filtro).select("firstName lastName email metadata.fullName metadata.activo metadata.fechaNac").lean();
+            /*
+              LOS PROYECTOS Y EL TIPO DE CONTRATO DE CADA PERSONA (30/11/2026, pedido del usuario): una columna con cada
+              proyecto (con su centro de costo, como el badge de la tarjeta de usuario) y el tipo del contrato que rige
+              en él. El que rige lo elige MONGO, proyecto por proyecto y en paralelo (`contratosQueRigenDelProyecto`, la
+              misma regla que `getContratoActivo`): traer los 8165 contratos de las 1574 personas para quedarse con uno
+              por vínculo eran 1,4 MB y 16 s desde Atlas; así viaja una fila chica por persona y proyecto.
+            */
+            const proyectos = await Project.find({ tenantId: req.tenantObjectId }).select("name metadata.centroCostoId metadata.centroCostoEmpresaTangoId").lean();
+            /*
+              Y EL TIPO DEL CATÁLOGO de cada contrato (07/12/2026, pedido del usuario: filtro «Tipo de contrato»): el mismo
+              de «Tipo de contrato» al contratar (`tipoDelCatalogo`), no el nombre del contrato, que trae la empresa pegada.
+            */
+            const [, queRigen, cat] = await Promise.all([
+                resolverCentroCostoDeProyectos(proyectos),
+                Promise.all(proyectos.map((p) => contratosQueRigenDelProyecto(String(p._id), hoy, ["nombre_contrato", "contrato_id", "tipo_contrato_id"]))),
+                cargarCatalogoDeTipos(),
+            ]);
+            const nombreTipo = new Map(cat.tipos.map((t) => [t._id, t.name]));
+            const proyectosDe = new Map();
+            proyectos.forEach((p, i) => {
+                const base = { nombre: String(p.name || ""), centroCosto: etiquetaCentroCostoDe(p) };
+                for (const [userId, c] of queRigen[i]) {
+                    if (!c)
+                        continue;
+                    const lista = proyectosDe.get(userId) || [];
+                    const tipoId = tipoDelCatalogo(c, cat.tipos, cat.plantillas) || "";
+                    lista.push({ ...base, contrato: String(c.nombre_contrato || ""), vigente: esContratoVigente(c, hoy), tipoId, tipo: nombreTipo.get(tipoId) || "" });
+                    proyectosDe.set(userId, lista);
+                }
+            });
+            const personas = docs
+                .map((u) => {
+                const proximo = proximoCumple(u.metadata?.fechaNac, hoy);
+                if (!proximo)
+                    return null;
+                const proyectosDeLaPersona = (proyectosDe.get(String(u._id)) || []).sort((a, b) => a.nombre.localeCompare(b.nombre, "es", { sensitivity: "base" }));
+                return { userId: String(u._id), nombre: String(u.metadata?.fullName || `${u.firstName || ""} ${u.lastName || ""}`.trim() || u.email || ""), email: String(u.email || ""), activo: !!u.metadata?.activo, fechaNac: String(u.metadata.fechaNac).slice(0, 10), proyectos: proyectosDeLaPersona, ...proximo };
+            })
+                .filter((p) => !!p)
+                .sort(compararPorCumple);
+            return { hoy, personas };
+        })();
+        cacheCumpleanios.set(claveCache, { hasta: Date.now() + CACHE_CUMPLEANIOS_MS, promesa });
+        promesa.catch(() => cacheCumpleanios.delete(claveCache));
+        res.json(await promesa);
+    }
+    catch (error) {
+        console.error("Cumpleaños error:", error);
+        res.status(500).json({ error: "No se pudieron leer los cumpleaños." });
+    }
+});
 router.get("/count", requireTenant, authenticateToken, requirePermission("admin_users:view"), async (req, res) => {
     try {
         const { isActive } = req.query;
@@ -249,6 +357,14 @@ router.get("/", requireTenant, authenticateToken, requireAnyPermission("admin_us
                     { "metadata.fullName": searchRegex },
                     { "metadata.nombre": searchRegex },
                     { "metadata.apellido": searchRegex },
+                    /*
+                      POR CUIT, EL PROPIO O EL DE UN TERCERO (13/12/2026): el CUIT de una factura encuentra a la persona por la
+                      que se factura (ver `compartido/cuentasDeTerceros.ts`). Con o sin guiones, desde 7 dígitos.
+                    */
+                    ...(() => {
+                        const r = regexCuitParcial(String(email));
+                        return r ? [{ "metadata.cuit": { $regex: r } }, { "metadata.cuentasDeTerceros.cuit": { $regex: r.replace(/-\?/g, "") } }] : [];
+                    })(),
                     {
                         $expr: {
                             $regexMatch: {
@@ -827,7 +943,7 @@ router.get("/", requireTenant, authenticateToken, requireAnyPermission("admin_us
           la página que no tienen contrato acá: una consulta, y nada para el resto.
         */
         const sinContratoAca = teamTable ? idsPagina.filter((id) => !contratoQueRige?.get(String(id))) : [];
-        const contratoEnOtroProyecto = sinContratoAca.length > 0 ? await contratosQueRigenDeLasPersonas(sinContratoAca, hoyArgentina(), ["nombre_contrato", "nombre_proyecto", "nombre_estado_empleado"]) : new Map();
+        const contratoEnOtroProyecto = sinContratoAca.length > 0 ? await contratosQueRigenDeLasPersonas(sinContratoAca, hoyArgentina(), ["nombre_contrato", "nombre_proyecto", "nombre_estado_empleado", "nombre_empresa_contrato", "nombre_empresa_release", "nombre_rol_frame", "nombre_categoria_sat"]) : new Map();
         /*
           DE QUÉ PROYECTO ES EL CONTRATO (modo tabla). Un contrato que entró con «Agregar con contrato
           vigente» es una copia del que la persona tiene en otro proyecto, y la tabla lo dice con un badge
@@ -1025,18 +1141,20 @@ router.get("/roles-frame-counts", requireTenant, authenticateToken, requireAnyPe
  * empieza a usar otro, hay que sumarlo acá: lo que no está no viaja.
  */
 const CAMPOS_FILA_CONTRATO = [
-    "_id", "nombre_contrato", "nombre_estado_empleado", "nombre_sede", "areaShiftAssignments", "areaId", "shiftId", "nombre_area", "nombre_turno", "reemplazo", "empleado_id_reemplezado",
-    "fecha_alta_contrato", "fecha_baja_contrato", "fecha_carga", "sueldo_mano", "cantidad_jornadas_laborales", "hora_inicio", "hora_fin",
+    "_id", "nombre_contrato", "nombre_estado_empleado", "nombre_sede", "areaShiftAssignments", "areaId", "shiftId", "nombre_area", "nombre_turno", "reemplazo", "empleado_id_reemplezado", "motivoReemplazoId",
+    "fecha_alta_contrato", "fecha_baja_contrato", "estadoContrato", "fecha_carga", "sueldo_mano", "cantidad_jornadas_laborales", "hora_inicio", "hora_fin",
     "altaDocumentoUrl", "altaDocumentoNombre", "altaArcaPresentada",
     // Las operaciones sobre la relación en ARCA (Modificaciones y Bajas): la columna «ARCA» las muestra.
     "bajaArcaPresentada", "modificacionArcaPresentada", "anulacionArcaPresentada",
-    "constanciaVigenciaDesde", "constanciaVigenciaHasta", "constanciaVerificador", "constanciaAfipEstado", "constanciaAfipConsultadaAt", "constanciaAfipDropboxSubidaAt",
+    "constanciaVigenciaDesde", "constanciaVigenciaHasta", "constanciaVerificador", "constanciaAfipEstado", "constanciaAfipConsultadaAt", "constanciaAfipDropboxSubidaAt", "constanciaAfipCuits",
     "firmaContratoUrl", "firmaContratoNombre", "firmaReleases", "firmaGeneradoAt", "firmaReleasesGeneradoAt", "firmaEnviadaAt",
     "contenidoCustomContrato", "contenidoCustomReleases",
     "empresaContratoId", "empresaReleaseId", "nombre_empresa_contrato", "nombre_empresa_release", "modalidadId", "nombre_modalidad",
     "categoria_sat_id", "rol_frame_id", "sede_id", "tipo_contrato_id", "sucursalArcaId", "actividadArca",
     "obraSocialId", "obraSocialOrigen", "obraSocialConstatadaEn", "obraSocialConstatadaEl", "obraSocialNoFigura", "obraSocialBloqueada",
     "sinCuitValidacion", "puestoDesempenado", "contrato_id",
+    // «Rol empresa» del listado (16/12/2026, pedido del usuario).
+    "nombre_rol_frame",
     // La solicitud que lo originó: de ella sale el comentario de quien pidió el alta y si es una renovación.
     "solicitudId",
     // La retribución pactada de ARCA sale de uno de estos según la modalidad de liquidación (`retribucionPactada.ts`).
@@ -1063,7 +1181,7 @@ router.get("/solicitudes-pendientes", requireTenant, authenticateToken, requireP
         else if (clientId)
             and.push({ "metadata.projectIds": { $in: await Project.find({ tenantId: req.tenantObjectId, clientId }).distinct("_id") } });
         const docs = await User.find({ $and: and })
-            .select("firstName lastName email createdAt metadata.fullName metadata.cuit metadata.solicitudUserId metadata.projectIds metadata.startDate metadata.dueDate metadata.nombre_contrato metadata.esRenovacion metadata.comentarios metadata.schedule metadata.solicitudCreadaPor metadata.areaShiftAssignments")
+            .select("firstName lastName email createdAt metadata.fullName metadata.cuit metadata.solicitudUserId metadata.projectIds metadata.startDate metadata.dueDate metadata.nombre_contrato metadata.esRenovacion metadata.comentarios metadata.schedule metadata.solicitudCreadaPor metadata.areaShiftAssignments metadata.isReplacement metadata.replacedUserId metadata.motivoReemplazoId metadata.roles_frame")
             .populate({ path: "metadata.projectIds", select: "name clientId metadata.centroCostoId metadata.centroCostoEmpresaTangoId", model: Project, populate: { path: "clientId", select: "name", model: Client } })
             .sort({ createdAt: -1 })
             .lean();
@@ -1074,6 +1192,8 @@ router.get("/solicitudes-pendientes", requireTenant, authenticateToken, requireP
         const personaDe = new Map(personas.map((p) => [String(p._id), p]));
         // «Horario» y «Solicitó» del padrón (11/11/2026), como en Solicitudes.
         const solicitantes = await solicitantesDe(req.tenantObjectId, docs);
+        // «Reemplazo», «Reemplaza a» y «Motivo» del padrón (11/12/2026).
+        const reemplazoDeSolicitud = await reemplazosDeSolicitudes(req.tenantObjectId, docs);
         /*
           «ÁREA / TURNO» TAMBIÉN EN LA SOLICITUD (15/11/2026, pedido del usuario): se eligen al pedirla
           (`metadata.areaShiftAssignments`), así que el padrón los muestra antes de aprobar, igual que en un
@@ -1092,6 +1212,10 @@ router.get("/solicitudes-pendientes", requireTenant, authenticateToken, requireP
         const nombreArea = new Map(areasSol.map((a) => [String(a._id), String(a.name || "")]));
         const nombreTurno = new Map(turnosSol.map((t) => [String(t._id), String(t.name || "")]));
         const nombreSede = new Map(sedesSol.map((sd) => [Number(sd.data?.id), String(sd.name || "")]));
+        // «Rol empresa» de la solicitud: los roles que se pidieron (`metadata.roles_frame`, ids de RoleFrame).
+        const idsRolesSol = [...new Set(docs.flatMap((s) => (s.metadata?.roles_frame || []).map(String)).filter((id) => Types.ObjectId.isValid(id)))];
+        const rolesSol = idsRolesSol.length ? await RoleFrame.find({ _id: { $in: idsRolesSol.map((id) => new Types.ObjectId(id)) } }).select("name").lean() : [];
+        const nombreRolSol = new Map(rolesSol.map((x) => [String(x._id), String(x.name || "")]));
         const areasTurnosDe = (s) => asignacionesDe(s).map((a) => ({ area: nombreArea.get(a.areaId) || "Área", turnos: a.shiftIds.map((id) => nombreTurno.get(id) || "").filter(Boolean), sede: a.sedeId !== null ? nombreSede.get(a.sedeId) || "" : "" }));
         res.json({
             solicitudes: docs.map((s) => {
@@ -1110,6 +1234,7 @@ router.get("/solicitudes-pendientes", requireTenant, authenticateToken, requireP
                     projectName: proyectos.map((p) => p.name).filter(Boolean).join(", "),
                     centroCosto: proyectos[0] ? etiquetaCentroCostoDe(proyectos[0]) : "",
                     nombreContrato: s.metadata?.nombre_contrato || "",
+                    rolEmpresa: (s.metadata?.roles_frame || []).map((id) => nombreRolSol.get(String(id)) || "").filter(Boolean).join(", "),
                     desde: s.metadata?.startDate || "",
                     hasta: s.metadata?.dueDate || "",
                     creadaEl: s.createdAt,
@@ -1118,6 +1243,9 @@ router.get("/solicitudes-pendientes", requireTenant, authenticateToken, requireP
                     horario: s.metadata?.schedule || "",
                     solicitante: s.metadata?.solicitudCreadaPor ? solicitantes.get(String(s.metadata.solicitudCreadaPor)) || null : null,
                     areasTurnos: areasTurnosDe(s),
+                    reemplazo: !!s.metadata?.isReplacement,
+                    reemplazaA: reemplazoDeSolicitud.get(String(s._id))?.reemplazaA || "",
+                    motivoReemplazo: reemplazoDeSolicitud.get(String(s._id))?.motivo || "",
                 };
             }),
         });
@@ -1171,10 +1299,13 @@ router.get("/contracts-overview", requireTenant, authenticateToken, requirePermi
           proyecto no tiene ninguna, y una sola por ese camino no es una elección del proyecto.
         */
         const releaseUnicaPorProyecto = new Map();
+        const contratoPorDefectoDe = new Map(projectsList.filter((p) => (p.contratoEmpresas || []).length >= 1).map((p) => [String(p._id), String(p.contratoEmpresas[0])]));
         projectsList.forEach((p) => {
             const propias = toEmpresas(p.releaseEmpresas);
-            if ((p.releaseEmpresas || []).length === 1 && propias.length === 1)
-                releaseUnicaPorProyecto.set(String(p._id), propias[0]);
+            // Con varias, la por defecto: la primera de la lista del proyecto (06/12/2026, pedido del usuario).
+            const primera = (p.releaseEmpresas || []).length >= 1 ? propias.find((e) => e.id === String(p.releaseEmpresas[0])) : undefined;
+            if (primera)
+                releaseUnicaPorProyecto.set(String(p._id), primera);
         });
         const tFase1 = Date.now();
         // FASE 1 — barrido liviano. Hay que recorrer TODOS los contratos de todas las personas para
@@ -1227,6 +1358,9 @@ router.get("/contracts-overview", requireTenant, authenticateToken, requirePermi
             camposContrato.m = "$$x.reemplazo";
         if (necesitaEmpresa)
             camposContrato.q = "$$x.empresaContratoId";
+        // Renovaciones no lista los contratos que trajo el pase de ARCA (06/12/2026, decisión del usuario): son historia.
+        if (soloRenovables)
+            camposContrato.h = "$$x.creadoDesdeArca.historico";
         /*
           LAS BANDEJAS FILTRAN EN MONGO, NO EN NODE.
     
@@ -1251,10 +1385,82 @@ router.get("/contracts-overview", requireTenant, authenticateToken, requirePermi
             const nombres = await UserProject.distinct("contracts.nombre_estado_empleado", { projectId: { $in: projectIds } });
             nombresCrudosBandeja = nombres.map((n) => String(n ?? "")).filter((n) => estadosPedidos.includes(estadoCanonico(n)));
         }
+        /*
+          VARIAS PERSONAS EN UN SOLO PEDIDO (13/12/2026): `busquedas=a,b,c` deja las filas cuyo nombre o email coincide con
+          CUALQUIERA. Lo usan las bandejas de firma para mostrar el contrato de la persona de un recibo de sueldo: con
+          `search` era un pedido por persona y cada uno recorre todos los contratos (medio minuto por persona con el server
+          cargado). La respuesta lo confirma con `busquedasAplicadas`: un server anterior ignora el parámetro.
+        */
+        const busquedas = req.query.busquedas ? String(req.query.busquedas).split(",").map((b) => b.trim()).filter(Boolean).slice(0, 200) : [];
+        /*
+          Un CUIT (11 dígitos) se compara con el de la persona por dígitos (13/12/2026: las bandejas de firma piden los
+          contratos de cada página por el CUIT del nombre del archivo); lo demás, contra el nombre o el email. Las personas
+          que coinciden se calculan UNA vez, y las demás se descartan al principio de la vuelta, sin armar sus contratos.
+        */
+        const busquedasCuit = new Set(busquedas.filter((b) => /^\d{11}$/.test(b)));
+        const busquedasRegex = busquedas.filter((b) => !busquedasCuit.has(b)).map((b) => new RegExp(createFuzzySearchRegex(b), "i"));
+        /*
+          LAS PERSONAS BUSCADAS SE FILTRAN ANTES DE LEER SUS CONTRATOS (13/12/2026): el peso de este pedido es lo que viaja desde
+          Atlas (los contratos de todos los vínculos). Con `busquedas` se buscan primero las personas (una consulta liviana a
+          users, sólo el _id) y se leen únicamente sus vínculos: una página de las bandejas de firma pasa de recorrer todo a
+          unas decenas de personas. Lo de abajo (`usuariosBuscados`) confirma con el nombre completo.
+        */
+        /*
+          CONTRATOS POR SU CÓDIGO (13/12/2026, «por qué en Para firmar aparece gente sin contrato como Garavano»). Las bandejas
+          de firma pedían los contratos de cada página por la PERSONA de cada archivo, y eso trae su historia entera: 50
+          archivos eran 2654 contratos (8 MB) y el tope de 1500 filas dejaba afuera a algunos (Garavano tiene 124). Casi todo
+          archivo trae el código «ID-000123» de su contrato (en el contrato, cada release y la constancia de alta): con
+          `codigos=ID-…,ID-…` vuelven sólo esos contratos. Se combina con `busquedas` (los archivos sin código, como los
+          recibos), que siguen trayendo todo lo de la persona. La respuesta lo confirma con `codigosAplicados`.
+        */
+        const codigos = req.query.codigos
+            ? [...new Set(String(req.query.codigos).split(",").map((c) => c.trim().toUpperCase()).filter((c) => /^ID-\d{6,}$/.test(c)))].slice(0, 300)
+            : [];
+        const codigosPedidos = new Set(codigos);
+        /** Vínculo → índices de sus contratos cuya constancia de alta tiene uno de los códigos. */
+        const constanciasPorCodigo = new Map();
+        let vinculosPorCodigo = [];
+        if (codigos.length) {
+            const reCodigos = new RegExp(`(${codigos.join("|")})(?!\\d)`, "i");
+            const [vinculos, constancias] = await Promise.all([
+                UserProject.find({ projectId: { $in: projectIds }, $or: [{ "contracts.firmaContratoNombre": reCodigos }, { "contracts.firmaReleases.nombre": reCodigos }] })
+                    .select("_id")
+                    .lean(),
+                ConstanciaArca.find({ tenantId: req.tenantObjectId, "documento.codigo": { $in: codigos } })
+                    .select("userProjectId contractIndex")
+                    .lean(),
+            ]);
+            for (const c of constancias) {
+                const k = String(c.userProjectId);
+                constanciasPorCodigo.set(k, (constanciasPorCodigo.get(k) || new Set()).add(Number(c.contractIndex) || 0));
+            }
+            vinculosPorCodigo = [...new Map([...vinculos.map((v) => v._id), ...constancias.map((c) => c.userProjectId)].map((id) => [String(id), id])).values()];
+        }
+        const idsVinculosPorCodigo = new Set(vinculosPorCodigo.map((id) => String(id)));
+        /** El código del contrato, de su documento o de un release. */
+        const codigosDelContrato = (c) => [c.firmaNombre, ...(Array.isArray(c.releasesNombres) ? c.releasesNombres : [])].map((n) => /ID-\d{6,}/i.exec(String(n || ""))?.[0]?.toUpperCase() || "").filter(Boolean);
+        if (codigos.length) {
+            camposContrato.f = "$x.firmaContratoNombre";
+            camposContrato.rl = "$x.firmaReleases.nombre";
+        }
+        let idsBuscados = null;
+        if (busquedas.length) {
+            const cuitsConGuiones = [...busquedasCuit].flatMap((d) => [d, `${d.slice(0, 2)}-${d.slice(2, 10)}-${d.slice(10)}`]);
+            const porTexto = busquedas
+                .filter((b) => !busquedasCuit.has(b))
+                .map((b) => ({ $regex: createFuzzySearchRegex(b), $options: "i" }))
+                .flatMap((re) => [{ firstName: re }, { lastName: re }, { email: re }, { "metadata.fullName": re }]);
+            const encontrados = await User.find({ $or: [...porTexto, ...(cuitsConGuiones.length ? [{ "metadata.cuit": { $in: cuitsConGuiones } }] : [])] })
+                .select("_id")
+                .lean();
+            idsBuscados = encontrados.map((u) => u._id);
+        }
         const membershipsRaw = await UserProject.aggregate([
             {
                 $match: {
                     projectId: { $in: projectIds },
+                    // Las personas buscadas y/o los vínculos de los códigos pedidos.
+                    ...(idsBuscados || codigos.length ? { $and: [{ $or: [{ userId: { $in: idsBuscados || [] } }, { _id: { $in: vinculosPorCodigo } }] }] } : {}),
                     ...(nombresCrudosBandeja ? { "contracts.nombre_estado_empleado": { $in: nombresCrudosBandeja } } : {}),
                     // El padrón sin estados barrería todos los vínculos: los que sólo tienen contratos importados no viajan.
                     // Con $elemMatch: sobre un array, «solicitudId: {$ne: null}» exigiría que NINGÚN contrato sea nulo.
@@ -1275,7 +1481,7 @@ router.get("/contracts-overview", requireTenant, authenticateToken, requirePermi
             projectId: d.p,
             userId: d.u,
             nombre_rol_frame: d.r,
-            contracts: (d.c || []).map((c) => ({ estadoContrato: c.x, fecha_alta_contrato: c.a, fecha_baja_contrato: c.b, fecha_carga: c.g, nombre_contrato: c.n, nombre_estado_empleado: c.e, reemplazo: c.m, empresaContratoId: c.q, delSistema: !!c.o })),
+            contracts: (d.c || []).map((c) => ({ estadoContrato: c.x, fecha_alta_contrato: c.a, fecha_baja_contrato: c.b, fecha_carga: c.g, nombre_contrato: c.n, nombre_estado_empleado: c.e, reemplazo: c.m, empresaContratoId: c.q, delSistema: !!c.o, historicoArca: !!c.h, firmaNombre: c.f, releasesNombres: c.rl })),
         }));
         const msFase1 = Date.now() - tFase1;
         // Usuario, roles y cliente se resuelven con tres consultas en bloque en vez de con populate por
@@ -1289,7 +1495,7 @@ router.get("/contracts-overview", requireTenant, authenticateToken, requirePermi
                 // necesite hay que PEDIRLO acá: si no, llega `undefined` y la pantalla lo muestra como si el
                 // dato no existiera. Así estuvo `nombreValidadoArcaAt`, y el mismo nombre salía validado en
                 // Usuarios y sin validar en Contratos.
-                .select("firstName lastName email roles metadata.activo metadata.id metadata.cuit metadata.sinCuit metadata.nombreValidadoArcaAt")
+                .select("firstName lastName email roles metadata.activo metadata.id metadata.cuit metadata.sinCuit metadata.nombreValidadoArcaAt metadata.cobraEn metadata.cuentasDeTerceros.cuit metadata.cuentasDeTerceros.nombre")
                 // `permissions` además del nombre: el filtro por rol de esta pantalla pasó a ser por permiso.
                 .populate({ path: "roles", select: "name permissions", model: Role })
                 .lean(),
@@ -1303,6 +1509,17 @@ router.get("/contracts-overview", requireTenant, authenticateToken, requirePermi
         const search = req.query.search ? String(req.query.search) : "";
         const fuzzySearch = search ? createFuzzySearchRegex(search) : "";
         const searchRegex = fuzzySearch ? new RegExp(fuzzySearch, "i") : null;
+        const usuariosBuscados = busquedas.length
+            ? new Set(usersList
+                .filter((u) => {
+                const cuit = String(u.metadata?.cuit || "").replace(/\D/g, "");
+                if (cuit && busquedasCuit.has(cuit))
+                    return true;
+                const deLaPersona = [`${u.firstName || ""} ${u.lastName || ""}`.trim(), u.email];
+                return busquedasRegex.some((re) => deLaPersona.some((c) => c && re.test(String(c))));
+            })
+                .map((u) => String(u._id)))
+            : null;
         const metadataActivo = req.query.metadataActivo !== undefined ? req.query.metadataActivo === "true" : undefined;
         const vigencia = req.query.vigencia ? String(req.query.vigencia) : undefined;
         const tipoContrato = req.query.tipoContrato ? String(req.query.tipoContrato) : undefined;
@@ -1376,6 +1593,12 @@ router.get("/contracts-overview", requireTenant, authenticateToken, requirePermi
             const project = projectMap.get(String(m.projectId));
             if (!user || !project)
                 continue;
+            // Con `busquedas` y/o `codigos`: la persona buscada trae todos sus contratos; el vínculo de un código, sólo ése.
+            const porPersona = !!usuariosBuscados?.has(String(m.userId));
+            const porCodigo = idsVinculosPorCodigo.has(String(m._id));
+            if ((usuariosBuscados || codigos.length) && !porPersona && !porCodigo)
+                continue;
+            const soloLosDelCodigo = porCodigo && !porPersona;
             const contratos = m.contracts || [];
             const contratoActivo = getContratoActivo(contratos);
             if (!contratoActivo)
@@ -1400,6 +1623,8 @@ router.get("/contracts-overview", requireTenant, authenticateToken, requirePermi
                     ? contratos.filter((c) => c?.estadoContrato !== "ANULADO" && enBandeja(c) && (c === contratoActivo || sinVentana || fechaISO(c.fecha_alta_contrato) >= desdeBandeja))
                     : [contratoActivo];
             for (const contrato of candidatosDeLaAsignacion) {
+                if (soloLosDelCodigo && !codigosDelContrato(contrato).some((c) => codigosPedidos.has(c)) && !constanciasPorCodigo.get(String(m._id))?.has(contratos.indexOf(contrato)))
+                    continue;
                 if (vigencia) {
                     const vigente = esContratoVigente(contrato);
                     if (vigencia === "vigente" ? !vigente : vigente)
@@ -1422,10 +1647,13 @@ router.get("/contracts-overview", requireTenant, authenticateToken, requirePermi
                     continue;
                 if (soloRenovables && renovacionDe(contrato) !== "renovar")
                     continue;
+                if (soloRenovables && contrato.historicoArca)
+                    continue;
                 if (searchRegex) {
                     const nombreCompleto = `${user.firstName || ""} ${user.lastName || ""}`.trim();
                     const textos = [nombreCompleto, user.email, project.name, m.nombre_rol_frame, contrato.nombre_contrato];
-                    if (!textos.some((c) => c && searchRegex.test(String(c))))
+                    // Juntos: así las palabras pueden caer en campos distintos («sofia ln+») y en cualquier orden (16/12/2026).
+                    if (!searchRegex.test(textos.filter(Boolean).map(String).join(" ")))
                         continue;
                 }
                 const clientId = project.clientId ? String(project.clientId?._id || project.clientId) : "";
@@ -1457,6 +1685,8 @@ router.get("/contracts-overview", requireTenant, authenticateToken, requirePermi
                     // Declaración explícita de "no tiene CUIT/CUIL argentino" (extranjeros): la usa la
                     // pestaña "Sin CUIT" de Gestión de Contratos para separarlos de los trámites de AFIP.
                     sinCuit: user.metadata?.sinCuit === true,
+                    // Los CUIT que valida la Constancia de CUIT: el suyo y/o los de terceros que facturan por la persona.
+                    cuitsParaConstancia: cuitsParaConstancia(user.metadata),
                     // Sólo para ordenar: dos contratos de la misma persona quedan juntos y por fecha.
                     _alta: fechaISO(contrato.fecha_alta_contrato),
                     _contratoOrden: ordenColumna ? { n: contrato.nombre_contrato, e: contrato.nombre_estado_empleado, m: contrato.reemplazo, g: momentoDeCarga(contrato.fecha_carga) } : undefined,
@@ -1601,6 +1831,14 @@ router.get("/contracts-overview", requireTenant, authenticateToken, requirePermi
             for (const u of reemplazados)
                 nombreReemplazado.set(String(u.metadata?.id), `${u.firstName || ""} ${u.lastName || ""}`.trim() || u.email);
         }
+        // Y EL MOTIVO, por nombre (07/12/2026, columna «Reemplazo» de Trámite impositivo, como la de Solicitudes).
+        const idsMotivos = [...new Set([...contratoPorFila.values()].filter((c) => c?.reemplazo && c.motivoReemplazoId).map((c) => String(c.motivoReemplazoId)))].filter((id) => Types.ObjectId.isValid(id));
+        const nombreMotivo = new Map();
+        if (idsMotivos.length > 0) {
+            const motivos = await RequestConfig.find({ _id: { $in: idsMotivos } }).select("name").lean();
+            for (const m of motivos)
+                nombreMotivo.set(String(m._id), String(m.name || ""));
+        }
         /*
           LA SOLICITUD DE CADA CONTRATO DE LA PÁGINA (01/11/2026): Contratos muestra al colaborador igual que
           Solicitudes —el ícono del comentario de quien pidió el alta y el badge «Renovación»—. Una consulta
@@ -1621,6 +1859,8 @@ router.get("/contracts-overview", requireTenant, authenticateToken, requirePermi
           miles de filas (Firmados), por eso no es una consulta por fila. Si falla, la columna queda vacía.
         */
         const solicitantePorSolicitud = new Map();
+        // A quién reemplaza y por qué según la SOLICITUD: respaldo de un contrato que no guardó el dato (11/12/2026).
+        const reemplazoPorSolicitud = new Map();
         const ultimoPorFila = new Map();
         const centroCostoPorProyecto = new Map();
         // Sólo el padrón (Contratados): la constancia de ARCA de cada contrato, para la columna «ARCA».
@@ -1636,10 +1876,12 @@ router.get("/contracts-overview", requireTenant, authenticateToken, requirePermi
             (async () => {
                 if (idsSolicitud.length === 0)
                     return;
-                const sols = await User.find({ tenantId: req.tenantObjectId, _id: { $in: idsSolicitud.map((id) => new Types.ObjectId(id)) } }).select("metadata.comentarios metadata.esRenovacion metadata.solicitudCreadaPor").lean();
+                const sols = await User.find({ tenantId: req.tenantObjectId, _id: { $in: idsSolicitud.map((id) => new Types.ObjectId(id)) } }).select("metadata.comentarios metadata.esRenovacion metadata.solicitudCreadaPor metadata.isReplacement metadata.replacedUserId metadata.motivoReemplazoId").lean();
                 for (const s of sols)
                     solicitudPorId.set(String(s._id), s.metadata || {});
-                const quienes = await solicitantesDe(req.tenantObjectId, sols);
+                const [quienes, reemplazos] = await Promise.all([solicitantesDe(req.tenantObjectId, sols), reemplazosDeSolicitudes(req.tenantObjectId, sols)]);
+                for (const [id, x] of reemplazos)
+                    reemplazoPorSolicitud.set(id, x);
                 for (const s of sols)
                     solicitantePorSolicitud.set(String(s._id), s.metadata?.solicitudCreadaPor ? quienes.get(String(s.metadata.solicitudCreadaPor)) || null : null);
             })(),
@@ -1651,7 +1893,7 @@ router.get("/contracts-overview", requireTenant, authenticateToken, requirePermi
                         { $match: { userId: { $in: [...new Set(consultasUltimo.map((q) => q.userId))].map((id) => new Types.ObjectId(id)) } } },
                         { $unwind: { path: "$contracts", includeArrayIndex: "i" } },
                         // sin-estado: busca el contrato ANTERIOR por fecha; no decide vigencia.
-                        { $project: { _id: 0, up: "$_id", i: 1, u: "$userId", alta: fechaISOExpr("$contracts.fecha_alta_contrato"), baja: fechaISOExpr("$contracts.fecha_baja_contrato"), nombre: "$contracts.nombre_contrato", proyecto: "$nombre_proyecto" } },
+                        { $project: { _id: 0, up: "$_id", i: 1, u: "$userId", alta: fechaISOExpr("$contracts.fecha_alta_contrato"), baja: fechaISOExpr("$contracts.fecha_baja_contrato"), nombre: "$contracts.nombre_contrato", proyecto: "$nombre_proyecto", estado: "$contracts.estadoContrato" } },
                         { $match: { alta: { $ne: "" } } },
                         { $set: { dia: { $dateFromString: { dateString: "$alta", format: "%Y-%m-%d", onError: null, onNull: null } } } },
                         { $match: { dia: { $ne: null } } },
@@ -1659,7 +1901,7 @@ router.get("/contracts-overview", requireTenant, authenticateToken, requirePermi
                             $setWindowFields: {
                                 partitionBy: "$u",
                                 sortBy: { dia: 1 },
-                                output: { previo: { $last: { alta: "$alta", baja: "$baja", nombre: "$nombre", proyecto: "$proyecto" }, window: { range: ["unbounded", -1], unit: "day" } } },
+                                output: { previo: { $last: { alta: "$alta", baja: "$baja", nombre: "$nombre", proyecto: "$proyecto", estado: "$estado" }, window: { range: ["unbounded", -1], unit: "day" } } },
                             },
                         },
                         { $match: { $or: consultasUltimo.map((q) => ({ up: new Types.ObjectId(q.upId), i: q.idx })) } },
@@ -1667,7 +1909,7 @@ router.get("/contracts-overview", requireTenant, authenticateToken, requirePermi
                     ]);
                     for (const x of previos) {
                         if (x.previo?.alta)
-                            ultimoPorFila.set(claveFila(String(x.up), Number(x.i)), { alta: x.previo.alta, baja: x.previo.baja || null, nombre: String(x.previo.nombre || ""), proyecto: String(x.previo.proyecto || "") });
+                            ultimoPorFila.set(claveFila(String(x.up), Number(x.i)), { alta: x.previo.alta, baja: x.previo.baja || null, nombre: String(x.previo.nombre || ""), proyecto: String(x.previo.proyecto || ""), estadoContrato: x.previo.estado || "" });
                     }
                 }
                 catch (e) {
@@ -1731,6 +1973,13 @@ router.get("/contracts-overview", requireTenant, authenticateToken, requirePermi
             const turno = c.nombre_turno && c.nombre_turno !== "Sin turno" ? String(c.nombre_turno) : "";
             return area || turno ? [{ area: area || "—", turnos: turno ? [turno] : [], sede: sedeGuardada(c) }] : [];
         };
+        /*
+          «ROL EMPRESA» (16/12/2026, pedido del usuario): el nombre que guarda el contrato; si no lo tiene, el
+          del catálogo de roles por `rol_frame_id`. Una consulta para toda la página.
+        */
+        const idsRolSinNombre = [...new Set(pageRows.map((r) => contratoPorFila.get(claveFila(r._id, Number(r.contractIndex) || 0))).filter((c) => c && !c.nombre_rol_frame && Number(c.rol_frame_id) > 0).map((c) => Number(c.rol_frame_id)))];
+        const rolesSinNombre = idsRolSinNombre.length ? await RoleFrame.find({ "data.rol.id": { $in: idsRolSinNombre } }).select("name data.rol.id").lean() : [];
+        const nombreRolPorId = new Map(rolesSinNombre.map((x) => [Number(x.data?.rol?.id), String(x.name || "")]));
         const fullRows = pageRows.map(({ _alta, _orden, _contratoOrden, ...r }) => {
             const c = contratoPorFila.get(claveFila(r._id, Number(r.contractIndex) || 0)) || {};
             const sol = c.solicitudId ? solicitudPorId.get(String(c.solicitudId)) : undefined;
@@ -1749,9 +1998,13 @@ router.get("/contracts-overview", requireTenant, authenticateToken, requirePermi
                 areasTurnos: areasTurnosDe(c),
                 reemplazo: !!c.reemplazo,
                 empleado_id_reemplezado: c.empleado_id_reemplezado ?? null,
-                nombre_reemplazado: c.reemplazo && c.empleado_id_reemplezado != null ? nombreReemplazado.get(String(c.empleado_id_reemplezado)) || "" : "",
+                // El contrato guarda el legajo, y una persona creada en WeProdu puede no tenerlo: sin legajo, el de su solicitud.
+                nombre_reemplazado: !c.reemplazo ? "" : c.empleado_id_reemplezado ? nombreReemplazado.get(String(c.empleado_id_reemplezado)) || "" : reemplazoPorSolicitud.get(String(c.solicitudId || ""))?.reemplazaA || "",
+                motivo_reemplazo: !c.reemplazo ? "" : c.motivoReemplazoId ? nombreMotivo.get(String(c.motivoReemplazoId)) || "" : reemplazoPorSolicitud.get(String(c.solicitudId || ""))?.motivo || "",
                 fecha_alta_contrato: c.fecha_alta_contrato || "",
                 fecha_baja_contrato: c.fecha_baja_contrato || "",
+                // La vigencia sale del estado (etapa 3): sin él, el badge del panel decía «No vigente» en todo.
+                estadoContrato: c.estadoContrato || "",
                 // Cuándo se cargó el contrato en el sistema (columna «Fecha de creación»).
                 fecha_carga: c.fecha_carga || "",
                 sueldo_mano: c.sueldo_mano,
@@ -1785,6 +2038,7 @@ router.get("/contracts-overview", requireTenant, authenticateToken, requirePermi
                 constanciaAfipConsultadaAt: c.constanciaAfipConsultadaAt || "",
                 // Recién con esto el trámite se considera terminado (ver ConstanciaBulk.tsx estadoConstancia).
                 constanciaAfipDropboxSubidaAt: c.constanciaAfipDropboxSubidaAt || "",
+                constanciaAfipCuits: c.constanciaAfipCuits || [],
                 // "Firma Digital": Contrato y Release(s) se generan con botones independientes — paso 2
                 // (Enviar a firmar) marca firmaEnviadaAt recién cuando ambos están generados.
                 firmaContratoUrl: c.firmaContratoUrl || "",
@@ -1802,12 +2056,16 @@ router.get("/contracts-overview", requireTenant, authenticateToken, requirePermi
                 nombre_empresa_release: c.nombre_empresa_release || (!c.empresaReleaseId && releaseUnicaPorProyecto.get(String(r.projectId))?.label) || "",
                 // La empresa del release salió del proyecto (tiene una sola), no la eligió nadie: no hay nada que quitar.
                 empresaReleaseDelProyecto: !c.empresaReleaseId && releaseUnicaPorProyecto.has(String(r.projectId)),
+                // La empresa del contrato por defecto del proyecto (la primera de su lista): la usa la generación si el contrato no tiene una.
+                empresaContratoPorDefecto: contratoPorDefectoDe.get(String(r.projectId)) || null,
+                empresaReleasePorDefecto: releaseUnicaPorProyecto.get(String(r.projectId))?.id || null,
                 // El puesto desempeñado elegido en ESTE contrato (registro de 85). Vacío = hereda el default.
                 puestoDesempenado: c.puestoDesempenado || "",
                 categoria_sat_id: c.categoria_sat_id ?? null,
                 // La función con la que se contrató: con ella, Contratación sabe qué valoración le toca a
                 // cada categoría (la valoración vive en la asociación función ↔ categoría, no en el catálogo).
                 rol_frame_id: c.rol_frame_id ?? null,
+                nombre_rol_frame: String(c.nombre_rol_frame || nombreRolPorId.get(Number(c.rol_frame_id)) || ""),
                 sede_id: c.sede_id ?? null,
                 tipo_contrato_id: c.tipo_contrato_id ?? null,
                 // Sucursal del padrón de ARCA (independiente de sede_id) y, si tiene varias actividades
@@ -1844,7 +2102,7 @@ router.get("/contracts-overview", requireTenant, authenticateToken, requirePermi
         // Deja a la vista dónde se va el tiempo (es la consulta más pesada de la app y depende del
         // ancho de banda contra Atlas, no del CPU): sin esto hay que adivinar si tarda por la fase 1 o la 2.
         console.log(`[contracts-overview] fase1 ${msFase1}ms (${memberships.length} memberships) · fase2 ${Date.now() - tFase2}ms (${pageRows.length} filas) · total ${total}`);
-        res.json({ rows: fullRows, total, page, totalPages });
+        res.json({ rows: fullRows, total, page, totalPages, ...(busquedas.length ? { busquedasAplicadas: true } : {}), ...(codigos.length ? { codigosAplicados: true } : {}) });
     }
     catch (error) {
         console.error("Get contracts overview error:", error);
@@ -2236,6 +2494,14 @@ router.get("/solicitudes-overview", requireTenant, authenticateToken, requirePer
             os.cuil = String(fichaDe.get(os.userId)?.cuit || fichaDe.get(sid)?.cuit || "");
         // Para la columna «Solicitó» (ver `solicitantesDe`).
         const solicitantes = await solicitantesDe(req.tenantObjectId, docs);
+        // Para la columna «Reemplazo»: a quién reemplaza. La solicitud guarda sólo el id; una consulta por página.
+        const idsReemplazados = [...new Set(docs.filter((u) => u.metadata?.isReplacement).map((u) => String(u.metadata?.replacedUserId || "")).filter((id) => Types.ObjectId.isValid(id)))];
+        const nombreReemplazado = new Map();
+        if (idsReemplazados.length) {
+            const personas = await User.find({ _id: { $in: idsReemplazados.map((id) => new Types.ObjectId(id)) }, tenantId: req.tenantObjectId }).select("firstName lastName email metadata.fullName").lean();
+            for (const p of personas)
+                nombreReemplazado.set(String(p._id), p.metadata?.fullName || `${p.firstName || ""} ${p.lastName || ""}`.trim() || p.email || "");
+        }
         /*
           EL ÚLTIMO CONTRATO DE LA PERSONA (27/10/2026), en cualquier proyecto: el de alta más reciente (a
           igual alta, el cargado después). Es lo que pregunta quien aprueba: si ya trabaja, hasta cuándo, o
@@ -2269,7 +2535,7 @@ router.get("/solicitudes-overview", requireTenant, authenticateToken, requirePer
                 if (!mejor || claveContrato(x.c) > claveContrato(mejor.c))
                     mejor = x;
             }
-            return mejor ? { alta: fechaISO(mejor.c.fecha_alta_contrato), baja: fechaISO(mejor.c.fecha_baja_contrato) || null, nombre: String(mejor.c.nombre_contrato || ""), proyecto: mejor.proyecto } : null;
+            return mejor ? { alta: fechaISO(mejor.c.fecha_alta_contrato), baja: fechaISO(mejor.c.fecha_baja_contrato) || null, nombre: String(mejor.c.nombre_contrato || ""), proyecto: mejor.proyecto, estadoContrato: String(mejor.c.estadoContrato || "") } : null;
         };
         const rows = docs.map((u) => {
             const m = u.metadata || {};
@@ -2306,6 +2572,10 @@ router.get("/solicitudes-overview", requireTenant, authenticateToken, requirePer
                 motivoRechazo: m.solicitudMotivoRechazo || null,
                 // Renueva un contrato por vencer: la tabla la muestra con la etiqueta «Renovación».
                 esRenovacion: !!m.esRenovacion,
+                // Columna «Reemplazo» (02/12/2026): sí/no y el motivo; el nombre del motivo lo resuelve la tabla.
+                esReemplazo: !!m.isReplacement,
+                motivoReemplazoId: m.isReplacement && m.motivoReemplazoId ? String(m.motivoReemplazoId) : null,
+                reemplazaA: m.isReplacement && m.replacedUserId ? nombreReemplazado.get(String(m.replacedUserId)) || null : null,
                 // Lo que usa «Validar en ARCA» desde Solicitudes, de la PERSONA (ver `personaDe`): el nombre
                 // contra el padrón (por CUIT) y la obra social de las aprobadas (por empleadora).
                 personaId,
@@ -2501,6 +2771,13 @@ router.post("/", requireTenant, authenticateToken, permisoParaCrearUsuario, asyn
     try {
         const data = createUserSchema.parse(req.body);
         normalizarRolesFrame(data.metadata);
+        const errorTerceros = prepararCuentasDeTerceros(data.metadata);
+        if (errorTerceros)
+            return res.status(400).json({ success: false, message: errorTerceros });
+        // El CBU con los dígitos verificadores del BCRA (13/12/2026, `compartido/cbu.ts`).
+        const errorCbu = errorDeCbu(data.metadata?.cbu);
+        if (errorCbu)
+            return res.status(400).json({ success: false, message: errorCbu });
         /*
           UNA SOLICITUD DE CONTRATACIÓN: lo que el server valida y sella antes de guardarla vive en
           `services/solicitudes.ts`, compartido con el alta masiva de plantillas de equipo.
@@ -2510,11 +2787,25 @@ router.post("/", requireTenant, authenticateToken, permisoParaCrearUsuario, asyn
             // Sólo el alta individual: las masivas (plantillas, reemplazos) tienen su propia revisión por lote.
             const pedido = pedidoDesdeSolicitud(m);
             // El trámite del TIPO elegido (no el que dice el cliente, que puede venir de un formulario viejo); sin tipo, el del cliente.
-            const tramite = (await tramiteDelTipo(m.contratoId)) || m.tipoImpositivo;
-            const rechazo = (await rechazoAltaArcaConContrato(req.tenantObjectId, m.solicitudUserId ? String(m.solicitudUserId) : undefined, tramite, pedido, m.empresaContratoId ? String(m.empresaContratoId) : null)) || (await prepararSolicitudNueva(req.tenantObjectId, req.user.userId, m));
+            // Un agregado al contrato vigente (16/12/2026) no tiene trámite propio: no lo frena «sólo Servicios».
+            const agregado = await esTipoAgregado(m.contratoId);
+            const tramite = agregado ? null : (await tramiteDelTipo(m.contratoId)) || m.tipoImpositivo;
+            const rechazo = (await personaDeLaSolicitudNoCoincide(req.tenantObjectId, m)) ||
+                (await rechazoAltaArcaConContrato(req.tenantObjectId, m.solicitudUserId ? String(m.solicitudUserId) : undefined, tramite, pedido, m.empresaContratoId ? String(m.empresaContratoId) : null)) ||
+                (await prepararSolicitudNueva(req.tenantObjectId, req.user.userId, m));
             if (rechazo) {
                 res.status(400).json({ error: rechazo });
                 return;
+            }
+            if (agregado) {
+                // Necesita el contrato al que se suma; y superponerse con él es justamente lo que es: no se avisa.
+                const rango = rangoDelAgregado(m.startDate, m.dueDate, m.fechasTrabajadas);
+                const proyecto = (m.projectIds || [])[0];
+                if (m.solicitudUserId && proyecto && rango && !(await contratoVigenteParaAgregado(proyecto, m.solicitudUserId, rango))) {
+                    res.status(400).json({ error: MENSAJE_SIN_VIGENTE });
+                    return;
+                }
+                m.avisosSuperposicion = [];
             }
         }
         // Verificar que no existe usuario con el mismo email en el tenant
@@ -2847,7 +3138,16 @@ router.get("/:id/contracts", requireTenant, authenticateToken, requirePermission
             return;
         }
         const vinculo = await UserProject.findOne({ userId: id, projectId }).select("contracts nombre_rol_frame").lean();
-        res.json({ contracts: vinculo?.contracts || [], nombre_rol_frame: vinculo?.nombre_rol_frame || "" });
+        /*
+          EL ALTA TEMPRANA DE ARCA DE CADA CONTRATO (03/12/2026, pedido del usuario: descargarla desde la tarjeta del
+          contrato). Sale del ciclo de constancias (`constancias_arca`, una fila por alta presentada): dónde está hoy el
+          PDF y en qué estado. Un contrato sin fila es un alta que el sistema no presentó ni adoptó.
+        */
+        const constancias = vinculo ? await constanciasPorContrato(req.tenantObjectId, [String(vinculo._id)]) : new Map();
+        const altasArca = {};
+        for (const k of constancias.values())
+            altasArca[k.contractIndex] = { estado: k.estado, documento: k.documento, presentadaEl: k.presentadaEl };
+        res.json({ contracts: vinculo?.contracts || [], nombre_rol_frame: vinculo?.nombre_rol_frame || "", altasArca });
     }
     catch (error) {
         console.error("Get user contracts error:", error);
@@ -3248,7 +3548,8 @@ router.patch("/:id", requireTenant, authenticateToken, permisoSobreSolicitudProp
               un formulario que no los manda los borraba. `projects` además es del servidor (lo escriben el alta en
               el equipo y quitar del equipo): se conserva SIEMPRE el de la base, aunque el cliente mande otro.
             */
-            for (const campo of ["roles_frame", "rolesFrameIds"]) {
+            // Las cuentas de terceros y a nombre de quién se cobra (13/12/2026): sólo las manda la ficha del panel.
+            for (const campo of ["roles_frame", "rolesFrameIds", "cuentasDeTerceros", "cobraEn"]) {
                 const actual = currentUser.metadata[campo];
                 if (data.metadata[campo] === undefined && actual !== undefined)
                     data.metadata[campo] = actual;
@@ -3264,9 +3565,13 @@ router.patch("/:id", requireTenant, authenticateToken, permisoSobreSolicitudProp
             // Mientras siga siendo una solicitud, inactiva: como `metadata` se reemplaza entero, sin esto el
             // `activo: true` por defecto del modelo la volvería a activar al editarla.
             if (data.metadata.isSolicitud === true) {
+                // Que no se guarde con la persona de otra solicitud (bug de Enviados en la app, 15/12/2026).
+                const otraPersona = await personaDeLaSolicitudNoCoincide(req.tenantObjectId, data.metadata);
+                if (otraPersona)
+                    return res.status(400).json({ error: otraPersona });
                 data.metadata.activo = false;
                 // Editada, la foto de superposiciones se vuelve a sacar (sin contarse a sí misma).
-                data.metadata.avisosSuperposicion = await superposicionesDeAlta(req.tenantObjectId, data.metadata.solicitudUserId, pedidoDesdeSolicitud(data.metadata), String(req.params.id));
+                data.metadata.avisosSuperposicion = (await esTipoAgregado(data.metadata.contratoId)) ? [] : await superposicionesDeAlta(req.tenantObjectId, data.metadata.solicitudUserId, pedidoDesdeSolicitud(data.metadata), String(req.params.id));
             }
         }
         /*
@@ -3280,6 +3585,17 @@ router.patch("/:id", requireTenant, authenticateToken, permisoSobreSolicitudProp
           en `solicitudReenviada.motivoAnterior`: quien la reciba tiene que poder ver qué había objetado
           y si eso es lo que se corrigió.
         */
+        const errorTerceros = prepararCuentasDeTerceros(data.metadata, (currentUser.metadata?.cuentasDeTerceros || []), data.metadata?.cuit ?? currentUser.metadata?.cuit);
+        if (errorTerceros)
+            return res.status(400).json({ success: false, message: errorTerceros });
+        // El CBU se valida sólo si cambió: uno viejo mal cargado no frena que se edite otra cosa de la ficha.
+        const cbuNuevo = data.metadata?.cbu;
+        const cbuDigitos = (v) => String(v ?? "").replace(/\D/g, "");
+        if (cbuNuevo !== undefined && cbuDigitos(cbuNuevo) !== cbuDigitos(currentUser.metadata?.cbu)) {
+            const errorCbu = errorDeCbu(cbuNuevo);
+            if (errorCbu)
+                return res.status(400).json({ success: false, message: errorCbu });
+        }
         const eraRechazada = String(currentUser.metadata?.solicitudStatus || "") === "rechazada";
         const seReenvia = eraRechazada && data.metadata;
         if (seReenvia) {

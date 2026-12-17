@@ -20,6 +20,8 @@ import { User, usersAPI } from "../../../../api/users";
 import SectionHeader from "../components/SectionHeader";
 import MenuDeTarjetas from "../components/MenuDeTarjetas";
 import { contratosPorVencerAPI, ContratoPorVencer, DIAS_DE_AVISO_OPCIONES } from "../../../../api/contratosPorVencer";
+import { PruebasQueTerminan } from "./PruebasPorVencer";
+import { SugerenciaEscalera } from "../../../../components/contratos/SugerenciaEscalera";
 import { sweetAlert } from "../utils/sweetAlert";
 import AvisoNovedades from "../components/AvisoNovedades";
 import { useNovedades } from "../hooks/useNovedades";
@@ -53,13 +55,20 @@ const ESTADOS_SOLICITUD: Record<string, { label: string; cls: string }> = {
  * configuración de la empresa: es cómo mira esta persona. El `catch` es para el modo privado, donde
  * `localStorage` tira excepción: sin guardar, la pantalla sigue funcionando con el valor de siempre.
  */
-const CLAVE_DIAS = "porVencer:dias";
+/*
+  POR DEFECTO, TODOS Y 30 DÍAS PARA CADA LADO (03/12/2026, pedido del usuario): vencidos en los últimos 30 y
+  por vencer en los próximos 30. Antes abría en «Por vencer» a 7 días y casi siempre se veía vacío. La clave
+  del teléfono cambió («:v2») para que el 7 que quedó guardado no tape el nuevo valor por defecto.
+*/
+const DIAS_POR_DEFECTO = DIAS_DE_AVISO_OPCIONES.includes(30) ? 30 : DIAS_DE_AVISO_OPCIONES[0];
+const SENTIDO_POR_DEFECTO = "todos" as const;
+const CLAVE_DIAS = "porVencer:dias:v2";
 const leerDiasGuardados = (): number => {
   try {
     const guardado = Number(localStorage.getItem(CLAVE_DIAS));
-    return DIAS_DE_AVISO_OPCIONES.includes(guardado) ? guardado : DIAS_DE_AVISO_OPCIONES[0];
+    return DIAS_DE_AVISO_OPCIONES.includes(guardado) ? guardado : DIAS_POR_DEFECTO;
   } catch {
-    return DIAS_DE_AVISO_OPCIONES[0];
+    return DIAS_POR_DEFECTO;
   }
 };
 
@@ -105,11 +114,11 @@ export default function UserHistory({ onNavigate, pestanaInicial }: UserHistoryP
   /** «menu» = las tarjetas; las otras, adentro de una sección (la flecha vuelve al menú). */
   const [pestana, setPestana] = useState<"menu" | "historial" | "por_vencer" | "plantillas">(pestanaInicial || "menu");
   const SECCIONES: { id: "historial" | "por_vencer" | "plantillas"; label: string; icon: typeof faClock }[] = [
-    // Orden de las tarjetas: Enviados y Vencimientos arriba (en fila), Equipos debajo.
+    // Orden de las tarjetas: Enviados y Vencimientos arriba (en fila), Plantilla de equipos debajo.
     { id: "historial", label: "Enviados", icon: faClock },
     { id: "por_vencer", label: "Vencimientos", icon: faCalendarAlt },
     // Tarjeta propia del permiso «Plantillas de equipo» (`dentroDe` Contratación).
-    ...(puedePlantillas ? [{ id: "plantillas" as const, label: "Equipos", icon: faLayerGroup }] : []),
+    ...(puedePlantillas ? [{ id: "plantillas" as const, label: "Plantilla de equipos", icon: faLayerGroup }] : []),
   ];
   const [porVencer, setPorVencer] = useState<ContratoPorVencer[] | null>(null);
   const [procesando, setProcesando] = useState<string | null>(null);
@@ -135,7 +144,7 @@ export default function UserHistory({ onNavigate, pestanaInicial }: UserHistoryP
     N—. El server no tiene ese modo: se piden las dos listas y se juntan. No se pisan (vencidos llega
     hasta ayer, por vencer arranca hoy), así que no hay duplicados. Orden: del más vencido al más lejano.
   */
-  const [sentido, setSentido] = useState<"por_vencer" | "vencidos" | "todos">("por_vencer");
+  const [sentido, setSentido] = useState<"por_vencer" | "vencidos" | "todos">(SENTIDO_POR_DEFECTO);
   const vencidos = sentido === "vencidos";
   const todos = sentido === "todos";
 
@@ -146,6 +155,8 @@ export default function UserHistory({ onNavigate, pestanaInicial }: UserHistoryP
       .catch(() => [] as ContratoPorVencer[]);
   };
   useEffect(() => {
+    // Sólo en Vencimientos (30/11/2026): su tarjeta pasó a Contratos y acá ya no hay número que mostrar.
+    if (pestana !== "por_vencer") return;
     let vigente = true; // cambiar el filtro rápido no tiene que dejar ganar a la respuesta vieja
     setPorVencer(null);
     cargarPorVencer(diasAviso, sentido).then((l) => vigente && setPorVencer(l));
@@ -153,7 +164,7 @@ export default function UserHistory({ onNavigate, pestanaInicial }: UserHistoryP
       vigente = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [diasAviso, sentido]);
+  }, [diasAviso, sentido, pestana]);
 
   const cambiarDias = (dias: number) => {
     setDiasAviso(dias);
@@ -208,7 +219,7 @@ export default function UserHistory({ onNavigate, pestanaInicial }: UserHistoryP
     porVencerVisibles,
     [vBusqueda, tiposElegidos, proyectosElegidos, areasElegidas, soloRechazadas, diasAviso, sentido].join("|"),
   );
-  const cantidadFiltros = tiposElegidos.length + proyectosElegidos.length + areasElegidas.length + (soloRechazadas ? 1 : 0) + (diasAviso === DIAS_DE_AVISO_OPCIONES[0] ? 0 : 1) + (sentido !== "por_vencer" ? 1 : 0);
+  const cantidadFiltros = tiposElegidos.length + proyectosElegidos.length + areasElegidas.length + (soloRechazadas ? 1 : 0) + (diasAviso === DIAS_POR_DEFECTO ? 0 : 1) + (sentido !== SENTIDO_POR_DEFECTO ? 1 : 0);
   /** Filtros que recortan lo que llegó (no los días ni «vencidos», que piden otra lista al server). */
   const recortaLista = vTerminos.length > 0 || tiposElegidos.length + proyectosElegidos.length + areasElegidas.length > 0 || soloRechazadas;
   const rangoTexto = todos ? `los últimos y los próximos ${diasAviso} días` : vencidos ? `los últimos ${diasAviso} días` : `los próximos ${diasAviso} días`;
@@ -321,8 +332,8 @@ export default function UserHistory({ onNavigate, pestanaInicial }: UserHistoryP
         {/* Qué filtros están puestos, con su ✕: «Filtrar (2)» avisa que hay, pero no cuáles. */}
         {cantidadFiltros > 0 && (
           <div className="flex flex-wrap gap-1.5">
-            {sentido !== "por_vencer" && badgeFiltro(todos ? "Por vencer y vencidos" : "Ya vencidos", () => setSentido("por_vencer"))}
-            {diasAviso !== DIAS_DE_AVISO_OPCIONES[0] && badgeFiltro(todos ? `± ${diasAviso} días` : vencidos ? `Últimos ${diasAviso} días` : `Vencen en ${diasAviso} días`, () => cambiarDias(DIAS_DE_AVISO_OPCIONES[0]))}
+            {sentido !== SENTIDO_POR_DEFECTO && badgeFiltro(vencidos ? "Ya vencidos" : "Sólo por vencer", () => setSentido(SENTIDO_POR_DEFECTO))}
+            {diasAviso !== DIAS_POR_DEFECTO && badgeFiltro(todos ? `± ${diasAviso} días` : vencidos ? `Últimos ${diasAviso} días` : `Vencen en ${diasAviso} días`, () => cambiarDias(DIAS_POR_DEFECTO))}
             {soloRechazadas && badgeFiltro("Renovación rechazada", () => setSoloRechazadas(false))}
             {proyectosElegidos.map((t) => badgeFiltro(t, () => alternarProyecto(t)))}
             {areasElegidas.map((t) => badgeFiltro(t, () => alternarArea(t)))}
@@ -373,7 +384,8 @@ export default function UserHistory({ onNavigate, pestanaInicial }: UserHistoryP
         {barraDeFiltros}
         {porVencerEnPantalla.map((c, posicion) => {
           const clave = claveDe(c);
-          const urgente = c.diasRestantes <= 2;
+          // El server lo decide (con el preaviso largo, los de más de un mes son urgentes desde los 30 días); un server viejo no lo manda.
+          const urgente = c.urgente ?? c.diasRestantes <= 2;
           return (
             <div key={claveDeReact(c, posicion)} className="bg-white border dark:border-slate-700 dark:bg-slate-900/70 rounded-xl p-4 shadow-sm">
               <div className="flex items-start justify-between gap-2">
@@ -406,6 +418,8 @@ export default function UserHistory({ onNavigate, pestanaInicial }: UserHistoryP
               </div>
 
               {c.renovacionRechazada && <p className="mt-2 text-[11px] font-medium text-red-600 dark:text-red-400">Ya se pidió la renovación y la rechazaron o cancelaron.</p>}
+              {/* La escalera de contratación (29/11/2026): qué plazo conviene para la renovación y por qué; en rojo, el umbral de 24 meses. */}
+              {c.sugerencia && <SugerenciaEscalera s={c.sugerencia} className="mt-3" />}
 
               <div className="grid grid-cols-2 gap-2 mt-3">
                 <button type="button" onClick={() => dejarVencer(c)} disabled={procesando === clave} className="rounded-lg border border-slate-200 dark:border-slate-700 py-2 text-xs font-bold text-slate-600 dark:text-slate-300 active:bg-slate-50 dark:active:bg-slate-800 disabled:opacity-50">
@@ -687,7 +701,7 @@ export default function UserHistory({ onNavigate, pestanaInicial }: UserHistoryP
       <SectionHeader
         icon={pestana === "menu" ? faUsers : (SECCIONES.find((s) => s.id === pestana)?.icon ?? faUsers)}
         titulo={pestana === "menu" ? "Solicitud de Contratación" : (SECCIONES.find((s) => s.id === pestana)?.label ?? "Solicitud de Contratación")}
-        onBack={() => (pestana === "menu" ? onNavigate("home") : setPestana("menu"))}
+        onBack={() => (pestana === "menu" || pestana === "por_vencer" ? onNavigate("contratos") : setPestana("menu"))}
         info={"Pedí altas de personal. Con el + cargás una solicitud con los datos de la persona, el área y el turno donde va a trabajar.\n\nLa solicitud queda pendiente hasta que la aprueben. En «Enviados» están las solicitudes de contratación con el estado de cada una —pendiente, aprobada, rechazada o cancelada—; tocá una para ver el detalle. Quiénes se registraron con tu link no son solicitudes: eso se mira en Registro.\n\nEn «Vencimientos» aparecen los contratos de tu gente que terminan: renovalos —sale una solicitud con la etiqueta Renovación— o dejalos vencer. Con «Filtrar» elegís con cuánta anticipación verlos (7, 15, 30, 45 o 60 días, y queda guardado) y por qué tipo de contrato."}
       />
 
@@ -701,7 +715,8 @@ export default function UserHistory({ onNavigate, pestanaInicial }: UserHistoryP
           la pantalla del celular. Con lugar de tarjeta, «Vencimientos» va con su nombre entero.
         */}
         {pestana === "menu" && (
-          <MenuDeTarjetas className="mb-4" opciones={SECCIONES.map((t) => ({ ...t, contador: t.id === "por_vencer" ? porVencer?.length || 0 : 0 }))} onElegir={setPestana} />
+          // «Vencimientos» ya no es tarjeta de acá (30/11/2026): tiene la suya en Contratos y la flecha vuelve allá.
+          <MenuDeTarjetas className="mb-4" opciones={SECCIONES.filter((t) => t.id !== "por_vencer")} onElegir={setPestana} />
         )}
 
         {pestana === "menu" ? null : pestana === "plantillas" && puedePlantillas ? (
@@ -715,7 +730,11 @@ export default function UserHistory({ onNavigate, pestanaInicial }: UserHistoryP
             se leían como si siguieran la barra en vez de colgar de ella. Ocho píxeles de aire a cada
             lado alcanzan para que se vean como una lista debajo de un título.
           */
-          renderPorVencer()
+          // «Termina la prueba» (Pruebas por vencer, 29/11/2026) arriba de los vencimientos, con sus propias acciones.
+          <>
+            <PruebasQueTerminan />
+            {renderPorVencer()}
+          </>
         ) : loading ? (
           <LoadingSpinner message="Cargando datos..." />
         ) : users.length > 0 ? (
@@ -912,8 +931,8 @@ export default function UserHistory({ onNavigate, pestanaInicial }: UserHistoryP
                   setProyectosElegidos([]);
                   setAreasElegidas([]);
                   setSoloRechazadas(false);
-                  setSentido("por_vencer");
-                  cambiarDias(DIAS_DE_AVISO_OPCIONES[0]);
+                  setSentido(SENTIDO_POR_DEFECTO);
+                  cambiarDias(DIAS_POR_DEFECTO);
                 }}
                 disabled={cantidadFiltros === 0}
                 className="text-sm font-bold text-red-600 disabled:opacity-40 dark:text-red-400"
@@ -1022,7 +1041,8 @@ export default function UserHistory({ onNavigate, pestanaInicial }: UserHistoryP
         );
       })()}
 
-      {/* Floating Action Button */}
+      {/* Floating Action Button. En Vencimientos no (03/12/2026, pedido del usuario): ahí se renueva o se deja vencer, no se contrata. */}
+      {pestana !== "por_vencer" && (
       <div className="fixed bottom-24 z-10 w-full xl:w-1/2 left-1/2 -translate-x-1/2 flex justify-end px-6 pointer-events-none">
         <button
           onClick={() => {
@@ -1035,6 +1055,7 @@ export default function UserHistory({ onNavigate, pestanaInicial }: UserHistoryP
           <FontAwesomeIcon icon={faPlus} className="w-6 h-6" />
         </button>
       </div>
+      )}
 
 
       <CalificarModal

@@ -123,6 +123,9 @@ const contractSchema = new Schema({
             intentos: { type: Number },
             primerIntentoEl: { type: Date },
             registro: { type: String },
+            // ARCA no mostró la relación: el alta volvió al trámite (09/12/2026, `arca/vueltaAlTramite.ts`).
+            sinConstancia: { type: Boolean },
+            devueltaAlTramiteEl: { type: Date },
         }, { _id: false }),
         default: undefined,
     },
@@ -158,6 +161,7 @@ const contractSchema = new Schema({
     constanciaAfipEstado: { type: String, enum: ["activo", "inactivo", "desconocido"] },
     constanciaAfipConsultadaAt: { type: Date },
     constanciaAfipRaw: { type: Schema.Types.Mixed },
+    constanciaAfipCuits: { type: [new Schema({ cuit: String, tipo: { type: String, enum: ["personal", "tercero"] }, titular: String, estado: { type: String, enum: ["activo", "inactivo", "desconocido"] }, denominacion: String, consultadaAt: Date }, { _id: false })], default: undefined },
     constanciaAfipDropboxSubidaAt: { type: Date },
     constanciaAfipDropboxPath: { type: String },
     firmaContratoUrl: { type: String },
@@ -190,12 +194,13 @@ const contractSchema = new Schema({
     contenidoCustomEditadoEl: { type: Date },
     solicitudId: { type: Schema.Types.ObjectId, ref: "User" },
     origen: { type: String, enum: ["agregar_miembro"] },
+    contratoPadreKey: { type: Schema.Types.ObjectId },
     origenContrato: {
         type: new Schema({ nombre_proyecto: { type: String }, proyecto_id: { type: Number }, fecha_alta_contrato: { type: String } }, { _id: false }),
         default: undefined,
     },
     creadoDesdeArca: {
-        type: new Schema({ el: Date, empleadoraCuit: String, inicio: String, fin: String, base: { type: new Schema({ userProjectId: String, posicion: Number }, { _id: false }) } }, { _id: false }),
+        type: new Schema({ el: Date, empleadoraCuit: String, inicio: String, fin: String, base: { type: new Schema({ userProjectId: String, posicion: Number }, { _id: false }) }, historico: Boolean }, { _id: false }),
         default: undefined,
     },
     areaShiftAssignments: [

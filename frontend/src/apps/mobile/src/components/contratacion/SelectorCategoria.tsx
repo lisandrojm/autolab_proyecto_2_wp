@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faBriefcase, faChevronRight, faSearch, faTriangleExclamation } from "@fortawesome/free-solid-svg-icons";
+import { faBriefcase, faChevronRight, faSearch, faTriangleExclamation, faXmark, faFilter, faCheck } from "@fortawesome/free-solid-svg-icons";
 import { Modal } from "../Modal";
 import { CategoriaSatItem } from "../../../../../api/categoriasSat";
 import { ChipSinValorar, ChipValoracion } from "../../../../../components/proyectos/ChipValoracion";
@@ -79,7 +79,7 @@ export function CampoCategoria({ categoria, nivel, onAbrir, deshabilitado, motiv
             {/* Siempre se dice el nivel, también cuando no lo tiene: es lo que se compara contra el del proyecto. */}
             {nivel ? <ChipValoracion nombre={nivel.nombre} color={nivel.color} className="shrink-0" /> : <ChipSinValorar className="shrink-0" title="Esta categoría no tiene valoración cargada en la función." />}
             {/* El grupo del convenio: «Director de Programas [Oro] G1». */}
-            {categoria.data?.numeroCategoria ? <span className="shrink-0 text-[11px] font-bold text-slate-500 dark:text-slate-400" title={`Grupo ${categoria.data.numeroCategoria} del convenio`}>G{categoria.data.numeroCategoria}</span> : null}
+            {categoria.data?.numeroCategoria ? <span className="shrink-0 text-[11px] font-bold text-slate-500 dark:text-slate-400" title={`Grupo ${categoria.data.numeroCategoria} del convenio`}>Grupo {categoria.data.numeroCategoria}</span> : null}
           </>
         ) : (
           <>
@@ -108,20 +108,61 @@ interface ModalProps {
 
 /**
  * La ventana: buscador (por nombre y por código de ARCA), una fila por categoría con su radio y su
- * nivel, y el grupo («G4 ›») que abre la escala sin elegir. Tocar la fila elige y cierra.
+ * nivel, y el grupo («Grupo 4 ›») que abre la escala sin elegir. Tocar la fila elige y cierra.
  */
 export function ModalCategoria({ abierto, onCerrar, subtitulo, oferta, verTodasDelConvenio, onVerTodasDelConvenio, categoriaId, onElegir, zIndex = 80 }: ModalProps) {
   const [busqueda, setBusqueda] = useState("");
   const [detalle, setDetalle] = useState<CategoriaSatItem | null>(null);
+  /*
+    FILTROS (09/12/2026): por grupo, por valoración y «Sin valorar», varios a la vez. Dentro de un
+    mismo tipo suman (Grupo 1 o Grupo 2); entre tipos se cruzan (Grupo 5 y Oro). Lo elegido queda
+    como badge azul con su X, como en el resto de los filtros.
+  */
+  const [filtros, setFiltros] = useState<string[]>([]);
+  const [ventanaFiltros, setVentanaFiltros] = useState(false);
   useEffect(() => {
     if (!abierto) {
       setBusqueda("");
       setDetalle(null);
+      setFiltros([]);
+      setVentanaFiltros(false);
     }
   }, [abierto]);
+  const nivelesDeCat = (c: CategoriaSatItem): Nivel[] => {
+    const n = oferta.nivelDe(c);
+    return oferta.nivelesDe?.(c) ?? (n ? [n] : []);
+  };
+  // Las opciones salen de lo que se ofrece: no se ofrece filtrar por un grupo que no está en la lista.
+  const opciones = (() => {
+    const grupos = [...new Set(oferta.documentos.map((c) => Number(c.data?.numeroCategoria) || 0).filter((g) => g > 0))].sort((a, b) => a - b);
+    const niveles = new Map<string, Nivel>();
+    let sinValorar = false;
+    for (const c of oferta.documentos) {
+      const ns = nivelesDeCat(c);
+      if (!ns.length) sinValorar = true;
+      for (const x of ns) niveles.set(x.nombre, x);
+    }
+    return [
+      ...grupos.map((g) => ({ id: `g:${g}`, texto: `Grupo ${g}`, tipo: "Grupo", nivel: null as Nivel | null })),
+      ...[...niveles.values()].map((x) => ({ id: `v:${x.nombre}`, texto: x.nombre, tipo: "Valoración", nivel: x as Nivel | null })),
+      ...(sinValorar ? [{ id: "v:", texto: "Sin valorar", tipo: "Valoración", nivel: null as Nivel | null }] : []),
+    ];
+  })();
+  const alternarFiltro = (id: string) => setFiltros((f) => (f.includes(id) ? f.filter((x) => x !== id) : [...f, id]));
+  const filtrosGrupo = filtros.filter((f) => f.startsWith("g:"));
+  const filtrosValoracion = filtros.filter((f) => f.startsWith("v:"));
+  const pasaFiltros = (c: CategoriaSatItem) => {
+    if (filtrosGrupo.length && !filtrosGrupo.includes(`g:${Number(c.data?.numeroCategoria) || 0}`)) return false;
+    if (filtrosValoracion.length) {
+      const ns = nivelesDeCat(c);
+      const claves = ns.length ? ns.map((x) => `v:${x.nombre}`) : ["v:"];
+      if (!claves.some((k) => filtrosValoracion.includes(k))) return false;
+    }
+    return true;
+  };
   const q = busqueda.trim();
   // El buscador SIGUE encontrando por código aunque el código no se muestre: quien lo tenga a mano lo puede pegar.
-  const lista = q ? oferta.documentos.filter((c) => fuzzyMatch(c.name, busqueda) || String(c.data?.codigoArca || "").includes(q)) : oferta.documentos;
+  const lista = oferta.documentos.filter((c) => pasaFiltros(c) && (!q || fuzzyMatch(c.name, busqueda) || String(c.data?.codigoArca || "").includes(q)));
   const elegir = (id: string) => {
     onElegir(id);
     setDetalle(null);
@@ -157,11 +198,42 @@ export function ModalCategoria({ abierto, onCerrar, subtitulo, oferta, verTodasD
             </button>
           )}
 
-          <input type="text" autoFocus value={busqueda} onChange={(e) => setBusqueda(e.target.value)} placeholder="Buscar categoría…" className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 font-medium outline-none dark:border-slate-700 dark:bg-slate-900" />
+          <div className="flex items-stretch gap-2">
+            <input type="text" autoFocus value={busqueda} onChange={(e) => setBusqueda(e.target.value)} placeholder="Buscar categoría…" className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 font-medium outline-none dark:border-slate-700 dark:bg-slate-900" />
+            {opciones.length > 1 && (
+              <button type="button" onClick={() => setVentanaFiltros(true)} title="Filtrar por grupo o valoración" className={`flex shrink-0 items-center gap-2 rounded-xl border px-4 text-sm font-bold transition-colors ${filtros.length ? "border-blue-300 bg-blue-50 text-blue-700 dark:border-blue-700 dark:bg-blue-900/30 dark:text-blue-300" : "border-slate-200 bg-slate-50 text-slate-600 hover:text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"}`}>
+                <FontAwesomeIcon icon={faFilter} className="h-3.5 w-3.5" />
+                Filtros
+                {filtros.length > 0 && <span className="rounded-full bg-blue-600 px-1.5 text-[10px] text-white">{filtros.length}</span>}
+              </button>
+            )}
+          </div>
+
+          {/* Los filtros elegidos, como badges con su X; se eligen en su propia ventana («Filtros»). */}
+          {filtros.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {filtros.map((id) => {
+                  const o = opciones.find((x) => x.id === id);
+                  if (!o) return null;
+                  return (
+                    <span key={id} className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 py-1 pl-2.5 pr-1.5 text-[11px] font-semibold text-blue-700 dark:border-blue-800 dark:bg-blue-900/30 dark:text-blue-300">
+                      {/* Las valoraciones con su color, igual que en las filas. */}
+                      {o.nivel ? <ChipValoracion nombre={o.nivel.nombre} color={o.nivel.color} /> : o.id === "v:" ? <ChipSinValorar /> : o.texto}
+                      <button type="button" onClick={() => alternarFiltro(id)} title={`Quitar ${o.texto}`} aria-label={`Quitar ${o.texto}`} className="rounded-full p-0.5 hover:bg-blue-200 dark:hover:bg-blue-800/60">
+                        <FontAwesomeIcon icon={faXmark} className="h-2.5 w-2.5" />
+                      </button>
+                    </span>
+                  );
+                })}
+              <button type="button" onClick={() => setFiltros([])} className="ml-1 text-[11px] font-semibold text-blue-600 hover:underline dark:text-blue-400">
+                Quitar filtros
+              </button>
+            </div>
+          )}
 
           <div className="grid max-h-[45vh] grid-cols-1 gap-2 overflow-y-auto pr-1">
             {lista.length === 0 ? (
-              <p className="py-8 text-center text-xs italic text-slate-400">{q ? `No hay categorías que coincidan con "${busqueda}"` : "No hay categorías para este convenio."}</p>
+              <p className="py-8 text-center text-xs italic text-slate-400">{q ? `No hay categorías que coincidan con "${busqueda}"${filtros.length ? " y los filtros" : ""}` : filtros.length ? "Ninguna categoría cumple los filtros elegidos." : "No hay categorías para este convenio."}</p>
             ) : (
               lista.map((cat) => {
                 const elegida = cat._id === categoriaId;
@@ -178,7 +250,7 @@ export function ModalCategoria({ abierto, onCerrar, subtitulo, oferta, verTodasD
                     </button>
                     {/* El grupo. Tocarlo abre la escala; NO elige la categoría, para eso es la fila. */}
                     <button type="button" onClick={() => setDetalle(cat)} aria-label={`Ver la escala de ${cat.name}`} className="flex shrink-0 items-center gap-1 rounded-lg border border-slate-200 px-2 py-1 text-slate-500 transition-colors active:bg-slate-100 dark:border-slate-700 dark:text-slate-400 dark:active:bg-slate-800">
-                      <span className="text-[10px] font-bold uppercase tracking-wide">{grupo ? `G${grupo}` : "Sin grupo"}</span>
+                      <span className="text-[10px] font-bold uppercase tracking-wide">{grupo ? `Grupo ${grupo}` : "Sin grupo"}</span>
                       <FontAwesomeIcon icon={faChevronRight} className="h-3 w-3 text-blue-600 dark:text-blue-400" />
                     </button>
                   </div>
@@ -186,6 +258,49 @@ export function ModalCategoria({ abierto, onCerrar, subtitulo, oferta, verTodasD
               })
             )}
           </div>
+        </div>
+      </Modal>
+
+      {/* La ventana de los filtros: casillas por tipo (Grupo, Valoración), varias a la vez. Se aplican al tocar. */}
+      <Modal
+        isOpen={ventanaFiltros}
+        onClose={() => setVentanaFiltros(false)}
+        title="Filtros"
+        subtitle="Por grupo y valoración. Se pueden elegir varios."
+        size="md"
+        zIndex={zIndex + 10}
+        footer={
+          <div className="flex w-full items-center justify-between gap-3">
+            <button type="button" onClick={() => setFiltros([])} disabled={!filtros.length} className="px-4 py-2.5 text-sm font-bold text-slate-500 transition-colors hover:text-slate-700 disabled:opacity-40 dark:hover:text-slate-300">
+              Quitar filtros
+            </button>
+            <button type="button" onClick={() => setVentanaFiltros(false)} className="rounded-lg bg-blue-500 px-8 py-2.5 text-sm font-bold text-white shadow-lg shadow-blue-500/20 transition-all hover:scale-[1.02] active:scale-[0.98]">
+              {`Ver ${lista.length} categoría${lista.length === 1 ? "" : "s"}`}
+            </button>
+          </div>
+        }
+      >
+        <div className="space-y-4">
+          {(["Grupo", "Valoración"] as const).map((tipo) => {
+            const deTipo = opciones.filter((o) => o.tipo === tipo);
+            if (!deTipo.length) return null;
+            return (
+              <div key={tipo} className="space-y-2">
+                <p className="px-1 text-[10px] font-bold uppercase tracking-widest text-slate-400">{tipo}</p>
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                  {deTipo.map((o) => {
+                    const activo = filtros.includes(o.id);
+                    return (
+                      <button key={o.id} type="button" onClick={() => alternarFiltro(o.id)} aria-pressed={activo} className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-left text-sm font-medium transition-colors ${activo ? "border-blue-300 bg-blue-50 text-blue-700 dark:border-blue-700 dark:bg-blue-900/30 dark:text-blue-300" : "border-slate-200 text-slate-600 dark:border-slate-700 dark:text-slate-300"}`}>
+                        <span className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${activo ? "border-blue-600 bg-blue-600 text-white" : "border-slate-300 dark:border-slate-600"}`}>{activo && <FontAwesomeIcon icon={faCheck} className="h-2.5 w-2.5" />}</span>
+                        {o.nivel ? <ChipValoracion nombre={o.nivel.nombre} color={o.nivel.color} /> : o.id === "v:" ? <ChipSinValorar /> : o.texto}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
         </div>
       </Modal>
 

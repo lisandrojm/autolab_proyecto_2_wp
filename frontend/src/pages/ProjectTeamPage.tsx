@@ -6,7 +6,8 @@ import { diferenciasConElEquipo, firmaDeAreas, horarioAlElegirTurno, queActualiz
 import { useParams, useNavigate, useLocation, Link } from 'react-router-dom';
 import axios from '../api/axiosConfig';
 import { projectsAPI, Project, AreaShiftMembersResponse } from '../api/projects';
-import { claveAreaTurno, claveFilaArea, sedeDe, sedeEnArea, sedeParaGuardar, sedePrincipalDe } from '@compartido/areaTurno';
+import { claveAreaTurno, claveFilaArea, sedeDe, sedeDeLaFila, sedeEnArea, sedeParaGuardar, sedePrincipalDe, turnoValeEnSede } from '@compartido/areaTurno';
+import { conHorarioDelProyecto, horarioDelTurno, textoHorarioTurno } from '@compartido/horarioTurno';
 import { usersAPI, User, Contract } from '../api/users';
 import { useAuthStore } from '../stores/authStore';
 import { sweetAlert } from '../utils/sweetAlert';
@@ -16,13 +17,15 @@ import { LoadingSpinner } from '../components/ui/LoadingSpinner';
 import { EmptyState } from '../components/ui/EmptyState';
 import { UserCard } from '../components/users/UserCard';
 import { Modal } from '../components/ui/Modal';
+import { AreaTurnoDeOtroProyectoModal } from '../components/team/AreaTurnoDeOtroProyectoModal';
+import { SelectorBadges } from '../components/ui/SelectorBadges';
 import { InfoModal } from '../components/ui/InfoModal';
 import { SearchAndFilters } from '../components/ui/SearchAndFilters';
 
 import { getHelp } from '../data/help/helpContent';
 
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faRotateRight, faUsers, faSearch, faFilter, faTrash, faBriefcase, faClock, faGrip, faTable, faPlus, faEdit, faIdCard, faUmbrellaBeach, faClipboardList, faUserTie, faLayerGroup, faUserShield, faUserGraduate, faBuilding, faFileContract, faInfoCircle, faTriangleExclamation, faChevronDown, faXmark, faChevronLeft, faChevronRight, faSitemap, faCommentDots , faSpinner, faCheck } from '@fortawesome/free-solid-svg-icons';
+import { faRotateRight, faUsers, faSearch, faFilter, faTrash, faBriefcase, faClock, faGrip, faTable, faPlus, faEdit, faIdCard, faUmbrellaBeach, faClipboardList, faUserTie, faLayerGroup, faUserShield, faLock, faUserGraduate, faBuilding, faFileContract, faInfoCircle, faTriangleExclamation, faChevronDown, faXmark, faChevronLeft, faChevronRight, faSitemap, faCommentDots , faSpinner, faCheck } from '@fortawesome/free-solid-svg-icons';
 import { vacationsAPI, VacationRequest } from '../api/vacations';
 import { TeamSolicitudesTab } from '../components/team/TeamSolicitudesTab';
 import { TeamVacacionesTab } from '../components/team/TeamVacacionesTab';
@@ -36,12 +39,12 @@ import { ImportesDelContrato } from '../components/contratacion/ImportesDelContr
 import { SelectorHora } from '../components/contratacion/SelectorHora';
 import { horarioDentroDelTurno, horasDelHorario, sumarMinutos } from '../utils/horario';
 import { numeroALetras } from '../utils/numeroALetras';
-import { avisoIndeterminado, erroresDeJornadas, hayAjuste, sueldosDelContrato, jornadasCalculadasDelPedido, jornadasFijadasPorElTipo, mesesEquivalentes, periodoDeCalculo } from '../utils/jornadas';
+import { avisoIndeterminado, erroresDeJornadas, fechasDelCalendario, hayAjuste, sueldosDelContrato, jornadasCalculadasDelPedido, jornadasFijadasPorElTipo, mesesEquivalentes, periodoDeCalculo } from '../utils/jornadas';
 import { CustomMultiDatePicker } from '../apps/mobile/src/components/CustomMultiDatePicker';
 import { EstadoBadge, EstadoSecundarioBadge, estadoLabel, claveEstado } from '../components/EstadoSelect';
 import { noPoseeCuit } from '../components/contratos/ConstanciaBulk';
 import { estadoImpositivoDelContrato, formatDate as fechaDDMMAAAA } from '../components/team/ContractCard';
-import { esContratoVigente, getContratoActivo } from '../utils/contratoVigencia';
+import { esContratoVigente, getContratoActivo, hoyISO } from '../utils/contratoVigencia';
 import { copiaParaOtroProyecto } from '../utils/copiaContratoVigente';
 import { useColorDeEstado } from '../components/EstadoSelect';
 import { CampoTipoContrato, ModalTipoContrato } from '../components/contratos/ModalTipoContrato';
@@ -58,8 +61,6 @@ import { releasesAPI, Release } from '../api/release';
 import { companiesAPI, Company } from '../api/companies';
 import { CampoPuestoConDefaultDelServer } from '../components/contratos/CampoPuestoDesempenado';
 import { createSimpleCatalogApi, SimpleCatalogItem } from '../api/simpleCatalog';
-import { arcaOperacionesAPI } from '../api/arcaOperaciones';
-import { CamposMotivoBaja, type SituacionDeBaja } from '../components/arca/MotivoBaja';
 import { Area, areasAPI } from '../api/areas';
 import { userProjectsAPI } from '../api/userProjects';
 import { shiftsAPI, Shift } from '../api/shifts';
@@ -84,7 +85,14 @@ import { reglaDelAlta, useAltaEnFechas } from '../hooks/useContratoEnFechas';
 import { ContratoDeLaPersona } from '../components/contratos/ContratoDeLaPersona';
 import { LinkSiPuede } from '../components/LinkSiPuede';
 import { TablaConEncabezadoFijo } from '../components/ui/TablaConEncabezadoFijo';
+import { traerTodas, useTodasLasFilas } from '../components/ui/useTodasLasFilas';
 import { NombreArca, estadoNombreArca } from '../components/arca/NombreArca';
+import { SugerenciaEscalera } from '../components/contratos/SugerenciaEscalera';
+import { useSugerenciaEscalera } from '../hooks/useSugerenciaEscalera';
+import { usePrecargaEscalera } from '../hooks/usePrecargaEscalera';
+import { leerConfigEscalera, useConfigEscalera } from '../hooks/useConfigEscalera';
+import { AvisoPeriodoDePrueba, esTipoAPrueba } from '../components/contratos/AvisoPeriodoDePrueba';
+import { pruebasPrendidas } from '@compartido/escaleraContratacion';
 
 const HELP_KEY = 'projectTeam' as const;
 
@@ -295,6 +303,11 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
     Supervisores…) es sticky en 144px y tapaba el encabezado fijo de la tabla, que se pegaba a la
     altura del encabezado de la página. Se mide la barra (cambia de alto si las pestañas pasan a dos
     renglones) y el encabezado de la tabla se pega justo debajo.
+
+    LA BARRA SE PEGA DONDE TERMINA EL ENCABEZADO (29/11/2026, «el tab tapa el header en el sticky»): estaba fija en
+    144px, y el encabezado de un proyecto con cliente y sedes (la fila «La Nación · LN+ · La corte» arriba del
+    título) es más alto: la barra se le metía encima y cortaba el título. Ahora lee el alto que mide `PageLayout`
+    (`--wp-sticky-top-pagina`), y la tabla se pega debajo de los dos.
   */
   const [altoBarraTabs, setAltoBarraTabs] = useState(0);
   const observadorBarraTabs = useRef<ResizeObserver | null>(null);
@@ -366,6 +379,8 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
   const [filterRole, setFilterRole] = useState(''); // Filter by Role
   const [filterRoleFrame, setFilterRoleFrame] = useState(''); // Filter by Role Frame
   const [filterProject, setFilterProject] = useState(''); // Filter by Project
+  // Tipos de contrato (29/11/2026, pedido del usuario): varios a la vez, por el nombre que muestra la columna «Contrato».
+  const [filterTiposContrato, setFilterTiposContrato] = useState<string[]>([]);
   const [showFilters, setShowFilters] = useState(false); // Toggle filters UI
   const [searchTermTeam, setSearchTermTeam] = useState(''); // For Equipo Actual
   const [filterUserStatus, setFilterUserStatus] = useState<string>('');
@@ -388,6 +403,21 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
   // Índice (en el array original de contracts del UserProject) del contrato que se está editando desde el
   // modal de contratos. null = no se edita uno puntual (alta nueva o edición genérica → se toca el último).
   const [editingContractIndex, setEditingContractIndex] = useState<number | null>(null);
+  /*
+    CONTRATO NUEVO EN ESTE PROYECTO aunque la persona ya figure en el equipo (06/12/2026): quien está por un contrato de
+    OTRO proyecto («Crear un contrato en este proyecto») no tiene nada que editar acá. Se trata como un alta: título
+    «Agregar Miembro», estado impositivo del tipo, escalera y fechas sugeridas. Lo fija `abrirWizardAhora`.
+  */
+  const [altaEnEsteProyecto, setAltaEnEsteProyecto] = useState(false);
+  /*
+    LO QUE VA A ARCA NO SE CAMBIA EDITANDO (03/12/2026, pedido del usuario). Editando un contrato que ya existe,
+    el tipo, el alta, la baja (o los días, en los por día), el rol FRAME y las dos empresas quedan como están:
+    otro tipo, otras fechas u otra empresa es una renovación o un contrato nuevo. Cada uno se bloquea SÓLO si el
+    contrato guardado lo tiene cargado (a uno viejo al que le falta se le completa). Guarda los valores TAL CUAL
+    estaban, y eso es lo que se manda: el formulario reinterpreta las fechas viejas («DD/MM/AAAA») y sin esto las
+    corría. El server aplica la misma regla (`utils/datosArcaDelContrato.ts`). null = no se edita un contrato.
+  */
+  const [datosArcaOriginales, setDatosArcaOriginales] = useState<Record<string, any> | null>(null);
   /** La valoración con la que NACIÓ el contrato que se está editando (si salió de una excepción del proyecto). */
   const [reglaContratoEditado, setReglaContratoEditado] = useState('');
   // Lo que decide la regla del alta vigente (tipo, fechas, empresa) del contrato que se edita, como entró al wizard.
@@ -429,7 +459,7 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
   const [comentarioRevision, setComentarioRevision] = useState('');
   // Se incrementa tras aprobar para que la pestaña Solicitudes recargue su lista.
   const [solicitudesRefresh, setSolicitudesRefresh] = useState(0);
-  const [viewingShiftsData, setViewingShiftsData] = useState<{ user: User; areaId: string; areaName: string } | null>(null);
+  const [viewingShiftsData, setViewingShiftsData] = useState<{ user: User; areaId: string; areaName: string; sedeId?: number | null } | null>(null);
 
   /* ------------------------- Convenio: FILTRO, no dato -------------------------
    * El CCT no se guarda en ninguna parte: ARCA lo deduce de la categoría profesional, y el TXT lo
@@ -490,14 +520,6 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
     hora_fin: '18:00',
     fecha_alta_contrato: new Date().toISOString().split('T')[0],
     fecha_baja_contrato: '',
-    /*
-      El motivo de baja para ARCA y la fecha de telegrama (sólo con renuncia), junto a la fecha de baja (22/11/2026).
-      `motivoBajaTocado` no se guarda: dice si alguien los cambió en ESTE formulario. Sólo entonces viajan; si no, el
-      server conserva los del contrato (se pueden haber cargado desde Bajas ARCA y este formulario no los vio).
-    */
-    motivoBajaArca: '',
-    fechaTelegramaBaja: '',
-    motivoBajaTocado: false,
     /*
       Los días del contrato. CAMPO PROPIO, separado de `cantidad_jornadas_laborales`.
 
@@ -580,11 +602,6 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
       .then((l) => setModalidades([...l].sort((a, b) => Number(a.orden ?? 999) - Number(b.orden ?? 999) || String(a.name).localeCompare(String(b.name)))))
       .catch(() => setModalidades([]));
   }, []);
-  /** La tabla de motivos de baja de ARCA, para el motivo del contrato (junto a la fecha de baja). */
-  const [situacionesBaja, setSituacionesBaja] = useState<SituacionDeBaja[]>([]);
-  useEffect(() => {
-    arcaOperacionesAPI.situacionesBaja().then(setSituacionesBaja).catch(() => setSituacionesBaja([]));
-  }, []);
   const modalidadPorDefectoId = String(modalidades.find((m) => m.esDefault === true && m.activo !== false)?._id || modalidades.find((m) => m.activo !== false)?._id || '');
   const [detailRefsLoaded, setDetailRefsLoaded] = useState(false);
 
@@ -624,8 +641,9 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
     ser de antes de que el proyecto acotara la lista, y cambiárselo por debajo sería reescribirle la
     empleadora a alguien que entró a tocar otra cosa—.
   */
-  const unicaEmpresaContrato = contratoEmpresas.length === 1 ? contratoEmpresas[0].id : '';
-  const unicaEmpresaRelease = releaseEmpresas.length === 1 ? releaseEmpresas[0].id : '';
+  // La empresa por defecto del proyecto: la primera de su lista (06/12/2026; antes sólo se ponía si tenía una sola).
+  const unicaEmpresaContrato = (project?.contratoEmpresas || []).length >= 1 && contratoEmpresas.length >= 1 ? contratoEmpresas[0].id : '';
+  const unicaEmpresaRelease = (project?.releaseEmpresas || []).length >= 1 && releaseEmpresas.length >= 1 ? releaseEmpresas[0].id : '';
   useEffect(() => {
     if (!selectedUserForWizard) return;
     setWizardData((prev) => {
@@ -658,6 +676,25 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
   const sedePrincipalProyecto = sedePrincipalDe(project?.metadata);
   const eleccionActual = wizardData.areaShiftAssignments[0];
   const sedeFijadaPorArea = eleccionActual && !eleccionActual.pendienteSede ? sedeParaGuardar(project?.areasConfig as any, eleccionActual.areaId, eleccionActual.sedeId, sedePrincipalProyecto) ?? null : null;
+  /*
+    LA SEDE MANDA SOBRE LAS ÁREAS (03/12/2026, pedido del usuario; antes era al revés y la sede quedaba fija).
+    Se elige la sede y abajo se ofrecen las filas de área de ESA sede y las que no tienen sede. La sede de una
+    fila es la misma que se guarda (`sedeParaGuardar`): la fila sin sede de un área que también está en otras
+    sedes es la de la principal. Si ninguna fila es de la sede elegida, el listado lo aclara.
+  */
+  const sedeDeFila = (ac: any): number | null => sedeParaGuardar(project?.areasConfig as any, typeof ac?.areaId === 'object' ? ac.areaId?._id : ac?.areaId, ac?.sedeId, sedePrincipalProyecto) ?? null;
+  const filaEnLaSede = (ac: any, sede: number | null): boolean => !sede || (() => { const s = sedeDeFila(ac); return s == null || s === sede; })();
+  /** Cambiar la sede: si el área elegida es de otra sede, se suelta (hay que elegir una de la sede nueva). */
+  const cambiarSedeWizard = (valor: string) =>
+    setWizardData((prev) => {
+      const sede = Number(valor) || null;
+      const fueraDeLaSede = prev.areaShiftAssignments.some((a) => {
+        if (a.pendienteSede) return false;
+        const fila = (project?.areasConfig || []).find((ac: any) => String(typeof ac.areaId === 'object' ? ac.areaId?._id : ac.areaId) === String(a.areaId) && sedeDe(ac.sedeId) === sedeDe(a.sedeId));
+        return !!fila && !filaEnLaSede(fila, sede);
+      });
+      return { ...prev, sede_id: valor, ...(fueraDeLaSede ? { areaShiftAssignments: [] } : {}) };
+    });
   // Si el área elegida es de otra sede que la cargada (p. ej. el área sólo existe en Libertador), manda el área:
   // si no, el select bloqueado mostraría una sede y el contrato se guardaría con otra.
   useEffect(() => {
@@ -785,8 +822,8 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
   ordenEquipoRef.current = ordenEquipo;
   const ordenEquipoProps = { orden: ordenEquipo, onAlternar: alternarOrdenEquipo };
 
-  const fetchTeamPage = async (page: number, opts?: { search?: string; status?: string; rolMobile?: string; vigencia?: string; tipoContrato?: string; areaTurno?: string; estadoContrato?: string; reemplazo?: string }) => {
-    if (!projectId) return;
+  /** Los filtros y el orden puestos en la tabla del equipo. Los comparten la página y el Excel. */
+  const paramsDelEquipo = (opts?: { search?: string; status?: string; rolMobile?: string; vigencia?: string; tipoContrato?: string; areaTurno?: string; estadoContrato?: string; reemplazo?: string }) => {
     const search = opts?.search ?? searchTermTeam;
     const status = opts?.status ?? filterUserStatus;
     const rolMobile = opts?.rolMobile ?? filterRolMobile;
@@ -795,29 +832,41 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
     const areaTurno = opts?.areaTurno ?? filterAreaTurno;
     const estadoContrato = opts?.estadoContrato ?? filterEstadoContrato;
     const reemplazo = opts?.reemplazo ?? filterReemplazo;
+    /*
+      `teamTable`: el server manda sólo la entrada de ESTE proyecto y, de sus contratos, los campos
+      que estas filas leen. Antes viajaban todos los proyectos de cada persona con el historial
+      completo de contratos: 400 KB por página para dibujar una tabla de un solo proyecto.
+    */
+    const orden = ordenEquipoRef.current;
+    const params: any = { projectId, sort: orden ? orden.columna : 'name', teamTable: true };
+    if (orden) params.order = orden.direccion;
+    if (search) params.email = search; // el backend busca fuzzy en nombre/email
+    if (status === 'active') params.metadataActivo = 'true';
+    if (status === 'inactive') params.metadataActivo = 'false';
+    if (rolMobile === 'supervisor' || rolMobile === 'con') params.permission = PROJECT_COORDINATOR;
+    if (rolMobile === 'coordinador') params.permission = PROJECT_SUPERVISOR;
+    if (rolMobile === 'colaborador') params.notPermission = `${PROJECT_COORDINATOR},${PROJECT_SUPERVISOR}`;
+    if (rolMobile === 'sin') params.notPermission = PROJECT_COORDINATOR;
+    if (vigencia) params.vigencia = vigencia;
+    if (tipoContrato) params.tipoContrato = tipoContrato;
+    if (areaTurno) params.areaTurno = areaTurno;
+    if (estadoContrato) params.estadoContrato = estadoContrato;
+    if (reemplazo) params.reemplazo = reemplazo;
+    return params;
+  };
+  const { filas: equipoEnTabla, todas: todoElEquipo } = useTodasLasFilas(teamRows, () =>
+    traerTodas(async (n) => {
+      const r = await usersAPI.list({ ...paramsDelEquipo(), page: n, limit: 200 });
+      return { filas: r.users, total: r.pagination.total };
+    }),
+  );
+
+  const fetchTeamPage = async (page: number, opts?: { search?: string; status?: string; rolMobile?: string; vigencia?: string; tipoContrato?: string; areaTurno?: string; estadoContrato?: string; reemplazo?: string }) => {
+    if (!projectId) return;
     const reqId = ++teamReqIdRef.current;
     try {
       setTeamFetching(true);
-      /*
-        `teamTable`: el server manda sólo la entrada de ESTE proyecto y, de sus contratos, los campos
-        que estas filas leen. Antes viajaban todos los proyectos de cada persona con el historial
-        completo de contratos: 400 KB por página para dibujar una tabla de un solo proyecto.
-      */
-      const orden = ordenEquipoRef.current;
-      const params: any = { projectId, page, limit: TEAM_PAGE_SIZE, sort: orden ? orden.columna : 'name', teamTable: true };
-      if (orden) params.order = orden.direccion;
-      if (search) params.email = search; // el backend busca fuzzy en nombre/email
-      if (status === 'active') params.metadataActivo = 'true';
-      if (status === 'inactive') params.metadataActivo = 'false';
-      if (rolMobile === 'supervisor' || rolMobile === 'con') params.permission = PROJECT_COORDINATOR;
-      if (rolMobile === 'coordinador') params.permission = PROJECT_SUPERVISOR;
-      if (rolMobile === 'colaborador') params.notPermission = `${PROJECT_COORDINATOR},${PROJECT_SUPERVISOR}`;
-      if (rolMobile === 'sin') params.notPermission = PROJECT_COORDINATOR;
-      if (vigencia) params.vigencia = vigencia;
-      if (tipoContrato) params.tipoContrato = tipoContrato;
-      if (areaTurno) params.areaTurno = areaTurno;
-      if (estadoContrato) params.estadoContrato = estadoContrato;
-      if (reemplazo) params.reemplazo = reemplazo;
+      const params = { ...paramsDelEquipo(opts), page, limit: TEAM_PAGE_SIZE };
       const resp = await usersAPI.list(params);
       if (reqId !== teamReqIdRef.current) return; // descartar respuestas viejas
       setTeamRows(resp.users);
@@ -1157,7 +1206,7 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
     de que cargue el equipo (desde Contratos o desde una solicitud aprobada) lo daba por nuevo y le
     pisaba el estado con el impositivo de su tipo, como si el trámite no hubiera avanzado.
   */
-  const esAltaNueva = !!approvingSolicitudId || renovando || (editingContractIndex === null && !allUsers.some((m) => m._id === selectedUserForWizard?._id));
+  const esAltaNueva = !!approvingSolicitudId || renovando || (editingContractIndex === null && (altaEnEsteProyecto || !allUsers.some((m) => m._id === selectedUserForWizard?._id)));
 
   // Un estado impositivo solo puede estar vinculado a una Plantilla (lo exige el ABM de Estados),
   // así que a lo sumo hay uno por Tipo de contrato/Plantilla elegido: no hace falta que el usuario
@@ -1291,6 +1340,94 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
     de la app: en vez de alta y baja se pintan los días en un calendario y cada uno es una jornada.
   */
   const porDiasSueltosWizard = contratos.find((c) => c._id === wizardData.contrato_id)?.data?.modoFechas === 'dias';
+  /*
+    SERVICIOS POR DÍA, CON DESDE/HASTA Y DÍAS DE LA SEMANA (27/11/2026, pedido del usuario).
+
+    Un tipo que se contrata por días sueltos («Servicios Adicional», «Servicios Intercambio») pedía marcar
+    los días uno por uno en el calendario, y «Cómo trabaja en este turno» no ofrecía días por semana ni
+    jornadas: un mes de lunes a sábado eran veintipico de clics. Con trámite de constancia de CUIT no hay
+    un alta por día ante ARCA que justifique el calendario, así que va como un período: desde y hasta, y
+    los días de la semana que trabaja (en el panel del turno) arman la lista de días —una jornada cada
+    uno—, que es lo que el contrato guarda igual que antes (`fechas_trabajadas`; el server deriva de ahí
+    alta, baja, días y jornadas). Los tipos por día de ARCA («Jornada») siguen con el calendario: cada día
+    marcado es un alta. La lista se rearma al tocar el desde, el hasta, los días o el tipo; no sola al
+    abrir, para no cambiarle los días a una solicitud que se está aprobando.
+  */
+  // Por el trámite y no por `esServicios`: ése es «sin convenio ni categoría», que desde el 09/10 no es ninguno.
+  const rangoConDiasWizard = porDiasSueltosWizard && tramitePorContrato.get(wizardData.contrato_id) === 'constancia_cuit';
+  const fechasDeRango = (desde: string, hasta: string, dias: number[]) => {
+    const fechas = fechasDelCalendario(desde, hasta, dias);
+    return { fechas_trabajadas: fechas, cantidad_jornadas_laborales: fechas.length };
+  };
+  const cambiarFechaWizard = (campo: 'fecha_alta_contrato' | 'fecha_baja_contrato', valor: string) =>
+    setWizardData((prev) => {
+      const siguiente = campo === 'fecha_alta_contrato' ? { ...prev, fecha_alta_contrato: valor } : { ...prev, fecha_baja_contrato: valor };
+      return rangoConDiasWizard ? { ...siguiente, ...fechasDeRango(siguiente.fecha_alta_contrato, siguiente.fecha_baja_contrato, siguiente.dias_semana) } : siguiente;
+    });
+  /*
+    LA ESCALERA DE CONTRATACIÓN (29/11/2026): al agregar o configurar un miembro con un plazo fijo de alta temprana,
+    qué plazo conviene según su antigüedad con la empresa elegida. Se ofrece («Usar fecha sugerida»), nunca se aplica
+    sola. Si corresponde tiempo indeterminado no hay botón: el tipo se cambia a mano, con lo que eso arrastra.
+  */
+  /*
+    EDITAR UN CONTRATO QUE YA EXISTE (29/11/2026, probado por el usuario: «Usar fecha sugerida» estiraba el mismo
+    contrato). La sugerencia es para la PRÓXIMA renovación: se calcula desde el día siguiente a su baja —con este
+    contrato como el anterior— y se muestra sólo como información, sin botón. El botón queda en altas y renovaciones.
+  */
+  const editaContratoExistente = !esAltaNueva;
+  const diaSiguiente = (iso: string) => (/^\d{4}-\d{2}-\d{2}/.test(iso) ? new Date(Date.parse(`${iso.slice(0, 10)}T12:00:00Z`) + 86_400_000).toISOString().slice(0, 10) : '');
+  // Editando un contrato que ya existe, la escalera no se muestra (03/12/2026, pedido del usuario): «para la próxima renovación» confundía.
+  const sugerenciaWizard = useSugerenciaEscalera({
+    activo: !!selectedUserForWizard && !editaContratoExistente,
+    // Al aprobar una solicitud, la persona es la de la solicitud, no el documento de la solicitud.
+    userId: (selectedUserForWizard as any)?.metadata?.solicitudUserId || selectedUserForWizard?._id,
+    empresaId: wizardData.empresaContratoId,
+    contratoId: wizardData.contrato_id,
+    // Sin alta todavía, la sugerencia se calcula desde hoy: es la que pone las fechas por defecto (abajo).
+    inicio: editaContratoExistente ? diaSiguiente(wizardData.fecha_baja_contrato || '') : /^\d{4}-\d{2}-\d{2}$/.test(wizardData.fecha_alta_contrato || '') ? wizardData.fecha_alta_contrato : hoyISO(),
+    projectId,
+  });
+  /*
+    EN ALTAS NUEVAS LA BAJA SUGERIDA SE PRECARGA SOLA (29/11/2026, pedido del usuario): vacía o puesta por la escalera,
+    se completa y se sigue actualizando; escrita a mano, no se toca (ver `usePrecargaEscalera`). Editar un contrato
+    existente no toca fechas.
+  */
+  const precargaWizard = usePrecargaEscalera({
+    activa: !!selectedUserForWizard && !editaContratoExistente && !porDiasSueltosWizard,
+    sugerencia: sugerenciaWizard,
+    baja: wizardData.fecha_baja_contrato,
+    ponerBaja: (f) => cambiarFechaWizard('fecha_baja_contrato', f),
+  });
+  /*
+    LAS FECHAS SUGERIDAS, PUESTAS POR DEFECTO (06/12/2026, pedido del usuario, como en la solicitud del celular). En un
+    alta con las dos fechas vacías, si la escalera sugiere un plazo fijo (calculado desde hoy), el alta va a hoy y la
+    baja la completa la precarga de arriba con el fin sugerido. Una sola vez por persona: si después se borran o se
+    cambian, no se vuelven a poner. Se pueden cambiar; la sugerencia se recalcula con el nuevo inicio.
+  */
+  const fechasPuestasWizard = useRef<string | null>(null);
+  const personaDelWizard = selectedUserForWizard?._id || null;
+  useEffect(() => {
+    if (!personaDelWizard) fechasPuestasWizard.current = null;
+  }, [personaDelWizard]);
+  useEffect(() => {
+    const s = sugerenciaWizard;
+    if (!s || s.resultado !== 'plazo_fijo' || !s.fin || editaContratoExistente || porDiasSueltosWizard || !personaDelWizard) return;
+    if (wizardData.fecha_alta_contrato || wizardData.fecha_baja_contrato || fechasPuestasWizard.current === personaDelWizard) return;
+    fechasPuestasWizard.current = personaDelWizard;
+    cambiarFechaWizard('fecha_alta_contrato', hoyISO());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sugerenciaWizard]);
+  const fechasDeLaEscaleraWizard = !!personaDelWizard && fechasPuestasWizard.current === personaDelWizard && wizardData.fecha_alta_contrato === hoyISO() && precargaWizard.estado === 'precargada';
+  // El tipo «a prueba» de la escalera: no lleva baja, se avisa cuándo termina la prueba.
+  const configEscalera = useConfigEscalera();
+  /*
+    LOS TRES PASOS DE LA SOLICITUD DE CONTRATACIÓN DE LA APP (27/11/2026, pedido del usuario): la persona,
+    el tipo de contrato con sus fechas, y recién después el resto. Hasta que no estén el tipo y las fechas,
+    lo demás se ve pero apagado (`fieldset disabled`): rol, empresa, área y turno, categoría e importes
+    dependen de ellos. Editando o aprobando ya vienen cargados, así que nada queda apagado. Sin tipos de
+    contrato configurados no hay qué elegir y no se traba.
+  */
+  const paso2Completo = (!!wizardData.contrato_id || contratos.length === 0) && (porDiasSueltosWizard && !rangoConDiasWizard ? wizardData.fechas_trabajadas.length > 0 : !!wizardData.fecha_alta_contrato && (indeterminadoWizard || !!wizardData.fecha_baja_contrato));
   /** Lo que explica el importe total, debajo del campo (ver `resumenTotal` en `ImportesDelContrato`). */
   const fechaARWizard = (f: string) => (f ? new Date(`${f}T00:00:00`).toLocaleDateString('es-AR') : '');
   const resumenDelTotalWizard = {
@@ -1307,7 +1444,8 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
         const area = allAreas.find((x: any) => String(x._id) === String(a.areaId)) as any;
         return a.shiftIds.map((sid) => {
           const turno = allShifts.find((x: any) => String(x._id) === String(sid)) as any;
-          const horario = turno?.startTime && turno?.endTime ? ` (${turno.startTime} a ${turno.endTime})` : '';
+          const h = turno ? textoHorarioTurno(horarioDelTurno(project as any, sedeDe(a.sedeId), turno), ' a ') : '';
+          const horario = h ? ` (${h})` : '';
           const sede = nombreDeSedeId(sedeDe(a.sedeId));
           return `${area?.name || 'Área'}${sede ? ` · ${sede}` : ''} · ${turno?.name || 'Turno'}${horario}`;
         });
@@ -1424,10 +1562,14 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
   const turnosFueraDeHorario = useMemo(() => {
     if (!wizardData.hora_inicio || !wizardData.hora_fin) return [];
     return wizardData.areaShiftAssignments
-      .flatMap((a) => a.shiftIds.map((id) => allShifts.find((s) => String(s._id) === String(id))))
+      // El horario del turno en este proyecto y sede (04/12/2026): contra ése se avisa, no contra el del catálogo.
+      .flatMap((a) => a.shiftIds.map((id) => {
+        const sh = allShifts.find((s) => String(s._id) === String(id));
+        return sh ? conHorarioDelProyecto(sh, project as any, sedeDe((a as any).sedeId)) : undefined;
+      }))
       .filter((sh): sh is NonNullable<typeof sh> => !!sh && !!sh.startTime && !!sh.endTime)
       .filter((sh) => !horarioDentroDelTurno(sh.startTime, sh.endTime, wizardData.hora_inicio, wizardData.hora_fin));
-  }, [wizardData.areaShiftAssignments, wizardData.hora_inicio, wizardData.hora_fin, allShifts]);
+  }, [wizardData.areaShiftAssignments, wizardData.hora_inicio, wizardData.hora_fin, allShifts, project]);
   /*
     CÓMO TRABAJA EN ESE TURNO: los días, el horario y las jornadas, adentro del turno que se eligió.
 
@@ -1453,8 +1595,8 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
         dice a qué hora. Estaban separados —uno acá y el otro solo en mobile— y el escritorio
         guardaba 5 jornadas fijas sin que nadie lo eligiera.
       */}
-      {porDiasSueltosWizard ? (
-        /* Con días sueltos no hay días por semana que elegir: salen de los días marcados arriba. */
+      {porDiasSueltosWizard && !rangoConDiasWizard ? (
+        /* Con días sueltos de ARCA no hay días por semana que elegir: salen de los días marcados arriba. Servicios por día va al revés (`rangoConDiasWizard`): los días de la semana arman la lista. */
         <div className="md:col-span-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-white/60 dark:bg-gray-900/40 p-2.5 text-[11px] text-gray-500 dark:text-gray-400">
           {wizardData.fechas_trabajadas.length > 0 ? (
             <>
@@ -1468,8 +1610,20 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
           )}
         </div>
       ) : (
-      <div className="md:col-span-2">
-        <DiasDeTrabajo jornadas={wizardData.dias_por_semana} onJornadas={(n) => setWizardData((prev) => ({ ...prev, dias_por_semana: limiteDiasWizard != null ? Math.min(n, limiteDiasWizard) : n }))} rotativos={wizardData.dias_rotativos} onRotativos={(v) => setWizardData((prev) => ({ ...prev, dias_rotativos: v }))} dias={wizardData.dias_semana} onDias={(d) => setWizardData((prev) => ({ ...prev, dias_semana: d }))} limiteContrato={limiteDiasWizard} desde={wizardData.fecha_alta_contrato} hasta={wizardData.fecha_baja_contrato} jornadasTotales={wizardData.cantidad_jornadas_laborales} onJornadasTotales={(n) => setWizardData((prev) => ({ ...prev, cantidad_jornadas_laborales: n }))} />
+      <div className="md:col-span-2 space-y-3">
+        <DiasDeTrabajo jornadas={wizardData.dias_por_semana} onJornadas={(n) => setWizardData((prev) => ({ ...prev, dias_por_semana: limiteDiasWizard != null ? Math.min(n, limiteDiasWizard) : n }))} rotativos={wizardData.dias_rotativos} onRotativos={(v) => setWizardData((prev) => ({ ...prev, dias_rotativos: v }))} dias={wizardData.dias_semana} onDias={(d) => setWizardData((prev) => ({ ...prev, dias_semana: d, ...(rangoConDiasWizard ? fechasDeRango(prev.fecha_alta_contrato, prev.fecha_baja_contrato, d) : {}) }))} limiteContrato={limiteDiasWizard} desde={wizardData.fecha_alta_contrato} hasta={wizardData.fecha_baja_contrato} jornadasTotales={wizardData.cantidad_jornadas_laborales} onJornadasTotales={rangoConDiasWizard ? undefined : (n) => setWizardData((prev) => ({ ...prev, cantidad_jornadas_laborales: n }))} sinRotativos={rangoConDiasWizard} />
+        {/* Servicios por día: las jornadas son los días que caen entre el desde y el hasta; no hay nada que ajustar a mano. */}
+        {rangoConDiasWizard && (
+          <div className="rounded-lg border border-gray-200 dark:border-gray-700 bg-white/60 dark:bg-gray-900/40 p-2.5 text-[11px] text-gray-500 dark:text-gray-400">
+            <p className="text-[11px] font-bold uppercase tracking-widest text-gray-400">Cantidad de jornadas</p>
+            <p className="mt-1 text-base font-bold text-gray-900 dark:text-white">{wizardData.fechas_trabajadas.length}</p>
+            <p className="mt-1">
+              {wizardData.fechas_trabajadas.length > 0
+                ? `Una por cada día que trabaja entre el desde y el hasta: ${wizardData.fechas_trabajadas.map((d) => new Date(`${d}T00:00:00`).toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit' })).join(' · ')}`
+                : 'Salen solas del desde, el hasta y los días de la semana: todavía no cae ninguno en ese período.'}
+            </p>
+          </div>
+        )}
       </div>
       )}
       {/*
@@ -1588,14 +1742,30 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
     return Array.from(new Set(fromProject));
   }, [project, projectId]);
 
-  const activeAddFiltersCount = useMemo(() => [filterRole, filterRoleFrame, filterProject].filter(Boolean).length, [filterRole, filterRoleFrame, filterProject]);
+  const activeAddFiltersCount = useMemo(() => [filterRole, filterRoleFrame, filterProject].filter(Boolean).length + (filterTiposContrato.length > 0 ? 1 : 0), [filterRole, filterRoleFrame, filterProject, filterTiposContrato]);
+
+  /*
+    FILTRO POR TIPO DE CONTRATO (29/11/2026, pedido del usuario: «poder seleccionar varios en un modal con los badges
+    de los que muestra, con multicheck»). Es el nombre del contrato que rige de cada candidato —lo mismo que dice la
+    columna «Contrato»—, o «Sin contrato». Las opciones son los que aparecen en la lista cargada, con cuántos hay de
+    cada uno; lo ya elegido queda aunque no aparezca en esta página. Como los otros filtros de este modal, filtra
+    la página cargada.
+  */
+  const tipoDeContratoDelCandidato = (u: User): string => (u.contratoQueRige ? u.contratoQueRige.nombre_contrato || 'Contrato' : 'Sin contrato');
+  const opcionesTipoContrato = useMemo(() => {
+    const cuenta = new Map<string, number>();
+    for (const u of showAddModal ? candidateUsers : allUsers) {
+      if (assignedUserIds.includes(u._id)) continue;
+      const t = tipoDeContratoDelCandidato(u);
+      cuenta.set(t, (cuenta.get(t) || 0) + 1);
+    }
+    for (const t of filterTiposContrato) if (!cuenta.has(t)) cuenta.set(t, 0);
+    return [...cuenta.entries()].sort((a, b) => (a[0] === 'Sin contrato' ? 1 : b[0] === 'Sin contrato' ? -1 : a[0].localeCompare(b[0], 'es'))).map(([nombre, n]) => ({ id: nombre, nombre, insignia: String(n) }));
+  }, [candidateUsers, allUsers, showAddModal, assignedUserIds, filterTiposContrato]);
 
   // Filtered Users (candidates to add) - only search by name or email
-  const filteredCandidates = useMemo(() => {
-    // When in Add Modal, we use candidateUsers (which contains active users from API)
-    const source = showAddModal ? candidateUsers : allUsers;
-
-    return source.filter((user) => {
+  const filtrarCandidatos = (source: User[]) =>
+    source.filter((user) => {
       // 1. Exclude already assigned
       if (assignedUserIds.includes(user._id)) return false;
 
@@ -1620,20 +1790,34 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
         if (!hasProject) return false;
       }
 
+      // 6. Tipo de contrato: cualquiera de los elegidos.
+      if (filterTiposContrato.length > 0 && !filterTiposContrato.includes(tipoDeContratoDelCandidato(user))) return false;
+
       return true;
     });
-  }, [allUsers, candidateUsers, showAddModal, assignedUserIds, filterRole, filterRoleFrame, filterProject, allRoleFrames]);
+  const filteredCandidates = useMemo(() => {
+    // When in Add Modal, we use candidateUsers (which contains active users from API)
+    return filtrarCandidatos(showAddModal ? candidateUsers : allUsers);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [allUsers, candidateUsers, showAddModal, assignedUserIds, filterRole, filterRoleFrame, filterProject, filterTiposContrato, allRoleFrames]);
+  const { filas: candidatosEnTabla, todas: todosLosCandidatos } = useTodasLasFilas(filteredCandidates, async () =>
+    filtrarCandidatos(
+      await traerTodas(async (n) => {
+        const r = await usersAPI.list({ page: n, limit: 200, metadataActivo: 'true', email: searchTerm || undefined, slimProjects: true, conContrato: true });
+        return { filas: r.users, total: r.pagination.total };
+      }),
+    ),
+  );
 
   // El equipo real es lo que devuelve la consulta por projectId (allUsers, versión liviana);
   // no depende de project.assignedUsers (que puede quedar desincronizado).
   const teamMembers = useMemo(() => allUsers, [allUsers]);
 
-  /**
-   * El wizard es "Configurar Miembro" (edición) cuando la persona ya está en el equipo, y "Agregar
-   * Miembro" cuando no. En edición los datos vienen precargados del contrato actual, así que se
-   * puede guardar desde cualquier paso; en un alta nueva no, porque quedaría un contrato a medias.
-   */
-  const esEdicionMiembro = useMemo(() => !!selectedUserForWizard && teamMembers.some((m) => m._id === selectedUserForWizard._id), [selectedUserForWizard, teamMembers]);
+  /*
+    EL TÍTULO DEL FORMULARIO (06/12/2026, pedido del usuario): «Agregar Miembro» cuando arma un contrato nuevo (`esAltaNueva`,
+    también para quien ya figura en el equipo por un contrato de otro proyecto) y «Editar Miembro» cuando toca uno que
+    existe. Antes decía «Configurar Miembro» con sólo estar en el equipo, aunque fuera a crear un contrato.
+  */
 
   /** Personas distintas asignadas como coordinadoras (una puede coordinar varias combinaciones área/turno). */
   const coordinadoresCount = useMemo(() => {
@@ -1731,6 +1915,9 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
     (`reglaDeValoracion`), con el mismo criterio de «edición» que el guardado (`isUpdate`/índice).
   */
   const wizardEditaContrato = !approvingSolicitudId && !renovando && (editingContractIndex != null || (!!selectedUserForWizard && teamMembers.some((m) => m._id === selectedUserForWizard._id)));
+  /** Si ese dato de ARCA está bloqueado en esta edición (ver `datosArcaOriginales`). */
+  const bloqueadoArca = (campo: string) => !!datosArcaOriginales && campo in datosArcaOriginales;
+  const tituloBloqueoArca = 'Dato de ARCA: no se cambia editando el contrato. Para otro tipo, otras fechas u otra empresa, hacé una renovación o un contrato nuevo.';
   /*
     LA REGLA DEL ALTA VIGENTE (05/11/2026; nueva el 21/11/2026, ver `hooks/useContratoEnFechas.ts`): un alta
     mensual en esas fechas deja sólo Servicios; una por jornada, sólo frena otra alta con la misma empresa.
@@ -1752,9 +1939,12 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
   const contratoEnFechas = reglaDelAlta(altaEnFechas).soloServicios ? { mensaje: reglaDelAlta(altaEnFechas).soloServicios } : null;
   const tiposParaElegir = useMemo(() => {
     const activos = tiposDeContratoActivos(contratos, wizardData.contrato_id);
-    return contratoEnFechas ? activos.filter((c) => tramitePorContrato.get(c._id) === 'constancia_cuit') : activos;
+    // El tipo que «se suma a un contrato vigente» (franco trabajado) no es un alta nueva: justamente
+    // necesita el contrato de ARCA vigente, así que «sólo Servicios» no lo saca.
+    return contratoEnFechas ? activos.filter((c) => tramitePorContrato.get(c._id) === 'constancia_cuit' || c.data?.seSumaAVigente) : activos;
   }, [contratos, wizardData.contrato_id, contratoEnFechas?.mensaje, tramitePorContrato]);
-  const contratoArcaNoPermitido = !!contratoEnFechas && tramitePorContrato.get(wizardData.contrato_id) === 'alta_temprana_afip';
+  const tipoWizardSeSuma = !!contratos.find((c) => c._id === wizardData.contrato_id)?.data?.seSumaAVigente;
+  const contratoArcaNoPermitido = !!contratoEnFechas && !tipoWizardSeSuma && tramitePorContrato.get(wizardData.contrato_id) === 'alta_temprana_afip';
   const valoracionProyectoId = wizardEditaContrato ? reglaContratoEditado || idValoracionDe(project?.valoracionId) : valoracionParaRol(project, wizardData.rol_frame_id, wizardData.contrato_id);
   /*
     LAS VALORACIONES QUE NO PIDEN MOTIVO: la del proyecto, la de la excepción para este rol + tipo de
@@ -2054,7 +2244,7 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
   // persona: el modal del área no muestra turnos del área que el coordinador no tiene asignados.
   const handleOpenAreaShiftDetail = async (areaId: string, areaName: string, shift: any | null, shiftsDelArea?: any[], sedeId?: number | null) => {
     if (!projectId) return;
-    setViewingAreaShift({ areaId, areaName, shift, shifts: shiftsDelArea });
+    setViewingAreaShift({ areaId, areaName, shift, shifts: shiftsDelArea, sedeId } as any);
     setAreaShiftMembers(null);
     setLoadingAreaShiftMembers(true);
     try {
@@ -2147,7 +2337,17 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
       sweetAlert.error('Error', 'No se pudo guardar la configuración del equipo.');
     }
   };
+  /*
+    CONTRATO EN OTRO PROYECTO → SÓLO ÁREA Y TURNO (06/12/2026, pedido del usuario): si la persona no tiene contrato en
+    este proyecto pero sí uno en otro, el lápiz no abre «Configurar Miembro» (que armaría un contrato nuevo acá): abre la
+    ventana chica con su contrato fijo y el área y turno de este proyecto. Ver `AreaTurnoDeOtroProyectoModal`.
+  */
+  const [areaTurnoDe, setAreaTurnoDe] = useState<User | null>(null);
   const handleOpenScheduleModal = (user: User, contractOverride?: Contract, contractIndex?: number) => {
+    if (!contractOverride && contractIndex === undefined && !contratoQueRige(user, projectId) && (user as any).contratoEnOtroProyecto) {
+      setAreaTurnoDe(user);
+      return;
+    }
     handleOpenWizard(user._id, contractOverride, contractIndex);
   };
 
@@ -2178,6 +2378,7 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
     // Renovar precarga el contrato del índice, pero NO lo edita: guarda uno nuevo (ver `renovando`).
     const renovar = !!opciones?.renovar && typeof contractIndex === 'number';
     setRenovando(renovar);
+    setDatosArcaOriginales(null);
     // Si viene de editar una tarjeta puntual del modal de contratos, guardamos ese índice para
     // actualizar EXACTAMENTE ese contrato al guardar (si no, el backend toca el último).
     setEditingContractIndex(typeof contractIndex === 'number' && !renovar ? contractIndex : null);
@@ -2271,6 +2472,27 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
     */
     const agregaNuevo = !approveSolicitudId && !renovar && !contractOverride && typeof contractIndex !== 'number' && !teamMembers.some((m) => m._id === userId);
     const sinFechasPrecargadas = renovar || precargaDeOtroProyecto || agregaNuevo;
+    // Ya en el equipo pero sin contrato en ESTE proyecto (está por uno de otro): es un alta acá (ver `altaEnEsteProyecto`).
+    const sinContratoAca = !approveSolicitudId && !renovar && !contractOverride && typeof contractIndex !== 'number' && !((currentProjectMeta?.contracts as any[])?.length);
+    setAltaEnEsteProyecto(agregaNuevo || sinContratoAca);
+    /*
+      RENOVAR CON LA ESCALERA PRENDIDA (30/11/2026, pedido del usuario: «verificar que se esté sugiriendo y poniendo la
+      fecha»). Sin alta la escalera no tiene desde dónde calcular, y el formulario de renovar abre con las fechas vacías.
+      Con la escalera prendida, el alta arranca el día siguiente a la baja del vencido —como Vencimientos en el
+      celular—, u hoy si ese día ya pasó. Con eso la escalera sugiere y la baja se precarga sola (`usePrecargaEscalera`).
+      Las dos fechas se pueden cambiar. Con la escalera apagada, vacías como siempre.
+    */
+    // La config se espera acá (y no se lee del hook): abierto desde Renovaciones, el formulario puede ganarle a su carga.
+    const escaleraPrendida = renovar ? !!(await leerConfigEscalera())?.activo : false;
+    const altaDeLaRenovacion = (() => {
+      if (!renovar || !escaleraPrendida) return '';
+      const baja = String((lastContract as any)?.fecha_baja_contrato || '').slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(baja)) return '';
+      const siguiente = new Date(Date.parse(`${baja}T12:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+      const ahora = new Date();
+      const hoy = `${ahora.getFullYear()}-${String(ahora.getMonth() + 1).padStart(2, '0')}-${String(ahora.getDate()).padStart(2, '0')}`;
+      return siguiente > hoy ? siguiente : hoy;
+    })();
     textoCustomDeRenovacion.current = renovar && (lastContract as any)?.contenidoCustomContrato ? { nombreContrato: String(lastContract?.nombre_contrato || ''), texto: String((lastContract as any).contenidoCustomContrato) } : null;
 
     /*
@@ -2491,6 +2713,28 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
       renovar) sí parte del área que tiene hoy en el equipo.
     */
     const editaContratoExistente = !approveSolicitudId && !renovar && !nuevoEnEsteProyecto && !!currentProjectMeta && lastProject === currentProjectMeta && !!lastContract;
+    {
+      const editaEse = !approveSolicitudId && !renovar && !!lastContract && (editaContratoExistente || (typeof contractIndex === 'number' && !!contratoPorIndice));
+      const c: any = lastContract;
+      const tiene = (v: any) => v != null && String(v).trim() !== '' && String(v) !== 'null';
+      setDatosArcaOriginales(
+        editaEse
+          ? Object.fromEntries(
+              (
+                [
+                  ['contrato_id', c.contrato_id],
+                  ['fecha_alta_contrato', c.fecha_alta_contrato],
+                  ['fecha_baja_contrato', c.fecha_baja_contrato],
+                  ['fechas_trabajadas', Array.isArray(c.fechas_trabajadas) && c.fechas_trabajadas.length ? c.fechas_trabajadas : null],
+                  ['rol_frame_id', Number(c.rol_frame_id) > 0 ? c.rol_frame_id : null],
+                  ['empresaContratoId', c.empresaContratoId],
+                  ['empresaReleaseId', c.empresaReleaseId],
+                ] as [string, any][]
+              ).filter(([, v]) => tiene(v)),
+            )
+          : null,
+      );
+    }
     const delContratoEditado: any[] = editaContratoExistente ? (lastContract as any)?.areaShiftAssignments || [] : [];
     let existingAssignments = delContratoEditado.length ? delContratoEditado : existingConfig?.areaShiftAssignments || [];
 
@@ -2736,12 +2980,8 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
       hora_inicio: lastContract?.hora_inicio || (editaContratoExistente ? '' : metaHoraInicio || '09:00'),
       hora_fin: lastContract?.hora_fin || (editaContratoExistente ? '' : metaHoraFin || '18:00'),
       // Renovar deja el período vacío: es lo único que cambia, y precargar el vencido invita a guardarlo igual.
-      fecha_alta_contrato: sinFechasPrecargadas ? '' : formatDate(lastContract?.fecha_alta_contrato) || formatDate(new Date()),
+      fecha_alta_contrato: sinFechasPrecargadas ? altaDeLaRenovacion : formatDate(lastContract?.fecha_alta_contrato) || formatDate(new Date()),
       fecha_baja_contrato: sinFechasPrecargadas ? '' : formatDate(lastContract?.fecha_baja_contrato),
-      // El motivo de baja es del contrato que se edita: uno nuevo (o una renovación) arranca sin motivo.
-      motivoBajaArca: editaContratoExistente ? String((lastContract as any)?.motivoBajaArca || '') : '',
-      fechaTelegramaBaja: editaContratoExistente ? String((lastContract as any)?.fechaTelegramaBaja || '') : '',
-      motivoBajaTocado: false,
       cantidad_jornadas_laborales: lastContract?.cantidad_jornadas_laborales || 5,
       // Los contratos anteriores a este campo no traen días: se abren vacíos y hay que elegirlos,
       // en vez de inventar una semana que nadie declaró.
@@ -2803,18 +3043,24 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
   const [agregandoConContrato, setAgregandoConContrato] = useState<string | null>(null);
   const agregarConContratoVigente = async (user: User) => {
     const contrato = user.contratoQueRige;
-    if (!project || !contrato || !esContratoVigente(contrato as any)) return;
+    if (!project || !contrato) return;
+    /*
+      TAMBIÉN CON UN CONTRATO NO VIGENTE (02/12/2026, pedido del usuario): se lo suma al equipo con el
+      contrato que tiene, aunque ya haya terminado. El server lo acepta igual que la copia de uno vigente
+      (mismo estado, sin regla de alta ARCA porque es una copia, no un alta). Se avisa que no rige hoy.
+    */
+    const vigente = esContratoVigente(contrato as any);
     const nombre = user.metadata?.fullName || `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.email;
     const r = await sweetAlert.confirm(
-      'Agregar con su contrato vigente',
-      `${nombre} entra a este proyecto con su contrato ${contrato.nombre_contrato || ''} (alta ${formatContractDate(contrato.fecha_alta_contrato)}, baja ${contrato.fecha_baja_contrato ? formatContractDate(contrato.fecha_baja_contrato) : '—'})${contrato.nombre_proyecto ? `, el mismo que tiene en ${contrato.nombre_proyecto}` : ''}. El área y el turno se le asignan después desde la tabla de equipo.`,
+      vigente ? 'Agregar con su contrato vigente' : 'Agregar con su contrato (no vigente)',
+      `${nombre} entra a este proyecto con su contrato ${contrato.nombre_contrato || ''} (alta ${formatContractDate(contrato.fecha_alta_contrato)}, baja ${contrato.fecha_baja_contrato ? formatContractDate(contrato.fecha_baja_contrato) : '—'})${contrato.nombre_proyecto ? `, el mismo que tiene en ${contrato.nombre_proyecto}` : ''}.${vigente ? '' : ' Ese contrato NO está vigente: queda en el equipo con esas fechas. Si va a volver a trabajar, usá «Nuevo contrato».'} El área y el turno se le asignan después desde la tabla de equipo.`,
       'Sí, agregar',
       'Cancelar',
     );
     if (!r.isConfirmed) return;
     setAgregandoConContrato(user._id);
     try {
-      await projectsAPI.assignMember(project._id, {
+      const resultado = await projectsAPI.assignMember(project._id, {
         userId: user._id,
         contract: {
           ...copiaParaOtroProyecto(contrato as any),
@@ -2822,7 +3068,9 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
           externalProjectId: (project.metadata as any)?.id || (project as any).externalId,
         },
       });
-      sweetAlert.success('Miembro agregado', `${nombre} entró con su contrato vigente.`);
+      // Un coordinador no se copia el contrato (server, 02/12/2026): queda en el equipo con el de su proyecto.
+      if (resultado?.sinContratoPropio) sweetAlert.success('Miembro agregado', `${nombre} es coordinador: queda en el equipo con su contrato de ${contrato.nombre_proyecto || 'su proyecto'}, sin copiarlo a este proyecto. Los recibos le siguen llegando por ese contrato.`);
+      else sweetAlert.success('Miembro agregado', `${nombre} entró con su contrato${vigente ? ' vigente' : ''}.`);
       const updatedProject = await projectsAPI.getProject(project._id, { team: 'ids' });
       setProject(updatedProject);
       setTeamConfig(updatedProject.teamConfig || []);
@@ -2850,6 +3098,20 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
     void abrirWizardAhora(...args);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [catalogosWizardListos, aperturaPendiente]);
+
+  /*
+    AL LLEGAR DESDE «Ver su contrato en X» (03/12/2026): el modal de contratos de otro proyecto, sin contratos
+    ahí, manda acá con la persona. Cuando el equipo de ESTE proyecto está cargado se le abre la ventana.
+  */
+  useEffect(() => {
+    const quien = (location.state as any)?.abrirContratosDe;
+    if (!quien || !project || String(project._id) !== String(projectId)) return;
+    const u = allUsers.find((x) => String(x._id) === String(quien));
+    if (!u) return;
+    navigate(location.pathname, { replace: true, state: null });
+    void handleOpenMemberDetail(u);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.state, project, allUsers]);
 
   // Al llegar desde "Editar" del modal de Contratos (admin), abrir el wizard precargado con ese contrato.
   const wizardAutoOpenedRef = useRef(false);
@@ -2884,10 +3146,13 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
     // (de hecho el campo ni se muestra).
     const contratoSel = contratos.find((c) => c._id === wizardData.contrato_id);
     const diasSueltos = contratoSel?.data?.modoFechas === 'dias';
-    if (diasSueltos && wizardData.fechas_trabajadas.length === 0) faltan.push('Días que trabaja (marcalos en el calendario)');
+    // Servicios por día (ver `rangoConDiasWizard`): desde/hasta como un período, y la lista de días sale de los de la semana.
+    const rango = diasSueltos && tramitePorContrato.get(wizardData.contrato_id) === 'constancia_cuit';
+    if (diasSueltos && !rango && wizardData.fechas_trabajadas.length === 0) faltan.push('Días que trabaja (marcalos en el calendario)');
+    if (rango && wizardData.fecha_alta_contrato && wizardData.fecha_baja_contrato && wizardData.fechas_trabajadas.length === 0) faltan.push('Días que trabaja (ningún día de la semana elegido cae entre el desde y el hasta)');
     // Antes venía siempre precargada (hoy o la del contrato); renovar la deja vacía a propósito.
-    if (!diasSueltos && !wizardData.fecha_alta_contrato) faltan.push('Fecha alta contrato');
-    if (contratoSel && !diasSueltos && !contratoSel.data.esTiempoIndeterminado && !wizardData.fecha_baja_contrato) faltan.push('Fecha baja contrato');
+    if ((!diasSueltos || rango) && !wizardData.fecha_alta_contrato) faltan.push('Fecha alta contrato');
+    if (contratoSel && (!diasSueltos || rango) && !contratoSel.data.esTiempoIndeterminado && !wizardData.fecha_baja_contrato) faltan.push('Fecha baja contrato');
     if (!wizardData.areaShiftAssignments || wizardData.areaShiftAssignments.length === 0) faltan.push('Área y turno');
     else if (wizardData.areaShiftAssignments.some((a) => a.pendienteSede)) faltan.push('La sede del área (elegí el turno en la sede donde trabaja)');
     if (!wizardData.hora_inicio || !wizardData.hora_fin) faltan.push('Horario (entrada y salida)');
@@ -2907,7 +3172,7 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
       La regla vive en `faltaDefinirDias` y no se copia acá: comparte con el aviso del campo la parte
       de los días, y agrega la cantidad — que al guardar tampoco puede quedar vacía.
     */
-    const faltaDias = diasSueltos ? '' : faltaDefinirDias(wizardData.dias_por_semana, wizardData.dias_rotativos, wizardData.dias_semana);
+    const faltaDias = diasSueltos && !rango ? '' : faltaDefinirDias(wizardData.dias_por_semana, wizardData.dias_rotativos, wizardData.dias_semana);
     if (faltaDias) faltan.push(`Días que trabaja (${faltaDias})`);
     return faltan;
   };
@@ -3038,10 +3303,6 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
           ...wizardData,
           ...(renovando && textoCustomDeRenovacion.current && textoCustomDeRenovacion.current.nombreContrato === wizardData.nombre_contrato ? { contenidoCustomContrato: textoCustomDeRenovacion.current.texto } : {}),
           fecha_baja_contrato: esTiempoIndeterminado && !porDiasSueltosWizard ? '' : wizardData.fecha_baja_contrato,
-          // El motivo de baja sólo viaja si se tocó acá: sin tocarlo, el server deja el que tenga el contrato.
-          motivoBajaTocado: undefined,
-          motivoBajaArca: wizardData.motivoBajaTocado ? wizardData.motivoBajaArca : undefined,
-          fechaTelegramaBaja: wizardData.motivoBajaTocado ? wizardData.fechaTelegramaBaja : undefined,
           // Sólo con días sueltos: si el tipo pasó a ser por período, los días que hubiera quedan afuera.
           fechas_trabajadas: porDiasSueltosWizard ? wizardData.fechas_trabajadas : [],
           areaId: primaryAreaId,
@@ -3077,6 +3338,8 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
           empresaReleaseId: wizardData.empresaReleaseId || null,
           // Vacío = la por defecto: el server la resuelve y la deja escrita en el contrato.
           modalidadId: wizardData.modalidadId || modalidadPorDefectoId || null,
+          // Los datos de ARCA bloqueados viajan TAL CUAL estaban guardados (ver `datosArcaOriginales`).
+          ...(datosArcaOriginales || {}),
           // Jornadas cargadas a mano: el server no las pisa con las que fija el tipo de contrato.
           jornadas_ajustadas: hayAjuste(datosJornadasWizard),
           motivo_ajuste_jornadas: hayAjuste(datosJornadasWizard) ? [ajusteJornadas.motivo, ajusteJornadas.nota.trim()].filter(Boolean).join(' · ') : '',
@@ -3299,7 +3562,9 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
         const areaObj = allAreas.find((ar) => String(ar._id) === a.areaId);
         if (areaObj?.isSystem && !isCoordinadorRole) return null;
         const allowedShiftIds = ((areaConfig as any).shiftIds || []).map((s: any) => String(typeof s === 'object' ? s._id : s));
-        const shiftIds = a.shiftIds.filter((s) => allowedShiftIds.includes(s));
+        // Heredar es una asignación NUEVA: sólo turnos que valen en la sede de la fila (03/12/2026, turnos por sede).
+        const sedeDeTurnos = sedeDeLaFila(areaConfig as any, sedePrincipalProyecto);
+        const shiftIds = a.shiftIds.filter((s) => allowedShiftIds.includes(s) && turnoValeEnSede(allShifts.find((sh) => String(sh._id) === s), sedeDeTurnos));
         return shiftIds.length > 0 ? { areaId: a.areaId, shiftIds, sedeId: a.sedeId } : null;
       })
       .filter(Boolean) as { areaId: string; shiftIds: string[]; sedeId: number | null }[];
@@ -3402,7 +3667,7 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
     // ignora los bordes de fila (ver el comentario del `<table>`).
     return (
       <tr key={user._id} onClick={() => handleOpenMemberDetail(user)} className="group [&>td]:border-b [&>td]:border-gray-100 dark:[&>td]:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800/50 transition-colors cursor-pointer">
-        <td className="sticky left-0 z-[5] px-4 py-3 bg-white dark:bg-gray-800 group-hover:bg-gray-50 dark:group-hover:bg-gray-800 border-r-2 border-gray-300 dark:border-gray-600 shadow-[4px_0_6px_-4px_rgba(0,0,0,0.25)]">
+        <td className="sticky left-0 z-[5] px-4 py-3 bg-white dark:bg-gray-800 group-hover:bg-gray-50 dark:group-hover:bg-gray-800">
           {/* Sin avatar: era el mismo ícono genérico en las 65 filas, así que no distinguía a nadie
               y solo corría el nombre —lo único que sí identifica— hacia la derecha. */}
           <div className="flex items-center gap-3">
@@ -3546,7 +3811,7 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
             const isCoord = checkIsCoordinator(user);
 
             // Build area data list
-            let areaData: { id: string; name: string; sede?: string; faltaSede?: boolean }[] = [];
+            let areaData: { id: string; name: string; sede?: string; sedeNum?: number | null; faltaSede?: boolean }[] = [];
             // La sede en que cae en esa área (sólo si el proyecto tiene esa área por sede): se muestra «Edición · Libertador».
             const filaDe = (asa: any, aId: any) => sedeEnArea(project?.areasConfig as any, aId, asa?.sedeId, sedePrincipalDe(project?.metadata));
             // La fila sin sede es la de la sede PRINCIPAL del proyecto: se nombra también («Técnica · La corte»),
@@ -3563,9 +3828,9 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                 .map((asa: any) => {
                   const aId = typeof asa.areaId === 'object' ? asa.areaId?._id : asa.areaId;
                   const aName = typeof asa.areaId === 'object' ? asa.areaId?.name : allAreas.find((a) => String(a._id) === String(aId) || String(a.data?.id) === String(aId))?.name;
-                  return aName ? { id: String(aId), name: aName, sede: sedeDeLaFila(asa, aId), faltaSede: filaDe(asa, aId) === undefined } : null;
+                  return aName ? { id: String(aId), name: aName, sede: sedeDeLaFila(asa, aId), sedeNum: filaDe(asa, aId) ?? sedeDe(asa?.sedeId) ?? null, faltaSede: filaDe(asa, aId) === undefined } : null;
                 })
-                .filter(Boolean) as { id: string; name: string; sede?: string; faltaSede?: boolean }[];
+                .filter(Boolean) as { id: string; name: string; sede?: string; sedeNum?: number | null; faltaSede?: boolean }[];
             }
 
             // 1b. Alternative: Check last contract in projects metadata (backup source)
@@ -3575,9 +3840,9 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                 .map((asa: any) => {
                   const aId = typeof asa.areaId === 'object' ? asa.areaId?._id : asa.areaId;
                   const aName = typeof asa.areaId === 'object' ? asa.areaId?.name : allAreas.find((a) => String(a._id) === String(aId))?.name;
-                  return aName ? { id: String(aId), name: aName, sede: sedeDeLaFila(asa, aId), faltaSede: filaDe(asa, aId) === undefined } : null;
+                  return aName ? { id: String(aId), name: aName, sede: sedeDeLaFila(asa, aId), sedeNum: filaDe(asa, aId) ?? sedeDe(asa?.sedeId) ?? null, faltaSede: filaDe(asa, aId) === undefined } : null;
                 })
-                .filter(Boolean) as { id: string; name: string; sede?: string; faltaSede?: boolean }[];
+                .filter(Boolean) as { id: string; name: string; sede?: string; sedeNum?: number | null; faltaSede?: boolean }[];
             }
             // 2. Secondary: If coordinator and no detailed config, check coordinatorAssignments
             if (areaData.length === 0 && isCoord && project?.coordinatorAssignments) {
@@ -3608,7 +3873,8 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
             return (
               <div className="flex flex-wrap items-center gap-1.5">
                 {areaData.map((ad, i) => {
-                  const shifts = getStandardShifts(user, userConfig, activeContract, ad.id, ad.name);
+                  // Con el horario de este proyecto en la sede de la fila (04/12/2026).
+                  const shifts = getStandardShifts(user, userConfig, activeContract, ad.id, ad.name).map((s: any) => (s && typeof s === 'object' ? conHorarioDelProyecto(s, project as any, ad.sedeNum ?? null) : s));
                   return (
                     <div key={i} className="flex flex-col gap-1">
                       <div className="group relative flex items-center gap-1.5 bg-blue-50 dark:bg-blue-900/20 pl-2 pr-1 py-1 rounded-lg border border-blue-100 dark:border-blue-800 hover:border-blue-300 dark:hover:border-blue-600 transition-all w-fit">
@@ -3622,7 +3888,7 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            setViewingShiftsData({ user, areaId: ad.id, areaName: ad.name, assignmentType: 'standard' });
+                            setViewingShiftsData({ user, areaId: ad.id, areaName: ad.name, assignmentType: 'standard', sedeId: ad.sedeNum ?? null } as any);
                           }}
                           className="flex items-center justify-center w-4 h-4 rounded-md text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-200 transition-colors text-xs font-black"
                           title="Ver turnos"
@@ -3633,8 +3899,8 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                       {shifts.length > 0 && (
                         <div className="flex flex-col gap-1 mt-0.5 pl-0.5">
                           {shifts.map((s, idx) => (
-                            <span key={idx} className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-semibold bg-blue-50/50 text-blue-700 dark:bg-blue-950/30 dark:text-blue-400 border border-blue-100/50 dark:border-blue-900/40 whitespace-nowrap w-fit" title={`${s.startTime} - ${s.endTime}`}>
-                              {s.name} ({s.startTime} - {s.endTime})
+                            <span key={idx} className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-semibold bg-blue-50/50 text-blue-700 dark:bg-blue-950/30 dark:text-blue-400 border border-blue-100/50 dark:border-blue-900/40 whitespace-nowrap w-fit" title={textoHorarioTurno(s, ' - ')}>
+                              {s.name} ({textoHorarioTurno(s, ' - ')})
                             </span>
                           ))}
                         </div>
@@ -3672,7 +3938,7 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
             return (
               <div className="flex flex-wrap items-center gap-1.5">
                 {coordAreaData.map((ad, i) => {
-                  const shifts = getCoordinatedShifts(user, ad.id, ad.sedeId);
+                  const shifts = getCoordinatedShifts(user, ad.id, ad.sedeId).map((s: any) => (s && typeof s === 'object' ? conHorarioDelProyecto(s, project as any, ad.sedeId ?? null) : s));
                   // Total del área: personas distintas entre todos sus horarios (sin repetir a
                   // quien esté asignado a más de uno).
                   const totalArea = getAreaPeopleCount(
@@ -3698,7 +3964,7 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            setViewingShiftsData({ user, areaId: ad.id, areaName: ad.name, assignmentType: 'coordinated' });
+                            setViewingShiftsData({ user, areaId: ad.id, areaName: ad.name, assignmentType: 'coordinated', sedeId: ad.sedeId ?? null } as any);
                           }}
                           className="flex items-center justify-center w-4 h-4 rounded-md text-amber-600 dark:text-amber-400 hover:text-amber-800 dark:hover:text-amber-200 transition-colors text-xs font-black"
                           title="Ver turnos supervisados"
@@ -3721,7 +3987,7 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                                 className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-semibold bg-amber-50/50 text-amber-700 dark:bg-amber-950/30 dark:text-amber-400 border border-amber-100/50 dark:border-amber-900/40 hover:bg-amber-100 dark:hover:bg-amber-900/40 hover:border-amber-300 dark:hover:border-amber-700 transition-colors whitespace-nowrap w-fit cursor-pointer"
                                 title={`Ver las ${coordinados} persona${coordinados === 1 ? '' : 's'} activa${coordinados === 1 ? '' : 's'} con contrato vigente en ${ad.name} / ${s.name}`}
                               >
-                                {s.name} ({s.startTime} - {s.endTime})<span className="font-black text-amber-800 dark:text-amber-300">({coordinados})</span>
+                                {s.name} ({textoHorarioTurno(s, ' - ')})<span className="font-black text-amber-800 dark:text-amber-300">({coordinados})</span>
                               </button>
                             );
                           })}
@@ -3817,17 +4083,7 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
             <span className="text-xs text-gray-400">—</span>
           )}
         </td>
-        {/* Monto / Jornadas del contrato vigente (mismo formato que la tabla de Contratos). */}
-        <td className="px-4 py-3 text-right whitespace-nowrap">
-          {activeContract?.sueldo_mano != null ? (
-            <>
-              <div className="text-sm font-bold text-primary-600 dark:text-primary-400">${Number(activeContract.sueldo_mano).toLocaleString('es-AR')}</div>
-              {activeContract?.cantidad_jornadas_laborales ? <div className="text-xs text-gray-400">{activeContract.cantidad_jornadas_laborales} jor.</div> : null}
-            </>
-          ) : (
-            <span className="text-xs text-gray-400">—</span>
-          )}
-        </td>
+        {/* «Monto / Jorn.» se sacó (06/12/2026, pedido del usuario): confundía con el importe por jornada del contrato. */}
         {/*
           LAS JORNADAS, EN SU PROPIA COLUMNA.
 
@@ -3835,8 +4091,6 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
           cifra —«$44.282,11 de 1 jornada»— y no como un dato que se pueda recorrer y comparar entre
           filas, que es para lo que se mira. En su columna se pueden barrer con el ojo.
 
-          Sigue apareciendo también bajo el monto: ahí es el denominador que explica esa cifra, y
-          sacarlo dejaría el importe sin decir de cuántas jornadas sale.
         */}
         <td className="px-4 py-3 text-right whitespace-nowrap">{activeContract?.cantidad_jornadas_laborales ? <span className="text-sm font-semibold text-gray-700 dark:text-gray-300 tabular-nums">{activeContract.cantidad_jornadas_laborales}</span> : <span className="text-xs text-gray-400">—</span>}</td>
         {/*
@@ -4025,11 +4279,20 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                     </button>
                   </span>
                 )}
+                {filterTiposContrato.map((t) => (
+                  <span key={t} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-medium bg-indigo-50 dark:bg-indigo-900/20 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
+                    <span className="opacity-60">Contrato:</span> {t}
+                    <button onClick={() => setFilterTiposContrato((prev) => prev.filter((x) => x !== t))} className="hover:text-indigo-900 dark:hover:text-indigo-100 transition-colors">
+                      <FontAwesomeIcon icon={faXmark} className="text-[10px]" />
+                    </button>
+                  </span>
+                ))}
                 <button
                   onClick={() => {
                     setFilterRole('');
                     setFilterRoleFrame('');
                     setFilterProject('');
+                    setFilterTiposContrato([]);
                   }}
                   className="text-[10px] text-gray-500 hover:text-red-500 font-bold ml-1 transition-colors uppercase tracking-wider"
                 >
@@ -4040,7 +4303,7 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
           </div>
 
           <div className="flex-1 overflow-y-auto custom-scrollbar border border-gray-100 dark:border-gray-700 rounded-lg">
-            <TablaConEncabezadoFijo tabla="w-full text-left border-collapse min-w-[800px]">
+            <TablaConEncabezadoFijo todasLasFilas={todosLosCandidatos} tabla="w-full text-left border-collapse min-w-[800px]">
               <thead>
                 <tr className="bg-gray-50/50 dark:bg-gray-900/50 border-b border-gray-100 dark:border-gray-700 text-[10px] font-bold text-gray-400 dark:text-gray-500 uppercase tracking-widest">
                   <th className="px-4 py-3">Nombre</th>
@@ -4067,7 +4330,7 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                     </td>
                   </tr>
                 ) : (
-                  filteredCandidates.map((user) => {
+                  candidatosEnTabla.map((user) => {
                     const isCoordinator = checkIsCoordinator(user);
                     const metadataProjects = user.metadata?.projects || [];
                     // Role frames desde contratos/proyectos (unificados por el backend) + los propios del usuario (metadata.roles_frame)
@@ -4154,16 +4417,16 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                           {user.contratoQueRige ? <ContratoDeOtroProyecto contrato={user.contratoQueRige as any} conNombre /> : <span className="text-xs text-gray-400">Sin contrato</span>}
                         </td>
                         <td className="px-4 py-3 text-right">
-                          {user.contratoQueRige && esContratoVigente(user.contratoQueRige as any) ? (
+                          {user.contratoQueRige ? (
                             <div className="flex flex-col items-end gap-1.5">
                               <button
                                 onClick={() => void agregarConContratoVigente(user)}
                                 disabled={agregandoConContrato === user._id}
-                                title="Entra a este proyecto con el mismo contrato que ya tiene vigente; el área y el turno se asignan después"
+                                title={esContratoVigente(user.contratoQueRige as any) ? "Entra a este proyecto con el mismo contrato que ya tiene vigente; el área y el turno se asignan después" : "Entra a este proyecto con el último contrato que tiene, aunque ya no esté vigente; el área y el turno se asignan después"}
                                 className="btn-primary text-[11px] py-1.5 px-3 flex items-center gap-2 ml-auto font-bold disabled:opacity-60 whitespace-nowrap"
                               >
                                 <FontAwesomeIcon icon={agregandoConContrato === user._id ? faSpinner : faFileContract} spin={agregandoConContrato === user._id} className="text-[10px]" />
-                                Agregar con contrato vigente
+                                {esContratoVigente(user.contratoQueRige as any) ? 'Agregar con contrato vigente' : 'Agregar con su contrato'}
                               </button>
                               <button onClick={() => handleOpenWizard(user._id)} className="btn-secondary text-[11px] py-1.5 px-3 flex items-center gap-2 ml-auto hover:bg-primary-600 hover:text-white hover:border-primary-600 transition-all font-bold whitespace-nowrap">
                                 <FontAwesomeIcon icon={faPlus} className="text-[10px]" />
@@ -4221,6 +4484,7 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                 setFilterRole('');
                 setFilterRoleFrame('');
                 setFilterProject('');
+                setFilterTiposContrato([]);
                 setShowFilters(false);
               }}
               className="btn-secondary"
@@ -4283,6 +4547,19 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
               <FontAwesomeIcon icon={faChevronDown} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 h-3 w-3 text-gray-400" />
             </div>
           </div>
+
+          <SelectorBadges
+            etiqueta="Filtrar por tipo de contrato"
+            items={opcionesTipoContrato}
+            value={filterTiposContrato}
+            onChange={setFilterTiposContrato}
+            tituloModal="Tipos de contrato"
+            descripcion="Los que muestra la columna «Contrato»; el número es cuántos candidatos hay de cada uno"
+            placeholder="Buscar tipo de contrato…"
+            textoVacio="Todos los tipos de contrato"
+            permitirTodos
+            zIndex={120}
+          />
 
           {activeAddFiltersCount > 0 && (
             <div className="p-3 bg-blue-50 dark:bg-blue-900/20 rounded border border-blue-200 dark:border-blue-800">
@@ -4437,9 +4714,10 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
             // tabla ya muestra sólo las áreas, así que es el camino para ver un horario puntual.
             const abrirDetalle = (s: any) => {
               setViewingShiftsData(null);
-              handleOpenAreaShiftDetail(areaId, viewingShiftsData.areaName, s);
+              handleOpenAreaShiftDetail(areaId, viewingShiftsData.areaName, s, undefined, viewingShiftsData.sedeId ?? undefined);
             };
-            return shifts.map((s, idx) => (
+            // Con el horario de este proyecto en la sede de la fila (04/12/2026).
+            return shifts.map((sh: any) => (sh && typeof sh === 'object' ? conHorarioDelProyecto(sh, project as any, viewingShiftsData.sedeId ?? null) : sh)).map((s, idx) => (
               <div key={idx} onClick={assignmentType === 'coordinated' ? () => abrirDetalle(s) : undefined} title={assignmentType === 'coordinated' ? 'Ver las personas de este turno' : undefined} className={`p-4 rounded-2xl bg-blue-50/50 dark:bg-blue-900/10 border border-blue-100 dark:border-blue-800 flex flex-col gap-3 ${assignmentType === 'coordinated' ? 'cursor-pointer hover:border-amber-300 dark:hover:border-amber-600 transition-colors' : ''}`}>
                 <div className="flex justify-between items-center">
                   <span className="text-sm font-black text-gray-900 dark:text-white uppercase tracking-tighter">
@@ -4447,7 +4725,7 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                     {assignmentType === 'coordinated' && <span className="ml-1.5 text-amber-600 dark:text-amber-400">({getAreaShiftPeopleCount(areaId, String(s._id))})</span>}
                   </span>
                   <span className="px-2 py-1 bg-blue-500 text-white rounded-lg text-[10px] font-black shadow-sm">
-                    {s.startTime} — {s.endTime} HS
+                    {s.startTime} — {s.endTime} HS{s.horarioOrigen === 'proyecto' && <span className="ml-1 font-semibold normal-case opacity-80">· de este proyecto</span>}{s.horarioOrigen === 'sede' && <span className="ml-1 font-semibold normal-case opacity-80">· de la sede</span>}
                   </span>
                 </div>
                 {s.days && s.days.length > 0 && (
@@ -4473,7 +4751,7 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
           setAreaShiftMembers(null);
         }}
         title={viewingAreaShift ? `Personas en ${viewingAreaShift.areaName}` : 'Personas'}
-        subtitle={viewingAreaShift ? <p className="text-sm font-bold text-amber-600 dark:text-amber-400 mt-1">{viewingAreaShift.shift ? `${viewingAreaShift.shift.name} (${viewingAreaShift.shift.startTime} - ${viewingAreaShift.shift.endTime})` : (viewingAreaShift.shifts || []).map((s: any) => s.name).join(' · ') || 'Todos los horarios del área'}</p> : ''}
+        subtitle={viewingAreaShift ? <p className="text-sm font-bold text-amber-600 dark:text-amber-400 mt-1">{viewingAreaShift.shift ? `${viewingAreaShift.shift.name} (${textoHorarioTurno(conHorarioDelProyecto(viewingAreaShift.shift, project as any, (viewingAreaShift as any).sedeId ?? null), ' - ')})` : (viewingAreaShift.shifts || []).map((s: any) => s.name).join(' · ') || 'Todos los horarios del área'}</p> : ''}
         size="lg"
       >
         {loadingAreaShiftMembers ? (
@@ -4502,10 +4780,11 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                   {mostrarTurnos && (m.shiftIds || []).length > 0 && (
                     <div className="flex flex-wrap gap-1">
                       {(m.shiftIds || []).map((sid) => {
-                        const s: any = allShifts.find((x) => String(x._id) === String(sid));
+                        const enCatalogo: any = allShifts.find((x) => String(x._id) === String(sid));
+                        const s: any = enCatalogo ? conHorarioDelProyecto(enCatalogo, project as any, (viewingAreaShift as any)?.sedeId ?? null) : null;
                         return (
                           <span key={sid} className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-semibold bg-amber-50/50 text-amber-700 dark:bg-amber-950/30 dark:text-amber-400 border border-amber-100/50 dark:border-amber-900/40 whitespace-nowrap">
-                            {s ? `${s.name} (${s.startTime} - ${s.endTime})` : 'Turno'}
+                            {s ? `${s.name} (${textoHorarioTurno(s, ' - ')})` : 'Turno'}
                           </span>
                         );
                       })}
@@ -4623,7 +4902,7 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
         onClose={cerrarWizard}
         // Aprobando una solicitud (desde Solicitudes o desde la pestaña del equipo) es «Editar y Aprobar», como el botón que lo abre (01/11/2026).
         // Editando un contrato encima de otra pantalla (Contratos, una solicitud aprobada) es «Editar Miembro».
-        title={renovando ? 'Renovar contrato' : approvingSolicitudId ? 'Editar y Aprobar' : soloAprobacion?.editarContrato ? 'Editar Miembro' : esEdicionMiembro ? 'Configurar Miembro' : 'Agregar Miembro'}
+        title={renovando ? 'Renovar contrato' : approvingSolicitudId ? 'Editar y Aprobar' : soloAprobacion?.editarContrato ? 'Editar Miembro' : esAltaNueva ? 'Agregar Miembro' : 'Editar Miembro'}
         subtitle={
           selectedUserForWizard ? (
             <div className="flex flex-col gap-0.5">
@@ -4716,199 +4995,22 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
               </div>
             )}
             {
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="space-y-4">
                 {/*
-                  EMPLEADO OCUPA MEDIA FILA, no la entera.
-
-                  Es un campo de solo lectura —el nombre de quien se está configurando— así que no
-                  gana nada con el ancho completo, y lo que costaba era el desfasaje: al ocupar dos
-                  columnas, todo lo de abajo quedaba corrido medio lugar y los pares se partían.
-                  «Empresa del Contrato» terminaba al lado de «Role Frame», y «Empresa del Release»
-                  al lado de «Convenio», que son justamente los que hay que leer juntos.
-
-                  Con esto las filas quedan: Empleado | Role Frame · Empresa del Contrato | Empresa
-                  del Release · Convenio | Categoría · Tipo de Contrato | Estado. Los pares que
-                  comparten fila son los que se deciden juntos, y el orden sigue la cadena:
-                  empresa → convenios de ese CUIT → categorías de esos convenios.
+                  LOS TRES PASOS DE LA SOLICITUD DE CONTRATACIÓN DE LA APP (27/11/2026, pedido del usuario): primero LA
+                  PERSONA (ya elegida al abrir, con su contrato vigente debajo), después EL TIPO DE CONTRATO CON SUS
+                  FECHAS, y recién con eso el resto —rol, empresas, área y turno, categoría, importes—, que hasta
+                  entonces se ve apagado (ver `paso2Completo`). Antes era una sola grilla de arriba abajo y el tipo de
+                  contrato aparecía después del rol, la empresa y la sede, que dependen de él.
                 */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {/* Paso 1: la persona. Sólo lectura —el nombre de quien se está configurando— a media fila. */}
                 <div className="space-y-1.5">
                   <label className="block text-xs font-bold text-gray-400 uppercase tracking-widest ml-1">
                     Empleado <span className="text-red-500">*</span>
                   </label>
                   <input type="text" className="input-field w-full bg-gray-50 dark:bg-transparent" value={`${selectedUserForWizard?.firstName} ${selectedUserForWizard?.lastName}`} readOnly />
                 </div>
-
-                {/*
-                  EL DESPLEGABLE OFRECE LOS OFICIOS DE LA PERSONA; EL BOTÓN, TODOS LOS DEMÁS.
-
-                  La lista corta es la correcta el 90% de las veces y por eso sigue siendo la que se
-                  ve. Pero cuando se contrata a alguien para algo que no figura en su ficha —porque
-                  nunca lo hizo acá, o porque quedó incompleta— antes no había salida: el select no
-                  lo ofrecía y el wizard exige uno. Se elegía cualquiera con tal de avanzar.
-
-                  Lo que se elige por el buscador se le AGREGA a la ficha al guardar: que además sea
-                  Utilero es un dato de la persona, no de este contrato, y la próxima vez tiene que
-                  estar en la lista corta.
-                */}
-                <div className="space-y-1.5">
-                  <label className="block text-xs font-bold text-gray-400 uppercase tracking-widest ml-1">
-                    Role Frame a Desempeñar <span className="text-red-500">*</span>
-                  </label>
-                  {/*
-                    LA MISMA EXPERIENCIA QUE EN EL MÓVIL (02/11/2026): los oficios de la persona uno debajo del
-                    otro, se marca UNO —con el que se la contrata acá—; el tacho, afuera de la opción, lo saca de
-                    las opciones de este alta (con confirmación); «Otro rol» suma uno del catálogo.
-                  */}
-                  {rolesFrameOfrecidos.length === 0 ? (
-                    <p className="ml-1 text-xs text-gray-400">La persona no tiene roles en su ficha: elegí uno con «Otro rol».</p>
-                  ) : (
-                    <div className="space-y-1.5">
-                      {rolesFrameOfrecidos.map((rf) => {
-                        const valor = String(rf.data?.rol?.id || '');
-                        const elegido = !!valor && String(wizardData.rol_frame_id) === valor;
-                        const nuevo = !userAssignedRoleFrames.some((p) => p._id === rf._id);
-                        return (
-                          <div key={rf._id} className="flex items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={() => !elegido && setWizardData((prev) => ({ ...prev, rol_frame_id: valor, categoria_sat_id: '' }))}
-                              aria-pressed={elegido}
-                              className={`flex flex-1 items-center gap-2.5 rounded-lg border px-3 py-2 text-left text-sm transition-colors ${elegido ? 'border-blue-500 bg-blue-50 text-blue-700 ring-2 ring-blue-500/20 dark:bg-blue-900/20 dark:text-blue-300' : 'border-gray-300 text-gray-700 hover:border-blue-400 dark:border-gray-600 dark:text-gray-200'}`}
-                            >
-                              <span className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${elegido ? 'border-blue-600 bg-blue-600' : 'border-gray-400'}`}>{elegido && <span className="h-1.5 w-1.5 rounded-full bg-white" />}</span>
-                              <span className="flex-1 truncate font-medium">{rf.name}</span>
-                              {nuevo && <span className="shrink-0 rounded-full border border-amber-300 px-1.5 py-0.5 text-[9px] font-bold uppercase text-amber-600 dark:border-amber-700 dark:text-amber-400">nuevo</span>}
-                            </button>
-                            <button
-                              type="button"
-                              title={`Quitar ${rf.name} de las opciones`}
-                              onClick={async () => {
-                                const r: any = await sweetAlert.confirm('¿Quitar el rol?', `«${rf.name}» deja de ofrecerse en este alta. La ficha de la persona no cambia.`, 'Sí, quitar');
-                                if (!r?.isConfirmed) return;
-                                setRolesQuitados((l) => [...l, rf._id]);
-                                if (rolFrameAgregado?._id === rf._id) setRolFrameAgregado(null);
-                                if (elegido) setWizardData((prev) => ({ ...prev, rol_frame_id: '', categoria_sat_id: '' }));
-                              }}
-                              className="shrink-0 rounded-lg border border-gray-300 p-2 text-gray-400 transition-colors hover:border-red-300 hover:text-red-500 dark:border-gray-600"
-                            >
-                              <FontAwesomeIcon icon={faTrash} className="h-3.5 w-3.5" />
-                            </button>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                  <button type="button" onClick={() => setRolFrameBuscadorOpen(true)} title="Buscar otro rol empresa" className="ml-1 inline-flex items-center gap-1.5 text-xs font-semibold text-blue-600 hover:underline dark:text-blue-400">
-                    <FontAwesomeIcon icon={faPlus} className="h-3 w-3" /> Otro rol
-                  </button>
-                  {rolFrameAgregado && !userAssignedRoleFrames.some((rf) => rf._id === rolFrameAgregado._id) && <p className="ml-1 text-[11px] text-amber-600 dark:text-amber-400">«{rolFrameAgregado.name}» no estaba en su ficha: se le agrega al guardar.</p>}
-                </div>
-
-                {/*
-                  LA EMPRESA VA ANTES QUE EL CONVENIO, Y ESO NO ES ORDEN ESTÉTICO.
-
-                  La cadena es empresa → convenios registrados por ese CUIT → categorías de esos
-                  convenios. Estaba 200 líneas más abajo, así que quien cargaba de arriba hacia
-                  abajo llegaba a Convenio sin empresa elegida y se encontraba el select apagado
-                  diciéndole que eligiera algo que todavía no había aparecido en pantalla.
-                */}
-                {/*
-                  EL «SELECCIONA EMPRESA…» SÓLO CUANDO HAY ALGO QUE ELEGIR.
-
-                  Con una sola empresa configurada en el proyecto, la opción vacía era la única forma
-                  de equivocarse: el contrato quedaba sin empleadora por no haber desplegado una lista
-                  de un elemento. Se deja igual si lo guardado no está en la lista —el proyecto cambió
-                  sus empresas después—, porque ahí el campo sí está diciendo algo raro y esconderlo
-                  detrás de una única opción haría creer que quedó elegida la que se ve.
-                */}
-                <div className="space-y-1.5">
-                  <div className="flex items-center gap-1.5 ml-1">
-                    <label className="block text-xs font-bold text-gray-400 uppercase tracking-widest">Empresa del Contrato</label>
-                    <button type="button" onClick={() => setShowEmpresasInfo(true)} className="text-gray-400 hover:text-blue-500 transition-colors" title="¿De dónde salen estas empresas?" aria-label="Información sobre las empresas del contrato y del release">
-                      <FontAwesomeIcon icon={faInfoCircle} className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                  <select className="input-field w-full" value={wizardData.empresaContratoId} onChange={(e) => setWizardData((prev) => ({ ...prev, empresaContratoId: e.target.value }))}>
-                    {(contratoEmpresas.length !== 1 || !contratoEmpresas.some((e) => e.id === wizardData.empresaContratoId)) && <option value="">{contratoEmpresas.length ? 'Selecciona empresa...' : 'No hay empresas cargadas'}</option>}
-                    {contratoEmpresas.map((emp) => (
-                      <option key={emp.id} value={emp.id}>
-                        {emp.label}
-                      </option>
-                    ))}
-                  </select>
-                  <p className="text-[11px] text-gray-500 dark:text-gray-400 ml-1">Define qué convenios y categorías se pueden elegir abajo.</p>
-                </div>
-
-                {/* Las dos empresas juntas: se eligen de la misma lista y se confunden si están separadas. */}
-                <div className="space-y-1.5">
-                  <div className="flex items-center gap-1.5 ml-1">
-                    <label className="block text-xs font-bold text-gray-400 uppercase tracking-widest">Empresa del Release</label>
-                    <button type="button" onClick={() => setShowEmpresasInfo(true)} className="text-gray-400 hover:text-blue-500 transition-colors" title="¿De dónde salen estas empresas?" aria-label="Información sobre las empresas del contrato y del release">
-                      <FontAwesomeIcon icon={faInfoCircle} className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                  <select className="input-field w-full" value={wizardData.empresaReleaseId} onChange={(e) => setWizardData((prev) => ({ ...prev, empresaReleaseId: e.target.value }))}>
-                    {(releaseEmpresas.length !== 1 || !releaseEmpresas.some((e) => e.id === wizardData.empresaReleaseId)) && <option value="">{releaseEmpresas.length ? 'Selecciona empresa...' : 'No hay empresas cargadas'}</option>}
-                    {releaseEmpresas.map((emp) => (
-                      <option key={emp.id} value={emp.id}>
-                        {emp.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                {/*
-                  LA MODALIDAD (Presencial, Remoto…), del ABM de Usuarios › Modalidades. Viene elegida la
-                  por defecto; una inactiva sólo aparece si es la que este contrato ya tenía.
-                */}
-                {modalidades.length > 0 && (
-                  <div className="space-y-1.5">
-                    <label className="block text-xs font-bold text-gray-400 uppercase tracking-widest ml-1">Modalidad</label>
-                    <select className="input-field w-full" value={wizardData.modalidadId || modalidadPorDefectoId} onChange={(e) => setWizardData((prev) => ({ ...prev, modalidadId: e.target.value }))}>
-                      {modalidades
-                        .filter((m) => m.activo !== false || String(m._id) === wizardData.modalidadId)
-                        .map((m) => (
-                          <option key={m._id} value={m._id}>
-                            {m.name}
-                            {m.esDefault === true ? ' (por defecto)' : ''}
-                            {m.activo === false ? ' (inactiva)' : ''}
-                          </option>
-                        ))}
-                    </select>
-                  </div>
-                )}
-
-                {/*
-                  EL PUESTO DESEMPEÑADO, siempre cargado con el que le toca por el rol, la categoría,
-                  el convenio y la empleadora elegidos arriba. El alta masiva URGENTE lo exige, y acá
-                  no existía: se descubría que faltaba recién al generar el archivo. Cambiarlo vale
-                  sólo para este contrato; sin tocarlo, el contrato hereda y no se guarda nada.
-                */}
-                <CampoPuestoConDefaultDelServer
-                  rolFrameId={wizardData.rol_frame_id}
-                  categoriaSatId={wizardData.categoria_sat_id}
-                  empresaId={wizardData.empresaContratoId}
-                  valor={wizardData.puestoDesempenado}
-                  onCambiar={(codigo) => setWizardData((prev) => ({ ...prev, puestoDesempenado: codigo }))}
-                />
-
-                {/* La sede, debajo de la empresa: sale de las del proyecto donde trabaja esa empresa. */}
-                <div className="space-y-1.5">
-                  <label className="block text-xs font-bold text-gray-400 uppercase tracking-widest ml-1">Sede</label>
-                  <select className="input-field w-full" value={wizardData.sede_id} onChange={(e) => setWizardData((prev) => ({ ...prev, sede_id: e.target.value }))} disabled={opcionesSedeWizard.length === 0 || !!sedeFijadaPorArea}>
-                    {(opcionesSedeWizard.length === 0 || !wizardData.sede_id) && <option value="">{opcionesSedeWizard.length ? 'Elegí la sede...' : 'El proyecto no tiene sedes cargadas'}</option>}
-                    {opcionesSedeWizard.map((s) => (
-                      <option key={s.id} value={String(s.id)}>
-                        {s.nombre}
-                        {s.fuera ? ' (no es del proyecto)' : ''}
-                      </option>
-                    ))}
-                  </select>
-                  <p className="text-[11px] text-gray-500 dark:text-gray-400 ml-1">
-                    {sedeFijadaPorArea ? `La fija el área elegida (${nombreDeSedeId(sedeFijadaPorArea)}). Para cambiarla, elegí el área en otra sede.` : 'Las sedes del proyecto. Viene elegida la principal.'}
-                  </p>
-                </div>
-                {/* Puesto | Sede, debajo las fechas y debajo Tipo de contrato | Estado, en la misma fila (27/10/2026). */}
                 {/* El contrato de la persona, justo arriba de las fechas: es contra lo que se eligen. */}
                 {!wizardEditaContrato && (
                   <ContratoDeLaPersona
@@ -4919,70 +5021,10 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                     rotulo={<label className="block text-xs font-bold text-gray-400 uppercase tracking-widest ml-1">Contrato</label>}
                   />
                 )}
-                {/*
-                  Alta y baja del contrato, juntas: son los dos extremos del mismo período. VAN ANTES DEL TIPO DE
-                  CONTRATO (05/11/2026): con un contrato en esas fechas, sólo se ofrecen los de Servicios.
-
-                  Cada par va en su PROPIA fila de dos columnas y no suelto en el grid de arriba:
-                  «Fecha baja» desaparece cuando el tipo de contrato es de tiempo indeterminado, y
-                  con los campos sueltos ese hueco corría a todos los de abajo — las horas quedaban
-                  apareadas con una fecha según qué contrato estuviera elegido.
-                */}
-                {porDiasSueltosWizard ? (
-                  /*
-                    DÍAS SUELTOS (ver `modoFechas` en el ABM del tipo de contrato): el mismo calendario
-                    que la solicitud de la app. Cada día marcado es una jornada; alta y baja son el
-                    primero y el último.
-                  */
-                  <div className="md:col-span-2 space-y-1.5">
-                    <CustomMultiDatePicker label="Días que trabaja" value={wizardData.fechas_trabajadas} onChange={(d: string | string[]) => elegirDiasSueltosWizard(Array.isArray(d) ? d : d ? [d] : [])} />
-                    <p className="text-[11px] text-gray-500 dark:text-gray-400 ml-1">
-                      {wizardData.fechas_trabajadas.length > 0 ? (
-                        <>
-                          <span className="font-semibold text-gray-700 dark:text-gray-200">
-                            {wizardData.fechas_trabajadas.length} {wizardData.fechas_trabajadas.length === 1 ? 'jornada' : 'jornadas'}
-                          </span>
-                          , entre el {new Date(`${wizardData.fechas_trabajadas[0]}T00:00:00`).toLocaleDateString('es-AR')} y el {new Date(`${wizardData.fechas_trabajadas[wizardData.fechas_trabajadas.length - 1]}T00:00:00`).toLocaleDateString('es-AR')}.
-                        </>
-                      ) : (
-                        <>«{contratoDelWizard?.name}» se contrata por día: marcá los días en el calendario. Cada uno es una jornada.</>
-                      )}
-                    </p>
-                  </div>
-                ) : (
-                <div className="md:col-span-2 grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div className="space-y-1.5">
-                    <label className="block text-xs font-bold text-gray-400 uppercase tracking-widest ml-1">Fecha alta contrato</label>
-                    <input type="date" className="input-field w-full text-sm" value={wizardData.fecha_alta_contrato} onChange={(e) => setWizardData((prev) => ({ ...prev, fecha_alta_contrato: e.target.value }))} />
-                  </div>
-                  {!(contratos.find((c) => c._id === wizardData.contrato_id)?.data.esTiempoIndeterminado ?? false) && (
-                    <div className="space-y-1.5">
-                      <label className="block text-xs font-bold text-gray-400 uppercase tracking-widest ml-1">
-                        Fecha baja contrato <span className="text-red-500">*</span>
-                      </label>
-                      <input type="date" className="input-field w-full text-sm" value={wizardData.fecha_baja_contrato} onChange={(e) => setWizardData((prev) => ({ ...prev, fecha_baja_contrato: e.target.value }))} />
-                    </div>
-                  )}
-                  {/*
-                    EL MOTIVO DE BAJA PARA ARCA, junto a la fecha de baja. Optativo y sin valor por defecto (tampoco
-                    «vencimiento de plazo»): lo elige una persona. La fecha de telegrama sólo aparece con renuncia.
-                  */}
-                  {!(contratos.find((c) => c._id === wizardData.contrato_id)?.data.esTiempoIndeterminado ?? false) && !!wizardData.fecha_baja_contrato && (
-                    <>
-                      <CamposMotivoBaja
-                        situaciones={situacionesBaja}
-                        motivo={wizardData.motivoBajaArca}
-                        telegrama={wizardData.fechaTelegramaBaja}
-                        onCambiar={(v) => setWizardData((prev) => ({ ...prev, motivoBajaArca: v.motivo, fechaTelegramaBaja: v.telegrama, motivoBajaTocado: true }))}
-                        claseEtiqueta="block text-xs font-bold text-gray-400 uppercase tracking-widest ml-1"
-                      />
-                      <p className="md:col-span-2 -mt-2 text-xs text-gray-500">Optativo. Es el motivo con el que se presenta la baja en ARCA cuando el contrato termina; no se completa solo. También se carga desde Gestión › Bajas ARCA.</p>
-                    </>
-                  )}
                 </div>
-                )}
 
-
+                {/* Paso 2: el tipo de contrato, con su estado y su plantilla, y las fechas. */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="space-y-1.5">
                   {/*
                     RÓTULO, FILTRO Y BADGE, TODO EN UNA FILA DE ALTO FIJO.
@@ -5002,7 +5044,7 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                     <label className="block text-xs font-bold text-gray-400 uppercase tracking-widest">
                       Tipo de contrato <span className="text-red-500">*</span>
                     </label>
-                    {impositivosDelAbm.length > 0 && (
+                    {impositivosDelAbm.length > 0 && !bloqueadoArca('contrato_id') && (
                       /*
                         DICE «FILTRAR», no sólo el embudo.
 
@@ -5039,13 +5081,14 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                     mismo badge de Contratos, para que se lea como lo mismo. Ver
                     `components/contratos/TipoContratoSelect.tsx`.
                   */}
-                  <CampoTipoContrato contratos={contratosFiltradosPorTramite} contratoId={wizardData.contrato_id} estados={allEstados} tramitePorContrato={tramitePorContrato} onAbrir={() => {
-                    if (!wizardEditaContrato && !wizardData.fecha_alta_contrato && wizardData.fechas_trabajadas.length === 0) {
-                      sweetAlert.warning('Primero la fecha', 'Cargá la fecha de alta: de eso depende qué tipos de contrato se pueden usar.');
-                      return;
-                    }
-                    setTipoContratoOpen(true);
-                  }} />
+                  {/* El tipo va primero y las fechas después (27/11/2026): con fechas ya cargadas la lista se recorta a Servicios si hay un contrato de ARCA en ellas; sin fechas, se avisa y se rechaza al guardar. */}
+                  <CampoTipoContrato contratos={bloqueadoArca('contrato_id') ? contratos : contratosFiltradosPorTramite} contratoId={wizardData.contrato_id} estados={allEstados} tramitePorContrato={tramitePorContrato} onAbrir={() => setTipoContratoOpen(true)} bloqueado={bloqueadoArca('contrato_id')} titulo={bloqueadoArca('contrato_id') ? tituloBloqueoArca : undefined} />
+                  {/* La escalera, debajo del tipo (03/12/2026): qué contrato corresponde y por qué, antes de las fechas. */}
+                  {!sugerenciaWizard && !editaContratoExistente && !wizardData.empresaContratoId && (
+                    <p className="text-xs font-medium text-sky-700 dark:text-sky-300">Elegí la empresa que contrata y se sugiere el tipo de contrato y la fecha de fin que corresponden, con la antigüedad de la persona en esa empresa.</p>
+                  )}
+                  {sugerenciaWizard && <SugerenciaEscalera s={sugerenciaWizard} paraLaProximaRenovacion={editaContratoExistente} precarga={editaContratoExistente ? undefined : precargaWizard} />}
+                  {fechasDeLaEscaleraWizard && <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-300">Fechas puestas según la sugerencia (desde hoy). Si hace falta, cambialas abajo: la sugerencia se recalcula con el nuevo inicio.</p>}
                   <ModalTipoContrato
                     abierto={tipoContratoOpen}
                     onCerrar={() => setTipoContratoOpen(false)}
@@ -5068,10 +5111,13 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                         Con días sueltos no aplica: los días salen del calendario.
                       */
                       setWizardData((prev) => {
-                        const semana = contrato?.data?.modoFechas === 'dias' ? null : semanaDelTipoDeContrato(contrato?.data?.diasPorSemana, prev.dias_semana, prev.dias_rotativos);
+                        // Servicios por día (ver `rangoConDiasWizard`): desde/hasta y días de la semana, no el calendario; la semana del tipo sí aplica.
+                        const rango = contrato?.data?.modoFechas === 'dias' && tramitePorContrato.get(contratoId) === 'constancia_cuit';
+                        const semana = contrato?.data?.modoFechas === 'dias' && !rango ? null : semanaDelTipoDeContrato(contrato?.data?.diasPorSemana, prev.dias_semana, rango ? false : prev.dias_rotativos);
                         return {
                         ...prev,
                         ...(semana ? { dias_por_semana: semana.diasPorSemana, dias_semana: semana.dias } : {}),
+                        ...(rango ? { dias_rotativos: false, ...fechasDeRango(prev.fecha_alta_contrato, prev.fecha_baja_contrato, semana ? semana.dias : prev.dias_semana) } : {}),
                         contrato_id: contratoId,
                         contrato_frame_id: unicaPlantilla?._id || '',
                         nombre_contrato: unicaPlantilla?.name || '',
@@ -5198,6 +5244,85 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                   return null;
                 })()}
 
+                {/*
+                  LAS FECHAS, DESPUÉS DEL TIPO DE CONTRATO (27/11/2026, como la Solicitud de Contratación de la app):
+                  de él depende si son días sueltos o un período, así que sin tipo no se eligen. Hasta el 27/11 iban
+                  antes (05/11: con un contrato de ARCA en esas fechas, sólo se ofrecen los de Servicios); esa regla
+                  sigue valiendo igual que en la app: recorta la lista cuando ya hay fechas, avisa debajo del tipo y
+                  rechaza al guardar (`contratoArcaNoPermitido`).
+              
+                  Cada par va en su PROPIA fila de dos columnas y no suelto en el grid de arriba: «Fecha baja»
+                  desaparece cuando el tipo es de tiempo indeterminado, y con los campos sueltos ese hueco corría a
+                  todos los de abajo.
+                */}
+                {!wizardData.contrato_id && contratos.length > 0 ? (
+                  <div className="md:col-span-2 space-y-1.5">
+                    <label className="block text-xs font-bold text-gray-400 uppercase tracking-widest ml-1">
+                      Fechas del contrato <span className="text-red-500">*</span>
+                    </label>
+                    <p className="flex h-10 items-center rounded-lg border border-dashed border-gray-300 px-4 text-sm text-gray-400 dark:border-gray-600 dark:text-gray-500">Elegí primero el tipo de contrato: de él depende si se contrata por días sueltos o por período.</p>
+                  </div>
+                ) : porDiasSueltosWizard && !rangoConDiasWizard ? (
+                  /*
+                    DÍAS SUELTOS (ver `modoFechas` en el ABM del tipo de contrato): el mismo calendario
+                    que la solicitud de la app. Cada día marcado es una jornada; alta y baja son el
+                    primero y el último.
+                  */
+                  <div className="md:col-span-2 space-y-1.5">
+                    {/* Bloqueado (contrato por día que ya existe): cada día marcado es un alta en ARCA. */}
+                    <div className={bloqueadoArca('fechas_trabajadas') ? 'pointer-events-none opacity-70' : ''} title={bloqueadoArca('fechas_trabajadas') ? tituloBloqueoArca : undefined} aria-disabled={bloqueadoArca('fechas_trabajadas') || undefined}>
+                      <CustomMultiDatePicker label="Días que trabaja" value={wizardData.fechas_trabajadas} onChange={(d: string | string[]) => elegirDiasSueltosWizard(Array.isArray(d) ? d : d ? [d] : [])} />
+                    </div>
+                    <p className="text-[11px] text-gray-500 dark:text-gray-400 ml-1">
+                      {wizardData.fechas_trabajadas.length > 0 ? (
+                        <>
+                          <span className="font-semibold text-gray-700 dark:text-gray-200">
+                            {wizardData.fechas_trabajadas.length} {wizardData.fechas_trabajadas.length === 1 ? 'jornada' : 'jornadas'}
+                          </span>
+                          , entre el {new Date(`${wizardData.fechas_trabajadas[0]}T00:00:00`).toLocaleDateString('es-AR')} y el {new Date(`${wizardData.fechas_trabajadas[wizardData.fechas_trabajadas.length - 1]}T00:00:00`).toLocaleDateString('es-AR')}.
+                        </>
+                      ) : (
+                        <>«{contratoDelWizard?.name}» se contrata por día: marcá los días en el calendario. Cada uno es una jornada.</>
+                      )}
+                    </p>
+                  </div>
+                ) : (
+                <div className="md:col-span-2 grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-bold text-gray-400 uppercase tracking-widest ml-1">Fecha alta contrato</label>
+                    <input type="date" className="input-field w-full text-sm disabled:cursor-not-allowed disabled:opacity-70" value={wizardData.fecha_alta_contrato} onChange={(e) => cambiarFechaWizard('fecha_alta_contrato', e.target.value)} disabled={bloqueadoArca('fecha_alta_contrato')} title={bloqueadoArca('fecha_alta_contrato') ? tituloBloqueoArca : undefined} />
+                  </div>
+                  {/* Un tiempo indeterminado que ya terminó tiene baja: bloqueada, se muestra igual. */}
+                  {(bloqueadoArca('fecha_baja_contrato') || !(contratos.find((c) => c._id === wizardData.contrato_id)?.data.esTiempoIndeterminado ?? false)) && (
+                    <div className="space-y-1.5">
+                      <label className="block text-xs font-bold text-gray-400 uppercase tracking-widest ml-1">
+                        Fecha baja contrato <span className="text-red-500">*</span>
+                      </label>
+                      <input type="date" className="input-field w-full text-sm disabled:cursor-not-allowed disabled:opacity-70" value={wizardData.fecha_baja_contrato} onChange={(e) => cambiarFechaWizard('fecha_baja_contrato', e.target.value)} disabled={bloqueadoArca('fecha_baja_contrato')} title={bloqueadoArca('fecha_baja_contrato') ? tituloBloqueoArca : undefined} />
+                    </div>
+                  )}
+                  {/*
+                    EL MOTIVO DE BAJA PARA ARCA NO VA ACÁ (27/11/2026, pedido del usuario): estuvo junto a la fecha de
+                    baja del 22/11 al 27/11, en Agregar Miembro y en Editar y Aprobar. Se carga desde Gestión › Bajas
+                    ARCA (`MotivoBajaModal`); este formulario no manda el campo y el server conserva el del contrato.
+                  */}
+                  {/* Servicios por día (ver `rangoConDiasWizard`): las jornadas salen del desde/hasta y de los días de la semana del panel del turno. */}
+                  {rangoConDiasWizard && (
+                    <p className="md:col-span-2 -mt-2 text-[11px] text-gray-500 dark:text-gray-400 ml-1">
+                      «{contratoDelWizard?.name}» se contrata por día: cada día de la semana que trabaja entre el desde y el hasta es una jornada. Los días se eligen en «Cómo trabaja en este turno».{' '}
+                      {wizardData.fechas_trabajadas.length > 0 ? (
+                        <span className="font-semibold text-gray-700 dark:text-gray-200">
+                          {wizardData.fechas_trabajadas.length} {wizardData.fechas_trabajadas.length === 1 ? 'jornada' : 'jornadas'}, entre el {new Date(`${wizardData.fechas_trabajadas[0]}T00:00:00`).toLocaleDateString('es-AR')} y el {new Date(`${wizardData.fechas_trabajadas[wizardData.fechas_trabajadas.length - 1]}T00:00:00`).toLocaleDateString('es-AR')}.
+                        </span>
+                      ) : wizardData.fecha_alta_contrato && wizardData.fecha_baja_contrato ? (
+                        <span className="font-medium text-amber-600 dark:text-amber-400">Ningún día de la semana elegido cae entre esas fechas.</span>
+                      ) : null}
+                    </p>
+                  )}
+                  {esTipoAPrueba(configEscalera, wizardData.contrato_id) && <AvisoPeriodoDePrueba className="md:col-span-2" alta={wizardData.fecha_alta_contrato} meses={configEscalera!.mesesDePrueba} userId={(selectedUserForWizard as any)?.metadata?.solicitudUserId || selectedUserForWizard?._id} empresaId={wizardData.empresaContratoId} />}
+                </div>
+                )}
+
                 {/* La forma de pago es del tipo de contrato: acá sólo se avisa si pide datos bancarios que la persona no tiene. */}
                 {rechazoFormaPago && (
                   <div className="md:col-span-2">
@@ -5207,6 +5332,195 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                     </p>
                   </div>
                 )}
+                </div>
+
+                {/* Paso 3: el resto, apagado hasta que estén el tipo de contrato y las fechas (el navegador propaga el `disabled` a todos los controles). */}
+                {!paso2Completo && (
+                  <p className="rounded-lg border border-dashed border-gray-300 p-3 text-center text-xs text-gray-500 dark:border-gray-600 dark:text-gray-400">
+                    {!wizardData.contrato_id && contratos.length > 0 ? 'Elegí el tipo de contrato y las fechas para completar el resto: rol, empresa, área y turno, categoría e importes.' : porDiasSueltosWizard && !rangoConDiasWizard ? 'Marcá los días que trabaja para completar el resto.' : indeterminadoWizard ? 'Cargá la fecha de alta para completar el resto.' : 'Cargá la fecha de alta y la de baja para completar el resto.'}
+                  </p>
+                )}
+                <fieldset disabled={!paso2Completo} className="m-0 min-w-0 border-0 p-0 disabled:opacity-50">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {/*
+                  EL DESPLEGABLE OFRECE LOS OFICIOS DE LA PERSONA; EL BOTÓN, TODOS LOS DEMÁS.
+
+                  La lista corta es la correcta el 90% de las veces y por eso sigue siendo la que se
+                  ve. Pero cuando se contrata a alguien para algo que no figura en su ficha —porque
+                  nunca lo hizo acá, o porque quedó incompleta— antes no había salida: el select no
+                  lo ofrecía y el wizard exige uno. Se elegía cualquiera con tal de avanzar.
+
+                  Lo que se elige por el buscador se le AGREGA a la ficha al guardar: que además sea
+                  Utilero es un dato de la persona, no de este contrato, y la próxima vez tiene que
+                  estar en la lista corta.
+                */}
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-bold text-gray-400 uppercase tracking-widest ml-1">
+                    Role Frame a Desempeñar <span className="text-red-500">*</span>
+                  </label>
+                  {/*
+                    LA MISMA EXPERIENCIA QUE EN EL MÓVIL (02/11/2026): los oficios de la persona uno debajo del
+                    otro, se marca UNO —con el que se la contrata acá—; el tacho, afuera de la opción, lo saca de
+                    las opciones de este alta (con confirmación); «Otro rol» suma uno del catálogo.
+                  */}
+                  {bloqueadoArca('rol_frame_id') ? (
+                    // Editando: el rol del contrato, sin elegir otro (ver `datosArcaOriginales`).
+                    <div className="input-field flex w-full cursor-not-allowed items-center gap-2.5 opacity-70" title={tituloBloqueoArca}>
+                      <FontAwesomeIcon icon={faLock} className="h-3 w-3 shrink-0 text-gray-400" />
+                      <span className="flex-1 truncate font-medium">{allRoleFrames.find((rf) => String(rf.data?.rol?.id) === String(wizardData.rol_frame_id))?.name || `Rol ${wizardData.rol_frame_id}`}</span>
+                    </div>
+                  ) : rolesFrameOfrecidos.length === 0 ? (
+                    <p className="ml-1 text-xs text-gray-400">La persona no tiene roles en su ficha: elegí uno con «Otro rol».</p>
+                  ) : (
+                    <div className="space-y-1.5">
+                      {rolesFrameOfrecidos.map((rf) => {
+                        const valor = String(rf.data?.rol?.id || '');
+                        const elegido = !!valor && String(wizardData.rol_frame_id) === valor;
+                        const nuevo = !userAssignedRoleFrames.some((p) => p._id === rf._id);
+                        return (
+                          <div key={rf._id} className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => !elegido && setWizardData((prev) => ({ ...prev, rol_frame_id: valor, categoria_sat_id: '' }))}
+                              aria-pressed={elegido}
+                              className={`flex flex-1 items-center gap-2.5 rounded-lg border px-3 py-2 text-left text-sm transition-colors ${elegido ? 'border-blue-500 bg-blue-50 text-blue-700 ring-2 ring-blue-500/20 dark:bg-blue-900/20 dark:text-blue-300' : 'border-gray-300 text-gray-700 hover:border-blue-400 dark:border-gray-600 dark:text-gray-200'}`}
+                            >
+                              <span className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${elegido ? 'border-blue-600 bg-blue-600' : 'border-gray-400'}`}>{elegido && <span className="h-1.5 w-1.5 rounded-full bg-white" />}</span>
+                              <span className="flex-1 truncate font-medium">{rf.name}</span>
+                              {nuevo && <span className="shrink-0 rounded-full border border-amber-300 px-1.5 py-0.5 text-[9px] font-bold uppercase text-amber-600 dark:border-amber-700 dark:text-amber-400">nuevo</span>}
+                            </button>
+                            <button
+                              type="button"
+                              title={`Quitar ${rf.name} de las opciones`}
+                              onClick={async () => {
+                                const r: any = await sweetAlert.confirm('¿Quitar el rol?', `«${rf.name}» deja de ofrecerse en este alta. La ficha de la persona no cambia.`, 'Sí, quitar');
+                                if (!r?.isConfirmed) return;
+                                setRolesQuitados((l) => [...l, rf._id]);
+                                if (rolFrameAgregado?._id === rf._id) setRolFrameAgregado(null);
+                                if (elegido) setWizardData((prev) => ({ ...prev, rol_frame_id: '', categoria_sat_id: '' }));
+                              }}
+                              className="shrink-0 rounded-lg border border-gray-300 p-2 text-gray-400 transition-colors hover:border-red-300 hover:text-red-500 dark:border-gray-600"
+                            >
+                              <FontAwesomeIcon icon={faTrash} className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                  {!bloqueadoArca('rol_frame_id') && <button type="button" onClick={() => setRolFrameBuscadorOpen(true)} title="Buscar otro rol empresa" className="ml-1 inline-flex items-center gap-1.5 text-xs font-semibold text-blue-600 hover:underline dark:text-blue-400">
+                    <FontAwesomeIcon icon={faPlus} className="h-3 w-3" /> Otro rol
+                  </button>}
+                  {rolFrameAgregado && !userAssignedRoleFrames.some((rf) => rf._id === rolFrameAgregado._id) && <p className="ml-1 text-[11px] text-amber-600 dark:text-amber-400">«{rolFrameAgregado.name}» no estaba en su ficha: se le agrega al guardar.</p>}
+                </div>
+
+                {/* Las dos empresas, una debajo de la otra al lado del rol: se eligen de la misma lista y se confunden si están separadas. */}
+                <div className="space-y-4">
+                {/*
+                  LA EMPRESA VA ANTES QUE EL CONVENIO, Y ESO NO ES ORDEN ESTÉTICO.
+
+                  La cadena es empresa → convenios registrados por ese CUIT → categorías de esos
+                  convenios. Estaba 200 líneas más abajo, así que quien cargaba de arriba hacia
+                  abajo llegaba a Convenio sin empresa elegida y se encontraba el select apagado
+                  diciéndole que eligiera algo que todavía no había aparecido en pantalla.
+                */}
+                {/*
+                  EL «SELECCIONA EMPRESA…» SÓLO CUANDO HAY ALGO QUE ELEGIR.
+
+                  Con una sola empresa configurada en el proyecto, la opción vacía era la única forma
+                  de equivocarse: el contrato quedaba sin empleadora por no haber desplegado una lista
+                  de un elemento. Se deja igual si lo guardado no está en la lista —el proyecto cambió
+                  sus empresas después—, porque ahí el campo sí está diciendo algo raro y esconderlo
+                  detrás de una única opción haría creer que quedó elegida la que se ve.
+                */}
+                <div className="space-y-1.5">
+                  <div className="flex items-center gap-1.5 ml-1">
+                    <label className="block text-xs font-bold text-gray-400 uppercase tracking-widest">Empresa del Contrato</label>
+                    <button type="button" onClick={() => setShowEmpresasInfo(true)} className="text-gray-400 hover:text-blue-500 transition-colors" title="¿De dónde salen estas empresas?" aria-label="Información sobre las empresas del contrato y del release">
+                      <FontAwesomeIcon icon={faInfoCircle} className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                  <select className="input-field w-full disabled:cursor-not-allowed disabled:opacity-70" value={wizardData.empresaContratoId} onChange={(e) => setWizardData((prev) => ({ ...prev, empresaContratoId: e.target.value }))} disabled={bloqueadoArca('empresaContratoId')} title={bloqueadoArca('empresaContratoId') ? tituloBloqueoArca : undefined}>
+                    {(contratoEmpresas.length !== 1 || !contratoEmpresas.some((e) => e.id === wizardData.empresaContratoId)) && <option value="">{contratoEmpresas.length ? 'Selecciona empresa...' : 'No hay empresas cargadas'}</option>}
+                    {contratoEmpresas.map((emp) => (
+                      <option key={emp.id} value={emp.id}>
+                        {emp.label}
+                      </option>
+                    ))}
+                  </select>
+                  <p className="text-[11px] text-gray-500 dark:text-gray-400 ml-1">Define qué convenios y categorías se pueden elegir abajo.</p>
+                </div>
+
+                {/* Las dos empresas juntas: se eligen de la misma lista y se confunden si están separadas. */}
+                <div className="space-y-1.5">
+                  <div className="flex items-center gap-1.5 ml-1">
+                    <label className="block text-xs font-bold text-gray-400 uppercase tracking-widest">Empresa del Release</label>
+                    <button type="button" onClick={() => setShowEmpresasInfo(true)} className="text-gray-400 hover:text-blue-500 transition-colors" title="¿De dónde salen estas empresas?" aria-label="Información sobre las empresas del contrato y del release">
+                      <FontAwesomeIcon icon={faInfoCircle} className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                  <select className="input-field w-full disabled:cursor-not-allowed disabled:opacity-70" value={wizardData.empresaReleaseId} onChange={(e) => setWizardData((prev) => ({ ...prev, empresaReleaseId: e.target.value }))} disabled={bloqueadoArca('empresaReleaseId')} title={bloqueadoArca('empresaReleaseId') ? tituloBloqueoArca : undefined}>
+                    {(releaseEmpresas.length !== 1 || !releaseEmpresas.some((e) => e.id === wizardData.empresaReleaseId)) && <option value="">{releaseEmpresas.length ? 'Selecciona empresa...' : 'No hay empresas cargadas'}</option>}
+                    {releaseEmpresas.map((emp) => (
+                      <option key={emp.id} value={emp.id}>
+                        {emp.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                </div>
+
+                {/*
+                  LA MODALIDAD (Presencial, Remoto…), del ABM de Usuarios › Modalidades. Viene elegida la
+                  por defecto; una inactiva sólo aparece si es la que este contrato ya tenía.
+                */}
+                {modalidades.length > 0 && (
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-bold text-gray-400 uppercase tracking-widest ml-1">Modalidad</label>
+                    <select className="input-field w-full" value={wizardData.modalidadId || modalidadPorDefectoId} onChange={(e) => setWizardData((prev) => ({ ...prev, modalidadId: e.target.value }))}>
+                      {modalidades
+                        .filter((m) => m.activo !== false || String(m._id) === wizardData.modalidadId)
+                        .map((m) => (
+                          <option key={m._id} value={m._id}>
+                            {m.name}
+                            {m.esDefault === true ? ' (por defecto)' : ''}
+                            {m.activo === false ? ' (inactiva)' : ''}
+                          </option>
+                        ))}
+                    </select>
+                  </div>
+                )}
+
+                {/*
+                  EL PUESTO DESEMPEÑADO, siempre cargado con el que le toca por el rol, la categoría,
+                  el convenio y la empleadora elegidos arriba. El alta masiva URGENTE lo exige, y acá
+                  no existía: se descubría que faltaba recién al generar el archivo. Cambiarlo vale
+                  sólo para este contrato; sin tocarlo, el contrato hereda y no se guarda nada.
+                */}
+                <CampoPuestoConDefaultDelServer
+                  rolFrameId={wizardData.rol_frame_id}
+                  categoriaSatId={wizardData.categoria_sat_id}
+                  empresaId={wizardData.empresaContratoId}
+                  valor={wizardData.puestoDesempenado}
+                  onCambiar={(codigo) => setWizardData((prev) => ({ ...prev, puestoDesempenado: codigo }))}
+                />
+
+                {/* La sede, debajo de la empresa: sale de las del proyecto donde trabaja esa empresa. */}
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-bold text-gray-400 uppercase tracking-widest ml-1">Sede</label>
+                  <select className="input-field w-full" value={wizardData.sede_id} onChange={(e) => cambiarSedeWizard(e.target.value)} disabled={opcionesSedeWizard.length === 0}>
+                    {(opcionesSedeWizard.length === 0 || !wizardData.sede_id) && <option value="">{opcionesSedeWizard.length ? 'Elegí la sede...' : 'El proyecto no tiene sedes cargadas'}</option>}
+                    {opcionesSedeWizard.map((s) => (
+                      <option key={s.id} value={String(s.id)}>
+                        {s.nombre}
+                        {s.fuera ? ' (no es del proyecto)' : ''}
+                      </option>
+                    ))}
+                  </select>
+                  <p className="text-[11px] text-gray-500 dark:text-gray-400 ml-1">
+                    Las sedes del proyecto. Abajo se ofrecen las áreas de esta sede y las que no tienen sede asignada; si cambiás la sede y el área elegida es de otra, hay que elegirla de nuevo.
+                  </p>
+                </div>
 
                 {/* --- CONFIGURACIÓN POR ÁREA (visual toggle) --- */}
                 <div className="md:col-span-2 space-y-3 pt-6 border-t border-gray-100 dark:border-gray-700">
@@ -5265,18 +5579,30 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                       */
                       const rolElegido = allRoleFrames.find((rf) => String(rf.data?.rol?.id) === String(wizardData.rol_frame_id) || String(rf._id) === String(wizardData.rol_frame_id));
                       const elegidas = new Set(wizardData.areaShiftAssignments.map((a) => String(a.areaId)));
-                      const todasLasFilas = (project?.areasConfig || []) as any[];
-                      const delRol = (ac: any) => {
-                        const id = String(typeof ac.areaId === 'object' ? ac.areaId?._id : ac.areaId);
-                        const area = allAreas.find((a) => a._id === id);
-                        return !!area?.isSystem || elegidas.has(id) || (!!rolElegido && (area?.rolesFrame || []).map(String).includes(String(rolElegido._id)));
-                      };
+                      // Sólo las filas de la sede elegida y las que no tienen sede (ver `filaEnLaSede`).
+                      const sedeElegida = Number(wizardData.sede_id) || null;
+                      const filasDelProyecto = (project?.areasConfig || []) as any[];
+                      const todasLasFilas = filasDelProyecto.filter((ac) => filaEnLaSede(ac, sedeElegida));
+                      if (filasDelProyecto.length > 0 && todasLasFilas.length === 0) {
+                        return [
+                          <p key="sin-areas-sede" className="ml-1 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-800 dark:bg-amber-900/20 dark:text-amber-300">
+                            Ninguna área del proyecto está en la sede «{nombreDeSedeId(sedeElegida!)}»: todas tienen otra sede asignada. Elegí otra sede, o agregá el área en esta sede desde Editar proyecto (Configuración por Área).
+                          </p>,
+                        ];
+                      }
+                      const areaDeFila = (ac: any) => allAreas.find((a) => a._id === String(typeof ac.areaId === 'object' ? ac.areaId?._id : ac.areaId));
+                      const trabajaElRol = (ac: any) => !!rolElegido && (areaDeFila(ac)?.rolesFrame || []).map(String).includes(String(rolElegido._id));
+                      const delRol = (ac: any) => !!areaDeFila(ac)?.isSystem || elegidas.has(String(typeof ac.areaId === 'object' ? ac.areaId?._id : ac.areaId)) || trabajaElRol(ac);
                       const filtradas = rolElegido ? todasLasFilas.filter(delRol) : todasLasFilas;
-                      const sinCoincidencias = !!rolElegido && !filtradas.some((ac) => !allAreas.find((a) => a._id === String(typeof ac.areaId === 'object' ? ac.areaId?._id : ac.areaId))?.isSystem && !elegidas.has(String(typeof ac.areaId === 'object' ? ac.areaId?._id : ac.areaId)));
+                      /*
+                        «Ninguna área» es que el rol no está en NINGUNA (03/12/2026). Antes la elegida no contaba aunque el rol
+                        estuviera en ella: el Iluminador ya en Técnica veía «no figura en ninguna área… se muestran todas».
+                      */
+                      const sinCoincidencias = !!rolElegido && !todasLasFilas.some((ac) => !areaDeFila(ac)?.isSystem && trabajaElRol(ac));
                       const filasVisibles = sinCoincidencias ? todasLasFilas : filtradas;
                       const avisoRol = rolElegido && todasLasFilas.length > 0 ? (
                         <p key="aviso-rol" className={`text-[11px] ml-1 ${sinCoincidencias ? 'text-amber-600 dark:text-amber-400' : 'text-gray-500 dark:text-gray-400'}`}>
-                          {sinCoincidencias ? `«${rolElegido.name}» no figura en ninguna área de este proyecto (Áreas → Roles empresa): se muestran todas.` : `Sólo las áreas donde trabaja «${rolElegido.name}»: ${filasVisibles.length} de ${todasLasFilas.length}.`}
+                          {sinCoincidencias ? `«${rolElegido.name}» no figura en ninguna área ${sedeElegida && filasDelProyecto.length !== todasLasFilas.length ? `de esta sede (${nombreDeSedeId(sedeElegida)})` : "de este proyecto"} (Áreas → Roles empresa): se muestran todas.` : `Sólo las áreas donde trabaja «${rolElegido.name}»: ${filasVisibles.length} de ${todasLasFilas.length}.`}
                         </p>
                       ) : null;
 
@@ -5296,12 +5622,18 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                         const isCoordinadorArea = areaObj?.isSystem;
                         const isAreaRestricted = isCoordinadorArea && !isCoordinadorRole;
 
-                        const shiftIdsForArea = (ac.shiftIds || []).map((s: any) => String(typeof s === 'object' ? s._id : s));
-                        const shiftsForArea = allShifts.filter((s) => shiftIdsForArea.includes(String(s._id))).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
-
                         // Current assignment for this area
                         const currentAssignment = wizardData.areaShiftAssignments.find((a) => !a.pendienteSede && a.areaId === aId && sedeDe(a.sedeId) === sedeFila);
                         const selectedShiftIds = currentAssignment?.shiftIds || [];
+
+                        /*
+                          TURNOS POR SEDE (03/12/2026): de los turnos de la fila, sólo los que valen en su sede (la de la
+                          fila, o la principal si es la fila sin sede; sin sedes en el proyecto no se filtra). Uno ya
+                          elegido que dejó de valer se sigue mostrando, marcado, para poder sacarlo: no se pierde en silencio.
+                        */
+                        const sedeDeTurnos = sedeDeLaFila(ac, sedePrincipalProyecto);
+                        const shiftIdsForArea = (ac.shiftIds || []).map((s: any) => String(typeof s === 'object' ? s._id : s));
+                        const shiftsForArea = allShifts.filter((s) => shiftIdsForArea.includes(String(s._id)) && (turnoValeEnSede(s, sedeDeTurnos) || selectedShiftIds.includes(String(s._id)))).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
                         const isAreaActive = selectedShiftIds.length > 0;
                         const estaAbierta = areaAbierta === filaKey;
                         // Qué turno quedó elegido, para leerlo con el área cerrada.
@@ -5346,7 +5678,10 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                                 <div className={`grid grid-cols-1 gap-2 px-4 pb-3 sm:grid-cols-2 lg:grid-cols-3 ${isAreaRestricted ? 'pointer-events-none grayscale-[0.5]' : ''}`}>
                                   {shiftsForArea.map((shift) => {
                                     const isSelected = selectedShiftIds.includes(String(shift._id));
-                                    const horario = shift.startTime && shift.endTime ? `${shift.startTime} a ${shift.endTime}` : '';
+                                    const yaNoVale = !turnoValeEnSede(shift, sedeDeTurnos);
+                                    // El horario de este turno en este proyecto y sede (04/12/2026): el que se muestra y el que completa el contrato.
+                                    const shiftEnSede = conHorarioDelProyecto(shift, project as any, sedeDeTurnos);
+                                    const horario = textoHorarioTurno(shiftEnSede, ' a ');
                                     const dias = textoDeDias(shift.days);
 
                                     return (
@@ -5378,17 +5713,21 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                                               : horarioAlElegirTurno({
                                                   horaInicio: prev.hora_inicio,
                                                   horaFin: prev.hora_fin,
-                                                  turnoAnterior: allShifts.find((sh) => String(sh._id) === String(prev.areaShiftAssignments[0]?.shiftIds?.[0])) || null,
-                                                  turnoNuevo: shift,
+                                                  turnoAnterior: (() => {
+                                                    const anterior = allShifts.find((sh) => String(sh._id) === String(prev.areaShiftAssignments[0]?.shiftIds?.[0]));
+                                                    return anterior ? conHorarioDelProyecto(anterior, project as any, sedeDe((prev.areaShiftAssignments[0] as any)?.sedeId) ?? sedePrincipalProyecto ?? null) : null;
+                                                  })(),
+                                                  turnoNuevo: shiftEnSede,
                                                 }) || {}),
                                           }));
                                         }}
-                                        className={`flex items-center gap-2 rounded-lg border px-2.5 py-2 text-left transition-all ${isSelected ? 'border-blue-500 bg-blue-50 text-blue-700 dark:border-blue-600 dark:bg-blue-900/20 dark:text-blue-300' : 'border-gray-200 bg-white text-gray-600 hover:border-blue-300 dark:border-gray-700 dark:bg-gray-800/50 dark:text-gray-300 dark:hover:border-blue-600'}`}
-                                        title={isSelected ? `${shift.name} (tocá para quitarlo)` : shift.name}
+                                        className={`flex items-center gap-2 rounded-lg border px-2.5 py-2 text-left transition-all ${yaNoVale ? 'border-red-400 bg-red-50 text-red-700 dark:border-red-700 dark:bg-red-900/20 dark:text-red-300' : isSelected ? 'border-blue-500 bg-blue-50 text-blue-700 dark:border-blue-600 dark:bg-blue-900/20 dark:text-blue-300' : 'border-gray-200 bg-white text-gray-600 hover:border-blue-300 dark:border-gray-700 dark:bg-gray-800/50 dark:text-gray-300 dark:hover:border-blue-600'}`}
+                                        title={yaNoVale ? `${shift.name}: ya no vale en esta sede (se cambió en Turnos). Tocá para quitarlo.` : isSelected ? `${shift.name} (tocá para quitarlo)` : shift.name}
                                       >
                                         <span className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${isSelected ? 'border-blue-600' : 'border-gray-300 dark:border-gray-600'}`}>{isSelected && <span className="h-2 w-2 rounded-full bg-blue-600" />}</span>
                                         <span className="min-w-0">
                                           <span className="block truncate text-sm font-medium">{shift.name}</span>
+                                          {yaNoVale && <span className="block text-[10px] font-bold text-red-600 dark:text-red-400">Ya no vale en esta sede</span>}
                                           {/* Horario y días en que corre: con eso se elige el turno, no sólo con el nombre. */}
                                           {(horario || dias) && <span className="block text-[10px] text-gray-400">{[horario, dias].filter(Boolean).join(' · ')}</span>}
                                         </span>
@@ -5845,6 +6184,8 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                     </div>
                   )}
                 </div>
+                </div>
+                </fieldset>
               </div>
             }
 
@@ -5946,6 +6287,31 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
         </div>
       </Modal>
 
+      {areaTurnoDe && project && (
+        <AreaTurnoDeOtroProyectoModal
+          project={project}
+          persona={{ _id: areaTurnoDe._id, nombre: `${areaTurnoDe.firstName || ''} ${areaTurnoDe.lastName || ''}`.trim() || areaTurnoDe.email }}
+          contrato={(areaTurnoDe as any).contratoEnOtroProyecto || {}}
+          asignaciones={teamConfig.find((c) => c.userId === areaTurnoDe._id)?.areaShiftAssignments || []}
+          areas={allAreas as any}
+          turnos={allShifts as any}
+          sedes={allSedes.map((x: any) => ({ id: Number(x.data?.id), nombre: String(x.data?.nombre || x.name || '') })).filter((x) => x.id)}
+          onClose={() => setAreaTurnoDe(null)}
+          onCrearContrato={() => {
+            const id = areaTurnoDe._id;
+            setAreaTurnoDe(null);
+            void handleOpenWizard(id);
+          }}
+          onGuardado={async () => {
+            setAreaTurnoDe(null);
+            const updatedProject = await projectsAPI.getProject(projectId!, { team: 'ids' });
+            setProject(updatedProject);
+            setTeamConfig(updatedProject.teamConfig || []);
+            sweetAlert.success('Listo', 'Se guardó el área y turno en este proyecto.');
+          }}
+        />
+      )}
+
       {/* Modal de detalle del empleado: contratos del proyecto + descargas */}
       <EmployeeContractsModal
         isOpen={!!selectedMemberForDetail}
@@ -5965,6 +6331,10 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
           handleRemoveUser(id);
         }}
         onUploadAltaDocumento={handleUploadAltaDocumento}
+        onIrAlProyectoDelContrato={(otroProyectoId, u) => {
+          setSelectedMemberForDetail(null);
+          navigate(`/projects/${otroProyectoId}/team`, { state: { abrirContratosDe: u._id } });
+        }}
       />
 
       {/* Info: por qué no se puede guardar el miembro si el proyecto no tiene áreas */}
@@ -6171,9 +6541,12 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
           <LoadingSpinner message="Cargando equipo..." />
         </div>
       ) : project ? (
-        <div className="flex flex-col gap-6">
+        // Lo de adentro de las pestañas se pega DEBAJO de la barra de pestañas, no debajo del encabezado de la página:
+        // los títulos de columna de la grilla del plan de vacaciones se metían detrás de «Equipo | Supervisores…»
+        // (12/12/2026). La barra misma lee `--wp-sticky-top-pagina`, así que no se corre.
+        <div className="flex flex-col gap-6" style={altoBarraTabs ? ({ '--wp-sticky-top': `calc(var(--wp-sticky-top-pagina, 144px) + ${altoBarraTabs}px)` } as React.CSSProperties) : undefined}>
           {/* TABS */}
-          <div ref={barraTabsRef} className="sticky top-[144px] pb-1 pt-3 z-[40] bg-[#f3f4f6] dark:bg-gray-900 border-b border-gray-200 dark:border-gray-700 -mx-4 px-4 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8 flex items-center justify-between shadow-sm lg:shadow-none hover:shadow-md transition-shadow">
+          <div ref={barraTabsRef} className="sticky top-[var(--wp-sticky-top-pagina,144px)] pb-1 pt-3 z-[40] bg-[#f3f4f6] dark:bg-gray-900 border-b border-gray-200 dark:border-gray-700 -mx-4 px-4 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8 flex items-center justify-between shadow-sm lg:shadow-none hover:shadow-md transition-shadow">
             <div className="flex items-center gap-1 overflow-x-auto custom-scrollbar flex-nowrap">
               <button onClick={() => setActiveTab('equipo')} className={`px-4 py-2.5 text-sm font-semibold transition-colors border-b-2 flex items-center gap-2 whitespace-nowrap ${activeTab === 'equipo' ? 'border-blue-500 text-blue-600 dark:text-blue-400' : 'border-transparent text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300'}`}>
                 <FontAwesomeIcon icon={faUsers} className="text-xs" />
@@ -6241,6 +6614,8 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                           options: [
                             { label: 'Vigentes', value: 'vigente' },
                             { label: 'No Vigentes', value: 'novigente' },
+                            // Pruebas por vencer (29/11/2026): el contrato que rige es el «a prueba» y la prueba no terminó.
+                            ...(configEscalera && pruebasPrendidas(configEscalera) ? [{ label: 'En período de prueba', value: 'prueba' }] : []),
                             { label: 'Todos los contratos', value: '' },
                           ],
                         },
@@ -6355,7 +6730,7 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
 
                   return effectiveViewMode === 'table' ? (
                     <div className={`bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 overflow-clip transition-opacity ${teamFetching ? 'opacity-60' : ''}`}>
-                      <TablaConEncabezadoFijo tabla="w-full text-left border-separate border-spacing-0" top={altoBarraTabs ? `${144 + altoBarraTabs}px` : undefined}>
+                      <TablaConEncabezadoFijo todasLasFilas={todoElEquipo} tabla="w-full text-left border-separate border-spacing-0" top={altoBarraTabs ? `calc(var(--wp-sticky-top-pagina, 144px) + ${altoBarraTabs}px)` : undefined}>
                       {/*
                         `border-separate` Y NO `border-collapse`, PARA PODER FIJAR «Usuario».
 
@@ -6378,7 +6753,7 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                               fila: por una celda fija translúcida se ve pasar lo que scrollea.
                               `#18202f` es ese mismo gris ya mezclado sobre el fondo del panel.
                             */}
-                            <th className="sticky left-0 z-[15] px-4 py-3 font-semibold bg-gray-50 dark:bg-[#18202f] border-r-2 border-gray-300 dark:border-gray-600 shadow-[4px_0_6px_-4px_rgba(0,0,0,0.25)]"><BotonOrden columna="name" {...ordenEquipoProps}>Colaborador</BotonOrden></th>
+                            <th className="sticky left-0 z-[15] px-4 py-3 font-semibold bg-gray-50 dark:bg-[#18202f]"><BotonOrden columna="name" {...ordenEquipoProps}>Colaborador</BotonOrden></th>
                             {/*
                               «Último Contrato», y no «Alta / Baja».
 
@@ -6407,7 +6782,6 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                             <th className="px-4 py-3 font-semibold whitespace-nowrap"><BotonOrden columna="estadoContrato" {...ordenEquipoProps}>Estado Contrato</BotonOrden></th>
                             <th className="px-4 py-3 font-semibold whitespace-nowrap">Estado Impositivo</th>
                             <th className="px-4 py-3 font-semibold"><BotonOrden columna="reemplazo" {...ordenEquipoProps}>Reemplazo</BotonOrden></th>
-                            <th className="px-4 py-3 font-semibold text-left whitespace-nowrap"><BotonOrden columna="montoJornada" {...ordenEquipoProps}>Monto / Jorn.</BotonOrden></th>
                             <th className="px-4 py-3 font-semibold text-left whitespace-nowrap"><BotonOrden columna="jornadas" {...ordenEquipoProps}>Jornadas</BotonOrden></th>
                             <th className="px-4 py-3 font-semibold text-left whitespace-nowrap"><BotonOrden columna="diasPorSemana" {...ordenEquipoProps}>Días por semana</BotonOrden></th>
                             <th className="px-4 py-3 font-semibold"><BotonOrden columna="horario" {...ordenEquipoProps}>Horario</BotonOrden></th>
@@ -6427,7 +6801,7 @@ export const ProjectTeamPage: React.FC<{ soloAprobacion?: AprobacionEnModal }> =
                               </td>
                             </tr>
                           ) : (
-                            rows.map((u) => renderUserRow(u))
+                            equipoEnTabla.map((u) => renderUserRow(u))
                           )}
                         </tbody>
                       </TablaConEncabezadoFijo>

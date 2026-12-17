@@ -1,6 +1,6 @@
 import { SelectorResponsable } from "../components/proyectos/SelectorResponsable";
 import { seleccionResponsable, type ResponsableElegible } from "../utils/responsableProyecto";
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 // Si necesitás i18n, usá: import { useTranslation } from "react-i18next";
 import { useAuthStore } from '../stores/authStore';
@@ -23,7 +23,8 @@ import { InfoModal } from '../components/ui/InfoModal';
 import { ConveniosDelProyecto, precargarConvenios } from '../components/proyectos/ConveniosDelProyecto';
 import { SedesDelProyecto } from '../components/proyectos/SedesDelProyecto';
 import { BadgeCoordinador, nombreCoordinador } from '../components/proyectos/BadgeCoordinador';
-import { ConfiguracionPorArea, sedesDelProyectoConNombre, nombreDeSede } from '../components/proyectos/ConfiguracionPorArea';
+import { ConfiguracionPorArea, sedesDelProyectoConNombre, nombreDeSede, huecosDelProyecto, parrafosDeHuecos, horariosParaGuardar } from '../components/proyectos/ConfiguracionPorArea';
+import type { HorarioPorSede } from '@compartido/horarioTurno';
 import { CompanyMultiSelect } from '../components/CompanyMultiSelect';
 import { sedesDelForm, nombresDeSedes, sedesParaElForm } from '../utils/sedesProyecto';
 import { getImageUrl } from '../utils/imageHelpers';
@@ -35,6 +36,7 @@ import { RotuloConInfo } from '../components/proyectos/RotuloConInfo';
 import { usePuedeAbrir } from '../hooks/usePuedeAbrir';
 import { fechaDeCalendario } from '../utils/fechas';
 import { TablaConEncabezadoFijo } from '../components/ui/TablaConEncabezadoFijo';
+import { traerTodas, useTodasLasFilas } from '../components/ui/useTodasLasFilas';
 import { BadgeCentroCosto } from '../components/ui/BadgeCentroCosto';
 
 const HELP_KEY = 'clientProjects' as const;
@@ -120,6 +122,8 @@ export const ClientProjectsPage: React.FC = () => {
       sedeId: undefined as number | undefined,
       sedeIds: [] as number[],
       clienteId: undefined as number | undefined,
+      // Horario de cada turno en cada sede de este proyecto (override del catálogo; ver `compartido/horarioTurno.ts`).
+      horariosPorSede: [] as HorarioPorSede[],
     },
   });
 
@@ -212,13 +216,13 @@ export const ClientProjectsPage: React.FC = () => {
   };
 
   // ---- Filtrado local por fechas (fallback si el backend todavía no filtra) ----
-  const visibleProjects = useMemo(() => {
-    if (!startDate && !endDate) return projects;
+  const entreLasFechas = useCallback((lista: typeof projects) => {
+    if (!startDate && !endDate) return lista;
 
     const startTs = startDate ? new Date(startDate).getTime() : null;
     const endTs = endDate ? new Date(endDate).setHours(23, 59, 59, 999) : null;
 
-    return projects.filter((p) => {
+    return lista.filter((p) => {
       // Usamos startDate del proyecto si existe, o createdAt
       const d = p.startDate ? p.startDate : p.createdAt;
       const t = d ? new Date(d).getTime() : NaN;
@@ -228,7 +232,16 @@ export const ClientProjectsPage: React.FC = () => {
       if (endTs !== null) ok = ok && t <= endTs;
       return ok;
     });
-  }, [projects, startDate, endDate]);
+  }, [startDate, endDate]);
+  const visibleProjects = useMemo(() => entreLasFechas(projects), [entreLasFechas, projects]);
+  const { filas: proyectosEnTabla, todas: todosLosProyectos } = useTodasLasFilas(visibleProjects, async () =>
+    entreLasFechas(
+      await traerTodas(async (n) => {
+        const r = await projectsAPI.getClientProjects(clientId!, { q: searchTerm || undefined, page: n, limit: 100, dateFrom: startDate || undefined, dateTo: endDate || undefined } as any);
+        return { filas: r.projects, total: r.pagination.total };
+      }),
+    ),
+  );
 
   // Removed defaultWorkSchedule
 
@@ -258,6 +271,7 @@ export const ClientProjectsPage: React.FC = () => {
         sedeId: undefined,
         sedeIds: [],
         clienteId: client?.externalId ? parseInt(client.externalId) : undefined,
+        horariosPorSede: [],
       },
     });
     setShowModal(true);
@@ -308,6 +322,7 @@ export const ClientProjectsPage: React.FC = () => {
         sedeId: project.metadata?.sedeId,
         sedeIds: sedesDelForm(project.metadata),
         clienteId: project.metadata?.clienteId,
+        horariosPorSede: (project.metadata as any)?.horariosPorSede || [],
       },
     });
     setShowModal(true);
@@ -357,9 +372,17 @@ export const ClientProjectsPage: React.FC = () => {
         }
       }
 
+      // Huecos de cobertura: se avisan, no se bloquea.
+      const huecos = huecosDelProyecto(formData.areasConfig, availableAreas, availableShifts, sedesDelProyectoConNombre(availableSedes, sedesDelForm(formData.metadata)), formData.metadata.horariosPorSede);
+      if (huecos.length > 0) {
+        const r = await sweetAlert.confirmParrafos('Hay horario de sede sin turno', parrafosDeHuecos(huecos), 'Guardar igual');
+        if (!r.isConfirmed) return;
+      }
+
       const data = {
         ...formData,
         responsableUsuarioId,
+        metadata: { ...formData.metadata, horariosPorSede: horariosParaGuardar(formData.metadata.horariosPorSede, sedesDelForm(formData.metadata)) },
         margen: formData.margen.trim() === '' ? null : Number(formData.margen),
       };
 
@@ -612,7 +635,7 @@ export const ClientProjectsPage: React.FC = () => {
                         <input type="date" className="input-field" value={formData.endDate} onChange={(e) => setFormData((p) => ({ ...p, endDate: e.target.value }))} />
                       </div>
                       {/* Áreas y Turnos (y la sede de cada área, si el proyecto trabaja en varias): ver `ConfiguracionPorArea`. */}
-                      <div className="col-span-2"><ConfiguracionPorArea areasConfig={formData.areasConfig} onChange={(next) => setFormData((p) => ({ ...p, areasConfig: next }))} areas={availableAreas} shifts={availableShifts} sedes={sedesDelProyectoConNombre(availableSedes, sedesDelForm(formData.metadata))} /></div>
+                      <div className="col-span-2"><ConfiguracionPorArea areasConfig={formData.areasConfig} onChange={(next) => setFormData((p) => ({ ...p, areasConfig: next }))} areas={availableAreas} shifts={availableShifts} sedes={sedesDelProyectoConNombre(availableSedes, sedesDelForm(formData.metadata))} horariosPorSede={formData.metadata.horariosPorSede} onHorariosChange={(h) => setFormData((p) => ({ ...p, metadata: { ...p.metadata, horariosPorSede: h } }))} /></div>
 
 
                     </div>
@@ -650,7 +673,7 @@ export const ClientProjectsPage: React.FC = () => {
       {loading ? (
         <LoadingSpinner message="Cargando proyectos..." />
       ) : effectiveViewMode === 'table' ? (
-        <TablaConEncabezadoFijo className="mt-6 rounded-xl border border-gray-100 dark:border-gray-800 bg-white dark:bg-gray-800/50 shadow-sm" tabla="w-full text-left border-collapse">
+        <TablaConEncabezadoFijo todasLasFilas={todosLosProyectos} className="mt-6 rounded-xl border border-gray-100 dark:border-gray-800 bg-white dark:bg-gray-800/50 shadow-sm" tabla="w-full text-left border-collapse">
           {/*
             LAS MISMAS COLUMNAS, EN EL MISMO ORDEN, QUE ADMIN › PROYECTOS (pedido del 16/10/2026): es el mismo
             listado acotado a un cliente, y tiene que leerse igual. Si cambia una, cambian las dos
@@ -677,7 +700,7 @@ export const ClientProjectsPage: React.FC = () => {
                 </td>
               </tr>
             ) : (
-              visibleProjects.map((p) => {
+              proyectosEnTabla.map((p) => {
                 /* «ID: n» y no un guion cuando el id no resuelve: distingue «no tiene centro de costo» de
                    «apunta a uno que no está en el catálogo». */
                 const centroCosto = nombreCentroCosto(p);

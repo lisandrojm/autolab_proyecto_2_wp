@@ -37,7 +37,7 @@ export async function eliminarVinculo(up: any, session?: ClientSession | null): 
  * `assignedUsers` ya no guardan copias de los vínculos (D1).
  */
 export async function sacarDelEquipo(projectId: unknown, userId: unknown, session?: ClientSession | null): Promise<void> {
-  await Project.findByIdAndUpdate(projectId, { $pull: { teamConfig: { userId }, coordinatorAssignments: { userId } } }, session ? { session } : undefined);
+  await Project.findByIdAndUpdate(projectId, { $pull: { teamConfig: { userId }, coordinatorAssignments: { userId }, miembrosSinVinculo: userId } }, session ? { session } : undefined);
 }
 
 /** "YYYY-MM-DD" de lo que venga: la solicitud guarda texto, pero un Date no debe romper la comparación. */

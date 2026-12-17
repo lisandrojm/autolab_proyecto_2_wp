@@ -1,28 +1,32 @@
 import { useCallback, useEffect, useState } from "react";
+import { compensatoriosAPI } from "../../../../api/compensatorios";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 /*
   Cada tarjeta lleva EL ÍCONO DE SU SECCIÓN, el mismo que muestra su encabezado al entrar. Es lo que
   hace que la tarjeta y la pantalla se lean como la misma cosa; con íconos elegidos aparte, entrar a
   «Contratación» llevaba a una pantalla que arriba mostraba otro dibujo.
 */
-import { faBell, faCalendar, faCircleCheck, faLink, faShoppingCart, faSignOutAlt, faUmbrellaBeach, faUsers } from "@fortawesome/free-solid-svg-icons";
+import { faBell, faBriefcase, faCalendar, faCircleCheck, faHourglassHalf, faLink, faScaleBalanced, faShoppingCart, faSignOutAlt, faSitemap, faUmbrellaBeach, faUser, faUsers } from "@fortawesome/free-solid-svg-icons";
 import { ViewType } from "../types";
 import { useAuthStore } from "../../../../stores/authStore";
 import { salirDeLaApp } from "../utils/salirDeLaApp";
 import { useNotifications } from "../hooks/useNotifications";
 import { useRefrescoEnFoco } from "../hooks/useRefrescoEnFoco";
 import UserHeader from "../components/UserHeader";
+import SectionHeader from "../components/SectionHeader";
 import { useProfile } from "../hooks/useProfile";
+import { useAvisoCampania } from "../hooks/avisoCampania";
 import { usePermisoInactivo } from "../../../../stores/permisosInactivosStore";
 import { NOVEDADES_CONTRATACION, NOVEDAD_REGISTRO, ProfileData } from "../../../../api/personnel";
 import { contratosPorVencerAPI } from "../../../../api/contratosPorVencer";
+import { pruebasPorVencerAPI } from "../../../../api/pruebasPorVencer";
 // Una tarjeta = un permiso. El porqué y la contraparte del server están en ese módulo.
-import { MOBILE_ACTIVITY_COMPLIANCE, MOBILE_ACTIVITY_LOGS, MOBILE_APPROVALS, MOBILE_ORDERS, MOBILE_REGISTRO, MOBILE_USERS, MOBILE_VACATIONS } from "../../../../utils/permisosMobile";
+import { PROJECT_COORDINATOR, PROJECT_SUPERVISOR, MOBILE_ACTIVITY_COMPLIANCE, MOBILE_ACTIVITY_LOGS, MOBILE_APPROVALS, MOBILE_ORDERS, MOBILE_PRUEBAS, MOBILE_REGISTRO, MOBILE_TEAMS, MOBILE_USERS, MOBILE_VACATIONS, MOBILE_VENCIMIENTOS } from "../../../../utils/permisosMobile";
 import { vacationsAPI } from "../../../../api/vacations";
 import { campaniasVacacionesAPI, type MiInvitacion } from "../../../../api/campaniasVacaciones";
-import { fechaCorta } from "@compartido/planVacaciones/fechas";
 import { OTORGADOS } from "@compartido/vacaciones/campania";
 import { esFechaBajaVigente } from "../../../../utils/contratoVigencia";
+import { LoadingSpinner } from "../../../../components/ui/LoadingSpinner";
 
 /** La notificación destacada arriba de las tarjetas, apagada hasta que vivan en la campanita. Ver el render. */
 const MOSTRAR_NOTIFICACION_DESTACADA = false;
@@ -33,34 +37,37 @@ const MOSTRAR_NOTIFICACION_DESTACADA = false;
  * tarjeta no reordena las demás.
  */
 // Registro va pegado a Contratación: son las dos formas de sumar gente.
-// «Mis equipos» no está: vive en la barra de abajo (ver `components/BottomNav`), no en una tarjeta.
+// «Equipos» va después de Registro (06/12/2026): con Contratos y Registro, lo de su gente. También sigue en la barra de abajo.
 // «Aprobaciones» va después de Vacaciones: lo propio y, al lado, lo de su gente (15/11/2026).
 // «Elegí tus vacaciones» (campaña de goce, 15/11/2026) va justo antes de Vacaciones: es lo mismo, con fecha límite.
-const ORDEN_DE_TARJETAS: ViewType[] = ["user_history", "registro", "activity_logs", "orders", "campania", "vacations", "approvals"];
+/*
+  DOS BOTONES DE ENTRADA: PERSONAL Y GESTIÓN (17/12/2026, pedido del usuario: «quedó muy cargado», «el Mis queda mal»
+  y, después de probar pestañas, «los tabs confunden»). El inicio muestra dos tarjetas; cada una entra a las suyas y
+  la flecha vuelve. «Personal» es lo de la persona que inició sesión (vacaciones, compensatorios, pedidos, sus
+  contratos); «Gestión», lo de su gente. Quien no tiene nada de gestión entra directo a las suyas.
+
+  La sección abierta se recuerda en la sesión (sessionStorage): al volver de Vacaciones se cae de nuevo en
+  «Personal», no en los dos botones. Al abrir la app otra vez, arranca en los dos botones.
+*/
+const VISTAS_PERSONALES: ViewType[] = ["campania", "vacations", "compensatorios", "orders", "mis_contratos"];
+const CLAVE_SECCION = "home.seccion";
+const ORDEN_DE_TARJETAS: ViewType[] = ["campania", "vacations", "compensatorios", "orders", "mis_contratos", "contratos", "registro", "my_teams", "activity_logs", "approvals"];
 
 interface HomeProps {
   onNavigate: (view: ViewType) => void;
 }
 
 /**
- * EL RENGLÓN BAJO «VACACIONES» CON LA CAMPAÑA EN CURSO (24/11/2026): qué hay que hacer y hasta cuándo, en
- * palabras. Antes era un globo «24 d» en la esquina y se leía como 24 días de vacaciones. `urgente` lo pinta en
- * ámbar: queda una semana o menos, vence hoy o mañana, venció, o hay un aviso sin acusar.
+ * EL GLOBO DE «VACACIONES» CON LA CAMPAÑA EN CURSO (28/11/2026, pedido del usuario): la tarjeta dice sólo
+ * «Vacaciones», sin renglón debajo, y el globo ámbar de la esquina avisa lo que hay que hacer: «21 d» (sin «Pedir», pedido del 28/11/2026)
+ * mientras puede pedirlas (con sus días de vacaciones), «Acusar» si llegó el aviso y falta el acuse. En los
+ * demás casos no hay nada pendiente de la persona y queda el globo verde con sus días (`contador`).
  */
-function subtituloDeCampania(c: MiInvitacion): { texto: string; urgente: boolean } {
+function badgeDeCampania(c: MiInvitacion): string | undefined {
   const inv = c.invitacion;
-  const hasta = fechaCorta(inv.fechaLimite || c.campania.fechaLimite);
-  if (c.puedeProponer) {
-    const faltan = c.diasParaLaFechaLimite;
-    if (faltan <= 0) return { texto: `Hoy vence el plazo para elegir tus fechas (${hasta})`, urgente: true };
-    if (faltan === 1) return { texto: `Mañana vence el plazo para elegir tus fechas (${hasta})`, urgente: true };
-    return { texto: `Elegí tus fechas: quedan ${faltan} días, hasta el ${hasta}`, urgente: faltan <= 7 };
-  }
-  if (inv.estado === "propuso_fechas") return { texto: "Propuesta enviada: esperando la aprobación", urgente: false };
-  if (inv.estado === "vencido_sin_definir") return { texto: "Venció el plazo para elegir: la empresa te propone las fechas", urgente: true };
-  if (OTORGADOS.includes(inv.estado) && !inv.acuseOtorgamientoAt) return { texto: "Llegó el aviso de tus vacaciones: acusá recibo", urgente: true };
-  if (c.turno && !c.turno.abierto) return { texto: `Todavía no es tu turno para elegir · plazo hasta el ${hasta}`, urgente: false };
-  return { texto: `Elegí tus fechas hasta el ${hasta}`, urgente: false };
+  if (c.puedeProponer) return c.diasDisponibles > 0 ? `${c.diasDisponibles} d` : "Pedir";
+  if (OTORGADOS.includes(inv.estado) && !inv.acuseOtorgamientoAt) return "Acusar";
+  return undefined;
 }
 
 export default function Home({ onNavigate }: HomeProps) {
@@ -85,8 +92,18 @@ export default function Home({ onNavigate }: HomeProps) {
     abierta con el número del día que se abrió.
   */
   const [porVencer, setPorVencer] = useState(0);
+  type Seccion = "personal" | "gestion" | null;
+  const [seccion, setSeccion] = useState<Seccion>(() => {
+    const guardada = sessionStorage.getItem(CLAVE_SECCION);
+    return guardada === "personal" || guardada === "gestion" ? guardada : null;
+  });
+  const elegirSeccion = (s: Seccion) => {
+    setSeccion(s);
+    if (s) sessionStorage.setItem(CLAVE_SECCION, s);
+    else sessionStorage.removeItem(CLAVE_SECCION);
+  };
   const contarPorVencer = useCallback(() => {
-    if (!(user?.permissions || []).includes(MOBILE_USERS)) return;
+    if (!(user?.permissions || []).includes(MOBILE_VENCIMIENTOS)) return;
     contratosPorVencerAPI
       .contar()
       .then(setPorVencer)
@@ -97,16 +114,33 @@ export default function Home({ onNavigate }: HomeProps) {
   }, [contarPorVencer]);
   useRefrescoEnFoco(contarPorVencer);
   /*
+    PRUEBAS POR VENCER (29/11/2026): tarjeta propia. El número son las urgentes y, para los Admin, las tareas de baja
+    abiertas. Si se ve lo decide el server (módulo prendido, y algo que mostrar o ser Admin). El inicio espera esta
+    respuesta para no dibujar la tarjeta tarde (ver `cargando`).
+  */
+  const [pruebas, setPruebas] = useState<{ count: number; visible: boolean } | null>(null);
+  const contarPruebas = useCallback(() => {
+    pruebasPorVencerAPI
+      .contar()
+      .then(setPruebas)
+      .catch(() => setPruebas({ count: 0, visible: false }));
+  }, []);
+  useEffect(() => {
+    contarPruebas();
+  }, [contarPruebas]);
+  useRefrescoEnFoco(contarPruebas);
+  /*
     APROBACIONES (15/11/2026): cuántas vacaciones esperan MI aprobación. Al coordinador no le cuenta lo
     que todavía espera al supervisor —eso lo ve adentro, pero no es suyo para resolver—.
   */
   const [paraAprobar, setParaAprobar] = useState(0);
   const contarParaAprobar = useCallback(() => {
     if (!(user?.permissions || []).includes(MOBILE_APPROVALS)) return;
-    vacationsAPI
-      .contarParaAprobar()
-      .then(setParaAprobar)
-      .catch(() => undefined);
+    // + pedidos de compensatorio que esperan mi aprobación (los días a favor ya no se validan, 17/12/2026).
+    Promise.all([
+      vacationsAPI.contarParaAprobar().catch(() => 0),
+      compensatoriosAPI.contarSolicitudes().catch(() => 0),
+    ]).then((n) => setParaAprobar(n.reduce((a, b) => a + b, 0)));
   }, [user]);
   useEffect(() => {
     contarParaAprobar();
@@ -115,16 +149,22 @@ export default function Home({ onNavigate }: HomeProps) {
   /*
     CAMPAÑA DE GOCE (15/11/2026): la tarjeta «Elegí tus vacaciones» aparece sólo mientras hay algo que
     hacer (elegir, esperar la aprobación, acusar recibo del aviso). Debajo del nombre dice qué hay que
-    hacer y hasta cuándo (`subtituloDeCampania`): antes era un globo «24 d» en la esquina, que se leía
+    hacer (`badgeDeCampania`, el globo de la esquina desde el 28/11/2026): antes era un globo «24 d», que se leía
     como 24 días de vacaciones (pedido del usuario, 24/11/2026).
   */
   const [campania, setCampania] = useState<MiInvitacion | null>(null);
+  // La primera respuesta (con o sin invitación, o con error): hasta entonces el inicio muestra «Cargando».
+  const [campaniaRespondio, setCampaniaRespondio] = useState(false);
   const cargarCampania = useCallback(() => {
     if (!(user?.permissions || []).includes(MOBILE_VACATIONS)) return;
     campaniasVacacionesAPI
       .mia()
-      .then(setCampania)
-      .catch(() => undefined);
+      .then((c) => {
+        setCampania(c);
+        useAvisoCampania.setState({ campania: c }); // para la campanita y «Avisos»
+      })
+      .catch(() => undefined)
+      .finally(() => setCampaniaRespondio(true));
   }, [user]);
   useEffect(() => {
     cargarCampania();
@@ -204,8 +244,13 @@ export default function Home({ onNavigate }: HomeProps) {
     // «Contratos» y no «Usuarios»: lo que se hace acá es pedir altas y renovar contratos, no administrar
     // gente. El nombre viejo prometía una pantalla de usuarios que esta no es.
     icon: faUsers,
-    title: "Contratos",
-    view: "user_history" as ViewType,
+    // «Contratación» desde el 17/12/2026: «Contratos» es ahora la de la persona, en «Personal».
+    title: "Contratación",
+    /*
+      «CONTRATOS» PARA TODOS (29/11/2026, pedido del usuario): la tarjeta abre una pantalla con dos, «Solicitud de
+      contratación» (la de siempre, con el permiso) y «Mis contratos» (los de la persona). Ver `views/Contratos`.
+    */
+    view: "contratos" as ViewType,
     disabled: false,
     /*
       EL NÚMERO CUENTA TAMBIÉN LOS CONTRATOS POR VENCER.
@@ -214,15 +259,13 @@ export default function Home({ onNavigate }: HomeProps) {
       es lo mismo que pide la tarjeta: algo que espera que alguien lo resuelva. Yendo sólo en el
       renglón de abajo, en gris, se perdía entre las tarjetas; el punto naranja es lo que se mira.
     */
-    nuevos: nuevasContrataciones + porVencer,
+    nuevos: (puede(MOBILE_USERS) ? nuevasContrataciones : 0) + (puede(MOBILE_VENCIMIENTOS) ? porVencer : 0),
   };
 
   /*
-    «EQUIPOS» YA NO ES UNA TARJETA: está en la barra de abajo, al lado de Proyectos.
-
-    Es a lo que se entra y se vuelve varias veces por día —quién está en qué turno— y desde una
-    tarjeta del inicio eso eran dos toques cada vez. La barra la dibuja quien tenga el permiso
-    `MOBILE_TEAMS`, que es de las plantillas Supervisor y Coordinador.
+    «EQUIPOS» TAMBIÉN COMO TARJETA (06/12/2026, pedido del usuario: «aparte de tenerlo en el footer, tener un botón»).
+    Sigue en la barra de abajo —es a lo que se vuelve varias veces por día—; la tarjeta es para encontrarlo desde el
+    inicio. La ven los mismos que la barra: el permiso `MOBILE_TEAMS` (plantillas Supervisor y Coordinador).
   */
 
   const quickActions: any[] = [];
@@ -259,25 +302,42 @@ export default function Home({ onNavigate }: HomeProps) {
   */
   const conCampania = puede(MOBILE_VACATIONS) && !!campania?.pendienteDeAccion;
   if (conCampania) {
-    quickActions.push({ icon: faUmbrellaBeach, title: "Vacaciones", view: "campania" as ViewType, disabled: false, subtitulo: subtituloDeCampania(campania!) });
+    // El globo de la esquina son sus DÍAS DE VACACIONES (los que tiene para elegir), no los que faltan para el plazo.
+    quickActions.push({ icon: faUmbrellaBeach, title: "Vacaciones", view: "campania" as ViewType, disabled: false, badge: badgeDeCampania(campania!), contador: campania!.diasDisponibles });
   }
 
-  if (puede(MOBILE_VACATIONS) && !conCampania) {
+  /*
+    SIN NADA PENDIENTE DE LA CAMPAÑA, LA MISMA PANTALLA (29/11/2026, pedido del usuario): «Vacaciones» abre la de la
+    campaña. QUIEN NO ESTÁ EN LA CAMPAÑA NO VE LA TARJETA (29/11/2026, pedido del usuario: «que ni aparezca»):
+    `campania` llega en null sin invitación (y mientras carga, así no aparece y desaparece).
+  */
+  if (puede(MOBILE_VACATIONS) && !conCampania && !!campania) {
     const vacacionesDeshabilitadas = sinContrato || profile?.vacationsEnabled === false;
-    quickActions.push(
-      vacacionesDeshabilitadas
-        ? { ...vacationsAction, disabled: true }
-        : vacationsAction,
-    );
+    const accion = { ...vacationsAction, view: "campania" as ViewType };
+    quickActions.push(vacacionesDeshabilitadas ? { ...accion, disabled: true } : accion);
   }
 
-  if (puede(MOBILE_USERS)) {
-    quickActions.push(userCreateAction);
+  /*
+    «MIS COMPENSATORIOS» (17/12/2026): tarjeta propia, como Vacaciones. Sin contrato vigente, apagada.
+    SIN TARJETA DE CONTRATOS PROPIOS (17/12/2026, pedido del usuario: «sacar Contratos de Personal»). La vista
+    `mis_contratos` sigue existiendo; cada proyecto de la persona, con su contrato, está en «Proyectos» de la barra.
+    «Contratación» queda sólo para quien gestiona (Solicitud de contratación o Vencimientos).
+  */
+  quickActions.push({ icon: faScaleBalanced, title: "Compensatorios", view: "compensatorios" as ViewType, disabled: sinContrato });
+  if (puede(MOBILE_USERS) || puede(MOBILE_VENCIMIENTOS)) quickActions.push(userCreateAction);
+
+  if (puede(MOBILE_TEAMS)) {
+    quickActions.push({ icon: faSitemap, title: "Equipos", view: "my_teams" as ViewType, disabled: false });
   }
 
   // Registro: el link para que la gente de su área y turno se registre sola, y quiénes lo hicieron.
   if (puede(MOBILE_REGISTRO)) {
     quickActions.push({ icon: faLink, title: "Registro", view: "registro" as ViewType, disabled: false, nuevos: nuevosRegistros });
+  }
+
+  // Con su permiso (06/12/2026) y lo que diga el server (módulo prendido y algo para mostrar, o ser Admin).
+  if (pruebas?.visible && puede(MOBILE_PRUEBAS)) {
+    quickActions.push({ icon: faHourglassHalf, title: "Pruebas por vencer", view: "pruebas" as ViewType, disabled: false, nuevos: pruebas.count });
   }
 
   // Aprobaciones: las vacaciones de su gente que esperan su aprobación (supervisor y coordinador).
@@ -318,6 +378,8 @@ export default function Home({ onNavigate }: HomeProps) {
     registro: MOBILE_REGISTRO,
     approvals: MOBILE_APPROVALS,
     campania: MOBILE_VACATIONS,
+    my_teams: MOBILE_TEAMS,
+    pruebas: MOBILE_PRUEBAS,
   };
   const posicion = (vista: ViewType) => {
     const i = ORDEN_DE_TARJETAS.indexOf(vista);
@@ -333,12 +395,51 @@ export default function Home({ onNavigate }: HomeProps) {
     */
     .map((action) => (enDesarrollo(action.view as ViewType) ? { ...action, disabled: true } : action))
     .sort((a, b) => posicion(a.view as ViewType) - posicion(b.view as ViewType));
+  const esPersonal = (a: any) => VISTAS_PERSONALES.includes(a.view as ViewType);
+  const personales = acciones.filter(esPersonal);
+  const deGestion = acciones.filter((a) => !esPersonal(a));
+  /*
+    SÓLO SUPERVISORES Y COORDINADORES DIVIDEN (17/12/2026, pedido del usuario): el colaborador no tiene gestión y entra
+    directo a lo suyo, aunque algún permiso suelto le diera una tarjeta de gestión. Se mira la capacidad del rol, como
+    la etiqueta del encabezado (`UserHeader`), no el nombre del rol.
+  */
+  const permisosCrudos = user?.permissions || [];
+  const esJefe = permisosCrudos.includes(PROJECT_SUPERVISOR) || permisosCrudos.includes(PROJECT_COORDINATOR);
+  const conEntrada = esJefe && deGestion.length > 0 && personales.length > 0;
+  const seccionVisible: Seccion = !conEntrada ? (esJefe && !personales.length ? "gestion" : "personal") : seccion;
+  // Lo nuevo de adentro se suma en la tarjeta de entrada, así no queda escondido.
+  const nuevosDe = (lista: any[]) => lista.reduce((t, a) => t + (a.disabled ? 0 : a.nuevos || 0), 0);
+  const entradas = [
+    // Primero Gestión y después Personal (17/12/2026, pedido del usuario).
+    { icon: faBriefcase, title: "Gestión", view: "home" as ViewType, disabled: false, onClick: () => elegirSeccion("gestion"), nuevos: nuevosDe(deGestion) },
+    { icon: faUser, title: "Personal", view: "home" as ViewType, disabled: false, onClick: () => elegirSeccion("personal"), nuevos: nuevosDe(personales) },
+  ];
+  const visibles = seccionVisible === null ? entradas : seccionVisible === "gestion" ? deGestion : personales;
 
   const handleLogout = () => void salirDeLaApp();
 
+  /*
+    «CARGANDO» HASTA TENER TODO (29/11/2026, pedido del usuario): el aviso de vacaciones y la tarjeta «Vacaciones»
+    dependen de la campaña, y las tarjetas apagadas, del perfil. Dibujar la grilla antes hacía que el aviso
+    apareciera después, empujando todo hacia abajo. Sólo la primera vez: al volver a la app se refresca sin spinner
+    (los números de las tarjetas pueden llegar después: no mueven nada).
+  */
+  const cargando = profileLoading || (puede(MOBILE_VACATIONS) && !campaniaRespondio) || pruebas === null;
+
   return (
     <div className="flex-1 pb-24">
-      {/* HEADER */}
+      {/*
+        ADENTRO DE PERSONAL O GESTIÓN, EL ENCABEZADO SIMPLE DE LAS SECCIONES (17/12/2026, pedido del usuario): «← Personal»
+        como «← Vacaciones», en lugar del de la persona más una línea de vuelta. Afuera, el de la persona.
+      */}
+      {conEntrada && seccionVisible !== null ? (
+        <SectionHeader
+          icon={seccionVisible === "gestion" ? faBriefcase : faUser}
+          titulo={seccionVisible === "gestion" ? "Gestión" : "Personal"}
+          onBack={() => elegirSeccion(null)}
+          info={seccionVisible === "gestion" ? "Lo de tu gente: contrataciones, registro, equipos, novedades y aprobaciones." : "Lo tuyo: tus vacaciones, compensatorios, pedidos y contratos."}
+        />
+      ) : (
       <div className="flex items-center justify-between px-4 pt-4">
         <UserHeader user={user} perfil={profile} />
 
@@ -349,6 +450,7 @@ export default function Home({ onNavigate }: HomeProps) {
           </button>
         </div>
       </div>
+      )}
 
       {/*
         NOTIFICACIÓN DESTACADA: apagada por ahora. Mostraba la última no leída arriba de las tarjetas, sin
@@ -372,9 +474,17 @@ export default function Home({ onNavigate }: HomeProps) {
         </div>
       )}
 
+      {cargando && (
+        // El spinner ya trae su «Cargando...»: no se le suma otro texto abajo (salía dos veces).
+        <LoadingSpinner />
+      )}
+
+      {/* El recordatorio de la campaña se mudó a la campanita (17/12/2026): ver `hooks/avisoCampania`. */}
+
       {/* GRID */}
+      {!cargando && (
       <div className={`grid grid-cols-2 gap-3 p-4`}>
-        {acciones.map((action, index) => {
+        {visibles.map((action, index) => {
           return (
             <button
               key={index}
@@ -397,7 +507,7 @@ export default function Home({ onNavigate }: HomeProps) {
                 lado y la grilla se veía desparramada— y `items-center` mantiene el contenido centrado
                 cuando un título ocupa dos renglones.
               */
-              className={`relative flex min-h-[68px] items-center gap-2.5 rounded-xl border p-4 text-left shadow-sm transition-transform
+              className={`relative flex min-h-[84px] flex-col items-center justify-center gap-2 rounded-xl border px-3.5 py-3.5 text-center shadow-sm transition-transform
                 ${action.disabled ? "opacity-40 cursor-not-allowed bg-slate-200 dark:bg-slate-800 border-slate-300 dark:border-slate-600" : "bg-white hover:scale-[1.02] active:scale-[0.98] dark:bg-slate-900/70 border-slate-200 dark:border-slate-600"}`}
             >
               {/*
@@ -407,13 +517,18 @@ export default function Home({ onNavigate }: HomeProps) {
                 izquierda se lee como parte del mismo bloque. Más grande, o arriba en su propia fila,
                 se vuelve el elemento principal de una tarjeta cuyo dato es el nombre.
               */}
-              <FontAwesomeIcon icon={action.icon} className={`h-4 w-4 shrink-0 ${action.disabled ? "text-slate-400 dark:text-slate-500" : "text-primary"}`} />
+              {/*
+                ÍCONO ARRIBA Y NOMBRE ABAJO, CENTRADOS (17/12/2026, pedido del usuario: «que Compensatorios no se corte»). Al lado
+                del ícono el nombre perdía casi la mitad del ancho y las palabras largas se partían; abajo tiene la
+                tarjeta entera. El globo va en la esquina, a la altura del ícono, y ya no le quita lugar al nombre.
+              */}
+              <FontAwesomeIcon icon={action.icon} className={`h-5 w-5 shrink-0 ${action.disabled ? "text-slate-400 dark:text-slate-500" : "text-primary"}`} />
               {/* Con contador, el título deja libre la esquina: si no, un nombre largo le pasa por debajo. */}
-              <div className="min-w-0 flex-1">
-                <h2 className={`min-w-0 break-words text-[15px] font-bold leading-tight sm:text-base text-slate-900 dark:text-slate-100 ${(action as any).badge ? "pr-8" : (action as any).nuevos > 0 ? "pr-5" : ""}`}>{action.title}</h2>
+              <div className="w-full min-w-0">
+                <h2 className="min-w-0 text-[15px] font-bold leading-tight sm:text-base text-slate-900 dark:text-slate-100">{action.title}</h2>
                 {/* Un renglón que dice qué hay que hacer y hasta cuándo (la campaña de goce): en ámbar cuando apura. */}
                 {(action as any).subtitulo && (
-                  <p className={`mt-0.5 text-[11px] leading-snug ${(action as any).subtitulo.urgente ? "font-semibold text-amber-700 dark:text-amber-300" : "text-slate-500 dark:text-slate-400"}`}>{(action as any).subtitulo.texto}</p>
+                  <p className={`mt-0.5 whitespace-pre-line text-[11px] leading-snug ${(action as any).subtitulo.urgente ? "font-semibold text-amber-700 dark:text-amber-300" : "text-slate-500 dark:text-slate-400"}`}>{(action as any).subtitulo.texto}</p>
                 )}
               </div>
 
@@ -429,7 +544,10 @@ export default function Home({ onNavigate }: HomeProps) {
                 el globo pese más que el nombre de la tarjeta; el color fuerte lo pone el texto, que
                 es lo que hay que leer.
               */}
-              {/* Un texto en vez de un número (los días a la fecha límite de la campaña): mismo globo. */}
+              {/*
+                Un texto en vez de un número, en la esquina como «9+» (28/11/2026, pedido del usuario). Con «Pedir 21 d»
+                partía «Vacaciones»; con «21 d» entra.
+              */}
               {(action as any).badge && (
                 <span className="absolute right-2 top-2 flex h-[18px] items-center justify-center rounded-full bg-amber-500/20 px-1.5 text-[10px] font-black leading-none text-amber-700 dark:bg-amber-400/20 dark:text-amber-300">{(action as any).badge}</span>
               )}
@@ -438,10 +556,21 @@ export default function Home({ onNavigate }: HomeProps) {
                   {(action as any).nuevos > 9 ? "9+" : (action as any).nuevos}
                 </span>
               )}
+              {/* Un número ENTERO en el mismo globo (los días de vacaciones de la campaña): acá «21» tiene que leerse 21. */}
+              {!(action as any).badge && !((action as any).nuevos > 0) && (action as any).contador > 0 && (
+                <span
+                  title={`${(action as any).contador} días de vacaciones`}
+                  className="absolute right-2 top-2 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-emerald-500/20 px-1 text-[10px] font-black leading-none text-emerald-700 dark:bg-emerald-400/20 dark:text-emerald-300"
+                >
+                  {/* «21 d»: son días (28/11/2026, pedido del usuario). */}
+                  {(action as any).contador > 99 ? "99+ d" : `${(action as any).contador} d`}
+                </span>
+              )}
             </button>
           );
         })}
       </div>
+      )}
     </div>
   );
 }

@@ -7,6 +7,7 @@ import SectionHeader from "../components/SectionHeader";
 import { useNotifications } from "../hooks/useNotifications";
 import { NOVEDAD_REGISTRO, NOVEDAD_SOLICITUD, NOVEDAD_SOLICITUD_APROBADA, NOVEDAD_SOLICITUD_CANCELADA, NOVEDAD_SOLICITUD_REABIERTA, NOVEDAD_SOLICITUD_RECHAZADA, NOVEDAD_PLAN_VACACIONES_ENVIADO, NOVEDAD_PLAN_VACACIONES_RESUELTO, NOVEDAD_ALTA_ARCA_EXTERNA, NOVEDAD_VACACION_PARA_APROBAR, NOVEDAD_VACACION_RECORDATORIO, NOVEDAD_CAMPANIA_INVITACION, NOVEDAD_CAMPANIA_RECORDATORIO, NOVEDAD_VACACION_OTORGADA } from "../../../../api/personnel";
 import { ViewType } from "../types";
+import { useAvisoCampania, textoAvisoCampania } from "../hooks/avisoCampania";
 
 /*
   LA CAMPANITA, QUE HASTA AHORA NO LLEVABA A NINGUNA PARTE.
@@ -61,6 +62,8 @@ interface NotificacionesProps {
 
 export default function Notificaciones({ onNavigate }: NotificacionesProps) {
   const { notifications, unreadCount, loading, error, refetch, markAsRead, markAsUnread, markAllAsRead } = useNotifications();
+  // Primero, el recordatorio de la campaña (si hay vacaciones para pedir): ver `hooks/avisoCampania`.
+  const avisoCampania = textoAvisoCampania(useAvisoCampania((e) => e.campania));
 
   // Al entrar se pide de nuevo: el número de la campanita puede venir de hace un rato.
   useEffect(() => {
@@ -89,6 +92,15 @@ export default function Notificaciones({ onNavigate }: NotificacionesProps) {
       />
 
       <div className="px-4 pt-4">
+        {avisoCampania && (
+          <button type="button" onClick={() => onNavigate("campania")} className="mb-3 flex w-full items-start gap-3 rounded-xl border border-orange-300 bg-orange-50 p-4 text-left shadow-sm active:scale-[0.99] dark:border-orange-900 dark:bg-orange-950/30">
+            <FontAwesomeIcon icon={faUmbrellaBeach} className="mt-0.5 h-4 w-4 shrink-0 text-orange-600 dark:text-orange-300" />
+            <div className="min-w-0">
+              <p className="text-sm font-bold text-orange-800 dark:text-orange-200">Pedí tus vacaciones</p>
+              <p className="mt-0.5 text-xs text-orange-700 dark:text-orange-300">{avisoCampania}</p>
+            </div>
+          </button>
+        )}
         {unreadCount > 0 && (
           <button type="button" onClick={() => void markAllAsRead()} className="mb-3 flex w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white py-2.5 text-xs font-bold text-slate-600 active:scale-[0.99] dark:border-slate-700 dark:bg-slate-900/70 dark:text-slate-300">
             <FontAwesomeIcon icon={faCheckDouble} className="h-3.5 w-3.5" />
@@ -100,7 +112,7 @@ export default function Notificaciones({ onNavigate }: NotificacionesProps) {
 
         {loading && notifications.length === 0 ? (
           <LoadingSpinner message="Cargando datos..." />
-        ) : notifications.length === 0 ? (
+        ) : notifications.length === 0 && !avisoCampania ? (
           <div className="flex flex-col items-center justify-center rounded-xl border bg-slate-50 p-10 text-center dark:bg-slate-800/50">
             <FontAwesomeIcon icon={faBell} className="mb-3 h-10 w-10 text-slate-300" />
             <p className="text-sm text-slate-500 dark:text-slate-400">No tenés notificaciones</p>

@@ -22,6 +22,7 @@ import { ArcaModalidadLiquidacion } from "../models/ArcaModalidadLiquidacion.js"
 import { conCascada } from "../compartido/arca/cascadaArca.js";
 import { buscarTipoContrato } from "../compartido/arca/afipCompleteness.js";
 import { decidirAltaVigente, liquidacionDelAlta, mensajeMismaEmpleadora, mensajeSoloServicios, type Liquidacion } from "../compartido/altaVigente.js";
+import { User } from "../models/User.js";
 
 /*
   SUPERPOSICIÓN DE UN ALTA CON LO QUE LA PERSONA YA TIENE: la parte que toca la base.
@@ -60,32 +61,59 @@ export function pedidoDesdeSolicitud(m: any): PedidoDeAlta {
 /** Todo lo que la persona ya tiene comprometido: contratos (todos los proyectos) y solicitudes pendientes. */
 export async function compromisosDePersona(tenantId: Types.ObjectId, userId: string, excluirSolicitudId?: string): Promise<CompromisoExistente[]> {
   if (!Types.ObjectId.isValid(userId)) return [];
-  const uid = new Types.ObjectId(userId);
+  return (await compromisosDePersonas(tenantId, [userId], excluirSolicitudId)).get(userId) || [];
+}
+
+/**
+ * LO MISMO PARA VARIAS PERSONAS, EN UNA SOLA LECTURA (26/11/2026). El alta masiva de plantillas revisa a
+ * 36 personas de una vez y por cada una hacía estas cinco consultas, dos veces (avisos y altas de ARCA):
+ * 360 idas a la base, y el preview tardaba lo que tardaban en volver. Acá son las mismas cinco para
+ * todas juntas. Por `userId`; quien no tiene nada, lista vacía. Un id inválido no figura.
+ */
+export async function compromisosDePersonas(tenantId: Types.ObjectId, userIds: string[], excluirSolicitudId?: string): Promise<Map<string, CompromisoExistente[]>> {
+  const ids = [...new Set(userIds.filter((id) => Types.ObjectId.isValid(id)))];
+  const porPersona = new Map<string, CompromisoExistente[]>(ids.map((id) => [id, []]));
+  if (ids.length === 0) return porPersona;
+  const uids = ids.map((id) => new Types.ObjectId(id));
   /*
     SÓLO LOS PROYECTOS DEL TENANT (18/11/2026). `UserProject` no tiene `tenantId`: se acota por los
     proyectos del tenant. Antes se buscaba por `userId` solo.
   */
-  const [proyectosDelTenant, persona] = await Promise.all([
-    Project.find({ tenantId }).distinct("_id"),
-    Persona.findOne({ tenantId, $or: [{ _id: uid }, { origenIds: uid }] }).select("origenIds").lean(),
-  ]);
-  const idsPersona = persona ? [persona._id, ...(persona.origenIds ?? [])] : [uid];
+  const proyectosDelTenant = await Project.find({ tenantId }).distinct("_id");
+  /*
+    LOS CONTRATOS, EN UNA CONSULTA PARA TODAS (D3). Antes se leía el vínculo con su array entero y convenía
+    una consulta por persona en paralelo (Atlas entrega por conexión a un ritmo acotado: 7 s contra 1,3 s
+    para 28 personas de LN+). Desde la colección `contratos` se traen sólo los campos pedidos.
+  */
+  /*
+    LAS IDENTIDADES DE CADA PERSONA (D8): la persona y los `_id` de las fichas que se unificaron en ella
+    (`origenIds`). Sus vínculos y solicitudes pueden seguir apuntando a cualquiera de ellos.
+  */
+  const personas: any[] = await Persona.find({ tenantId, $or: [{ _id: { $in: uids } }, { origenIds: { $in: uids } }] }).select("origenIds").lean();
+  const pedidaPor = new Map<string, string>(ids.map((id) => [id, id]));
+  for (const persona of personas) {
+    const todas = [String(persona._id), ...(persona.origenIds ?? []).map(String)];
+    const pedida = todas.find((id) => porPersona.has(id));
+    if (pedida) for (const id of todas) pedidaPor.set(id, pedida);
+  }
+  const identidades = [...pedidaPor.keys()].map((id) => new Types.ObjectId(id));
+  // Los contratos, de la colección `contratos` (D3), en el orden del array.
   const [asignaciones, pendientes] = await Promise.all([
-    // Los contratos, de la colección `contratos` (D3), en el orden del array.
-    UserProject.find({ userId: { $in: idsPersona }, projectId: { $in: proyectosDelTenant } })
-      .select("projectId nombre_proyecto")
+    UserProject.find({ userId: { $in: identidades }, projectId: { $in: proyectosDelTenant } })
+      .select("userId projectId nombre_proyecto")
       .lean()
       .then((vinculos: any[]) =>
         conContratos(vinculos, ["empresaContratoId", "fecha_alta_contrato", "fecha_baja_contrato", "dias_semana", "dias_rotativos", "fechas_trabajadas", "hora_inicio", "hora_fin", "shiftId", "areaShiftAssignments", "nombre_turno", "nombre_contrato", "tipo_contrato_id", "contrato_id", "estadoContrato"]),
       ) as Promise<any[]>,
+    // Las solicitudes pendientes, de `solicitudes` (D5).
     Solicitud.find({
       tenantId,
       estado: "pendiente",
-      personaId: { $in: idsPersona },
+      personaId: { $in: identidades },
       ...(excluirSolicitudId && Types.ObjectId.isValid(excluirSolicitudId) ? { _id: { $ne: new Types.ObjectId(excluirSolicitudId) } } : {}),
     })
-      .select("contratoPropuesto.startDate contratoPropuesto.dueDate contratoPropuesto.fechasTrabajadas contratoPropuesto.diasSemana contratoPropuesto.diasRotativos contratoPropuesto.schedule contratoPropuesto.areaShiftAssignments projectId")
-      .lean(),
+      .select("personaId projectId contratoPropuesto.startDate contratoPropuesto.dueDate contratoPropuesto.fechasTrabajadas contratoPropuesto.diasSemana contratoPropuesto.diasRotativos contratoPropuesto.schedule contratoPropuesto.areaShiftAssignments")
+      .lean() as Promise<any[]>,
   ]);
 
   const proyectoIds = [...asignaciones.map((a) => a.projectId), ...pendientes.map((p) => p.projectId)].filter((id) => id && Types.ObjectId.isValid(String(id)));
@@ -109,8 +137,9 @@ export async function compromisosDePersona(tenantId: Types.ObjectId, userId: str
     return [...new Set(idsDeTurno(c.areaShiftAssignments, c.shiftId).flatMap((id) => diasDelTurno.get(id) || []))].sort() as number[];
   };
 
-  const compromisos: CompromisoExistente[] = [];
   for (const a of asignaciones) {
+    const compromisos = porPersona.get(pedidaPor.get(String(a.userId)) ?? "");
+    if (!compromisos) continue;
     for (const [contractIndex, c] of (a.contracts || []).entries()) {
       const desde = fechaISO(c.fecha_alta_contrato);
       if (!desde) continue;
@@ -136,11 +165,13 @@ export async function compromisosDePersona(tenantId: Types.ObjectId, userId: str
     }
   }
   for (const p of pendientes) {
+    const compromisos = porPersona.get(pedidaPor.get(String(p.personaId)) ?? "");
+    if (!compromisos) continue;
     const pedido = pedidoDesdeSolicitud(p.contratoPropuesto);
     if (!pedido.desde && !pedido.fechas?.length) continue;
     compromisos.push({ origen: "solicitud", proyectoNombre: nombreDe.get(String(p.projectId)) || "", ...pedido });
   }
-  return compromisos;
+  return porPersona;
 }
 
 /**
@@ -153,13 +184,17 @@ export async function compromisosDePersona(tenantId: Types.ObjectId, userId: str
  * estados impositivos leídos UNA vez. Lo usan también la bandeja Contratos y el panel de Modificaciones y Bajas.
  */
 export async function lectorDeTramites(): Promise<(tipo: CompromisoExistente["tipo"]) => string | null> {
-  const [plantillas, estados]: [any[], any[]] = await Promise.all([
+  const [plantillas, estados, agregados]: [any[], any[], any[]] = await Promise.all([
     ContratoFrame.find().select("name data.id data.nombre contratoId contratoIds").lean(),
     Info.find({ type: "estado-empleado", "data.esImpositivo": true }).select("data.tipoImpositivo data.contratoFrameIds").lean(),
+    TipoContrato.find({ "data.seSumaAVigente": true }).select("_id").lean(),
   ]);
+  const sinTramitePropio = new Set(agregados.map((a) => String(a._id)));
   return (tipo) => {
     if (!tipo) return null;
     const id = tipo.contrato_id ? String(tipo.contrato_id) : "";
+    // Un agregado al contrato vigente (16/12/2026) no tiene trámite propio: ni alta en ARCA ni constancia.
+    if (id && sinTramitePropio.has(id)) return null;
     const plantilla = plantillaDelContrato(tipo as any, plantillas) || (id ? plantillas.find((p) => [p.contratoId, ...(p.contratoIds || [])].some((c) => String(c) === id)) : null);
     if (!plantilla) return null;
     const estado = estados.find((e) => (e.data?.contratoFrameIds || []).some((f: any) => String(f) === String(plantilla._id)));
@@ -187,23 +222,45 @@ export function compromisosConBajasDeArca(compromisos: CompromisoExistente[], re
 
 const digitos = (v: unknown) => String(v ?? "").replace(/\D/g, "");
 
+/** Lo que el cruce con ARCA necesita de la base para un grupo de personas: el CUIL de cada una, el CUIT y el nombre de cada empresa, y sus relaciones. */
+interface LecturaArca {
+  cuilDe: (userId: string) => string;
+  cuitDe: (empresaId: string) => string;
+  nombreEmpresa: (empresaId: string) => string;
+  relaciones: RelacionArcaResumida[];
+}
+
 /**
- * Los contratos de la persona con las bajas de ARCA aplicadas (ver `compromisosConBajasDeArca`), y lo que
- * hizo falta para eso: el CUIL, el CUIT y el nombre de cada empresa y las relaciones de ARCA (de ahí sale
- * también la liquidación de cada alta, ver `altasArcaEnFechas`).
+ * Lee lo de ARCA UNA vez para todas las personas: sólo las que tienen algún contrato con empresa (a las
+ * demás no hay qué cruzar), las empresas de esos contratos y las relaciones de los CUILes válidos.
  */
-async function contratosConBajasDeArca(tenantId: Types.ObjectId, userId: string, compromisos: CompromisoExistente[]) {
-  const empresaIds = [...new Set(compromisos.map((c) => c.empresaId || "").filter((id) => Types.ObjectId.isValid(id)))];
-  const vacio = { contratos: compromisos, cuil: "", relaciones: [] as RelacionArcaResumida[], cuitDe: (_id: string) => "", nombreEmpresa: (_id: string) => "" };
-  if (empresaIds.length === 0) return vacio;
-  const [usuario, empresas]: [any, any[]] = await Promise.all([fichaDePersona(userId), Company.find({ _id: { $in: empresaIds } }).select("cuit name").lean()]);
+async function lecturaArca(tenantId: Types.ObjectId, porPersona: Map<string, CompromisoExistente[]>): Promise<LecturaArca> {
+  const conEmpresa = [...porPersona].filter(([, lista]) => lista.some((c) => Types.ObjectId.isValid(c.empresaId || ""))).map(([id]) => id);
+  const empresaIds = [...new Set([...porPersona.values()].flat().map((c) => c.empresaId || "").filter((id) => Types.ObjectId.isValid(id)))];
+  const nada: LecturaArca = { cuilDe: () => "", cuitDe: () => "", nombreEmpresa: () => "", relaciones: [] };
+  if (conEmpresa.length === 0 || empresaIds.length === 0) return nada;
+  const [usuarios, empresas]: [any[], any[]] = await Promise.all([
+    User.find({ _id: { $in: conEmpresa.map((id) => new Types.ObjectId(id)) } }).select("metadata.cuit").lean(),
+    Company.find({ _id: { $in: empresaIds } }).select("cuit name").lean(),
+  ]);
+  const cuils = new Map(usuarios.map((u) => [String(u._id), digitos(u.metadata?.cuit)]));
   const cuits = new Map(empresas.map((e) => [String(e._id), digitos(e.cuit)]));
   const nombres = new Map(empresas.map((e) => [String(e._id), String(e.name || "")]));
-  const cuitDe = (id: string) => cuits.get(id) || "";
-  const nombreEmpresa = (id: string) => nombres.get(id) || "";
-  const cuil = digitos(usuario?.metadata?.cuit);
-  if (cuil.length !== 11) return { ...vacio, cuitDe, nombreEmpresa };
-  const relaciones = await relacionesArcaDe(tenantId, [cuil]);
+  // Una consulta por CUIL y todas a la vez, por lo mismo que los contratos (ver `compromisosDePersonas`): 28 CUILes de LN+ son 2.000 relaciones, 600 KB.
+  const relaciones = (await Promise.all([...new Set([...cuils.values()].filter((c) => c.length === 11))].map((c) => relacionesArcaDe(tenantId, [c])))).flat();
+  return { cuilDe: (id) => cuils.get(id) || "", cuitDe: (id) => cuits.get(id) || "", nombreEmpresa: (id) => nombres.get(id) || "", relaciones };
+}
+
+/**
+ * Los contratos de UNA persona con las bajas de ARCA aplicadas (ver `compromisosConBajasDeArca`), y lo que
+ * hizo falta para eso: su CUIL, el CUIT y el nombre de cada empresa y sus relaciones de ARCA (de ahí sale
+ * también la liquidación de cada alta, ver `altasArcaEnFechas`). Puro: todo sale de la lectura del grupo.
+ */
+function contratosConBajasDeArca(userId: string, compromisos: CompromisoExistente[], lectura: LecturaArca) {
+  const { cuitDe, nombreEmpresa } = lectura;
+  const cuil = lectura.cuilDe(userId);
+  if (cuil.length !== 11) return { contratos: compromisos, cuil: "", relaciones: [] as RelacionArcaResumida[], cuitDe, nombreEmpresa };
+  const relaciones = lectura.relaciones.filter((r) => r.cuil === cuil);
   return { contratos: compromisosConBajasDeArca(compromisos, relaciones, cuil, cuitDe), cuil, relaciones, cuitDe, nombreEmpresa };
 }
 
@@ -249,12 +306,38 @@ export interface AltaArcaEnFechas extends CompromisoExistente {
 /** El contrato que se está editando: no se frena consigo mismo. */
 export type ContratoExcluido = { userProjectId: string; contractIndex: number } | null | undefined;
 
-export async function altasArcaEnFechas(tenantId: Types.ObjectId, userId: string | undefined, pedido: Pick<PedidoDeAlta, "desde" | "hasta" | "fechas">, excluir?: ContratoExcluido): Promise<AltaArcaEnFechas[]> {
+/**
+ * TODO LO QUE EL CHEQUEO DE UN ALTA LEE DE LA BASE, UNA VEZ PARA UN GRUPO DE PERSONAS: los compromisos de
+ * cada una, lo de ARCA y los catálogos (trámites y códigos). El alta masiva de plantillas lo arma una vez
+ * y se lo pasa a cada persona (`superposicionesDeAlta`, `decisionAltaDePersona`); el alta individual no
+ * lo pasa, y cada función lo lee para esa sola persona, como siempre.
+ */
+export interface LecturasDeAlta {
+  compromisos: Map<string, CompromisoExistente[]>;
+  arca: LecturaArca;
+  /** Los catálogos, leídos la primera vez que hacen falta: sólo si alguien ya tiene un contrato en esas fechas. */
+  lectores: () => Promise<{ tramiteDe: Awaited<ReturnType<typeof lectorDeTramites>>; codigosDelTipo: Awaited<ReturnType<typeof lectorDeCodigosArca>> }>;
+}
+
+export async function lecturasDeAlta(tenantId: Types.ObjectId, userIds: (string | undefined)[]): Promise<LecturasDeAlta> {
+  const compromisos = await compromisosDePersonas(tenantId, userIds.filter((id): id is string => !!id));
+  const arca = await lecturaArca(tenantId, compromisos);
+  let lectores: ReturnType<LecturasDeAlta["lectores"]> | null = null;
+  return {
+    compromisos,
+    arca,
+    lectores: () => (lectores ||= Promise.all([lectorDeTramites(), lectorDeCodigosArca()]).then(([tramiteDe, codigosDelTipo]) => ({ tramiteDe, codigosDelTipo }))),
+  };
+}
+
+export async function altasArcaEnFechas(tenantId: Types.ObjectId, userId: string | undefined, pedido: Pick<PedidoDeAlta, "desde" | "hasta" | "fechas">, excluir?: ContratoExcluido, lecturas?: LecturasDeAlta): Promise<AltaArcaEnFechas[]> {
   if (!userId) return [];
-  const { contratos, cuil, relaciones, cuitDe, nombreEmpresa } = await contratosConBajasDeArca(tenantId, userId, (await compromisosDePersona(tenantId, userId)).filter((c) => c.origen === "contrato" && !(excluir && c.ref?.userProjectId === excluir.userProjectId && c.ref?.contractIndex === excluir.contractIndex)));
+  const l = lecturas || (await lecturasDeAlta(tenantId, [userId]));
+  const propios = (l.compromisos.get(userId) || []).filter((c) => c.origen === "contrato" && !(excluir && c.ref?.userProjectId === excluir.userProjectId && c.ref?.contractIndex === excluir.contractIndex));
+  const { contratos, cuil, relaciones, cuitDe, nombreEmpresa } = contratosConBajasDeArca(userId, propios, l.arca);
   const enFechas = contratos.filter((c) => contratoEnLasFechas(pedido, [c]));
   if (enFechas.length === 0) return [];
-  const [tramiteDe, codigosDelTipo] = await Promise.all([lectorDeTramites(), lectorDeCodigosArca()]);
+  const { tramiteDe, codigosDelTipo } = await l.lectores();
   const altas: AltaArcaEnFechas[] = [];
   for (const c of enFechas) {
     if (tramiteDe(c.tipo) !== "alta_temprana_afip") continue;
@@ -295,8 +378,8 @@ export interface DecisionAlta {
 }
 
 /** La regla de `compartido/altaVigente.ts` sobre las altas de la persona en esas fechas. */
-export async function decisionAltaDePersona(tenantId: Types.ObjectId, userId: string | undefined, pedido: Pick<PedidoDeAlta, "desde" | "hasta" | "fechas">, empresaId?: string | null, excluir?: ContratoExcluido): Promise<DecisionAlta> {
-  const altas = await altasArcaEnFechas(tenantId, userId, pedido, excluir);
+export async function decisionAltaDePersona(tenantId: Types.ObjectId, userId: string | undefined, pedido: Pick<PedidoDeAlta, "desde" | "hasta" | "fechas">, empresaId?: string | null, excluir?: ContratoExcluido, lecturas?: LecturasDeAlta): Promise<DecisionAlta> {
+  const altas = await altasArcaEnFechas(tenantId, userId, pedido, excluir, lecturas);
   const d = decidirAltaVigente(altas, empresaId);
   return { ...d, altas, mensaje: d.soloServicios ? mensajeSoloServicios(d.soloServicios) : d.mismaEmpleadora ? mensajeMismaEmpleadora(d.mismaEmpleadora) : "" };
 }
@@ -321,8 +404,8 @@ export async function tramiteDelTipo(contratoId: unknown): Promise<string | null
   return (await lectorDeTramites())({ contrato_id: String(contratoId) });
 }
 
-/** Los avisos de superposición de un alta para una persona. `[]` si no es una persona registrada. */
-export async function superposicionesDeAlta(tenantId: Types.ObjectId, userId: string | undefined, pedido: PedidoDeAlta, excluirSolicitudId?: string): Promise<Superposicion[]> {
+/** Los avisos de superposición de un alta para una persona. `[]` si no es una persona registrada. `compromisos`: los ya leídos para el lote (ver `lecturasDeAlta`). */
+export async function superposicionesDeAlta(tenantId: Types.ObjectId, userId: string | undefined, pedido: PedidoDeAlta, excluirSolicitudId?: string, compromisos?: CompromisoExistente[]): Promise<Superposicion[]> {
   if (!userId) return [];
-  return superposiciones(pedido, await compromisosDePersona(tenantId, userId, excluirSolicitudId), hoyArgentina());
+  return superposiciones(pedido, compromisos || (await compromisosDePersona(tenantId, userId, excluirSolicitudId)), hoyArgentina());
 }

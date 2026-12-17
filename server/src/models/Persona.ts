@@ -38,7 +38,7 @@ export interface IPersona {
   /** Estado operativo de la persona. El acceso a la plataforma es `Usuario.activo`. */
   activo: boolean;
   perfil: Partial<IUserMetadata> & {
-    telefono2?: string; visa?: unknown; extraVacationDays?: number; carryOverVacationDays?: number;
+    telefono2?: string; visa?: unknown; extraVacationDays?: number; carryOverVacationDays?: number; usarDiasEmpresa?: boolean;
     /** En `users` era `metadata.roles_frame` (alias `rolesFrameIds`); en la persona se guarda con su nombre crudo. */
     roles_frame?: Types.ObjectId[]; pais?: string;
   };

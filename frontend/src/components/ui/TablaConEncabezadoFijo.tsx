@@ -1,8 +1,10 @@
 import React, { Children, Fragment, isValidElement, useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faFileExcel, faSpinner } from '@fortawesome/free-solid-svg-icons';
 import { exportarTablaAExcel } from '../../utils/exportarTablaExcel';
 import { sweetAlert } from '../../utils/sweetAlert';
+import type { TodasLasFilas } from './useTodasLasFilas';
 
 /*
   UNA TABLA CUYO ENCABEZADO QUEDA FIJO, CON EL SCROLL DE LA PÁGINA (30/10/2026).
@@ -44,6 +46,7 @@ import { sweetAlert } from '../../utils/sweetAlert';
   ponerlo acá las cubre a todas, también a las que se agreguen. Una tabla que ya tiene su propio export
   (un CSV o un reporte hecho a medida) lo apaga con `sinExportar`. `exportar` le pone nombre al archivo;
   sin eso, sale del título del modal o de la pantalla.
+  Una tabla PAGINADA pasa `todasLasFilas` (ver `useTodasLasFilas.ts`) para que salgan todas las páginas.
 */
 
 interface Medidas {
@@ -66,10 +69,12 @@ interface Props {
   exportar?: string;
   /** Sin el botón «Excel»: la tabla ya tiene su propio export. */
   sinExportar?: boolean;
+  /** Tabla paginada: de dónde salen todas las filas para el Excel (`useTodasLasFilas`). */
+  todasLasFilas?: TodasLasFilas;
 }
 
 /** El botón «Excel» de arriba de la tabla. No se dibuja mientras la tabla no tiene filas. */
-const BotonExcel: React.FC<{ tabla: React.RefObject<HTMLTableElement | null>; nombre?: string }> = ({ tabla, nombre }) => {
+const BotonExcel: React.FC<{ tabla: React.RefObject<HTMLTableElement | null>; nombre?: string; todas?: TodasLasFilas }> = ({ tabla, nombre, todas }) => {
   const [bajando, setBajando] = useState(false);
   const [hayFilas, setHayFilas] = useState(false);
   // En cada render: las filas llegan después (la tabla se dibuja vacía mientras carga).
@@ -83,7 +88,23 @@ const BotonExcel: React.FC<{ tabla: React.RefObject<HTMLTableElement | null>; no
     if (!tabla.current) return;
     setBajando(true);
     try {
-      await exportarTablaAExcel(tabla.current, nombre);
+      if (!todas) {
+        await exportarTablaAExcel(tabla.current, nombre);
+        return;
+      }
+      // Un cuadro para que se vea el indicador: dibujar miles de filas ocupa al navegador unos segundos.
+      await new Promise((listo) => setTimeout(listo, 50));
+      const filas = await todas.traer();
+      let archivo: Promise<number>;
+      flushSync(() => todas.poner(filas));
+      try {
+        if (!tabla.current) throw new Error('La tabla cambió mientras se preparaba el archivo. Probá de nuevo.');
+        // La tabla se lee apenas se llama, antes de su primera espera: por eso se puede volver a la página ya.
+        archivo = exportarTablaAExcel(tabla.current, nombre);
+      } finally {
+        flushSync(() => todas.poner(null));
+      }
+      await archivo;
     } catch (e: any) {
       sweetAlert.error('No se pudo exportar', e?.message || 'No se pudo armar el archivo de Excel.');
     } finally {
@@ -92,7 +113,7 @@ const BotonExcel: React.FC<{ tabla: React.RefObject<HTMLTableElement | null>; no
   };
   return (
     <div className="flex justify-end mb-1 print:hidden" data-no-exportar>
-      <button type="button" onClick={bajar} disabled={bajando} title="Exportar esta tabla a Excel (lo que está en pantalla)" className="inline-flex items-center gap-1.5 px-2 py-1 rounded text-xs font-medium text-green-700 dark:text-green-400 hover:bg-green-50 dark:hover:bg-green-900/20 disabled:opacity-50">
+      <button type="button" onClick={bajar} disabled={bajando} title={todas ? 'Exportar a Excel todas las páginas, con los filtros y el orden puestos' : 'Exportar esta tabla a Excel'} className="inline-flex items-center gap-1.5 px-2 py-1 rounded text-xs font-medium text-green-700 dark:text-green-400 hover:bg-green-50 dark:hover:bg-green-900/20 disabled:opacity-50">
         <FontAwesomeIcon icon={bajando ? faSpinner : faFileExcel} spin={bajando} />
         Excel
       </button>
@@ -153,7 +174,7 @@ const medirColumnas = (tabla: HTMLTableElement, thead: HTMLTableSectionElement):
   return unicos.slice(1).map((x, i) => x - unicos[i]);
 };
 
-export const TablaConEncabezadoFijo: React.FC<Props> = ({ children, className = '', tabla = '', top, tablaRef, exportar, sinExportar }) => {
+export const TablaConEncabezadoFijo: React.FC<Props> = ({ children, className = '', tabla = '', top, tablaRef, exportar, sinExportar, todasLasFilas }) => {
   const partes = aplanar(children);
   const encabezado = partes.find((p) => isValidElement(p) && p.type === 'thead') as React.ReactElement<React.HTMLAttributes<HTMLTableSectionElement>> | undefined;
   const resto = partes.filter((p) => p !== encabezado);
@@ -233,7 +254,7 @@ export const TablaConEncabezadoFijo: React.FC<Props> = ({ children, className = 
     if (import.meta.env.DEV) console.warn('TablaConEncabezadoFijo: la tabla no tiene un <thead> como hijo directo; el encabezado no queda fijo.');
     return (
       <div className="min-w-0">
-        {!sinExportar && <BotonExcel tabla={tablaRealRef} nombre={exportar} />}
+        {!sinExportar && <BotonExcel tabla={tablaRealRef} nombre={exportar} todas={todasLasFilas} />}
         <div className={`overflow-x-auto ${className}`}>
           <table ref={ponerTabla} className={tabla}>
             {children}
@@ -246,7 +267,7 @@ export const TablaConEncabezadoFijo: React.FC<Props> = ({ children, className = 
   return (
     // Una sola caja para el botón y la tabla: así un padre con `space-y`, grilla o flex las sigue viendo como un hijo.
     <div className="min-w-0">
-    {!sinExportar && <BotonExcel tabla={tablaRealRef} nombre={exportar} />}
+    {!sinExportar && <BotonExcel tabla={tablaRealRef} nombre={exportar} todas={todasLasFilas} />}
     <div ref={raizRef} className={`relative overflow-clip ${className}`}>
       <div
         ref={copiaRef}

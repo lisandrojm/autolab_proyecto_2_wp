@@ -51,7 +51,7 @@ export const matchesContractFilters = (
   }
   if (f.vigencia === "anulados") return false;
   if (f.vigencia !== "all") {
-    const vig = isContractVigente(item.contract?.fecha_alta_contrato, item.contract?.fecha_baja_contrato);
+    const vig = isContractVigente(item.contract?.fecha_alta_contrato, item.contract?.fecha_baja_contrato, (item.contract as any)?.estadoContrato);
     if (f.vigencia === "vigente" && !vig) return false;
     if (f.vigencia === "no_vigente" && vig) return false;
   }

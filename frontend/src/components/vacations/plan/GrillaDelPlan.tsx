@@ -188,7 +188,7 @@ const FilaGrupo: React.FC<{
         </p>
       )}
       {/* El turno en naranja (pedido del 18/10/2026): con el área en azul y el rol en negro, la jerarquía se lee de un vistazo. */}
-      {mostrarTurno && <p className="text-xs font-bold uppercase tracking-wide text-orange-600 dark:text-orange-400 pl-2">{grupo.shiftNombre}</p>}
+      {mostrarTurno && <p className="text-xs font-bold uppercase tracking-wide text-orange-600 dark:text-orange-400 pl-2">{grupo.shiftNombre}{grupo.horario && <span className="ml-1.5 font-medium normal-case tracking-normal text-slate-500 dark:text-slate-400">{grupo.horario}</span>}</p>}
       <div className="flex items-start gap-2 pl-4">
         <button
           ref={setNodeRef}

@@ -1,4 +1,5 @@
 import { type ReglaColocacion } from "../../compartido/reglasColocacionFirma.js";
+export declare const conReglasNuevasDeFabrica: (reglas: ReglaColocacion[]) => ReglaColocacion[];
 export interface ReglasDelTenant {
     reglas: ReglaColocacion[];
     /** Hay una copia editada guardada (si no, rige el catálogo de fábrica). */

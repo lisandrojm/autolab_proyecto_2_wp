@@ -16,11 +16,14 @@ export interface TipoParaFirma {
   generaAlta?: boolean | null;
   /** «Valida el CUIT en ARCA antes de Contratos» (sólo cuenta con constancia de CUIT). Ausente = sí, como en el modelo. */
   validaCuit?: boolean | null;
+  /** «Se suma a un contrato vigente» (16/12/2026): un agregado, no firma nada ni tiene trámite propio. */
+  seSumaAVigente?: boolean | null;
 }
 
 /** ¿El tipo manda a firmar algo? La firma del alta sólo cuenta si el tipo genera alta (como se muestra el check). */
 export function tipoEnviaAFirmar(t: TipoParaFirma | null | undefined): boolean {
   if (!t) return true;
+  if (t.seSumaAVigente) return false;
   if (t.requiereFirma !== false) return true;
   if (t.requiereFirmaRelease !== false) return true;
   return t.generaAlta !== false && t.requiereFirmaAlta !== false;
@@ -45,6 +48,8 @@ export function tipoEnviaAFirmar(t: TipoParaFirma | null | undefined): boolean {
  */
 export function quedaContratadoAlCrearse(tipo: TipoParaFirma | null | undefined, tipoImpositivo: string | null | undefined): boolean {
   if (!tipo) return false;
+  // Un agregado al contrato vigente (16/12/2026) no tiene trámite propio: el alta en ARCA es la del vigente.
+  if (tipo.seSumaAVigente) return true;
   if (tipoImpositivo === "alta_temprana_afip") return false;
   if (tipoImpositivo === "constancia_cuit" && tipoValidaCuit(tipo)) return false;
   return !tipoEnviaAFirmar({ ...tipo, generaAlta: false });

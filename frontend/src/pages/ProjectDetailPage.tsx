@@ -22,7 +22,8 @@ import { LoadingSpinner } from "../components/ui/LoadingSpinner";
 import { InfoModal } from "../components/ui/InfoModal";
 import { ConveniosDelProyecto } from '../components/proyectos/ConveniosDelProyecto';
 import { SedesDelProyecto } from '../components/proyectos/SedesDelProyecto';
-import { ConfiguracionPorArea, sedesDelProyectoConNombre, nombreDeSede } from '../components/proyectos/ConfiguracionPorArea';
+import { ConfiguracionPorArea, sedesDelProyectoConNombre, nombreDeSede, huecosDelProyecto, parrafosDeHuecos, horariosParaGuardar } from '../components/proyectos/ConfiguracionPorArea';
+import { horarioDelTurno, textoHorarioTurno, type HorarioPorSede } from '@compartido/horarioTurno';
 import { CompanyMultiSelect } from "../components/CompanyMultiSelect";
 import { sedesDelForm, nombresDeSedes, sedesParaElForm } from "../utils/sedesProyecto";
 import { EmptyState } from "../components/ui/EmptyState";
@@ -110,6 +111,8 @@ export const ProjectDetailPage: React.FC = () => {
       sedeId: undefined as number | undefined,
       sedeIds: [] as number[],
       clienteId: undefined as number | undefined,
+      // Horario de cada turno en cada sede de este proyecto (override del catálogo; ver `compartido/horarioTurno.ts`).
+      horariosPorSede: [] as HorarioPorSede[],
     },
   });
 
@@ -161,6 +164,7 @@ export const ProjectDetailPage: React.FC = () => {
           sedeId: data.metadata?.sedeId,
           sedeIds: sedesDelForm(data.metadata),
           clienteId: data.metadata?.clienteId,
+          horariosPorSede: (data.metadata as any)?.horariosPorSede || [],
         },
       });
 
@@ -306,10 +310,18 @@ export const ProjectDetailPage: React.FC = () => {
       return;
     }
 
+    // Huecos de cobertura: se avisan, no se bloquea.
+    const huecos = huecosDelProyecto(projectForm.areasConfig, availableAreas, availableShifts, sedesDelProyectoConNombre(availableSedes, sedesDelForm(projectForm.metadata)), projectForm.metadata.horariosPorSede);
+    if (huecos.length > 0) {
+      const r = await sweetAlert.confirmParrafos("Hay horario de sede sin turno", parrafosDeHuecos(huecos), "Guardar igual");
+      if (!r.isConfirmed) return;
+    }
+
     try {
       const payload = {
         ...projectForm,
         responsableUsuarioId,
+        metadata: { ...projectForm.metadata, horariosPorSede: horariosParaGuardar(projectForm.metadata.horariosPorSede, sedesDelForm(projectForm.metadata)) },
         objectives: projectForm.objectives.filter((o) => o.trim()),
         areasConfig: projectForm.areasConfig,
         // Vacío = `null` (sin presupuesto), que NO es 0. El server recalcula la valoración con esto.
@@ -620,7 +632,7 @@ export const ProjectDetailPage: React.FC = () => {
                 </div>
 
                 {/* Áreas y Turnos (y la sede de cada área, si el proyecto trabaja en varias): ver `ConfiguracionPorArea`. */}
-                <ConfiguracionPorArea areasConfig={projectForm.areasConfig} onChange={(next) => setProjectForm((p) => ({ ...p, areasConfig: next }))} areas={availableAreas} shifts={availableShifts} sedes={sedesDelProyectoConNombre(availableSedes, sedesDelForm(projectForm.metadata))} />
+                <ConfiguracionPorArea areasConfig={projectForm.areasConfig} onChange={(next) => setProjectForm((p) => ({ ...p, areasConfig: next }))} areas={availableAreas} shifts={availableShifts} sedes={sedesDelProyectoConNombre(availableSedes, sedesDelForm(projectForm.metadata))} horariosPorSede={projectForm.metadata.horariosPorSede} onHorariosChange={(h) => setProjectForm((p) => ({ ...p, metadata: { ...p.metadata, horariosPorSede: h } }))} />
 
                 {/* Reglas de Vacaciones */}
                 <div className="border-t border-gray-200 dark:border-gray-700 pt-4">
@@ -971,7 +983,7 @@ export const ProjectDetailPage: React.FC = () => {
                                     return (
                                       <div key={j} className="px-3 py-2 rounded-xl bg-blue-50 dark:bg-blue-900/20 border border-blue-100 dark:border-blue-800 flex flex-col min-w-[120px]">
                                         <span className="text-xs font-bold text-blue-700 dark:text-blue-400 uppercase tracking-wider">{typeof shift === 'object' ? shift.name : '...'}</span>
-                                        <span className="text-[10px] text-blue-600 dark:text-blue-500 font-medium uppercase mt-0.5">{typeof shift === 'object' ? `${shift.startTime} — ${shift.endTime} hs` : ''}</span>
+                                        <span className="text-[10px] text-blue-600 dark:text-blue-500 font-medium uppercase mt-0.5">{typeof shift === 'object' ? textoHorarioTurno(horarioDelTurno(project, ac.sedeId ?? null, shift), ' — ') : ''}</span>
                                         {shiftDays.length > 0 && (
                                           <div className="flex gap-1 mt-1.5">
                                             {DAY_LABELS.map((label, dayIdx) => (

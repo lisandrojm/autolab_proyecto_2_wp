@@ -31,3 +31,24 @@ export declare function moverRecibos(userProjectId: Types.ObjectId | string, deI
     movidos: number;
     lotesMovidos: number;
 }>;
+/**
+ * LOS RECIBOS DE UNA COPIA, AL CONTRATO ORIGINAL (02/12/2026). Una copia hecha con «Agregar con contrato
+ * vigente» vive en OTRO vínculo (otro proyecto), y el armado de recibos a veces le asignó a ella los de la
+ * persona (Quinteiro: la sábana de PRODUCTORA quedó en RAMON DESARROLLO). `moverRecibos` sólo mueve dentro
+ * del mismo vínculo; esto los pasa al vínculo del original, con su proyecto, posición y clave. Quien llama
+ * comprueba que el destino sea el MISMO contrato (misma persona, empleadora, alta y tipo).
+ */
+export declare function moverRecibosAOtroVinculo(de: {
+    userProjectId: Types.ObjectId | string;
+    idx: number;
+}, a: {
+    userProjectId: Types.ObjectId | string;
+    idx: number;
+    projectId: Types.ObjectId | string;
+    nombreProyecto: string;
+}): Promise<{
+    recibos: string[];
+    lotes: string[];
+    movidos: number;
+    lotesMovidos: number;
+}>;

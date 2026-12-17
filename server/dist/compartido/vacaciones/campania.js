@@ -19,8 +19,12 @@
  * (validar, sugerir) y el front (la app arma la propuesta y la valida antes de mandarla).
  */
 import { diasEntre, diasHasta, esISO, fechaCorta, sePisan, sumarDias } from "../planVacaciones/fechas.js";
-import { rangoPermitido, temporadaConVentana, textoDeVentana } from "../ventanaGoce.js";
-export const CONFIG_CAMPANIA_POR_DEFECTO = { activa: false, plazoParaDefinirDias: 14, avisoMinimoDias: 30, minDiasPorTramo: 7, tiposContratoInvitar: [], diasDeInicio: [] };
+import { esMesDia, rangoPermitido, temporadaConVentana, textoDeVentana } from "../ventanaGoce.js";
+export const CONFIG_CAMPANIA_POR_DEFECTO = { activa: false, plazoParaDefinirDias: 14, avisoMinimoDias: 30, minDiasPorTramo: 7, tiposContratoInvitar: [], diasDeInicio: [], anticipacionPersona: false, anticipacionPersonaDias: 30, ventanaInicio: "10-01", ventanaFin: "04-30" };
+/** Los días de anticipación que rigen hoy para lo que elige la persona (0 = apagado: desde mañana). */
+export const anticipacionDeLaPersona = (cfg) => (cfg?.anticipacionPersona ? Math.max(1, Number(cfg.anticipacionPersonaDias) || 0) : 0);
+/** El día de la semana de una fecha YYYY-MM-DD (0 = domingo), sin depender del huso del equipo. */
+const diaDeSemanaDe = (iso) => new Date(`${iso}T12:00:00Z`).getUTCDay();
 /** Los días de la semana, como los da `getUTCDay` (0 = domingo). */
 export const DIAS_DE_LA_SEMANA = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
 /**
@@ -44,11 +48,56 @@ export function textoDiasDeInicio(dias) {
     const nombres = d.map(plural);
     return `los ${nombres.length === 1 ? nombres[0] : `${nombres.slice(0, -1).join(", ")} o ${nombres[nombres.length - 1]}`}`;
 }
-/** ¿Puede empezar ese día? Sin días configurados, siempre. */
-export const puedeEmpezar = (desde, dias) => {
+/*
+  SI EL DÍA DE INICIO CAE FERIADO (06/12/2026, pedido del usuario): el tramo empieza el DÍA HÁBIL SIGUIENTE —el
+  primero que no es feriado ni sábado ni domingo—. Con «sólo los lunes» y el lunes feriado se empieza el martes (o el
+  miércoles, si el martes también es feriado); con «sólo los viernes» y el viernes feriado, el lunes. El feriado deja
+  de ser un día de inicio y ese día hábil pasa a serlo. Los feriados son los de Configuración › Feriados del tenant.
+*/
+const esFinDeSemana = (iso) => [0, 6].includes(new Date(`${iso}T12:00:00Z`).getUTCDay());
+const comoSet = (feriados) => (feriados instanceof Set ? feriados : new Set(feriados || []));
+/** El primer día hábil (ni feriado ni fin de semana) DESPUÉS de `desde`. */
+export function siguienteDiaHabil(desde, feriados) {
+    const fer = comoSet(feriados);
+    let d = sumarDias(desde, 1);
+    for (let guarda = 0; guarda < 60 && (fer.has(d) || esFinDeSemana(d)); guarda++)
+        d = sumarDias(d, 1);
+    return d;
+}
+/** ¿Puede empezar ese día? Sin días configurados, siempre. Con `feriados`, corre el inicio que cae feriado (ver arriba). */
+export const puedeEmpezar = (desde, dias, feriados) => {
     const d = normalizarDiasDeInicio(dias);
-    return d.length === 0 || d.includes(new Date(`${desde}T12:00:00Z`).getUTCDay());
+    if (d.length === 0)
+        return true;
+    const fer = comoSet(feriados);
+    if (fer.has(desde))
+        return false;
+    if (d.includes(diaDeSemanaDe(desde)))
+        return true;
+    if (fer.size === 0 || esFinDeSemana(desde))
+        return false;
+    // ¿Es el día hábil siguiente de un día de inicio feriado? Hacia atrás sólo se saltean feriados y fines de semana.
+    for (let i = 1; i <= 30; i++) {
+        const p = sumarDias(desde, -i);
+        if (d.includes(diaDeSemanaDe(p)))
+            return fer.has(p);
+        if (!fer.has(p) && !esFinDeSemana(p))
+            return false;
+    }
+    return false;
 };
+/** La regla del feriado para los avisos: «Si el lunes es feriado, empiezan el día hábil siguiente (…)». Vacío sin días de inicio. */
+export function textoSiCaeFeriado(dias) {
+    const d = normalizarDiasDeInicio(dias);
+    if (d.length === 0)
+        return "";
+    if (d.length > 1)
+        return "Si ese día es feriado, empiezan el día hábil siguiente.";
+    const habil = (n) => (n === 5 || n === 6 ? 1 : n === 0 ? 1 : n + 1);
+    const primero = habil(d[0]);
+    const segundo = habil(primero);
+    return `Si el ${DIAS_DE_LA_SEMANA[d[0]]} es feriado, empiezan el día hábil siguiente: el ${DIAS_DE_LA_SEMANA[primero]} (o el ${DIAS_DE_LA_SEMANA[segundo]}, si el ${DIAS_DE_LA_SEMANA[primero]} también es feriado).`;
+}
 /**
  * Qué pasa si la persona no elige, y cómo asigna la empresa. Son constantes y no configuración: NO hay
  * otra opción. En particular, no existe «pagar en lugar de gozar» (art. 156: sólo al egreso).
@@ -69,7 +118,96 @@ export function normalizarConfigCampania(v) {
         minDiasPorTramo: entero(v?.minDiasPorTramo, d.minDiasPorTramo, 1, 60),
         tiposContratoInvitar: normalizarTiposContrato(v?.tiposContratoInvitar),
         diasDeInicio: normalizarDiasDeInicio(v?.diasDeInicio),
+        anticipacionPersona: v?.anticipacionPersona === true,
+        anticipacionPersonaDias: entero(v?.anticipacionPersonaDias, d.anticipacionPersonaDias, 1, 180),
+        ventanaInicio: esMesDia(v?.ventanaInicio) ? v.ventanaInicio : d.ventanaInicio,
+        ventanaFin: esMesDia(v?.ventanaFin) && v.ventanaFin !== (esMesDia(v?.ventanaInicio) ? v.ventanaInicio : d.ventanaInicio) ? v.ventanaFin : d.ventanaFin,
     };
+}
+/**
+ * ¿Se puede poner esta ventana a una campaña? (07/12/2026, «Editar»). Fechas YYYY-MM-DD, `desde` antes que `hasta`,
+ * que no haya terminado y de hasta un año. Vacío = está bien.
+ */
+export function errorDeVentanaDeCampania(v, hoy) {
+    if (!esISO(v.desde) || !esISO(v.hasta))
+        return "La ventana tiene que tener fecha de inicio y de fin.";
+    if (v.hasta <= v.desde)
+        return "El fin de la ventana tiene que ser después del inicio.";
+    if (v.hasta < hoy)
+        return `La ventana no puede terminar antes de hoy (${fechaCorta(hoy)}).`;
+    if (diasEntre(v.desde, v.hasta) > 366)
+        return "La ventana no puede durar más de un año.";
+    return "";
+}
+const mismoNombre = (a, b) => a.trim().toLocaleLowerCase("es") === b.trim().toLocaleLowerCase("es");
+const otraQue = (c) => (x) => !c?._id || String(x._id) !== String(c._id);
+/** El nombre por defecto de la campaña de una temporada: «Vacaciones 2026/27». */
+export const nombrePorDefecto = (anio) => `Vacaciones ${anio}/${String(anio + 1).slice(2)}`;
+/** `base` si está libre en la temporada; si no, «base (2)», «base (3)»… Las cerradas no cuentan. */
+export function nombreLibre(base, anio, existentes) {
+    const ocupados = existentes.filter((x) => x.anio === anio && x.estado !== "cerrada").map((x) => x.nombre);
+    if (!ocupados.some((n) => mismoNombre(n, base)))
+        return base;
+    for (let i = 2; i < 1000; i++)
+        if (!ocupados.some((n) => mismoNombre(n, `${base} (${i})`)))
+            return `${base} (${i})`;
+    return `${base} (${Date.now()})`;
+}
+/** ¿Se puede usar este nombre en la temporada? Vacío = sí. */
+export function errorDeNombreDeCampania(nombre, anio, existentes, propia) {
+    if (!nombre.trim())
+        return "La campaña tiene que tener un nombre.";
+    const repetida = existentes.filter(otraQue(propia)).find((x) => x.anio === anio && x.estado !== "cerrada" && mismoNombre(x.nombre, nombre));
+    return repetida ? `Ya hay una campaña «${repetida.nombre}» en la temporada ${anio}: elegí otro nombre.` : "";
+}
+/** La OTRA campaña lanzada de la temporada, que no deja lanzar ésta; null si no hay. */
+export function lanzadaQueBloquea(c, existentes) {
+    return existentes.filter(otraQue(c)).find((x) => x.anio === c.anio && x.estado === "lanzada") || null;
+}
+export const textoLanzadaQueBloquea = (anio, otra) => `Ya hay una campaña lanzada para la temporada ${anio}: «${otra.nombre}». Cerrala antes de lanzar otra.`;
+/**
+ * ¿Se puede eliminar? Un borrador, siempre (no tiene invitaciones ni vacaciones). Una lanzada o cerrada se borra CON
+ * todas sus vacaciones (06/12/2026, pedido del usuario), así que hay que confirmarlo escribiendo su nombre. Vacío = sí.
+ */
+export function errorAlEliminarCampania(c, confirmarNombre) {
+    if (c.estado === "borrador")
+        return "";
+    if (confirmarNombre && mismoNombre(confirmarNombre, c.nombre))
+        return "";
+    return `«${c.nombre}» está ${c.estado}: se borra con todas las vacaciones pedidas en ella. Para confirmarlo, escribí su nombre.`;
+}
+/**
+ * RESETEAR UNA CAMPAÑA (14/12/2026): sólo lanzada, y escribiendo su nombre (vuelve a cero lo que eligió la gente).
+ * QUIÉN SE RESPETA: quien tiene una vacación de la campaña aprobada o entregada (otorgada, firmada o tomada) no se toca.
+ */
+export function errorAlResetearCampania(c, confirmarNombre) {
+    if (c.estado !== "lanzada")
+        return `«${c.nombre}» está ${c.estado}: sólo se resetea una campaña lanzada.`;
+    if (confirmarNombre && mismoNombre(confirmarNombre, c.nombre))
+        return "";
+    return `Resetear «${c.nombre}» borra lo que eligió cada persona. Para confirmarlo, escribí su nombre.`;
+}
+export const ESTADOS_QUE_SE_RESPETAN_AL_RESETEAR = ["approved", "delivered"];
+export const seRespetaAlResetear = (estadosDeSusVacaciones) => estadosDeSusVacaciones.some((e) => ESTADOS_QUE_SE_RESPETAN_AL_RESETEAR.includes(e));
+/** Los parámetros que se copian a un borrador nuevo «a partir de» otra campaña. Nunca invitaciones ni fecha límite. */
+export function parametrosParaCopiar(origen) {
+    return {
+        anio: origen.anio,
+        ventanaDesde: origen.ventanaDesde,
+        ventanaHasta: origen.ventanaHasta,
+        plazoParaDefinirDias: origen.plazoParaDefinirDias,
+        avisoMinimoDias: origen.avisoMinimoDias,
+        minDiasPorTramo: origen.minDiasPorTramo,
+        diasDeInicio: normalizarDiasDeInicio(origen.diasDeInicio),
+        tiposContratoInvitar: normalizarTiposContrato(origen.tiposContratoInvitar),
+        anticipacionPersonaDias: typeof origen.anticipacionPersonaDias === "number" ? origen.anticipacionPersonaDias : null,
+    };
+}
+/** La lista: la lanzada primero, después los borradores y al final las cerradas; dentro de cada grupo, la más nueva primero. */
+export function ordenarCampanias(lista) {
+    const grupo = { lanzada: 0, borrador: 1, cerrada: 2 };
+    const cuando = (x) => (x.createdAt ? new Date(x.createdAt).getTime() : 0);
+    return [...lista].sort((a, b) => grupo[a.estado] - grupo[b.estado] || cuando(b) - cuando(a));
 }
 /**
  * La lista de tipos tal como se guarda: ids del catálogo (24 hex), sin repetir, ordenados. Lo que no es una lista
@@ -119,7 +257,7 @@ export function resumenDeInvitables(p, seleccion, deshabilitados) {
     sumar(null, p.sinContrato);
     return r;
 }
-const diaDeSemana = (iso) => new Date(`${iso}T12:00:00Z`).getUTCDay();
+const diaDeSemana = (iso) => diaDeSemanaDe(iso);
 /**
  * Cuántos días cuenta un tramo: corridos, o de lunes a viernes cuando la configuración no usa días
  * corridos. Es la misma cuenta que `contarDias` del server (sin descontar feriados), para que la suma
@@ -177,8 +315,9 @@ export const primerInicioPosible = (hoy, avisoDias) => sumarDias(hoy, avisoDias)
  * EL PRIMER DÍA QUE PUEDE PROPONER LA PERSONA (23/11/2026, regla del usuario): mañana. El aviso de `avisoMinimoDias`
  * no corre para lo que elige ella —«la aprobación no tiene que ser 30 días antes»—: corre sólo cuando vence el plazo
  * y la empresa le asigna las fechas (`validarOtorgamiento` con `porLaEmpresa`).
+ * Con la anticipación de la persona prendida (06/12/2026, `anticipacionDeLaPersona`), `hoy` + esos días.
  */
-export const primerInicioPropuesto = (hoy) => sumarDias(hoy, 1);
+export const primerInicioPropuesto = (hoy, anticipacionDias = 0) => sumarDias(hoy, Math.max(1, Math.round(Number(anticipacionDias) || 0)));
 /**
  * LO QUE CONVIENE SABER ANTES DE LANZAR. La cuenta que importa es la del peor caso: alguien que no elige
  * hasta la fecha límite, la empresa le asigna ese día y recién ahí corre el aviso. Si ese inicio (más los
@@ -222,8 +361,10 @@ export function erroresDePropuesta(o) {
     const tramos = o.tramos || [];
     if (tramos.length === 0)
         return [{ codigo: "sin_tramos", mensaje: "Elegí al menos un tramo." }];
-    const desdeMinimo = primerInicioPropuesto(o.hoy);
+    const anticipacion = Math.max(0, Math.round(Number(o.anticipacionDias) || 0));
+    const desdeMinimo = primerInicioPropuesto(o.hoy, anticipacion);
     const diasDeInicio = normalizarDiasDeInicio(o.diasDeInicio);
+    const feriados = comoSet(o.feriados);
     tramos.forEach((t, i) => {
         const n = tramos.length > 1 ? ` ${i + 1}` : "";
         if (!esISO(t.desde) || !esISO(t.hasta) || t.hasta < t.desde) {
@@ -235,13 +376,23 @@ export function erroresDePropuesta(o) {
         else if (o.ventanaPersona && !rangoPermitido(t.desde, t.hasta, o.ventanaPersona))
             errores.push({ codigo: "ventana_persona", tramo: i, mensaje: `El tramo${n} se sale de tu ventana de goce (${textoDeVentana(o.ventanaPersona)}).` });
         if (t.desde < desdeMinimo)
-            errores.push({ codigo: "ya_empezo", tramo: i, mensaje: `El tramo${n} ya empezó o empieza hoy: puede empezar desde el ${fechaCorta(desdeMinimo)}.` });
-        if (!puedeEmpezar(t.desde, diasDeInicio))
-            errores.push({ codigo: "dia_inicio", tramo: i, mensaje: `El tramo${n} empieza un ${DIAS_DE_LA_SEMANA[diaDeSemana(t.desde)]}: las vacaciones pueden empezar sólo ${textoDiasDeInicio(diasDeInicio)}.` });
+            errores.push(anticipacion > 1 && t.desde > o.hoy
+                ? { codigo: "anticipacion", tramo: i, mensaje: `El tramo${n} empieza el ${fechaCorta(t.desde)}: las vacaciones se piden con al menos ${anticipacion} días de anticipación, así que puede empezar desde el ${fechaCorta(desdeMinimo)}.` }
+                : { codigo: "ya_empezo", tramo: i, mensaje: `El tramo${n} ya empezó o empieza hoy: puede empezar desde el ${fechaCorta(desdeMinimo)}.` });
+        if (!puedeEmpezar(t.desde, diasDeInicio, feriados))
+            errores.push({
+                codigo: "dia_inicio",
+                tramo: i,
+                mensaje: feriados.has(t.desde) && diasDeInicio.includes(diaDeSemana(t.desde))
+                    ? `El tramo${n} empieza el ${fechaCorta(t.desde)}, que es feriado: tiene que empezar el día hábil siguiente, el ${fechaCorta(siguienteDiaHabil(t.desde, feriados))}.`
+                    : `El tramo${n} empieza un ${DIAS_DE_LA_SEMANA[diaDeSemana(t.desde)]}: las vacaciones pueden empezar sólo ${textoDiasDeInicio(diasDeInicio)}.${feriados.size ? ` ${textoSiCaeFeriado(diasDeInicio)}` : ""}`,
+            });
     });
-    // Fraccionar: en orden de fecha, cada tramo con el mínimo o, si quedan menos, con todos los que quedan.
-    if (tramos.length > 1) {
-        if (o.diasDisponibles < o.minPorTramo) {
+    // Fraccionar: en orden de fecha, cada tramo con el mínimo (en módulos de ese largo, desde el 09/12/2026) o, si quedan menos, con todos los que quedan. Rige
+    // también con un solo tramo, porque no hace falta elegir todos los días (28/11/2026).
+    const unoSolo = tramos.length === 1;
+    if (tramos.length >= 1) {
+        if (!unoSolo && o.diasDisponibles < o.minPorTramo) {
             errores.push({ codigo: "no_fraccionar", tramos: tramos.map((_, i) => i), mensaje: `Con ${o.diasDisponibles} día(s) no se puede fraccionar: van todos seguidos, en un solo tramo (cada tramo tiene que tener al menos ${o.minPorTramo}).` });
         }
         else {
@@ -252,8 +403,14 @@ export function erroresDePropuesta(o) {
                 const minimo = Math.min(o.minPorTramo, Math.max(0, quedan));
                 if (dias < minimo) {
                     errores.push(minimo === o.minPorTramo
-                        ? { codigo: "minimo", tramo: i, mensaje: `El tramo ${i + 1} tiene menos de ${o.minPorTramo} días: al fraccionar, cada parte tiene que tener al menos ${o.minPorTramo} (sólo la última puede ser más corta, si quedan menos).` }
-                        : { codigo: "resto_junto", tramo: i, mensaje: `El tramo ${i + 1} tiene ${dias} día(s) y quedan ${quedan}: con menos de ${o.minPorTramo} van todos juntos, en el último tramo.` });
+                        ? { codigo: "minimo", tramo: i, mensaje: unoSolo ? `Tus vacaciones tienen ${dias} día(s): cada tramo tiene que tener al menos ${o.minPorTramo}.` : `El tramo ${i + 1} tiene menos de ${o.minPorTramo} días: al fraccionar, cada parte tiene que tener al menos ${o.minPorTramo} (sólo la última puede ser más corta, si quedan menos).` }
+                        : { codigo: "resto_junto", tramo: i, mensaje: unoSolo ? `Tus vacaciones tienen ${dias} día(s) y tenés ${quedan}: con menos de ${o.minPorTramo} van todos juntos.` : `El tramo ${i + 1} tiene ${dias} día(s) y quedan ${quedan}: con menos de ${o.minPorTramo} van todos juntos, en el último tramo.` });
+                }
+                else if (o.minPorTramo > 0 && dias < quedan && dias % o.minPorTramo !== 0) {
+                    // EN MÓDULOS (09/12/2026, pedido del usuario): cada tramo es de `minPorTramo` días justos (o varios módulos
+                    // seguidos), salvo que lleve todos los que quedan. 9 de 14 no: deja 5 sueltos.
+                    const n = tramos.length > 1 ? ` ${i + 1}` : "";
+                    errores.push({ codigo: "modulo", tramo: i, mensaje: `El tramo${n} tiene ${dias} días: los tramos van de a ${o.minPorTramo} días (${o.minPorTramo}, ${o.minPorTramo * 2}, …) o con todos los que quedan (${quedan}).` });
                 }
                 quedan -= dias;
             }
@@ -264,8 +421,9 @@ export function erroresDePropuesta(o) {
             if (sePisan(tramos[i], tramos[j]))
                 errores.push({ codigo: "se_pisan", tramos: [i, j], mensaje: `Los tramos ${i + 1} y ${j + 1} se pisan.` });
     const suma = tramos.reduce((s, t) => s + (esISO(t.desde) && esISO(t.hasta) ? contarDiasTramo(t, o.diasCorridos) : 0), 0);
-    if (suma !== o.diasDisponibles)
-        errores.push(suma < o.diasDisponibles ? { codigo: "faltan", mensaje: `Te faltan repartir ${o.diasDisponibles - suma} día(s): tenés ${o.diasDisponibles}.` } : { codigo: "sobran", mensaje: `Te pasaste por ${suma - o.diasDisponibles} día(s): tenés ${o.diasDisponibles}.` });
+    // Menos que los disponibles está bien (28/11/2026): el resto queda en el saldo. «faltan» ya no se devuelve.
+    if (suma > o.diasDisponibles)
+        errores.push({ codigo: "sobran", mensaje: `Te pasaste por ${suma - o.diasDisponibles} día(s): tenés ${o.diasDisponibles}.` });
     return errores;
 }
 /** Los mensajes de `erroresDePropuesta`, en castellano; vacío = está bien. Es lo que valida el server. */
@@ -320,13 +478,14 @@ export function sugerirTramoUnico(o) {
     if (!(o.dias > 0))
         return null;
     const bloqueadas = new Set(o.bloqueadas || []);
+    const feriados = comoSet(o.feriados);
     let desde = o.desdeMinimo > o.ventana.desde ? o.desdeMinimo : o.ventana.desde;
     for (let guarda = 0; guarda < 400 && desde <= o.ventana.hasta; guarda++, desde = sumarDias(desde, 1)) {
         // Con días hábiles, el tramo arranca un día hábil: empezar un sábado «regala» el fin de semana.
         if (!o.diasCorridos && [0, 6].includes(diaDeSemana(desde)))
             continue;
         // Empieza en uno de los días de inicio de la campaña, como lo que elige la persona.
-        if (!puedeEmpezar(desde, o.diasDeInicio))
+        if (!puedeEmpezar(desde, o.diasDeInicio, feriados))
             continue;
         const hasta = hastaParaDias(desde, o.dias, o.diasCorridos);
         if (hasta > o.ventana.hasta)

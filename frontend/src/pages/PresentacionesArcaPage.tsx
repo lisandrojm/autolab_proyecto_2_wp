@@ -17,6 +17,7 @@ import { TablaConEncabezadoFijo, useAltoDeBarra } from "../components/ui/TablaCo
 import { AccionDelDocumento, BotonRetomarCircuito, BotonVolverABajar, ChipConstancia, esFueraDelCircuito, esNoUbicada } from "../components/contratos/HistorialAltasArca";
 
 import { anularContratoConRevision } from "../utils/anularContrato";
+import { tituloDeContratos } from "../config/bandejasContratacion";
 /*
   A.R.C.A ALTAS AUTOMÁTICAS: cada alta temprana se presenta sola a la hora configurada (14:00 argentinas
   por defecto) del día de su alta, o con la anticipación configurada (Configuración → ARCA → Altas Automáticas). Acá se ve qué va a salir y cuándo —con la cuenta regresiva de cada una—, qué todavía
@@ -234,7 +235,9 @@ export const PresentacionesArcaPage: React.FC = () => {
     const q = buscar.trim().toLowerCase();
     // También por las fechas del contrato («25/10/2026»): es lo que distingue dos filas de la misma persona.
     const textoContrato = (r: (typeof filas)[number]) => (r.contrato ? `${fechaCorta(r.contrato.alta)} ${r.contrato.baja ? fechaCorta(r.contrato.baja) : "indeterminado"}` : "");
-    return q ? filas.filter((r) => r.nombre.toLowerCase().includes(q) || r.cuil.includes(q.replace(/\D/g, "")) || r.empresa.toLowerCase().includes(q) || textoContrato(r).includes(q)) : filas;
+    // Por CUIL sólo si lo buscado tiene números: `cuil.includes("")` da true y un nombre no filtraba nada (09/12/2026).
+    const qDigitos = q.replace(/\D/g, "");
+    return q ? filas.filter((r) => r.nombre.toLowerCase().includes(q) || (qDigitos.length > 0 && r.cuil.includes(qDigitos)) || r.empresa.toLowerCase().includes(q) || textoContrato(r).includes(q)) : filas;
   }, [corridas, buscar, soloAutomaticas, ocultarResueltas]);
   // «Volver a bajar» (07/11/2026): las constancias cuyo documento se perdió, una vez cada una aunque aparezca en varias corridas.
   const [tildadasNoUbicadas, setTildadasNoUbicadas] = useState<Set<string>>(new Set());
@@ -748,7 +751,7 @@ export const PresentacionesArcaPage: React.FC = () => {
 
   return (
     <PageLayout
-      title="A.R.C.A Altas Automáticas"
+      title={tituloDeContratos("A.R.C.A Altas Automáticas")}
       subtitle={`Cada alta temprana se presenta sola en ARCA: ${horarioTexto(estado?.config)}.`}
       faIcon={{ icon: faClock }}
       itemCount={estado?.contratos.length ?? 0}

@@ -74,7 +74,7 @@ export default function PantallaEquipo() {
   const cambiarProyecto = (datos: { projectId?: string; empresaContratoId?: string | null; convenioId?: string | null }) => {
     const nuevo = catalogos.proyectos?.find((x) => x._id === (datos.projectId ?? equipo.projectId)) || null;
     const empresas = catalogos.empresasDelProyecto(nuevo);
-    const empresa = datos.empresaContratoId !== undefined ? datos.empresaContratoId : datos.projectId !== undefined ? (empresas.length === 1 ? empresas[0]._id : null) : equipo.empresaContratoId;
+    const empresa = datos.empresaContratoId !== undefined ? datos.empresaContratoId : datos.projectId !== undefined ? (empresas.length >= 1 ? empresas[0]._id : null) : equipo.empresaContratoId;
     const convenio = datos.convenioId !== undefined ? datos.convenioId : catalogos.convenioUnico(nuevo, empresa)?._id || null;
     const categorias = categoriasDelNivel(catalogos, nuevo, empresa, convenio, p.integrantes);
     void guardar(() => plantillasEquipoAPI.actualizarEquipo(p._id, equipo._id, { projectId: nuevo?._id || null, empresaContratoId: empresa || null, convenioId: convenio || null, categorias }));

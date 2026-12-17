@@ -6,6 +6,29 @@ import { afipAPI, ResultadoConsultaPadron } from "../../api/afip";
 import { sweetAlert } from "../../utils/sweetAlert";
 import { Modal } from "../ui/Modal";
 import { cuitEsValido } from "../../utils/cuit";
+import { constanciaConTerceros, type CuitParaConstancia, type TipoCuitConstancia } from "@compartido/cuentasDeTerceros";
+
+/*
+  LOS CUIT QUE VALIDA LA CONSTANCIA DE CUIT (13/12/2026): el de la persona y/o los de los terceros
+  que facturan y cobran por ella (`cuitsParaConstancia`, la misma regla que el server). Una fila de
+  antes de esto, sin la lista, valida el CUIT de la persona como siempre.
+*/
+export const cuitsDeLaFila = (row: ContractOverviewRow): CuitParaConstancia[] =>
+  row.cuitsParaConstancia && row.cuitsParaConstancia.length > 0 ? row.cuitsParaConstancia : [{ cuit: String(row.cuit || "").replace(/\D/g, ""), tipo: "personal" }];
+
+/** ¿Se pueden consultar todos los CUIT de la fila? Uno inválido frena el contrato entero. */
+export const cuitsValidosDeLaFila = (row: ContractOverviewRow): boolean => cuitsDeLaFila(row).every((c) => cuitEsValido(c.cuit));
+
+/** El badge que dice de quién es cada CUIT: «Personal» o «Tercero». */
+export const BadgeTipoCuit: React.FC<{ tipo: TipoCuitConstancia }> = ({ tipo }) => (
+  <span
+    className={`inline-flex items-center rounded px-1.5 py-px text-[9px] font-bold uppercase tracking-wide whitespace-nowrap ${
+      tipo === "tercero" ? "bg-violet-100 text-violet-700 dark:bg-violet-900/40 dark:text-violet-300" : "bg-sky-100 text-sky-700 dark:bg-sky-900/40 dark:text-sky-300"
+    }`}
+  >
+    {tipo === "tercero" ? "Tercero" : "Personal"}
+  </span>
+);
 
 /**
  * Constancia de CUIT (ARCA). El PDF se baja del portal público de ARCA, que pide un código de
@@ -162,6 +185,16 @@ export const ConstanciaBadge: React.FC<{ row: ContractOverviewRow }> = ({ row })
 /** Badge SOLO del estado en el Padrón de ARCA (Activo/Inactivo/Desconocido/Sin consultar) —
  *  independiente de si ya quedó archivado en Dropbox (ver `DropboxBadge`). */
 export const ArcaBadge: React.FC<{ row: ContractOverviewRow }> = ({ row }) => {
+  if (constanciaConTerceros(row.cuitsParaConstancia)) return (
+    <div className="flex flex-col items-start gap-1.5">
+      <ArcaBadgeCombinado row={row} />
+      <CuitsDeLaConstancia row={row} />
+    </div>
+  );
+  return <ArcaBadgeCombinado row={row} />;
+};
+
+const ArcaBadgeCombinado: React.FC<{ row: ContractOverviewRow }> = ({ row }) => {
   const estado = row.constanciaAfipEstado;
   const cfg =
     estado === "activo"
@@ -176,6 +209,41 @@ export const ArcaBadge: React.FC<{ row: ContractOverviewRow }> = ({ row }) => {
       <FontAwesomeIcon icon={cfg.icono} className="h-2.5 w-2.5" />
       {cfg.texto}
     </span>
+  );
+};
+
+/**
+ * CADA CUIT DE LA CONSTANCIA, MARCADO COMO PERSONAL O DE TERCERO, con lo que dio el Padrón.
+ *
+ * Sólo cuando hay un tercero en juego (factura sólo con el de un tercero, o con el suyo y el de un
+ * tercero): con el CUIT de la persona solo, la fila queda como siempre. El contrato está validado
+ * recién cuando todos dan activo.
+ */
+export const CuitsDeLaConstancia: React.FC<{ row: ContractOverviewRow }> = ({ row }) => {
+  if (!constanciaConTerceros(row.cuitsParaConstancia)) return null;
+  return (
+    <div className="flex flex-col gap-1">
+      {cuitsDeLaFila(row).map((c) => {
+        const dio = (row.constanciaAfipCuits || []).find((x) => x.cuit === c.cuit);
+        const est = dio?.estado;
+        const chip =
+          est === "activo"
+            ? { t: "Activo", cls: "text-green-700 dark:text-green-400" }
+            : est === "inactivo"
+              ? { t: "Inactivo", cls: "text-red-600 dark:text-red-400" }
+              : est === "desconocido"
+                ? { t: "Desconocido", cls: "text-amber-700 dark:text-amber-400" }
+                : { t: "Sin consultar", cls: "text-gray-400" };
+        return (
+          <div key={c.cuit} className="flex items-center gap-1.5 text-[11px] whitespace-nowrap" title={c.tipo === "tercero" ? `${c.titular || "Tercero"}${dio?.denominacion ? ` · ARCA: ${dio.denominacion}` : ""}` : dio?.denominacion ? `ARCA: ${dio.denominacion}` : undefined}>
+            <BadgeTipoCuit tipo={c.tipo} />
+            <span className="font-mono text-gray-700 dark:text-gray-300">{fmtCuit(c.cuit) || c.cuit || "—"}</span>
+            {c.tipo === "tercero" && c.titular && <span className="max-w-[140px] truncate text-gray-500 dark:text-gray-400">{c.titular}</span>}
+            <span className={`font-semibold ${chip.cls}`}>· {chip.t}</span>
+          </div>
+        );
+      })}
+    </div>
   );
 };
 
@@ -341,7 +409,7 @@ export const BotonConsultarAfipBulk: React.FC<{
     el comprobante que se archiva lleva el CUIT de la empleadora en el nombre, y sin ella el archivo
     queda con ese lugar vacío en Dropbox — donde ya no se corrige salvo volviéndolo a subir.
   */
-  const elegibles = rows.filter((r) => constanciaPendiente(r) && cuitEsValido(r.cuit));
+  const elegibles = rows.filter((r) => constanciaPendiente(r) && cuitsValidosDeLaFila(r));
   const sinEmpresa = elegibles.filter((r) => !r.empresaContratoId);
   const pendientes = elegibles.filter((r) => r.empresaContratoId);
   // Los tildados que YA están validados y archivados: no se consultan de nuevo, pero se les asegura
@@ -469,7 +537,10 @@ export const BotonValidarCuit: React.FC<{ row: ContractOverviewRow; onConsultado
   // "desconocido") para poder abrir el detalle técnico sin tener que ir a los logs del server.
   const [ultimoResultado, setUltimoResultado] = useState<ResultadoConsultaPadron | null>(null);
   const [verDetalle, setVerDetalle] = useState(false);
-  const cuit = fmtCuit(row.cuit);
+  const lista = cuitsDeLaFila(row);
+  const conTerceros = constanciaConTerceros(row.cuitsParaConstancia);
+  // Con terceros, el texto nombra todos los CUIT; si no, el de la persona, como siempre.
+  const cuit = conTerceros ? lista.map((c) => fmtCuit(c.cuit) || c.cuit).join(" y ") : fmtCuit(row.cuit);
   /**
    * POR QUÉ está apagado el botón, en una sola frase. `null` = se puede validar.
    *
@@ -517,8 +588,14 @@ export const BotonValidarCuit: React.FC<{ row: ContractOverviewRow; onConsultado
       return;
     }
     // Consultar un CUIT que no es un CUIT solo devuelve un error de ARCA y ensucia los logs.
-    if (!cuitEsValido(row.cuit)) {
-      sweetAlert.error("CUIT inválido", `${cuit} no es un CUIT/CUIL válido (no pasa el dígito verificador). Corregilo en los datos personales de la persona antes de consultar a ARCA.`);
+    const invalido = lista.find((c) => !cuitEsValido(c.cuit));
+    if (invalido) {
+      sweetAlert.error(
+        "CUIT inválido",
+        invalido.tipo === "tercero"
+          ? `El CUIT de ${invalido.titular || "su tercero"} (${fmtCuit(invalido.cuit) || invalido.cuit || "vacío"}) no es válido. Corregilo en Usuarios › Bancarios antes de consultar a ARCA.`
+          : `${fmtCuit(invalido.cuit) || "El CUIT"} no es un CUIT/CUIL válido (no pasa el dígito verificador). Corregilo en los datos personales de la persona antes de consultar a ARCA.`,
+      );
       return;
     }
     /*
@@ -544,9 +621,18 @@ export const BotonValidarCuit: React.FC<{ row: ContractOverviewRow; onConsultado
     setConsultando(true);
     try {
       const resp = await afipAPI.consultarPadronBulk([{ projectId: row.projectId, userId: row.userId, contractIndex: row.contractIndex }]);
-      const resultado = resp.resultados[0];
+      const resultado = resp.resultados.find((x) => x.tipo === "personal") || resp.resultados[0];
       setUltimoResultado(resultado || null);
-      if (resultado?.error) {
+      if (conTerceros || resp.resultados.length > 1) {
+        const etiqueta = (x: ResultadoConsultaPadron) => `${x.tipo === "tercero" ? `Tercero${x.titular ? ` (${x.titular})` : ""}` : "Personal"} ${fmtCuit(x.cuit) || x.cuit}`;
+        const lineas = resp.resultados.map((x) => `• ${etiqueta(x)}: ${x.error ? `error — ${x.error}` : x.estado === "activo" ? "activo" : x.estado === "inactivo" ? "INACTIVO" : "sin un estado reconocible"}`).join("\n");
+        const combinado = resp.resultados.find((x) => x.estadoDelContrato)?.estadoDelContrato;
+        const archivado = resp.resultados.some((x) => x.dropboxSubido);
+        const motivoDropbox = resp.resultados.find((x) => x.dropboxError)?.dropboxError;
+        if (combinado === "activo" && archivado) await sweetAlert.successAlert("CUIT validados y archivados", `Todos los CUIT con los que factura figuran activos en el Padrón de ARCA, y el comprobante quedó archivado en Dropbox (ARCA → Constancia de cuit).\n\n${lineas}`);
+        else if (combinado === "activo") await sweetAlert.warningAlert("Activos, pero falta archivar", `Todos figuran activos, pero no se pudo archivar el resultado en Dropbox. El trámite sigue pendiente.\n\n${lineas}\n\nMotivo: ${motivoDropbox || "no se informó (revisá los Logs de ARCA)."}`);
+        else await sweetAlert.warningAlert("Falta validar un CUIT", `El contrato se da por validado recién cuando TODOS los CUIT con los que factura figuran activos.\n\n${lineas}`);
+      } else if (resultado?.error) {
         sweetAlert.error("No se pudo validar", resultado.error);
       } else if (resultado?.estado === "activo" && resultado.dropboxSubido) {
         await sweetAlert.successAlert(
@@ -584,7 +670,7 @@ export const BotonValidarCuit: React.FC<{ row: ContractOverviewRow; onConsultado
         await esperaCorta();
         await sweetAlert.warningAlert(
           "Se corrigió el nombre con el de ARCA",
-          `El Padrón tiene registrado otro nombre para el CUIT ${cuit}, y ese es el que vale para el trámite.\n\n` +
+          `El Padrón tiene registrado otro nombre para el CUIT ${fmtCuit(resultado.cuit) || cuit}, y ese es el que vale para el trámite.\n\n` +
             `Estaba: ${resultado.renombrado.antes}\nQuedó: ${resultado.renombrado.ahora}\n\n` +
             `Se actualizó en la persona, así que el cambio se ve también en sus otros contratos. Queda tal cual lo devuelve ARCA, en mayúsculas.`,
         );

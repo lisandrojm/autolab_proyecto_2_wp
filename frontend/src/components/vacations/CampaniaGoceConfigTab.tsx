@@ -5,9 +5,9 @@ import { LoadingSpinner } from "../ui/LoadingSpinner";
 import { vacationConfigAPI, VacationConfig, type TipoContratoVacaciones } from "../../api/vacationConfig";
 import { SelectorTiposContrato } from "./campania/SelectorTiposContrato";
 import { SelectorDiasDeInicio } from "./campania/SelectorDiasDeInicio";
+import { SelectorDiaMes } from "./AnnualWindowConfigTab";
 import { sweetAlert } from "../../utils/sweetAlert";
 import { hoyISO } from "../../utils/contratoVigencia";
-import { normalizarVentana } from "@compartido/ventanaGoce";
 import { fechaCorta } from "@compartido/planVacaciones/fechas";
 import { alertasDeLanzamiento, fechaLimite, normalizarConfigCampania, ventanaDeLaTemporada, type ConfigCampania } from "@compartido/vacaciones/campania";
 
@@ -86,8 +86,8 @@ export const CampaniaGoceConfigTab: React.FC = () => {
 
   // La vista previa: si se lanzara hoy, con la ventana de la temporada en curso o la próxima.
   const hoy = hoyISO();
-  const ventanaAnual = normalizarVentana(config?.ventanaGoce);
-  const ventana = useMemo(() => ventanaDeLaTemporada(hoy, ventanaAnual), [hoy, ventanaAnual.inicio, ventanaAnual.fin]);
+  // La de la campaña (07/12/2026): ya no sale de Ventana Anual.
+  const ventana = useMemo(() => ventanaDeLaTemporada(hoy, { inicio: borrador.ventanaInicio, fin: borrador.ventanaFin }), [hoy, borrador.ventanaInicio, borrador.ventanaFin]);
   const alertas = alertasDeLanzamiento({ hoy, plazoDias: borrador.plazoParaDefinirDias, avisoDias: borrador.avisoMinimoDias, ventana, diasMasLargo: 21 });
 
   if (cargando) return <LoadingSpinner message="Cargando configuración..." />;
@@ -124,14 +124,52 @@ export const CampaniaGoceConfigTab: React.FC = () => {
             {guardado.activa ? "Activa" : "Desactivada (no se pueden lanzar campañas)"}
           </button>
           <span className="text-sm text-blue-900 dark:text-blue-100">
-            Ventana de la temporada: <strong>{fechaCorta(ventana.desde)} al {fechaCorta(ventana.hasta)}</strong> <span className="text-xs text-gray-500 dark:text-gray-400">(de Ventana Anual)</span>
+            Ventana de la temporada: <strong>{fechaCorta(ventana.desde)} al {fechaCorta(ventana.hasta)}</strong>
           </span>
+        </div>
+
+        {/* La ventana que propone cada campaña nueva (07/12/2026, pedido del usuario: siempre del 1/10 al 30/4 del año siguiente). */}
+        <div className="space-y-2">
+          <p className="text-sm font-medium text-gray-800 dark:text-gray-200">Ventana que propone una campaña nueva</p>
+          <div className="flex flex-wrap items-center gap-4">
+            <SelectorDiaMes etiqueta="Desde" value={borrador.ventanaInicio} disabled={guardando} onChange={(v) => setBorrador({ ...borrador, ventanaInicio: v })} />
+            <SelectorDiaMes etiqueta="Hasta" value={borrador.ventanaFin} disabled={guardando} onChange={(v) => setBorrador({ ...borrador, ventanaFin: v })} />
+          </div>
+          <p className="text-xs text-gray-500 dark:text-gray-400">Si el «hasta» es antes que el «desde» en el año, termina el año siguiente (del 1/10 al 30/4 = de octubre a abril del otro año). Cada campaña guarda sus fechas: en una ya creada se cambian desde «Editar» en Vacaciones › Campaña. La ventana de goce de cada persona (Ventana Anual, de su área o proyecto) sigue rigiendo aparte.</p>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <Campo etiqueta="Plazo para elegir" ayuda="Desde que se la invita. Pasado el plazo, asigna la empresa." value={borrador.plazoParaDefinirDias} min={1} max={120} onChange={(n) => setBorrador({ ...borrador, plazoParaDefinirDias: n })} />
           <Campo etiqueta="Aviso por escrito" ayuda="Mínimo entre el aviso y el inicio, cuando las fechas las asigna la empresa (no para lo que elige la persona)." value={borrador.avisoMinimoDias} min={0} max={180} onChange={(n) => setBorrador({ ...borrador, avisoMinimoDias: n })} sufijo="días antes" />
           <Campo etiqueta="Tramo mínimo al fraccionar" ayuda="En orden de fecha, cada parte; la última puede tener menos si quedan menos. Con menos días en total, van seguidos." value={borrador.minDiasPorTramo} min={1} max={60} onChange={(n) => setBorrador({ ...borrador, minDiasPorTramo: n })} />
+        </div>
+
+        {/*
+          ANTICIPACIÓN PARA LO QUE ELIGE LA PERSONA (06/12/2026, pedido del usuario): al lado del aviso de la empresa, que es
+          la otra anticipación. Un interruptor, porque hay campañas en que la empresa se atrasó y no se puede exigir.
+        */}
+        <div className="space-y-2">
+          <p className="text-sm font-medium text-gray-800 dark:text-gray-200">Anticipación para lo que elige la persona</p>
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setBorrador({ ...borrador, anticipacionPersona: !borrador.anticipacionPersona })}
+              disabled={guardando}
+              aria-pressed={borrador.anticipacionPersona}
+              className={`px-3 py-1.5 rounded border text-sm font-medium flex items-center gap-2 transition-colors ${borrador.anticipacionPersona ? "bg-blue-50 border-blue-200 text-blue-700 dark:bg-blue-900/30 dark:border-blue-800 dark:text-blue-300" : "bg-gray-50 border-gray-200 text-gray-600 dark:bg-gray-800 dark:border-gray-700 dark:text-gray-400"}`}
+            >
+              <FontAwesomeIcon icon={borrador.anticipacionPersona ? faToggleOn : faToggleOff} />
+              {borrador.anticipacionPersona ? "Activa" : "Desactivada (pueden empezar desde mañana)"}
+            </button>
+            {borrador.anticipacionPersona && (
+              <label className="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
+                Como mínimo
+                <input type="number" min={1} max={180} value={borrador.anticipacionPersonaDias} onChange={(e) => setBorrador({ ...borrador, anticipacionPersonaDias: Number(e.target.value) })} className="w-20 rounded border border-gray-300 bg-white px-2 py-1 text-sm dark:border-gray-600 dark:bg-gray-800" />
+                días antes del inicio
+              </label>
+            )}
+          </div>
+          <p className="text-xs text-gray-500 dark:text-gray-400">Activa, cada tramo que propone la persona tiene que empezar al menos esos días después del día en que lo pide (30 = un mes). Desactivada, puede empezar desde mañana. Es con lo que arranca cada campaña nueva: en una que ya está corriendo (por ejemplo, si se lanzó tarde) se cambia desde «Editar» en Vacaciones › Campaña.</p>
         </div>
 
         <div className="space-y-2">

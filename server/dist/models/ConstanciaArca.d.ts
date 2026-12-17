@@ -58,6 +58,11 @@ export interface IConstanciaArca extends Document {
     } | null;
     /** «Volver a bajar» (documento no ubicado): lo que había antes y si la re-descarga sigue en curso. */
     redescarga?: Redescarga | null;
+    /**
+     * El alta volvió a Trámite impositivo porque ARCA no mostró la relación (09/12/2026, ver `vuelveAlTramite`).
+     * Mientras está puesto, la fila no cuenta como alta en ARCA; al volver a presentarla, la fila se reabre y esto se limpia.
+     */
+    devueltaAlTramiteEl?: Date | null;
     /** Cada cambio de estado, para la trazabilidad. */
     historial: Array<{
         estado: EstadoConstancia;

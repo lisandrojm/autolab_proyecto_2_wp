@@ -221,7 +221,7 @@ export const EncabezadoSincronizacionArca: React.FC<{
           {totales && (
             <p className={`mt-1 text-[11px] font-semibold ${totales.total ? "text-amber-700 dark:text-amber-300" : "text-gray-600 dark:text-gray-300"}`}>
               {totales.total ? `${totales.total.toLocaleString("es-AR")} para que mire una persona` : "Nada para que mire una persona"}
-              <span className="font-normal text-gray-500 dark:text-gray-400"> · están en Documentos › Auditoría ARCA</span>
+              <span className="font-normal text-gray-500 dark:text-gray-400"> · están en Contratos › Auditoría ARCA</span>
             </p>
           )}
           {/* Y lo que NO lo es, aparte y en otro tono: una diferencia ya investigada. */}

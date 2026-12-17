@@ -66,3 +66,12 @@ describe("un contrato nuevo queda contratado al crearse sólo si no tiene nada q
         assert.equal(quedaContratadoAlCrearse(null, undefined), false);
     });
 });
+describe("agregado a un contrato vigente (16/12/2026)", () => {
+    it("no manda nada a firmar aunque los checks digan que sí", () => {
+        assert.equal(tipoEnviaAFirmar({ seSumaAVigente: true, requiereFirma: true, requiereFirmaRelease: true, requiereFirmaAlta: true }), false);
+    });
+    it("nace contratado aunque su plantilla sea de alta temprana en ARCA", () => {
+        assert.equal(quedaContratadoAlCrearse({ seSumaAVigente: true }, "alta_temprana_afip"), true);
+        assert.equal(quedaContratadoAlCrearse({ seSumaAVigente: true }, "constancia_cuit"), true);
+    });
+});

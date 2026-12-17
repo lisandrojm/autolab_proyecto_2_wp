@@ -1,3 +1,5 @@
+import { soloSeleccionables } from "@compartido/proyectoSeleccionable";
+import { traerTodas } from "../components/ui/useTodasLasFilas";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faUserPlus, faChevronLeft, faChevronRight, faTrash, faCheck, faXmark } from "@fortawesome/free-solid-svg-icons";
@@ -32,6 +34,7 @@ import { calificacionesAPI } from "../api/calificaciones";
 // La pantalla del equipo, montada en modo «sólo aprobación»: de ahí sale el wizard de contratación.
 import { ProjectTeamPage } from "./ProjectTeamPage";
 
+import { tituloDeContratos } from "../config/bandejasContratacion";
 /**
  * SOLICITUDES, TODAS, EN UN SOLO LUGAR.
  *
@@ -88,6 +91,11 @@ const gruposDeValidacion = (items: { nombre: string; os: ObraSocialDeSolicitud }
   return [...grupos.values()];
 };
 
+const vistaDeFila = (r: SolicitudOverviewRow): SolicitudVista => ({
+  ...r,
+  proyectos: r.proyectos?.map((p) => ({ _id: p._id, name: p.name, clienteNombre: p.clienteNombre, centroCosto: p.centroCosto })),
+});
+
 export const SolicitudesPage: React.FC = () => {
   const catalogos = useCatalogosDeSolicitudes();
   /** Qué solicitud se está aprobando: abre el wizard del proyecto encima de esta pantalla. */
@@ -142,7 +150,7 @@ export const SolicitudesPage: React.FC = () => {
   const [orden, setOrden] = useState<OrdenSolicitudes>("desde");
 
   const [clientes, setClientes] = useState<{ _id: string; name: string }[]>([]);
-  const [proyectos, setProyectos] = useState<{ _id: string; name: string; clientId: any }[]>([]);
+  const [proyectos, setProyectos] = useState<{ _id: string; name: string; clientId: any; status?: string }[]>([]);
 
   // Catálogos de los selectores. Se piden una vez: no dependen de los filtros.
   useEffect(() => {
@@ -152,7 +160,7 @@ export const SolicitudesPage: React.FC = () => {
       .catch((e) => console.error("Error cargando clientes:", e));
     projectsAPI
       .listAll({ limit: 500 })
-      .then((ps) => setProyectos(ps.map((p: any) => ({ _id: p._id, name: p.name, clientId: p.clientId }))))
+      .then((ps) => setProyectos(ps.map((p: any) => ({ _id: p._id, name: p.name, clientId: p.clientId, status: p.status }))))
       .catch((e) => console.error("Error cargando proyectos:", e));
     usersAPI
       .listSolicitantesDeSolicitudes(ESTADO_LISTADO)
@@ -163,9 +171,11 @@ export const SolicitudesPage: React.FC = () => {
   /** Elegido un cliente, el selector de proyecto solo ofrece los suyos: si no, se puede armar una
    *  combinación cliente + proyecto que no existe y la lista vuelve vacía sin explicar por qué. */
   const proyectosDelFiltro = useMemo(() => {
-    if (!filtroCliente) return proyectos;
-    return proyectos.filter((p) => String(typeof p.clientId === "object" ? p.clientId?._id : p.clientId) === filtroCliente);
-  }, [proyectos, filtroCliente]);
+    // Sólo proyectos activos (07/12/2026, pedido del usuario): ver compartido/proyectoSeleccionable.
+    const activos = soloSeleccionables(proyectos, [filtroProyecto]);
+    if (!filtroCliente) return activos;
+    return activos.filter((p) => String(typeof p.clientId === "object" ? p.clientId?._id : p.clientId) === filtroCliente);
+  }, [proyectos, filtroCliente, filtroProyecto]);
 
   const cargar = useCallback(
     async (pagina: number) => {
@@ -272,14 +282,16 @@ export const SolicitudesPage: React.FC = () => {
   };
 
   /** Las filas del server ya vienen con la forma que espera la tabla. */
-  const solicitudes: SolicitudVista[] = useMemo(
-    () =>
-      rows.map((r) => ({
-        ...r,
-        proyectos: r.proyectos?.map((p) => ({ _id: p._id, name: p.name, clienteNombre: p.clienteNombre, centroCosto: p.centroCosto })),
-      })),
-    [rows],
-  );
+  const solicitudes: SolicitudVista[] = useMemo(() => rows.map(vistaDeFila), [rows]);
+
+  /** Las de todas las páginas, con los filtros y el orden puestos: para el Excel. */
+  const traerTodasParaExcel = async (): Promise<SolicitudVista[]> =>
+    (
+      await traerTodas(async (n) => {
+        const r = await usersAPI.listSolicitudesOverview({ search: busqueda || undefined, estado: ESTADO_LISTADO, clientId: filtroCliente || undefined, projectId: filtroProyecto || undefined, solicitadoPor: filtroSolicito || undefined, orden, page: n, limit: 500 });
+        return { filas: r.rows, total: r.total };
+      })
+    ).map(vistaDeFila);
 
   const hayFiltros = !!(busqueda || filtroCliente || filtroProyecto || filtroSolicito);
   // El total sin filtros es el número de la bandeja: queda también en el menú lateral.
@@ -665,6 +677,7 @@ export const SolicitudesPage: React.FC = () => {
             onSeleccionarTodas={() => void seleccionarTodas()}
             totalSeleccionable={total}
             solicitudes={solicitudes}
+            traerTodasParaExcel={traerTodasParaExcel}
             catalogos={catalogos}
             mostrarProyectos
             onVerDetalle={setRevisando}
@@ -774,7 +787,7 @@ export const SolicitudesPage: React.FC = () => {
 
   return (
     <PageLayout
-      title="Solicitudes"
+      title={tituloDeContratos("Solicitudes")}
       subtitle="Todas las solicitudes de alta, de todos los clientes y proyectos."
       faIcon={{ icon: faUserPlus }}
       itemCount={total}

@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
-import { filasDelTxt, indiceDeSiguiente, indiceDeVentanaSiguiente, paginasDelPaginador, paginasDelPaginadorDeTexto, resultadoDeConsulta, textoPeriodo } from "./consulta-relaciones-arca.mjs";
+import { consultarMovimientosDelMes, filasDelTxt, indiceDeSiguiente, indiceDeVentanaSiguiente, paginasDelPaginador, paginasDelPaginadorDeTexto, resultadoDeConsulta, textoPeriodo } from "./consulta-relaciones-arca.mjs";
 
 const AQUI = dirname(fileURLToPath(import.meta.url));
 
@@ -29,6 +29,35 @@ describe("qué devolvió ARCA después de «Continuar»", () => {
     assert.equal(resultadoDeConsulta({ url: "https://x/app/ErrorPage.aspx", texto: "Ha ocurrido un error" }), "error_arca");
   });
   it("cualquier otra cosa es desconocida", () => assert.equal(resultadoDeConsulta({ texto: "Bienvenido" }), "desconocido"));
+});
+
+/*
+  LA SESIÓN CAÍDA AL PASAR POR REGISTRAR NUEVAS ALTAS (06/12/2026): sale «sin_sesion» —así la sincronización reabre la
+  sesión y reintenta— y sin esperar los 25 s. Una página falsa que contesta como ARCA con la sesión cerrada.
+*/
+describe("la sesión que ARCA cierra antes de Consultas", () => {
+  const pagina = (pantalla) => {
+    const vistas = [];
+    return {
+      vistas,
+      url: () => "https://serviciosjava2.afip.gob.ar/MiSimplificacion/app/login/IndexContribuyente.aspx",
+      goto: async (u) => void vistas.push(u),
+      evaluate: async () => pantalla,
+    };
+  };
+  it("FinSession al abrir Registrar Nuevas Altas → sin_sesion, sin ir a Consultas", async () => {
+    const p = pagina({ accion: "./FinSession.aspx", ids: [], texto: "" });
+    const desde = Date.now();
+    const r = await consultarMovimientosDelMes({ page: p, mes: "2026-12" });
+    assert.deepEqual(r, { resultado: "sin_sesion" });
+    assert.ok(Date.now() - desde < 5_000, "no espera los 25 s");
+    assert.equal(p.vistas.length, 1);
+    assert.match(p.vistas[0], /RelacionLaboral\/Altas\.aspx$/);
+  });
+  it("«Su sesión ha finalizado» en el texto también", async () => {
+    const r = await consultarMovimientosDelMes({ page: pagina({ accion: "", ids: [], texto: "Su sesión ha finalizado" }), mes: "2026-12" });
+    assert.deepEqual(r, { resultado: "sin_sesion" });
+  });
 });
 
 describe("el período", () => {

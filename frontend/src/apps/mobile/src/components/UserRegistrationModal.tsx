@@ -1,6 +1,7 @@
 import { esResponsableEnSesion } from "../../../../utils/responsableProyecto";
 import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
-import { claveFilaArea, sedeDe, sedePrincipalDe } from "@compartido/areaTurno";
+import { claveFilaArea, sedeDe, sedePrincipalDe, turnoValeEnSede } from "@compartido/areaTurno";
+import { conHorarioDelProyecto, textoHorarioTurno } from "@compartido/horarioTurno";
 import { valoracionesDeCategoria } from "@compartido/valoracionesDeCategoria";
 import { Modal } from "./Modal";
 import { CampoTipoContrato, ModalTipoContrato } from "./contratacion/SelectorTipoContrato";
@@ -10,13 +11,13 @@ import { BloqueReemplazo } from "./contratacion/BloqueReemplazo";
 import { CampoComentarios } from "./contratacion/CampoComentarios";
 import { AyudaImportes, PROPS_IMPORTES_MOVIL } from "./contratacion/AyudaImportes";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faCheck, faTimes, faBriefcase, faClock, faArrowRight, faSearch, faFilter, faPlus, faBuilding, faFileContract, faLink, faSpinner, faCircleQuestion, faChevronDown, faChevronRight } from "@fortawesome/free-solid-svg-icons";
+import { faCheck, faTimes, faBriefcase, faClock, faArrowRight, faSearch, faFilter, faPlus, faBuilding, faFileContract, faLink, faSpinner, faCircleQuestion, faChevronDown, faChevronRight, faUser } from "@fortawesome/free-solid-svg-icons";
 import { AvisoSuperposicion, usersAPI } from "../../../../api/users";
 import { reglaDelAlta, useAltaEnFechas } from "../../../../hooks/useContratoEnFechas";
 import { ContratoDeLaPersona } from "../../../../components/contratos/ContratoDeLaPersona";
 import { DiasDeTrabajo, semanaDelTipoDeContrato } from "../../../../components/contratos/DiasDeTrabajo";
 import { JornadasSolicitud } from "../../../../components/contratacion/JornadasSolicitud";
-import { avisoIndeterminado, erroresDeJornadas, hayAjuste, jornadasCalculadasDelPedido, jornadasDelCalendario, jornadasFijadasPorElTipo, mesesEquivalentes, periodoDeCalculo } from "../../../../utils/jornadas";
+import { avisoIndeterminado, erroresDeJornadas, fechasDelCalendario, hayAjuste, jornadasCalculadasDelPedido, jornadasDelCalendario, jornadasFijadasPorElTipo, mesesEquivalentes, periodoDeCalculo } from "../../../../utils/jornadas";
 import { sedeElegida, sedesDelContrato } from "../../../../utils/sedesProyecto";
 import { armarPayloadDeSolicitud } from "@compartido/solicitudDeContratacion";
 import { valoracionParaRoles } from "@compartido/valoracionPorRol";
@@ -42,12 +43,17 @@ import { infoAPI, InfoItem } from "../../../../api/info";
 import { activityLogTypesAPI, RequestConfig } from "../../../../api/requestConfig";
 import { fuzzyMatch } from "../../../../utils/searchHelpers";
 import { estadosImpositivos, estadoImpositivoPorTipo, esTipoImpositivo, TipoImpositivo, tipoImpositivoDeContrato } from "../../../../utils/tramiteImpositivo";
+import { escaleraContratacionAPI, type SugerenciaConContexto } from "../../../../api/escaleraContratacion";
+import { SugerenciaEscalera } from "../../../../components/contratos/SugerenciaEscalera";
+import { usePrecargaEscalera } from "../../../../hooks/usePrecargaEscalera";
+import { useConfigEscalera } from "../../../../hooks/useConfigEscalera";
+import { AvisoPeriodoDePrueba, esTipoAPrueba } from "../../../../components/contratos/AvisoPeriodoDePrueba";
 import { claveOrdenTurno, textoDeDias } from "../../../../utils/jerarquiaTurnos";
 import { SelectorHora } from "../../../../components/contratacion/SelectorHora";
 import { ImportesDelContrato } from "../../../../components/contratacion/ImportesDelContrato";
 import { EscalaDelContrato } from "../../../../components/contratacion/EscalaDelContrato";
 import { horarioDentroDelTurno, horasDelHorario, sumarMinutos } from "../../../../utils/horario";
-import { esContratoVigente, fechaISO } from "../../../../utils/contratoVigencia";
+import { esContratoVigente, fechaISO, hoyISO } from "../../../../utils/contratoVigencia";
 import { contratosAPI, ContratoItem } from "../../../../api/contratos";
 import { contratoFrameAPI, ContratoFrameItem } from "../../../../api/contratosFrame";
 import { useAuthStore } from "../../../../stores/authStore";
@@ -89,23 +95,32 @@ interface OpcionAreaTurno {
   orden: string;
   /** La sede de la fila de «Configuración por Área» (área × turno × sede), o null = todas las sedes. */
   sedeId: number | null;
+  /** En qué sedes vale el turno (`Shift.sedeIds`, 03/12/2026); vacío = todas, o no vino poblado. */
+  turnoSedeIds: number[];
+  /** Ya elegido, pero el turno dejó de valer en la sede de la fila: se muestra marcado para sacarlo. */
+  yaNoVale?: boolean;
 }
 
-/** Arma la opción a partir de área y turno, poblados (con nombre) o como id pelado, y la sede de la fila. */
-const opcionAreaTurno = (area: any, turno: any, sedeId: unknown = null): OpcionAreaTurno => {
+/**
+ * Arma la opción a partir de área y turno, poblados (con nombre) o como id pelado, y la sede de la fila.
+ * El horario es el que fija `proyecto` para el turno en esa sede (`compartido/horarioTurno.ts`): es el que se
+ * precarga en la solicitud y contra el que se avisa «se sale del turno».
+ */
+const opcionAreaTurno = (area: any, turno: any, sedeId: unknown = null, proyecto: any = null): OpcionAreaTurno => {
   const idDe = (x: any) => (x && typeof x === "object" ? String(x._id) : String(x || ""));
-  const t = turno && typeof turno === "object" ? turno : null;
+  const t = turno && typeof turno === "object" ? conHorarioDelProyecto(turno, proyecto, sedeId) : null;
   return {
     areaId: idDe(area),
     areaNombre: (area && typeof area === "object" && area.name) || "Área",
     shiftId: idDe(turno),
     turnoNombre: t?.name || "Turno",
-    horario: t?.startTime && t?.endTime ? `${t.startTime} a ${t.endTime}` : "",
+    horario: textoHorarioTurno(t, " a "),
     inicio: t?.startTime || "",
     fin: t?.endTime || "",
     dias: Array.isArray(t?.days) && t.days.length > 0 ? textoDeDias(t.days) : "",
     orden: claveOrdenTurno(t),
     sedeId: sedeDe(sedeId),
+    turnoSedeIds: Array.isArray(t?.sedeIds) ? t.sedeIds.map(Number) : [],
   };
 };
 
@@ -131,11 +146,18 @@ interface UserRegistrationModalProps {
    * «Renovación» y el contrato que renueva, que es lo que lo saca de la lista (ver `routes/users.ts`).
    */
   renovacion?: { plantilla: any; userProjectId: string; fechaBajaContrato: string; indiceContrato?: number } | null;
+  /**
+   * UN ALTA CON LA PERSONA Y EL PROYECTO YA ELEGIDOS (06/12/2026): «Nuevo contrato» desde Equipos › Agregar personal.
+   * Se eligen como si se hubieran tocado en la ventana (`elegirPersona`), así arrastran rol y categoría; todo se puede cambiar.
+   * Desde el «+» de un turno (06/12/2026) viene también el área y turno (y la sede de la fila, null = la principal):
+   * queda elegido. Si el rol de la persona no va en esa área, la Solicitud lo limpia sola, como al cambiar de rol.
+   */
+  inicial?: { personaId: string; projectId: string; areaId?: string; shiftId?: string; sedeId?: number | null } | null;
 }
 
 const pesosAR = (n: number) => n.toLocaleString("es-AR", { style: "currency", currency: "ARS", minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ isOpen, onClose, onSuccess, editingUser, renovacion }) => {
+export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ isOpen, onClose, onSuccess, editingUser, renovacion, inicial }) => {
   const { profile } = useProfile();
   const [submitting, setSubmitting] = useState(false);
   const [loadingData, setLoadingData] = useState(false);
@@ -423,17 +445,19 @@ export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ is
   const nombreLegado = !!editingUser && !personaRegistrada && !!formData.fullName;
   const sinPersona = !personaRegistrada && !nombreLegado;
 
-  /** El alto del bloque de la persona, pegado arriba: las fechas se pegan justo debajo. */
-  const [altoPersona, setAltoPersona] = useState(0);
-  const observadorPersona = useRef<ResizeObserver | null>(null);
-  // Ref de callback: se mide cuando el bloque se monta (el Modal lo monta después de abrir), no al abrir.
+
+  /**
+   * ¿Se ve el bloque de la persona? Cuando sale de la vista al bajar, su nombre aparece en la franja
+   * fija de las fechas; con el bloque a la vista no se repite. IntersectionObserver ya descuenta el
+   * recorte del contenedor que scrollea, así que no hace falta conocerlo.
+   */
+  const [personaFueraDeVista, setPersonaFueraDeVista] = useState(false);
+  const observadorPersona = useRef<IntersectionObserver | null>(null);
   const refPersona = useCallback((el: HTMLDivElement | null) => {
     observadorPersona.current?.disconnect();
     observadorPersona.current = null;
-    if (!el) return;
-    setAltoPersona(el.offsetHeight);
-    if (typeof ResizeObserver === "undefined") return;
-    observadorPersona.current = new ResizeObserver(() => setAltoPersona(el.offsetHeight));
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    observadorPersona.current = new IntersectionObserver(([e]) => setPersonaFueraDeVista(!e.isIntersecting));
     observadorPersona.current.observe(el);
   }, []);
 
@@ -494,7 +518,8 @@ export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ is
     if (!cascadasListas) return;
     const valida = empresasDelProyecto.some((c) => c._id === formData.empresaContratoId);
     if (!valida) {
-      const unica = empresasDelProyecto.length === 1 ? empresasDelProyecto[0]._id : "";
+      // La empresa por defecto del proyecto: la primera (06/12/2026; antes sólo si tenía una sola).
+      const unica = empresasDelProyecto.length >= 1 ? empresasDelProyecto[0]._id : "";
       /*
         Cambiar de empleadora se lleva convenio, categoría e importe.
 
@@ -728,9 +753,24 @@ export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ is
     return users?.[0] || null;
   };
 
+  /*
+    LA PERSONA ES LA DE ESTA SOLICITUD, NO LA QUE QUEDÓ DE LA ANTERIOR (15/12/2026).
+
+    Al editar solicitudes seguidas desde «Enviados», el efecto de arriba sólo limpia la persona en un alta
+    nueva, y acá se salteaba si ya había una elegida: la segunda solicitud se guardaba con el nombre propio
+    y el `solicitudUserId` de la primera, y al aprobarla el contrato iba a la ficha de otra persona (13
+    solicitudes de noviembre). Ahora, si la elegida no es la de la solicitud, se suelta y se trae la suya.
+    El server además rechaza un nombre que no coincide con la persona (`personaDeLaSolicitudNoCoincide`).
+  */
   useEffect(() => {
+    if (!isOpen || !editingUser) return;
     const id = (editingUser?.metadata as any)?.solicitudUserId;
-    if (!isOpen || !id || selectedUser) return;
+    if (!id) {
+      setSelectedUser(null);
+      return;
+    }
+    if (selectedUser && String(selectedUser._id) === String(id)) return;
+    setSelectedUser(null);
     let vigente = true;
     void traerPersonaPorId(String(id))
       .then((persona) => { if (vigente && persona) setSelectedUser(persona); })
@@ -893,6 +933,23 @@ export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ is
    * como en Vacaciones, y cada día marcado es una jornada. Se puede marcar uno solo.
    */
   const porDiasSueltos = contratoElegido?.data?.modoFechas === "dias";
+  /*
+    SERVICIOS POR DÍA, CON LOS DÍAS DE LA SEMANA (27/11/2026, pedido del usuario: «falta la elección de días en
+    Editar Solicitud», «como la solicitud de contratación»). Un tipo por días sueltos con trámite constancia
+    de CUIT («Servicios Adicional», «Servicios Intercambio») se pide como un período —Desde y Hasta, no el
+    calendario— y, en «Cómo trabaja en este turno», los días de la semana que trabaja: la lista de días es el
+    período filtrado por esos días, una jornada cada uno, y se guarda como siempre (`fechasTrabajadas`). Antes
+    iba por el calendario entero (domingos incluidos) y el panel sólo mostraba la lista. Los tipos por día de ARCA («Jornada») siguen con el rango entero: cada día
+    es un alta, y días no correlativos van en contratos separados (decisión del 04/11). Igual que en el
+    escritorio (`rangoConDiasWizard` en ProjectTeamPage).
+  */
+  // Por el trámite y no por `esServicios`: ése es «sin convenio ni categoría», que desde el 09/10 no es ninguno.
+  const rangoConDias = porDiasSueltos && formData.tipoImpositivo === "constancia_cuit";
+  /** La lista de días del rango que caen en los días de la semana elegidos, con lo que de ella se deduce. */
+  const fechasDeRango = (desde: string, hasta: string, dias: number[]) => {
+    const fechas = fechasDelCalendario(desde, hasta, dias);
+    return { fechasTrabajadas: fechas, workdaysCount: String(fechas.length), workdaysOverridden: false, workdaysOverrideReason: "", workdaysOverrideNote: "" };
+  };
 
   /**
    * LOS DÍAS MARCADOS EN EL CALENDARIO, y todo lo que se deduce de ellos.
@@ -955,7 +1012,8 @@ export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ is
       // Con días fijos se quedan los primeros de la semana (lunes primero); con rotativos, el conjunto entre los que rota no cambia.
       const lunesPrimero = [1, 2, 3, 4, 5, 6, 0];
       const dias = p.diasRotativos ? p.diasSemana : lunesPrimero.filter((d) => p.diasSemana.includes(d)).slice(0, limiteDias).sort((a, b) => a - b);
-      return { ...p, diasPorSemana: String(limiteDias), diasSemana: dias };
+      // Servicios por día: menos días de la semana son menos días en la lista.
+      return { ...p, diasPorSemana: String(limiteDias), diasSemana: dias, ...(rangoConDias && p.startDate && p.dueDate ? fechasDeRango(p.startDate, p.dueDate, dias) : {}) };
     });
   }, [limiteDias]);
 
@@ -980,7 +1038,7 @@ export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ is
   const coordinacionesEnProyecto = useMemo<OpcionAreaTurno[]>(() => {
     return ((proyectoElegido as any)?.coordinatorAssignments || [])
       .filter((a: any) => a?.areaId && a?.shiftId)
-      .map((a: any) => opcionAreaTurno(a.areaId, a.shiftId, a.sedeId));
+      .map((a: any) => opcionAreaTurno(a.areaId, a.shiftId, a.sedeId, proyectoElegido));
   }, [proyectoElegido]);
 
   /*
@@ -1018,7 +1076,7 @@ export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ is
       .then((p) => {
         if (cancelado) return;
         setSedePrincipalCargada(sedePrincipalDe((p as any).metadata));
-        setAreasDelProyecto(((p.areasConfig || []) as any[]).flatMap((ac) => (ac.shiftIds || []).map((s: any) => opcionAreaTurno(ac.areaId, s, ac.sedeId))));
+        setAreasDelProyecto(((p.areasConfig || []) as any[]).flatMap((ac) => (ac.shiftIds || []).map((s: any) => opcionAreaTurno(ac.areaId, s, ac.sedeId, p))));
       })
       .catch(() => !cancelado && setAreasDelProyecto([]));
     return () => {
@@ -1061,7 +1119,20 @@ export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ is
   }, [coordinaEnElProyecto, rolesAcotadosPorArea, rolesDeLasAreasDelProyecto, areasDelProyecto, formData.roleFrameIds]);
 
   /** Lo que se puede elegir. `null` = todavía cargando las áreas del proyecto. */
-  const opcionesDelProyecto: OpcionAreaTurno[] | null = coordinaEnElProyecto ? coordinacionesEnProyecto : areasDelProyecto;
+  const opcionesCrudas: OpcionAreaTurno[] | null = coordinaEnElProyecto ? coordinacionesEnProyecto : areasDelProyecto;
+  /*
+    TURNOS POR SEDE (03/12/2026): de cada fila, sólo los turnos que valen en su sede (la de la fila, o la
+    principal para la fila sin sede; `turnoValeEnSede`). Uno ya elegido que dejó de valer no desaparece:
+    queda marcado (`yaNoVale`) para que se vea y se pueda cambiar.
+  */
+  const principalParaTurnos = sedePrincipalDe((proyectoElegido as any)?.metadata) ?? sedePrincipalCargada;
+  const opcionesDelProyecto: OpcionAreaTurno[] | null = opcionesCrudas
+    ? opcionesCrudas.flatMap((o) => {
+        if (turnoValeEnSede({ sedeIds: o.turnoSedeIds }, o.sedeId ?? principalParaTurnos)) return [o];
+        const yaElegida = formData.areaShiftAssignments.some((a) => a.areaId === o.areaId && a.shiftIds.includes(o.shiftId));
+        return yaElegida ? [{ ...o, yaNoVale: true }] : [];
+      })
+    : null;
   /*
     EL TURNO VA PRIMERO Y EL HORARIO SALE DE ÉL.
 
@@ -1273,7 +1344,7 @@ export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ is
         que tocan. Dejar los campos abiertos permitiría cargar «5 días por semana» sobre tres días
         marcados —un dato que se contradice con el calendario de arriba—.
       */}
-      {porDiasSueltos ? (
+      {porDiasSueltos && !rangoConDias ? (
         <div id="bloque-dias" className="rounded-lg border border-slate-200 bg-white/60 p-2.5 text-[11px] text-slate-500 dark:border-slate-700 dark:bg-slate-900/40 dark:text-slate-400">
           {formData.fechasTrabajadas.length > 0 ? (
             <>
@@ -1287,7 +1358,7 @@ export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ is
           )}
         </div>
       ) : (
-        <div id="bloque-dias">
+        <div id="bloque-dias" className="space-y-3">
           <DiasDeTrabajo
             variante="mobile"
             jornadas={Number(formData.diasPorSemana) || 0}
@@ -1295,11 +1366,25 @@ export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ is
             rotativos={formData.diasRotativos}
             onRotativos={cambiarRotativos}
             dias={formData.diasSemana}
-            onDias={(d) => setFormData((p) => ({ ...p, diasSemana: d }))}
+            // Servicios por día: cambiar los días de la semana rearma la lista de días dentro del rango (ver `rangoConDias`).
+            onDias={(d) => setFormData((p) => (rangoConDias ? { ...p, diasSemana: d, ...fechasDeRango(p.startDate, p.dueDate, d) } : { ...p, diasSemana: d }))}
             limiteContrato={limiteDias}
+            sinRotativos={rangoConDias}
             errorDiasPorSemana={intentoEnviar ? erroresJornadas.diasPorSemana : undefined}
             errorDias={intentoEnviar ? erroresJornadas.dias : undefined}
           />
+          {/* Servicios por día: las jornadas son los días del rango que caen en esos días de la semana; no hay nada que ajustar a mano. */}
+          {rangoConDias && (
+            <div className="rounded-lg border border-slate-200 bg-white/60 p-2.5 text-[11px] text-slate-500 dark:border-slate-700 dark:bg-slate-900/40 dark:text-slate-400">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Cantidad de jornadas</p>
+              <p className="mt-1 text-base font-bold text-slate-900 dark:text-white">{formData.fechasTrabajadas.length}</p>
+              <p className="mt-1">
+                {formData.fechasTrabajadas.length > 0
+                  ? `Una por cada día que trabaja entre el ${new Date(`${formData.startDate}T00:00:00`).toLocaleDateString("es-AR")} y el ${new Date(`${formData.dueDate}T00:00:00`).toLocaleDateString("es-AR")}: ${formData.fechasTrabajadas.map((d) => new Date(`${d}T00:00:00`).toLocaleDateString("es-AR", { day: "2-digit", month: "2-digit" })).join(" · ")}`
+                  : "Ningún día de la semana elegido cae en el rango: elegí otros días o cambiá el rango arriba."}
+              </p>
+            </div>
+          )}
         </div>
       )}
       {/*
@@ -1497,6 +1582,30 @@ export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ is
     });
     setPersonaModalOpen(false);
   };
+
+  // La persona y el proyecto de `inicial`, una vez por apertura y con los catálogos ya cargados (de ellos salen rol y categoría).
+  const inicialAplicado = useRef<string | null>(null);
+  useEffect(() => {
+    if (!isOpen) inicialAplicado.current = null;
+    // Cerrado, no queda ninguna persona elegida para la próxima apertura (ver arriba, 15/12/2026).
+    if (!isOpen) setSelectedUser(null);
+  }, [isOpen]);
+  useEffect(() => {
+    if (!isOpen || !inicial || editingUser || renovacion || !catalogosCargados) return;
+    const clave = `${inicial.personaId}::${inicial.projectId}::${inicial.areaId || ""}::${inicial.shiftId || ""}`;
+    if (inicialAplicado.current === clave) return;
+    inicialAplicado.current = clave;
+    const { areaId, shiftId, sedeId } = inicial;
+    setFormData((prev) => ({
+      ...prev,
+      projectIds: [inicial.projectId],
+      ...(areaId && shiftId ? { areaShiftAssignments: [{ areaId, shiftIds: [shiftId], ...(sedeId ? { sedeId } : {}) }], ...(sedeId ? { sedeId: String(sedeId) } : {}) } : {}),
+    }));
+    void traerPersonaPorId(inicial.personaId)
+      .then((persona) => persona && elegirPersona(persona))
+      .catch((e) => console.error("Error trayendo la persona del alta:", e));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, inicial, editingUser, renovacion, catalogosCargados]);
 
   /** Los roles elegidos, resueltos a su ficha para poder mostrar el nombre. */
   const rolesElegidos = formData.roleFrameIds.map((id) => roleFrames.find((rf) => rf._id === id)).filter(Boolean) as RoleFrameItem[];
@@ -1851,7 +1960,8 @@ export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ is
   // Tiempo indeterminado: sin fecha de baja se cuenta sobre el mes del alta (ver `periodoDeCalculo`).
   const indeterminado = !!contratoElegido?.data?.esTiempoIndeterminado;
   /** Ya hay período: días marcados, o desde y hasta (sin hasta en tiempo indeterminado). Abre el resto del formulario. */
-  const hayFechasCargadas = porDiasSueltos ? formData.fechasTrabajadas.length > 0 : !!formData.startDate && (indeterminado || !!formData.dueDate);
+  // Servicios por día: con el rango alcanza (la lista puede quedar vacía al destildar días y hay que poder volver a tildarlos).
+  const hayFechasCargadas = porDiasSueltos && !rangoConDias ? formData.fechasTrabajadas.length > 0 : !!formData.startDate && (indeterminado || !!formData.dueDate);
   const periodo = useMemo(() => periodoDeCalculo(formData.startDate, formData.dueDate, indeterminado), [formData.startDate, formData.dueDate, indeterminado]);
 
   /*
@@ -1918,6 +2028,107 @@ export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ is
     termina (una jornada, un plazo fijo que vence mañana) sólo avisa, y al cargar las fechas se vuelve a
     mirar con ellas (ver `reglaDelAlta`). Con la empresa del contrato: una jornada con OTRA empresa no frena.
   */
+  /*
+    LA ESCALERA DE CONTRATACIÓN (29/11/2026). En una RENOVACIÓN la sugerencia ya viene del server con el formulario
+    precargado (tipo y fecha de fin): sólo se muestra por qué. En un ALTA se pide con la persona, la empresa, el tipo
+    y el inicio elegidos, y se ofrece «Usar sugerencia»: nunca se aplica sola. `null` = apagada o el tipo no entra.
+  */
+  const sugerenciaDeLaRenovacion: SugerenciaConContexto | null = !editingUser ? renovacion?.plantilla?.sugerencia ?? null : null;
+  const [sugerenciaDelAlta, setSugerenciaDelAlta] = useState<SugerenciaConContexto | null>(null);
+  const personaDelAlta = String(selectedUser?._id || (editingUser?.metadata as any)?.solicitudUserId || "");
+  useEffect(() => {
+    // Sin tipo también (03/12/2026): el server calcula con el último tipo de la escalera de la persona y dice cuál poner.
+    if (!isOpen || sugerenciaDeLaRenovacion || !personaDelAlta || !formData.empresaContratoId) {
+      setSugerenciaDelAlta(null);
+      return;
+    }
+    // Sin fecha de inicio todavía, desde hoy (03/12/2026): el tipo se elige antes que las fechas y la sugerencia tiene que estar ahí.
+    const inicioSugerencia = /^\d{4}-\d{2}-\d{2}$/.test(formData.startDate || "") ? formData.startDate : hoyISO();
+    let vigente = true;
+    // Un respiro: el inicio se cambia tocando el calendario y no hace falta un pedido por cada toque.
+    const t = setTimeout(() => {
+      escaleraContratacionAPI
+        .sugerencia({ userId: personaDelAlta, empresaId: formData.empresaContratoId, contratoId: formData.contratoId || undefined, inicio: inicioSugerencia, projectId: formData.projectIds[0] || undefined })
+        .then((s) => vigente && setSugerenciaDelAlta(s))
+        .catch(() => vigente && setSugerenciaDelAlta(null));
+    }, 400);
+    return () => {
+      vigente = false;
+      clearTimeout(t);
+    };
+  }, [isOpen, sugerenciaDeLaRenovacion, personaDelAlta, formData.contratoId, formData.empresaContratoId, formData.startDate, formData.projectIds]);
+  // En el alta la baja sugerida se precarga sola (29/11/2026): vacía o puesta por la escalera; escrita a mano, no se toca.
+  const precargaDelAlta = usePrecargaEscalera({
+    activa: isOpen && !sugerenciaDeLaRenovacion && !porDiasSueltos && /^\d{4}-\d{2}-\d{2}$/.test(formData.startDate || ""),
+    sugerencia: sugerenciaDelAlta,
+    baja: formData.dueDate,
+    ponerBaja: (f) => setFormData((p) => ({ ...p, dueDate: f })),
+  });
+  // El tipo «a prueba» de la escalera: no lleva baja, se avisa cuándo termina la prueba.
+  const configEscalera = useConfigEscalera();
+
+  /** Elegir el tipo de contrato: lo mismo desde la ventana que desde la escalera. */
+  const elegirTipoContrato = (id: string) =>
+    setFormData((prev) => {
+      // Los días por semana del tipo («6x6» → 6), precargados y no sólo como tope. Con días sueltos de ARCA no aplica; Servicios por día (ver `rangoConDias`) sí, y rearma la lista si ya hay rango.
+      const tipo = contratos.find((c) => c._id === id);
+      const rango = tipo?.data?.modoFechas === "dias" && tramitePorContrato.get(id) === "constancia_cuit";
+      const semana = tipo?.data?.modoFechas === "dias" && !rango ? null : semanaDelTipoDeContrato(tipo?.data?.diasPorSemana, prev.diasSemana, rango ? false : prev.diasRotativos);
+      const dias = semana ? semana.dias : prev.diasSemana;
+      return {
+        ...prev,
+        contratoId: id,
+        ...(semana ? { diasPorSemana: String(semana.diasPorSemana), diasSemana: semana.dias } : {}),
+        ...(rango && prev.startDate && prev.dueDate && dias.length ? { diasRotativos: false, ...fechasDeRango(prev.startDate, prev.dueDate, dias) } : {}),
+      };
+    });
+  /*
+    EL TIPO QUE SUGIERE LA ESCALERA, PUESTO SOLO (03/12/2026, pedido del usuario: «me tendría que poner el contrato
+    que sugiere y por qué»). Si la escalera dice otro tipo (corresponde tiempo indeterminado), se elige ése y la caja
+    explica por qué. Una vez que alguien elige el tipo a mano, no se vuelve a tocar. La sugerencia que lo puso queda
+    guardada: con el tipo nuevo la escalera puede no decir nada (un indeterminado no entra en ella) y la caja se iría.
+  */
+  const tipoElegidoAMano = useRef(false);
+  const [sugerenciaAplicada, setSugerenciaAplicada] = useState<SugerenciaConContexto | null>(null);
+  useEffect(() => {
+    if (!isOpen) {
+      tipoElegidoAMano.current = false;
+      setSugerenciaAplicada(null);
+    }
+  }, [isOpen]);
+  useEffect(() => {
+    tipoElegidoAMano.current = false;
+    setSugerenciaAplicada(null);
+  }, [personaDelAlta]);
+  useEffect(() => {
+    const s = sugerenciaDelAlta;
+    if (!s || s.resultado === "sin_datos" || !s.tipoId || s.tipoId === formData.contratoId || tipoElegidoAMano.current || editingUser) return;
+    if (!contratosElegibles.some((c) => c._id === s.tipoId)) return;
+    setSugerenciaAplicada(s);
+    elegirTipoContrato(s.tipoId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sugerenciaDelAlta]);
+  const sugerenciaParaMostrar = sugerenciaDelAlta && sugerenciaDelAlta.resultado !== "sin_datos" ? sugerenciaDelAlta : sugerenciaAplicada && sugerenciaAplicada.tipoId === formData.contratoId ? sugerenciaAplicada : sugerenciaDelAlta;
+  /*
+    LAS FECHAS SUGERIDAS, PUESTAS POR DEFECTO (06/12/2026, pedido del usuario: «sugiere, pero debería poner las fechas
+    sugeridas por defecto y decirle al usuario que en todo caso las cambie»). En un alta con las fechas vacías, si la
+    escalera sugiere un plazo fijo (calculado desde hoy), el «desde» va a hoy y el «hasta» lo completa la precarga de
+    siempre con el fin sugerido. Una sola vez por persona: si después se borran o se cambian, no se vuelven a poner.
+  */
+  const fechasPuestas = useRef<string | null>(null);
+  useEffect(() => {
+    if (!isOpen) fechasPuestas.current = null;
+  }, [isOpen]);
+  useEffect(() => {
+    const s = sugerenciaDelAlta;
+    if (!s || s.resultado !== "plazo_fijo" || !s.fin || editingUser || sugerenciaDeLaRenovacion || porDiasSueltos) return;
+    if (formData.startDate || formData.dueDate || fechasPuestas.current === personaDelAlta) return;
+    fechasPuestas.current = personaDelAlta;
+    setFormData((prev) => (prev.startDate ? prev : { ...prev, startDate: hoyISO() }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sugerenciaDelAlta]);
+  const fechasDeLaEscalera = !!fechasPuestas.current && fechasPuestas.current === personaDelAlta && formData.startDate === hoyISO() && precargaDelAlta.estado === "precargada";
+
   const hayFechasParaContrato = !!(diasMarcados?.length || formData.startDate);
   const altaEnFechas = useAltaEnFechas({
     activo: isOpen,
@@ -1928,8 +2139,10 @@ export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ is
     empresaId: formData.empresaContratoId || null,
   });
   const reglaAlta = reglaDelAlta(altaEnFechas, !hayFechasParaContrato);
-  const contratosElegibles = reglaAlta.soloServicios ? contratos.filter((c) => tramitePorContrato.get(c._id) === "constancia_cuit") : contratos;
-  const contratoArcaNoPermitido = !!reglaAlta.soloServicios && formData.tipoImpositivo === "alta_temprana_afip";
+  // El tipo que «se suma a un contrato vigente» necesita justamente el contrato de ARCA: no lo saca «sólo Servicios».
+  const contratosElegibles = reglaAlta.soloServicios ? contratos.filter((c) => tramitePorContrato.get(c._id) === "constancia_cuit" || c.data?.seSumaAVigente) : contratos;
+  const tipoSeSumaAVigente = !!contratos.find((c) => c._id === formData.contratoId)?.data?.seSumaAVigente;
+  const contratoArcaNoPermitido = !!reglaAlta.soloServicios && !tipoSeSumaAVigente && formData.tipoImpositivo === "alta_temprana_afip";
 
   /*
     Cambiar a tiempo indeterminado BORRA la fecha de baja que hubiera quedado cargada.
@@ -2134,6 +2347,11 @@ export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ is
   };
 
   const handleSubmit = async () => {
+    // Servicios por día (ver `rangoConDias`): con el rango puesto, la lista de días no puede quedar vacía.
+    if (rangoConDias && formData.startDate && formData.fechasTrabajadas.length === 0) {
+      sweetAlert.warning("Faltan los días", "Ningún día de la semana elegido cae en el rango. Elegí otros días en «Cómo trabaja en este turno» o cambiá el rango.");
+      return;
+    }
     if (sinPersona) {
       sweetAlert.warning("Falta la persona", puedeCompartirLink ? "Elegí a una persona registrada. Si todavía no se registró, mandale tu link de registro desde el buscador." : "Elegí a una persona registrada. Si todavía no se registró, pedí el link de registro para mandarle.");
       return;
@@ -2247,7 +2465,8 @@ export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ is
       contratos de FRAME no siempre traen días u horario, y el aviso puede ser por falta de datos— pero
       se manda sólo con una confirmación explícita, con el detalle a la vista.
     */
-    const deHorario = avisosSuperposicion.filter((a) => a.tipo === "horario");
+    // Lo que se suma al contrato vigente se superpone con él a propósito: no se pregunta.
+    const deHorario = tipoSeSumaAVigente ? [] : avisosSuperposicion.filter((a) => a.tipo === "horario");
     if (deHorario.length > 0) {
       const r: any = await sweetAlert.confirmLista("Se superpone con lo que ya tiene", deHorario.map((a) => a.mensaje), "¿Pedir el alta igual? Quien la apruebe va a ver este aviso.", "Pedir igual", "Revisar");
       if (!(r === true || r?.isConfirmed)) return;
@@ -2473,12 +2692,10 @@ export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ is
           formulario porque el formulario no está debajo.
         */}
         {/*
-          ELEGIDA LA PERSONA, QUEDA PEGADA DEBAJO DEL TÍTULO (pedido del 09/10/2026), con un borde de lado
-          a lado: al bajar por el formulario se sigue viendo de quién se está pidiendo el alta. Mismo
-          recurso que el bloque de fechas (`-top-6` y `-mx-6` por el padding del cuerpo del Modal); las
-          fechas se pegan justo debajo, a la altura que mide `refPersona`.
+          LA PERSONA YA NO QUEDA PEGADA (30/11/2026): desde el 09/10 se pegaba debajo del título con su
+          contrato, y sumada a las fechas tapaba el formulario en el celular. Ahora sólo se pegan las fechas.
         */}
-        <div ref={refPersona} className={formData.fullName ? "sticky -top-6 z-30 -mx-6 space-y-1 border-b border-slate-200 bg-white px-6 py-3 dark:border-slate-700 dark:bg-gray-800" : "space-y-1"}>
+        <div ref={refPersona} className="space-y-1">
           <label className="text-xs font-bold text-slate-500 uppercase tracking-wider flex items-center gap-2">
             <FontAwesomeIcon icon={faSearch} className="text-blue-500 text-[10px]" />
             Persona <span className="text-red-500">*</span>
@@ -2539,6 +2756,21 @@ export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ is
               </label>
             }
           />
+        </div>
+
+        {/*
+          EL NOMBRE DE LA PERSONA, FIJO ARRIBA (03/12/2026, pedido del usuario). Antes iba dentro de la franja de las
+          fechas y sólo se veía cuando esa franja se pegaba: entre la persona y las fechas (rol, sede, tipo, escalera)
+          no se sabía de quién era el formulario. Va en una caja `sticky` de alto 0, así aparecer no corre nada; se
+          muestra recién cuando el bloque de la persona salió de la vista, y las fechas se pegan debajo de ella.
+        */}
+        <div className="sticky -top-6 z-30 -mx-6 h-0">
+          {formData.fullName && personaFueraDeVista && (
+            <p className="flex h-8 items-center truncate border-b border-slate-200 bg-white px-6 text-xs font-bold uppercase tracking-wide text-blue-600 shadow-sm dark:border-slate-700 dark:bg-gray-800 dark:text-blue-300">
+              <FontAwesomeIcon icon={faUser} className="mr-1.5 text-[10px]" />
+              {formData.fullName}
+            </p>
+          )}
         </div>
 
         {/* Ver `sinPersona`: el navegador propaga el `disabled` a todos los controles de adentro. */}
@@ -2693,6 +2925,23 @@ export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ is
               <span className="text-[11px] text-slate-400">Limitan el horario y los días de abajo.</span>
             </p>
           )}
+          {/* La escalera, debajo del tipo (03/12/2026): qué contrato sugiere y por qué, antes de cargar las fechas. */}
+          {/* En la renovación también (03/12/2026): la sugerencia que la precargó, explicada debajo del tipo. */}
+          {sugerenciaDeLaRenovacion && <SugerenciaEscalera s={sugerenciaDeLaRenovacion} precargada />}
+          {/* Sin empresa no hay escalera: la antigüedad se cuenta con la empresa que contrata. */}
+          {!sugerenciaDeLaRenovacion && !editingUser && personaDelAlta && !formData.empresaContratoId && (
+            <p className="text-[11px] font-medium text-sky-700 dark:text-sky-300">Elegí la empresa que contrata y se sugiere el tipo de contrato y la fecha de fin que corresponden, con la antigüedad de la persona en esa empresa.</p>
+          )}
+          {!sugerenciaDeLaRenovacion && sugerenciaParaMostrar && (
+            <div className="space-y-1">
+              {sugerenciaAplicada && sugerenciaAplicada.tipoId === formData.contratoId && !tipoElegidoAMano.current && (
+                <p className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300">Tipo de contrato puesto por la escalera{sugerenciaAplicada.tipoNombre ? `: ${sugerenciaAplicada.tipoNombre}` : ""}. Lo podés cambiar.</p>
+              )}
+              <SugerenciaEscalera s={sugerenciaParaMostrar} precarga={/^\d{4}-\d{2}-\d{2}$/.test(formData.startDate || "") ? precargaDelAlta : undefined} />
+              {!/^\d{4}-\d{2}-\d{2}$/.test(formData.startDate || "") && <p className="text-[10px] text-slate-400">Calculada desde hoy: con la fecha de inicio se vuelve a calcular.</p>}
+              {fechasDeLaEscalera && <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">Fechas puestas según la sugerencia (desde hoy). Si hace falta, cambialas abajo: la sugerencia se recalcula con el nuevo inicio.</p>}
+            </div>
+          )}
         </div>
 
 
@@ -2704,7 +2953,13 @@ export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ is
           contenedor que scrollea, o sea 24 px más abajo por el `p-6`, y en ese hueco se veía pasar el
           formulario entre el título y las fechas.
         */}
-        <div id="bloque-fechas" style={formData.fullName && altoPersona > 0 ? { top: altoPersona - 24 } : undefined} className="sticky -top-6 z-20 -mx-6 space-y-1 border-b border-slate-200 bg-white px-6 py-3 shadow-sm dark:border-slate-700 dark:bg-gray-800">
+        {/*
+          SÓLO LAS FECHAS QUEDAN PEGADAS (pedido del 30/11/2026): la persona y su contrato ya no se pegan
+          arriba, y desde/hasta van en una fila compacta, también en el celular. Pegados los tres bloques
+          tapaban media pantalla y no se veía el formulario.
+        */}
+        {/* Con el nombre fijo arriba (h-8 = 32 px), las fechas se pegan debajo: -24 + 32 = 8 px. */}
+        <div id="bloque-fechas" className={`sticky ${formData.fullName && personaFueraDeVista ? "top-2" : "-top-6"} z-20 -mx-6 space-y-1 border-b border-slate-200 bg-white px-6 py-2 shadow-sm dark:border-slate-700 dark:bg-gray-800`}>
           {/*
             EL CALENDARIO LO DECIDE EL TIPO DE CONTRATO (ver `modoFechas` en su ABM).
 
@@ -2718,7 +2973,7 @@ export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ is
               <p className="text-xs font-bold text-slate-500 uppercase tracking-wider">Días que trabaja</p>
               <p className="flex h-12 items-center rounded-xl border border-dashed border-slate-300 px-4 text-sm text-slate-400 dark:border-slate-600">Elegí primero el tipo de contrato</p>
             </div>
-          ) : porDiasSueltos ? (
+          ) : porDiasSueltos && !rangoConDias ? (
             <div className="space-y-1">
               {/*
                 SE PUEDEN MARCAR DÍAS QUE YA PASARON (pedido del 08/10/2026).
@@ -2746,9 +3001,11 @@ export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ is
               </p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="space-y-1">
-                <CustomDatePicker label="Desde" value={formData.startDate} onChange={(date) => setFormData((p) => ({ ...p, startDate: date }))} />
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                {/* Servicios por día (ver `rangoConDias`): desde y hasta como un período; la lista de días se rearma con cada cambio. */}
+                <p className="mb-1 text-[11px] font-bold uppercase tracking-wider text-slate-500">Desde</p>
+                <CustomDatePicker triggerClassName="h-9 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 hover:border-blue-400 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100" value={formData.startDate} onChange={(date) => setFormData((p) => ({ ...p, startDate: date, ...(rangoConDias ? fechasDeRango(date, p.dueDate, p.diasSemana) : {}) }))} />
               </div>
               {/*
                 TIEMPO INDETERMINADO: NO HAY «HASTA».
@@ -2762,13 +3019,14 @@ export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ is
                 panel hace lo mismo desde siempre.
               */}
               {indeterminado ? (
-                <div className="space-y-1">
-                  <p className="text-xs font-bold text-slate-500 uppercase tracking-wider">Hasta</p>
-                  <p className="flex h-12 items-center rounded-xl bg-slate-100 px-4 text-sm font-medium text-slate-500 dark:bg-slate-800 dark:text-slate-400">Sin fecha de baja</p>
+                <div>
+                  <p className="mb-1 text-[11px] font-bold uppercase tracking-wider text-slate-500">Hasta</p>
+                  <p className="flex h-9 items-center rounded-lg bg-slate-100 px-3 text-sm font-medium text-slate-500 dark:bg-slate-800 dark:text-slate-400">Sin fecha de baja</p>
                 </div>
               ) : (
-                <div className="space-y-1">
-                  <CustomDatePicker label="Hasta" value={formData.dueDate} onChange={(date) => setFormData((p) => ({ ...p, dueDate: date }))} />
+                <div>
+                  <p className="mb-1 text-[11px] font-bold uppercase tracking-wider text-slate-500">Hasta</p>
+                  <CustomDatePicker triggerClassName="h-9 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 hover:border-blue-400 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100" value={formData.dueDate} onChange={(date) => setFormData((p) => ({ ...p, dueDate: date, ...(rangoConDias ? fechasDeRango(p.startDate, date, p.diasSemana) : {}) }))} />
                 </div>
               )}
             </div>
@@ -2776,6 +3034,17 @@ export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ is
           {/* Se dice apenas pasa, no al enviar: con el fin antes del inicio no hay jornadas que calcular. */}
           {erroresJornadas.fechas && <p className="text-[11px] font-medium text-red-600 dark:text-red-400">{erroresJornadas.fechas}</p>}
         </div>
+
+        {/*
+          LA SUGERENCIA DE LA ESCALERA NO VA PEGADA (pedido del 30/11/2026, «el texto no debe ser sticky, solo
+          las fechas»): con cuatro renglones de explicación, el bloque fijo tapaba media pantalla al bajar.
+          Se lee una vez, debajo de las fechas, y scrollea con el resto.
+        */}
+        {esTipoAPrueba(configEscalera, formData.contratoId) && (
+          <div className="space-y-1">
+            {esTipoAPrueba(configEscalera, formData.contratoId) && <AvisoPeriodoDePrueba alta={formData.startDate} meses={configEscalera!.mesesDePrueba} userId={personaDelAlta} empresaId={formData.empresaContratoId} />}
+          </div>
+        )}
 
         {/*
           HASTA QUE HAYA FECHAS NO SE MUESTRA NADA DE LO DE ABAJO (pedido del 09/10/2026).
@@ -2786,7 +3055,7 @@ export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ is
         */}
         {!hayFechasCargadas ? (
           <p className="rounded-lg border border-dashed border-slate-300 p-4 text-center text-xs text-slate-500 dark:border-slate-600 dark:text-slate-400">
-            {!formData.contratoId && contratos.length > 0 ? "Elegí el tipo de contrato y las fechas" : porDiasSueltos ? "Marcá los días que trabaja" : indeterminado ? "Cargá la fecha de inicio" : "Cargá desde y hasta"} para seguir: el área y turno, los días y los importes dependen de las fechas.
+            {!formData.contratoId && contratos.length > 0 ? "Elegí el tipo de contrato y las fechas" : porDiasSueltos && !rangoConDias ? "Marcá los días que trabaja" : indeterminado ? "Cargá la fecha de inicio" : "Cargá desde y hasta"} para seguir: el área y turno, los días y los importes dependen de las fechas.
           </p>
         ) : (
         <>
@@ -2888,6 +3157,7 @@ export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ is
                                   <span className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${elegido ? "border-blue-600" : "border-slate-300 dark:border-slate-600"}`}>{elegido && <span className="h-2 w-2 rounded-full bg-blue-600" />}</span>
                                   <span className="min-w-0">
                                     <span className="block truncate text-sm font-medium">{t.turnoNombre}</span>
+                                    {t.yaNoVale && <span className="block text-[10px] font-bold text-red-600 dark:text-red-400">Ya no vale en esta sede</span>}
                                     {/* Horario y días en que corre: con eso se elige el turno, no sólo con el nombre. */}
                                     {(t.horario || t.dias) && <span className="block text-[10px] text-slate-400">{[t.horario, t.dias].filter(Boolean).join(" · ")}</span>}
                                   </span>
@@ -3519,14 +3789,10 @@ export const UserRegistrationModal: React.FC<UserRegistrationModalProps> = ({ is
         />
 
         {/* El tipo de contrato: la ventana compartida con las plantillas de equipo (ver contratacion/SelectorTipoContrato). */}
-        <ModalTipoContrato abierto={contratoModalOpen} onCerrar={() => setContratoModalOpen(false)} contratos={contratosElegibles} contratoId={formData.contratoId} tramitePorContrato={tramitePorContrato} estados={impositivos} onElegir={(id) =>
-            setFormData((prev) => {
-              // Los días por semana del tipo («6x6» → 6), precargados y no sólo como tope. Con días sueltos no aplica.
-              const tipo = contratos.find((c) => c._id === id);
-              const semana = tipo?.data?.modoFechas === "dias" ? null : semanaDelTipoDeContrato(tipo?.data?.diasPorSemana, prev.diasSemana, prev.diasRotativos);
-              return { ...prev, contratoId: id, ...(semana ? { diasPorSemana: String(semana.diasPorSemana), diasSemana: semana.dias } : {}) };
-            })
-          } />
+        <ModalTipoContrato abierto={contratoModalOpen} onCerrar={() => setContratoModalOpen(false)} contratos={contratosElegibles} contratoId={formData.contratoId} tramitePorContrato={tramitePorContrato} estados={impositivos} onElegir={(id) => {
+            tipoElegidoAMano.current = true;
+            elegirTipoContrato(id);
+          }} />
 
         {/*
           Elegir el proyecto, cuando hay más de uno.

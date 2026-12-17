@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faBellConcierge, faBriefcase, faCartShopping, faCalendarAlt, faCheck, faEye, faCircleCheck, faCircleXmark, faClock, faClockRotateLeft, faHourglassHalf, faUmbrellaBeach, faUserCheck, faXmark } from "@fortawesome/free-solid-svg-icons";
+import { faBellConcierge, faBriefcase, faCartShopping, faCalendarAlt, faCheck, faEye, faCircleCheck, faCircleXmark, faClock, faClockRotateLeft, faHourglassHalf, faMagnifyingGlass, faUmbrellaBeach, faUserCheck, faXmark } from "@fortawesome/free-solid-svg-icons";
 import { LoadingSpinner } from "../../../../components/ui/LoadingSpinner";
 import { vacationsAPI, type ItemDeAprobacion, type ItemDeHistorial } from "../../../../api/vacations";
 import { fechaCorta } from "@compartido/planVacaciones/fechas";
@@ -10,6 +10,8 @@ import DetalleAprobacionModal from "../components/DetalleAprobacionModal";
 import { useRefrescoEnFoco } from "../hooks/useRefrescoEnFoco";
 import { sweetAlert } from "../utils/sweetAlert";
 import { ViewType } from "../types";
+import { compensatoriosAPI } from "../../../../api/compensatorios";
+import { PedidosDeCompensatorios } from "../components/AprobacionesCompensatorios";
 
 /**
  * ═══════════════════════════════════════════════════════════════════════
@@ -29,11 +31,13 @@ import { ViewType } from "../types";
  * devuelve la bandeja.
  */
 
-type Seccion = "vacaciones" | "pedidos";
+type Seccion = "vacaciones" | "compensatorios" | "pedidos";
 type ParteVacaciones = "para_aprobar" | "esperando" | "historial";
 
 const INFO = {
-  menu: "Lo que la gente de tu equipo pide y espera tu aprobación, separado en Vacaciones y Pedidos. El número de cada tarjeta es cuántas cosas esperan tu respuesta.\n\nLos pedidos todavía no pasan por acá: la tarjeta queda apagada hasta que se sumen.",
+  menu: "Lo que la gente de tu equipo pide y espera tu aprobación, separado en Vacaciones y Pedidos. El número de cada tarjeta es cuántas cosas esperan tu respuesta.",
+  compensatorios:
+    "Los pedidos de compensatorio (tomarse un día a favor) se aprueban en orden: primero el supervisor del área y turno, después el coordinador del proyecto, y con eso quedan aprobados. Si la persona es supervisor, lo aprueba sólo el coordinador.\n\nLos días a favor no se validan: el feriado o franco trabajado suma solo cuando el parte lo marca presente.",
   vacaciones:
     "Las vacaciones suben por la jerarquía del proyecto: primero las aprueba el supervisor del área y turno, después el coordinador del proyecto y al final el administrador. Si en el proyecto no hay supervisor o coordinador, ese paso se saltea.\n\n«Para aprobar» es lo que espera tu respuesta. «Esperando al supervisor» (sólo coordinadores) es lo que el supervisor todavía no aprobó: podés pedirle que lo revise.\n\n«Historial» es lo que ya aprobaste o rechazaste, como supervisor o como coordinador, y en qué quedó cada solicitud.",
 };
@@ -53,7 +57,7 @@ const fechaYHora = (iso: string) => new Date(iso).toLocaleString("es-AR", { day:
 
 const periodo = (i: { startDate: string; endDate: string }) => `${fechaCorta(String(i.startDate).slice(0, 10))} → ${fechaCorta(String(i.endDate).slice(0, 10))}`;
 
-export default function Aprobaciones({ onNavigate }: { onNavigate: (view: ViewType) => void }) {
+export default function Aprobaciones({ onNavigate, soloVacaciones = false, volverA = "home" }: { onNavigate: (view: ViewType) => void; soloVacaciones?: boolean; volverA?: ViewType }) {
   const [datos, setDatos] = useState<{
     paraAprobar: ItemDeAprobacion[];
     esperandoSupervisor: ItemDeAprobacion[];
@@ -71,8 +75,32 @@ export default function Aprobaciones({ onNavigate }: { onNavigate: (view: ViewTy
     Contratos o Registro en la home) y, dentro de Vacaciones, «Para aprobar» / «Esperando al supervisor»
     cuando hay algo en la segunda. Pedidos se ve apagada: su aprobación todavía no existe.
   */
-  const [seccion, setSeccion] = useState<Seccion | "menu">("menu");
+  const [seccion, setSeccion] = useState<Seccion | "menu">(soloVacaciones ? "vacaciones" : "menu");
   const [parte, setParte] = useState<ParteVacaciones | "menu">("menu");
+  // COMPENSATORIOS (15/12/2026): pedidos para aprobar y días por validar, con sus contadores.
+  // El filtro por tipo de Aprobaciones › Pedidos.
+  const [tipoPedido, setTipoPedido] = useState("todos");
+  const [contComp, setContComp] = useState({ pedidos: 0, validar: 0 });
+  // Buscador por nombre (10/12/2026): filtra la lista que se está viendo; sin tildes ni mayúsculas.
+  const [busqueda, setBusqueda] = useState("");
+  const normalizar = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const coincide = (nombre: string) => {
+    const palabras = normalizar(busqueda).split(/\s+/).filter(Boolean);
+    const n = normalizar(nombre || "");
+    return palabras.every((p) => n.includes(p));
+  };
+  const buscador = (
+    <div className="flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 dark:border-slate-600 dark:bg-slate-900">
+      <FontAwesomeIcon icon={faMagnifyingGlass} className="h-3.5 w-3.5 text-slate-400" />
+      <input value={busqueda} onChange={(e) => setBusqueda(e.target.value)} placeholder="Buscar por nombre…" className="w-full bg-transparent text-sm text-slate-900 outline-none dark:text-slate-100" />
+      {busqueda && (
+        <button type="button" onClick={() => setBusqueda("")} aria-label="Borrar búsqueda" className="text-slate-400">
+          <FontAwesomeIcon icon={faXmark} className="h-3.5 w-3.5" />
+        </button>
+      )}
+    </div>
+  );
+  const sinResultados = <p className="rounded-xl border p-6 text-center text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400">Nadie con «{busqueda}» en esta lista.</p>;
 
   const cargar = useCallback(() => {
     vacationsAPI
@@ -82,6 +110,9 @@ export default function Aprobaciones({ onNavigate }: { onNavigate: (view: ViewTy
         setError(null);
       })
       .catch((e) => setError(e?.response?.data?.error || "No se pudieron cargar las aprobaciones."));
+    Promise.all([compensatoriosAPI.contarSolicitudes(), compensatoriosAPI.contarPorValidar()])
+      .then(([pedidos, validar]) => setContComp({ pedidos, validar }))
+      .catch(() => {});
   }, []);
   useEffect(() => {
     cargar();
@@ -153,7 +184,9 @@ export default function Aprobaciones({ onNavigate }: { onNavigate: (view: ViewTy
       setDetalle(null);
       sweetAlert.success("Aprobadas", "Pasan al siguiente paso.");
     } catch (e: any) {
-      sweetAlert.error("No se pudo aprobar", e?.response?.data?.error || "Probá de nuevo.");
+      // Cambio de turno: el server revalida al aprobar y contesta 422 con los motivos.
+      const errores: { mensaje: string }[] = e?.response?.data?.errores || [];
+      sweetAlert.error("No se pudo aprobar", errores.length ? errores.map((x) => `• ${x.mensaje}`).join("\n") : e?.response?.data?.error || "Probá de nuevo.");
       cargar();
     } finally {
       setProcesando(null);
@@ -290,7 +323,13 @@ export default function Aprobaciones({ onNavigate }: { onNavigate: (view: ViewTy
           <p className="mt-1 text-xs text-slate-400 dark:text-slate-500">Cuando apruebes o rechaces una solicitud, como supervisor o como coordinador, queda registrada acá.</p>
         </div>
       );
-    return <div className="space-y-3">{historial.map(renglonDeHistorial)}</div>;
+    const filtrado = historial.filter((h) => coincide(h.persona.nombre));
+    return (
+      <div className="space-y-3">
+        {buscador}
+        {filtrado.length === 0 ? sinResultados : filtrado.map(renglonDeHistorial)}
+      </div>
+    );
   };
 
   const lista = () => {
@@ -306,7 +345,13 @@ export default function Aprobaciones({ onNavigate }: { onNavigate: (view: ViewTy
           <p className="mt-1 text-xs text-slate-400 dark:text-slate-500">Cuando alguien de tu equipo pida vacaciones y te toque aprobarlas, aparecen acá.</p>
         </div>
       );
-    return <div className="space-y-3">{items.map((i) => tarjeta(i, accionesDe(i)))}</div>;
+    const filtrados = items.filter((i) => coincide(i.persona.nombre));
+    return (
+      <div className="space-y-3">
+        {buscador}
+        {filtrados.length === 0 ? sinResultados : filtrados.map((i) => tarjeta(i, accionesDe(i)))}
+      </div>
+    );
   };
 
   const accionesDe = (i: ItemDeAprobacion) =>
@@ -351,13 +396,15 @@ export default function Aprobaciones({ onNavigate }: { onNavigate: (view: ViewTy
       icon: faUmbrellaBeach,
       contador: paraAprobar.length,
     },
-    { id: "pedidos", label: "Pedidos", icon: faCartShopping, disabled: true },
+    // PEDIDOS (17/12/2026, pedido del usuario): el compensatorio es un tipo de pedido —tomarse un día a favor—,
+    // así que va acá adentro. Los «Días por validar» ya no existen: el día a favor suma solo desde el parte.
+    { id: "pedidos", label: "Pedidos", icon: faCartShopping, contador: contComp.pedidos },
   ];
 
   if (seccion === "menu")
     return (
       <div className="flex-1 pb-24">
-        <SectionHeader icon={faCircleCheck} titulo="Aprobaciones" onBack={() => onNavigate("home")} info={INFO.menu} />
+        <SectionHeader icon={faCircleCheck} titulo="Aprobaciones" onBack={() => onNavigate(volverA)} info={INFO.menu} />
         <div className="space-y-3 px-4 pt-4">
           {error && <p className="rounded-xl border p-3 text-center text-sm text-red-600 dark:border-slate-700 dark:text-red-400">{error}</p>}
           <MenuDeTarjetas
@@ -365,11 +412,46 @@ export default function Aprobaciones({ onNavigate }: { onNavigate: (view: ViewTy
             onElegir={(id) => {
               setSeccion(id);
               setParte("menu");
+              setTipoPedido("todos");
             }}
           />
         </div>
       </div>
     );
+
+  if (seccion === "pedidos" || seccion === "compensatorios") {
+    /*
+      TODOS LOS PEDIDOS EN UNA LISTA, CON FILTRO POR TIPO (17/12/2026, pedido del usuario): acá llegan los
+      pedidos de cualquier tipo. Hoy el único con aprobación es «Compensatorio»; los demás se suman al filtro
+      cuando tengan su circuito.
+    */
+    const tipos = [
+      { id: "todos", label: "Todos" },
+      { id: "compensatorio", label: "Compensatorio" },
+    ];
+    const refrescar = () => cargar();
+    return (
+      <div className="flex-1 pb-24">
+        <SectionHeader icon={faCartShopping} titulo="Aprobaciones · Pedidos" onBack={() => setSeccion("menu")} info={INFO.compensatorios} />
+        <div className="space-y-3 px-4 pt-4">
+          {buscador}
+          <div className="flex flex-wrap gap-2">
+            {tipos.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setTipoPedido(t.id)}
+                className={`rounded-full border px-3 py-1 text-xs font-semibold ${tipoPedido === t.id ? "border-blue-500 bg-blue-50 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300" : "border-slate-200 text-slate-600 dark:border-slate-700 dark:text-slate-300"}`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+          {(tipoPedido === "todos" || tipoPedido === "compensatorio") && <PedidosDeCompensatorios coincide={coincide} onCambio={refrescar} />}
+        </div>
+      </div>
+    );
+  }
 
   const opcionActiva = opciones.find((o) => o.id === activa);
   const enLista = conMenu && !enMenu;
@@ -378,7 +460,7 @@ export default function Aprobaciones({ onNavigate }: { onNavigate: (view: ViewTy
       <SectionHeader
         icon={enLista ? (opcionActiva?.icon ?? faUmbrellaBeach) : faUmbrellaBeach}
         titulo={enLista ? (opcionActiva?.label ?? "Vacaciones") : "Aprobaciones · Vacaciones"}
-        onBack={() => (enLista ? setParte("menu") : setSeccion("menu"))}
+        onBack={() => (enLista ? setParte("menu") : soloVacaciones ? onNavigate(volverA) : setSeccion("menu"))}
         info={INFO.vacaciones}
       />
       <div className="space-y-3 px-4 pt-4">{enMenu ? <MenuDeTarjetas opciones={opciones} onElegir={setParte} /> : lista()}</div>

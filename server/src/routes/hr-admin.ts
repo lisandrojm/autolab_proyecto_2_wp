@@ -15,7 +15,9 @@ import { requireTenant, TenantRequest } from "../middleware/tenant.js";
 import { Types } from "mongoose";
 import { getPlainOrderNumber } from "../utils/orderHelpers.js";
 import { generateOrderPDF, generateVacationPDF } from "../utils/pdfGenerator.js";
+import { aplicarSiCorresponde, revalidarAlAprobar } from "../services/pedidoCambioDeTurno.js";
 import { resolveContractEmpresa } from "../utils/contractEmpresa.js";
+import { alAprobarConFirma, yaEnDropboxSign } from "../services/firmaVacacionesPedidos.js";
 
 const router = Router();
 
@@ -623,6 +625,8 @@ router.put("/orders/:id/pre-approve", async (req: AuthenticatedRequest & TenantR
               templateCode = "dinero";
             } else if (category.categoryType === "objeto") {
               templateCode = "objeto";
+            } else if (category.categoryType === "cambio_turno") {
+              templateCode = "cambioTurno";
             } else {
               templateCode = "otros";
             }
@@ -690,19 +694,31 @@ router.put("/orders/:id/approve", async (req: AuthenticatedRequest & TenantReque
       return;
     }
 
+    const category = order.categoryId as any;
+    const requiresSignature = category?.requiresSignature || false;
+
+    // Cambio de turno: se revalida; si ya no pasa, no se aprueba (422). Ver services/pedidoCambioDeTurno.ts.
+    const revalidacion = await revalidarAlAprobar(order, category, { tenantId: req.tenantObjectId!, porUserId: approverId });
+    if (!revalidacion.ok) {
+      res.status(422).json({ error: "El cambio de turno ya no se puede aplicar: el pedido no quedó aprobado.", errores: revalidacion.errores });
+      return;
+    }
+
     order.status = "approved";
     order.approvedBy = new Types.ObjectId(approverId);
     order.approvedAt = new Date();
-
-    const category = order.categoryId as any;
-    const requiresSignature = category?.requiresSignature || false;
 
     if (requiresSignature) {
       order.signatureStatus = "sent";
       order.signatureSentAt = new Date();
     }
 
+    // El equipo se escribe antes de guardar el pedido (sin firma y con la fecha llegada); si falla, no queda aprobado.
+    await aplicarSiCorresponde(order, category, { tenantId: req.tenantObjectId!, porUserId: approverId });
+
     await order.save();
+    // Firma por Dropbox Sign prendida (08/12/2026): el PDF va al Outbox y queda en «Firma pendiente»; si no se puede, la manual.
+    if (requiresSignature) await alAprobarConFirma("pedido", order);
 
     const categoryName = category?.name || order.category;
     const subcategoryText = order.subcategories && order.subcategories.length > 0 ? ` - ${order.subcategories.join(", ")}` : "";
@@ -819,6 +835,11 @@ router.post("/orders/:id/regenerate-pdf", async (req: AuthenticatedRequest & Ten
       res.status(404).json({ error: "Order not found" });
       return;
     }
+    // Firma por Dropbox Sign (08/12/2026): con el documento ya en el circuito, regenerarlo le cambiaría el código.
+    if (await yaEnDropboxSign("pedido", order)) {
+      res.status(400).json({ error: "Ya está en el circuito de Dropbox Sign: no se regenera, porque el documento que se firma es el que se mandó." });
+      return;
+    }
 
     const category = order.categoryId as any;
 
@@ -840,6 +861,8 @@ router.post("/orders/:id/regenerate-pdf", async (req: AuthenticatedRequest & Ten
           templateCode = "dinero";
         } else if (category.categoryType === "objeto") {
           templateCode = "objeto";
+        } else if (category.categoryType === "cambio_turno") {
+          templateCode = "cambioTurno";
         } else {
           templateCode = "otros";
         }

@@ -69,9 +69,9 @@ export default function BottomNav({ currentView, onNavigate, sinLeer = 0, puedeE
 
                     {/* El número de avisos sin leer. Hasta 9; más que eso no cambia lo que hay que hacer. */}
                     {notifications && sinLeer > 0 && (
-                      // Verde como los contadores de las tarjetas: son lo mismo, cosas nuevas para mirar.
-                      // Acá va macizo y no translúcido: se apoya sobre la campanita y dejaría ver el ícono debajo.
-                      <span className="absolute -right-2.5 -top-1.5 flex min-w-[18px] items-center justify-center rounded-full bg-emerald-500 px-1 text-[10px] font-bold leading-[18px] text-white">{sinLeer > 9 ? "9+" : sinLeer}</span>
+                      // Amarillo como el globo de Vacaciones (17/12/2026, pedido del usuario). Macizo y no translúcido:
+                      // se apoya sobre la campanita y dejaría ver el ícono debajo.
+                      <span className="absolute -right-2.5 -top-1.5 flex min-w-[18px] items-center justify-center rounded-full bg-amber-400 px-1 text-[10px] font-black leading-[18px] text-slate-900">{sinLeer > 9 ? "9+" : sinLeer}</span>
                     )}
                   </div>
                   {/*

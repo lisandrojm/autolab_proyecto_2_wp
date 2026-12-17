@@ -1,5 +1,7 @@
 import { Router } from "express";
+import { errorDeHorario, normalizarDias, normalizarDireccion, normalizarHorario } from "../compartido/sedeDatos.js";
 import { Info } from "../models/Info.js";
+import { recalcularDiasDeTurnosSinFrenar } from "../services/diasDeTurnos.js";
 import { authenticateToken } from "../middleware/auth.js";
 import { requireTenant } from "../middleware/tenant.js";
 import { PROPOSITOS, esProposito } from "../utils/propositosCarpeta.js";
@@ -544,6 +546,14 @@ router.post("/sede", requireTenant, authenticateToken, async (req, res) => {
             res.status(400).json({ error: "El nombre es obligatorio" });
             return;
         }
+        const errorHorario = errorDeHorario(req.body?.horario);
+        if (errorHorario) {
+            res.status(400).json({ error: errorHorario });
+            return;
+        }
+        const direccion = normalizarDireccion(req.body?.direccion);
+        const horario = normalizarHorario(req.body?.horario);
+        const dias = normalizarDias(req.body?.dias);
         const codigoSucursal = req.body?.codigoSucursal != null ? String(req.body.codigoSucursal).trim() : "";
         const externalIdIn = req.body?.externalId != null ? String(req.body.externalId).trim() : "";
         const id = await nextSedeId();
@@ -554,8 +564,10 @@ router.post("/sede", requireTenant, authenticateToken, async (req, res) => {
             type: SEDE_TYPE,
             name: nombre,
             externalId: externalIdIn || `local:${id}`,
-            data: { id, nombre, codigoSucursal, orden },
+            data: { id, nombre, codigoSucursal, orden, ...(direccion ? { direccion } : {}), ...(horario ? { horario } : {}), ...(dias ? { dias } : {}) },
         });
+        // Los turnos que valen en todas las sedes suman los días de ésta (`compartido/diasDesdeSedes.ts`).
+        await recalcularDiasDeTurnosSinFrenar("sede creada");
         res.status(201).json(created.toObject());
     }
     catch (error) {
@@ -587,10 +599,12 @@ router.patch("/sede/reorder", requireTenant, authenticateToken, async (req, res)
         res.status(500).json({ error: "Internal server error" });
     }
 });
-// PATCH /info/sede/:id — editar sede (nombre, ID externo, código de sucursal)
+// PATCH /info/sede/:id — editar sede (nombre, ID externo, código de sucursal, dirección, horario, días).
+// Un campo que no viene no se toca; dirección, horario o días en null (o vacíos) se borran.
 router.patch("/sede/:id", requireTenant, authenticateToken, async (req, res) => {
     try {
         const update = {};
+        const borrar = {};
         if (req.body?.nombre !== undefined) {
             const nombre = String(req.body.nombre).trim();
             if (!nombre) {
@@ -608,11 +622,45 @@ router.patch("/sede/:id", requireTenant, authenticateToken, async (req, res) => 
         if (req.body?.codigoSucursal !== undefined) {
             update["data.codigoSucursal"] = req.body.codigoSucursal == null ? "" : String(req.body.codigoSucursal).trim();
         }
-        const sede = await Info.findOneAndUpdate({ _id: req.params.id, type: SEDE_TYPE }, { $set: update }, { new: true }).lean();
+        if (req.body?.direccion !== undefined) {
+            const direccion = normalizarDireccion(req.body.direccion);
+            if (direccion)
+                update["data.direccion"] = direccion;
+            else
+                borrar["data.direccion"] = "";
+        }
+        if (req.body?.horario !== undefined) {
+            const errorHorario = errorDeHorario(req.body.horario);
+            if (errorHorario) {
+                res.status(400).json({ error: errorHorario });
+                return;
+            }
+            const horario = normalizarHorario(req.body.horario);
+            if (horario)
+                update["data.horario"] = horario;
+            else
+                borrar["data.horario"] = "";
+        }
+        if (req.body?.dias !== undefined) {
+            const dias = normalizarDias(req.body.dias);
+            if (dias)
+                update["data.dias"] = dias;
+            else
+                borrar["data.dias"] = "";
+        }
+        const cambios = {};
+        if (Object.keys(update).length)
+            cambios.$set = update;
+        if (Object.keys(borrar).length)
+            cambios.$unset = borrar;
+        const sede = await Info.findOneAndUpdate({ _id: req.params.id, type: SEDE_TYPE }, cambios, { new: true }).lean();
         if (!sede) {
             res.status(404).json({ error: "Sede no encontrada" });
             return;
         }
+        // Los días de los turnos salen de los de la sede: si cambiaron, se reescriben en todos los turnos que la usan.
+        if (req.body?.dias !== undefined)
+            await recalcularDiasDeTurnosSinFrenar("sede editada");
         res.json(sede);
     }
     catch (error) {
@@ -628,6 +676,7 @@ router.delete("/sede/:id", requireTenant, authenticateToken, async (req, res) =>
             res.status(404).json({ error: "Sede no encontrada" });
             return;
         }
+        await recalcularDiasDeTurnosSinFrenar("sede eliminada");
         res.json({ message: "Sede eliminada correctamente" });
     }
     catch (error) {

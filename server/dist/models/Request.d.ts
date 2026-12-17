@@ -13,6 +13,15 @@ export interface IRequest extends Document {
     comments?: string;
     attendance: Types.DocumentArray<any>;
     submittedAt: Date;
+    /** Las ediciones de filas hechas desde el panel: quién, cuándo y qué cambió (ver PATCH /:id/asistencia/:filaId). */
+    edicionesPanel?: {
+        filaId: Types.ObjectId;
+        employeeId?: Types.ObjectId;
+        por: Types.ObjectId;
+        nombre: string;
+        at: Date;
+        cambios: Record<string, unknown>;
+    }[];
 }
 export declare const Request: mongoose.Model<IRequest, {}, {}, {}, mongoose.Document<unknown, {}, IRequest, {}, {}> & IRequest & Required<{
     _id: Types.ObjectId;

@@ -12,6 +12,7 @@ import { contratoFrameAPI, ContratoFrameItem } from "../api/contratosFrame";
 import { infoAPI, InfoItem } from "../api/info";
 import { tipoImpositivoDeContrato } from "../utils/tramiteImpositivo";
 
+import { tituloDeContratos } from "../config/bandejasContratacion";
 /*
   PLANTILLAS GENERALES DE EQUIPO (Contratación → Plantillas, escritorio).
 
@@ -79,7 +80,7 @@ export const PlantillasGeneralesPage: React.FC = () => {
 
   return (
     <PageLayout
-      title="Plantillas de equipo"
+      title={tituloDeContratos("Plantillas de equipo")}
       subtitle="Generales: la estructura de un equipo por puestos, para que cada supervisor la copie en su proyecto."
       faIcon={{ icon: faPeopleGroup }}
       itemCount={lista?.length ?? 0}

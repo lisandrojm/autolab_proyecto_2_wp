@@ -55,13 +55,15 @@ export interface VacationConfig {
 
   maxDiasHabiles?: number;
   anticipacionMinimaDias?: number;
+  /** Anticipación según el día del pedido: pedidos hechos «hasta» YYYY-MM-DD → días. Después del último rige `anticipacionMinimaDias`. */
+  anticipacionEscalones?: { hasta: string; dias: number | "" }[];
   permiteFraccionadas: boolean;
   minDiasFraccion?: number;
   diasCorridos: boolean;
   /** Ventana anual de goce: el tramo del año en que se pueden tomar vacaciones, sin año ("MM-DD"). Ver `@compartido/ventanaGoce`. */
   ventanaGoce?: { enabled: boolean; inicio: string; fin: string };
   /** Campaña de goce (15/11/2026): plazos. Ver `@compartido/vacaciones/campania`. */
-  campania?: { activa: boolean; plazoParaDefinirDias: number; avisoMinimoDias: number; minDiasPorTramo: number; tiposContratoInvitar?: string[]; diasDeInicio?: number[] };
+  campania?: { activa: boolean; plazoParaDefinirDias: number; avisoMinimoDias: number; minDiasPorTramo: number; tiposContratoInvitar?: string[]; diasDeInicio?: number[]; anticipacionPersona?: boolean; anticipacionPersonaDias?: number; ventanaInicio?: string; ventanaFin?: string };
   /** De qué empleadora se toma la antigüedad (15/11/2026): ya no se suman. Ver `AntiguedadPorEmpresaConfig`. */
   computoAntiguedad?: ComputoAntiguedad;
   requiereFirma: boolean;
