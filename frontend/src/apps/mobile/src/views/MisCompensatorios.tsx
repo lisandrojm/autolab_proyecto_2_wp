@@ -15,7 +15,7 @@ const INFO =
 export default function MisCompensatorios({ onNavigate }: { onNavigate: (v: ViewType) => void }) {
   return (
     <div className="flex-1 pb-24">
-      <SectionHeader icon={faScaleBalanced} titulo="Mis compensatorios" onBack={() => onNavigate("home")} info={INFO} />
+      <SectionHeader icon={faScaleBalanced} titulo="Compensatorios" onBack={() => onNavigate("home")} info={INFO} />
       <div className="px-4 pt-4">
         <CompensatoriosEmpleado
           sinModulo={

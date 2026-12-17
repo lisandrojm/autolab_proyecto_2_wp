@@ -41,9 +41,12 @@ const MOSTRAR_NOTIFICACION_DESTACADA = false;
 // «Aprobaciones» va después de Vacaciones: lo propio y, al lado, lo de su gente (15/11/2026).
 // «Elegí tus vacaciones» (campaña de goce, 15/11/2026) va justo antes de Vacaciones: es lo mismo, con fecha límite.
 /*
-  PRIMERO LO MÍO, DESPUÉS LO DE LA GENTE (17/12/2026, pedido del usuario: «ponerle Mis a las que son mías, para evitar
-  clicks»). Las tarjetas de la persona que inició sesión llevan «Mis» y van juntas arriba; las de gestión, después.
+  DOS PESTAÑAS: PERSONAL Y GESTIÓN (17/12/2026, pedido del usuario: «quedó muy cargado» y «el Mis queda mal»).
+  «Personal» es lo de la persona que inició sesión (vacaciones, compensatorios, pedidos, sus contratos); «Gestión»,
+  lo de su gente. Quien no tiene ninguna tarjeta de gestión no ve las pestañas: sólo las suyas.
 */
+const VISTAS_PERSONALES: ViewType[] = ["campania", "vacations", "compensatorios", "orders", "mis_contratos"];
+const CLAVE_SECCION = "home.seccion";
 const ORDEN_DE_TARJETAS: ViewType[] = ["campania", "vacations", "compensatorios", "orders", "mis_contratos", "contratos", "registro", "my_teams", "activity_logs", "approvals"];
 
 interface HomeProps {
@@ -85,6 +88,11 @@ export default function Home({ onNavigate }: HomeProps) {
     abierta con el número del día que se abrió.
   */
   const [porVencer, setPorVencer] = useState(0);
+  const [seccion, setSeccion] = useState<"personal" | "gestion">(() => (localStorage.getItem(CLAVE_SECCION) === "gestion" ? "gestion" : "personal"));
+  const elegirSeccion = (s: "personal" | "gestion") => {
+    setSeccion(s);
+    localStorage.setItem(CLAVE_SECCION, s);
+  };
   const contarPorVencer = useCallback(() => {
     if (!(user?.permissions || []).includes(MOBILE_VENCIMIENTOS)) return;
     contratosPorVencerAPI
@@ -208,14 +216,14 @@ export default function Home({ onNavigate }: HomeProps) {
 
   const vacationsAction = {
     icon: faUmbrellaBeach,
-    title: "Mis vacaciones",
+    title: "Vacaciones",
     view: "vacations" as ViewType,
     disabled: false,
   };
 
   const ordersAction = {
     icon: faShoppingCart,
-    title: "Mis pedidos",
+    title: "Pedidos",
     view: "orders" as ViewType,
     disabled: false,
   };
@@ -224,7 +232,8 @@ export default function Home({ onNavigate }: HomeProps) {
     // «Contratos» y no «Usuarios»: lo que se hace acá es pedir altas y renovar contratos, no administrar
     // gente. El nombre viejo prometía una pantalla de usuarios que esta no es.
     icon: faUsers,
-    title: "Contratos",
+    // «Contratación» desde el 17/12/2026: «Contratos» es ahora la de la persona, en «Personal».
+    title: "Contratación",
     /*
       «CONTRATOS» PARA TODOS (29/11/2026, pedido del usuario): la tarjeta abre una pantalla con dos, «Solicitud de
       contratación» (la de siempre, con el permiso) y «Mis contratos» (los de la persona). Ver `views/Contratos`.
@@ -282,7 +291,7 @@ export default function Home({ onNavigate }: HomeProps) {
   const conCampania = puede(MOBILE_VACATIONS) && !!campania?.pendienteDeAccion;
   if (conCampania) {
     // El globo de la esquina son sus DÍAS DE VACACIONES (los que tiene para elegir), no los que faltan para el plazo.
-    quickActions.push({ icon: faUmbrellaBeach, title: "Mis vacaciones", view: "campania" as ViewType, disabled: false, badge: badgeDeCampania(campania!), contador: campania!.diasDisponibles });
+    quickActions.push({ icon: faUmbrellaBeach, title: "Vacaciones", view: "campania" as ViewType, disabled: false, badge: badgeDeCampania(campania!), contador: campania!.diasDisponibles });
   }
 
   /*
@@ -301,8 +310,8 @@ export default function Home({ onNavigate }: HomeProps) {
     «MIS CONTRATOS» (17/12/2026): de todos, directo a los suyos. «Contratos» queda sólo para quien gestiona
     (Solicitud de contratación o Vencimientos), y adentro ya no repite «Mis contratos».
   */
-  quickActions.push({ icon: faScaleBalanced, title: "Mis compensatorios", view: "compensatorios" as ViewType, disabled: sinContrato });
-  quickActions.push({ icon: faFileContract, title: "Mis contratos", view: "mis_contratos" as ViewType, disabled: false });
+  quickActions.push({ icon: faScaleBalanced, title: "Compensatorios", view: "compensatorios" as ViewType, disabled: sinContrato });
+  quickActions.push({ icon: faFileContract, title: "Contratos", view: "mis_contratos" as ViewType, disabled: false });
   if (puede(MOBILE_USERS) || puede(MOBILE_VENCIMIENTOS)) quickActions.push(userCreateAction);
 
   if (puede(MOBILE_TEAMS)) {
@@ -374,6 +383,14 @@ export default function Home({ onNavigate }: HomeProps) {
     */
     .map((action) => (enDesarrollo(action.view as ViewType) ? { ...action, disabled: true } : action))
     .sort((a, b) => posicion(a.view as ViewType) - posicion(b.view as ViewType));
+  const esPersonal = (a: any) => VISTAS_PERSONALES.includes(a.view as ViewType);
+  const personales = acciones.filter(esPersonal);
+  const deGestion = acciones.filter((a) => !esPersonal(a));
+  const conPestanas = deGestion.length > 0 && personales.length > 0;
+  const seccionVisible = !conPestanas ? (deGestion.length ? "gestion" : "personal") : seccion;
+  const visibles = seccionVisible === "gestion" ? deGestion : personales;
+  // Un punto en la pestaña que no se está mirando si adentro hay algo nuevo, así no queda escondido.
+  const hayNuevos = (lista: any[]) => lista.some((a) => !a.disabled && ((a.nuevos || 0) > 0 || !!a.badge));
 
   const handleLogout = () => void salirDeLaApp();
 
@@ -456,9 +473,29 @@ export default function Home({ onNavigate }: HomeProps) {
       )}
 
       {/* GRID */}
+      {!cargando && conPestanas && (
+        <div className="mx-4 mt-4 grid grid-cols-2 gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1 dark:border-slate-700 dark:bg-slate-800/60">
+          {(
+            [
+              { id: "personal", label: "Personal", lista: personales },
+              { id: "gestion", label: "Gestión", lista: deGestion },
+            ] as const
+          ).map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              onClick={() => elegirSeccion(p.id)}
+              className={`relative rounded-lg py-2 text-sm font-bold transition-colors ${seccionVisible === p.id ? "bg-white text-slate-900 shadow-sm dark:bg-slate-700 dark:text-slate-100" : "text-slate-500 dark:text-slate-400"}`}
+            >
+              {p.label}
+              {seccionVisible !== p.id && hayNuevos(p.lista) && <span className="absolute right-3 top-1/2 h-2 w-2 -translate-y-1/2 rounded-full bg-emerald-500" />}
+            </button>
+          ))}
+        </div>
+      )}
       {!cargando && (
       <div className={`grid grid-cols-2 gap-3 p-4`}>
-        {acciones.map((action, index) => {
+        {visibles.map((action, index) => {
           return (
             <button
               key={index}
