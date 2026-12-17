@@ -4,7 +4,7 @@ import { actualizarPersonaSiExiste, crearPersonaDesdeFicha } from "./escrituraPe
 import UserProject from "../models/UserProject.js";
 import { conInactivos } from "./vinculosInactivos.js";
 import mongoose, { Types } from "mongoose";
-import { ImportHistory } from "../models/ImportHistory.js";
+import { ImportHistory, type ProyectoPendienteDeFrame } from "../models/ImportHistory.js";
 import { Project } from "../models/Project.js";
 import { Client } from "../models/Client.js";
 import { Role } from "../models/Role.js";
@@ -114,11 +114,17 @@ export class ExternalApiService {
      * un Client de WeProdu (por Client.externalId) y hay responsable. Colisiones de nombre+cliente
      * (índice único) se saltean vía error 11000. Mismo shape que la creación manual (routes/projects.ts).
      * Devuelve cuántos creó y registra los nombres en `addedProjectsMap` para el reporte.
+     *
+     * El responsable es una cuenta (D8): el legajo de FRAME se traduce a la cuenta de la persona del
+     * tenant con ese legajo. Coordinar exige una cuenta previa (17/12/2026), así que si no la hay el
+     * proyecto no se crea: queda en `pendientes` para el reporte y se reintenta en la próxima corrida,
+     * cuando alguien le haya habilitado el acceso desde Usuarios.
      */
     private async createMissingProjects(
         tenantObjectId: Types.ObjectId,
         executedBy: mongoose.Types.ObjectId | "system",
-        addedProjectsMap: Map<number, string>
+        addedProjectsMap: Map<number, string>,
+        pendientes: ProyectoPendienteDeFrame[] = [],
     ): Promise<number> {
         const frameProjects = await this.getAllProjects();
         if (!frameProjects.length) return 0;
@@ -151,6 +157,14 @@ export class ExternalApiService {
                 console.warn(`[EXTERNAL API] Skip create project ${extId} "${fp.nombre}": cliente FRAME ${fp.clienteId} no existe en WeProdu.`);
                 continue;
             }
+            const legajo = Number(fp.responsableId);
+            const { personaId, cuentaId } = await cuentaDeLegajo(tenantObjectId, legajo);
+            if (!cuentaId) {
+                const motivo = personaId ? "sin_cuenta" : "sin_persona";
+                console.warn(`[EXTERNAL API] Skip create project ${extId} "${fp.nombre}": el responsable (legajo ${legajo}) ${personaId ? "no tiene cuenta" : "no está en el padrón"}.`);
+                pendientes.push({ externalId: extId, name: String(fp.nombre ?? ""), legajoResponsable: legajo, motivo });
+                continue;
+            }
             try {
                 const proj = new Project({
                     tenantId: tenantObjectId,
@@ -165,18 +179,12 @@ export class ExternalApiService {
                     externalId: extId,
                     valoracionId: valoracionDeAlta,
                     valoracionManual: false,
-                    // La cuenta del responsable (D8). Si su legajo todavía no tiene cuenta, queda vacío y
-                    // lo completa `herramientas-bd/migrar-responsables.mts` cuando la tenga.
-                    responsableUsuarioId: await (async () => {
-                        const { cuentaId } = await cuentaDeLegajo(tenantObjectId, fp.responsableId);
-                        if (!cuentaId) console.warn(`[EXTERNAL API] Proyecto ${extId} "${fp.nombre}": el responsable (legajo ${fp.responsableId}) no tiene cuenta todavía.`);
-                        return cuentaId;
-                    })(),
+                    responsableUsuarioId: cuentaId,
                     metadata: {
                         id: extId,
                         nombre: fp.nombre,
                         descripcion: fp.descripcion || "",
-                        responsableId: Number(fp.responsableId),
+                        responsableId: legajo,
                         clienteId: fp.clienteId != null ? Number(fp.clienteId) : undefined,
                         fechaInicio: fp.fechaInicio || "",
                         fechaFin: fp.fechaFin || "",
@@ -291,6 +299,7 @@ export class ExternalApiService {
 
         const addedUsers: Array<{ name: string; email: string; dni: string }> = [];
         const addedProjectsMap = new Map<number, string>(); // Use map to keep projects unique
+        const proyectosPendientes: ProyectoPendienteDeFrame[] = [];
 
         let created = 0;
         let updated = 0; // Now counts records where ≥1 empty field was filled or ≥1 contract pushed
@@ -344,7 +353,7 @@ export class ExternalApiService {
             // Crear los proyectos nuevos de FRAME ANTES de vincular empleados, así el linking
             // por empleado (más abajo) los encuentra. Aditivo: no toca proyectos existentes.
             if (syncProjects) {
-                const createdProjects = await this.createMissingProjects(tenantObjectId, executedBy, addedProjectsMap);
+                const createdProjects = await this.createMissingProjects(tenantObjectId, executedBy, addedProjectsMap, proyectosPendientes);
                 console.log(`[EXTERNAL API] Proyectos nuevos creados desde FRAME: ${createdProjects}`);
             }
 
@@ -646,7 +655,8 @@ export class ExternalApiService {
                 addedProjects: Array.from(addedProjectsMap.entries()).map(([externalId, name]) => ({
                     name,
                     externalId
-                }))
+                })),
+                proyectosPendientes,
             });
 
         } catch (globalError: any) {
@@ -665,7 +675,8 @@ export class ExternalApiService {
                 addedProjects: Array.from(addedProjectsMap.entries()).map(([externalId, name]) => ({
                     name,
                     externalId
-                }))
+                })),
+                proyectosPendientes,
             });
             throw globalError;
         }

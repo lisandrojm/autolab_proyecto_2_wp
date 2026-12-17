@@ -42,6 +42,14 @@ interface AddedUser {
   _id?: string;
 }
 
+/** Proyectos de FRAME que no se crearon porque su coordinador no tiene cuenta. Se reintentan solos. */
+interface ProyectoPendiente {
+  externalId: number;
+  name: string;
+  legajoResponsable: number;
+  motivo: "sin_cuenta" | "sin_persona";
+}
+
 interface AddedProject {
   name: string;
   externalId: number;
@@ -75,6 +83,7 @@ interface HistoryItem {
   stats: SyncStats;
   addedUsers: AddedUser[];
   addedProjects: AddedProject[];
+  proyectosPendientes?: ProyectoPendiente[];
   errorDetails?: string;
   createdAt: string;
 }
@@ -587,6 +596,23 @@ export const ImportUsersWpPage: React.FC = () => {
                       ))}
                     </tbody>
                   </TablaConEncabezadoFijo>
+                )}
+                {!!latestSync?.proyectosPendientes?.length && (
+                  <section aria-label="Proyectos pendientes" className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-500/40 dark:bg-amber-900/20 dark:text-amber-200">
+                    <h4 className="font-bold">Proyectos que no se crearon ({latestSync.proyectosPendientes.length})</h4>
+                    <p className="mt-1">
+                      Su coordinador en FRAME no tiene cuenta en la plataforma. Habilitá su acceso desde Usuarios y el proyecto se va a crear en la próxima sincronización.
+                    </p>
+                    <ul className="mt-3 space-y-1">
+                      {latestSync.proyectosPendientes.map((p) => (
+                        <li key={p.externalId}>
+                          <span className="font-semibold">{p.name || `Proyecto ${p.externalId}`}</span>{" "}
+                          <span className="font-mono text-xs">(FRAME {p.externalId})</span> · coordinador legajo {p.legajoResponsable}:{" "}
+                          {p.motivo === "sin_cuenta" ? "no tiene cuenta" : "todavía no está en el padrón"}
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
                 )}
               </div>
             )}
