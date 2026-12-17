@@ -39,9 +39,9 @@ type Seccion = "vacaciones" | "compensatorios" | "pedidos" | "vencimientos";
 type ParteVacaciones = "para_aprobar" | "esperando" | "historial";
 
 const INFO = {
-  menu: "Lo que la gente de tu equipo pide y espera tu aprobación, separado en Vacaciones, Pedidos y Vencimientos. El número de cada tarjeta es cuántas cosas esperan tu respuesta.",
+  menu: "Lo que la gente de tu equipo pide y espera tu aprobación, separado en Vacaciones, Pedidos y Renovaciones. El número de cada tarjeta es cuántas cosas esperan tu respuesta.",
   vencimientos:
-    "Las renovaciones de contrato que pidieron los supervisores de tus proyectos. «Completar y enviar» abre la renovación ya cargada: revisala, corregí lo que haga falta y mandala. La solicitud queda con el nombre de quien la pidió y el tuyo.\n\n«Rechazar» pide el motivo: el contrato vuelve a Vencimientos y el supervisor ve por qué.",
+    "Las renovaciones de contrato que pidieron los supervisores de tus proyectos. «Completar y enviar» abre la renovación ya cargada: revisala, corregí lo que haga falta y mandala. La solicitud queda con el nombre de quien la pidió y el tuyo.\n\n«Rechazar» pide el motivo: el contrato vuelve a Renovaciones y el supervisor ve por qué.",
   compensatorios:
     "Los pedidos de compensatorio (tomarse un día a favor) se aprueban en orden: primero el supervisor del área y turno, después el coordinador del proyecto, y con eso quedan aprobados. Si la persona es supervisor, lo aprueba sólo el coordinador.\n\nLos días a favor no se validan: el feriado o franco trabajado suma solo cuando el parte lo marca presente.",
   vacaciones:
@@ -414,7 +414,7 @@ export default function Aprobaciones({ onNavigate, soloVacaciones = false, volve
     // así que va acá adentro. Los «Días por validar» ya no existen: el día a favor suma solo desde el parte.
     { id: "pedidos", label: "Pedidos", icon: faCartShopping, contador: contComp.pedidos },
     // Las renovaciones que pidieron los supervisores (17/12/2026): se llama igual que la lista de donde salen.
-    ...(esCoordinadorDelProyecto ? [{ id: "vencimientos" as const, label: "Vencimientos", icon: faCalendarAlt, contador: pedidosRenovacion }] : []),
+    ...(esCoordinadorDelProyecto ? [{ id: "vencimientos" as const, label: "Renovaciones", icon: faCalendarAlt, contador: pedidosRenovacion }] : []),
   ];
 
   if (seccion === "menu")
@@ -438,7 +438,7 @@ export default function Aprobaciones({ onNavigate, soloVacaciones = false, volve
   if (seccion === "vencimientos")
     return (
       <div className="flex-1 pb-24">
-        <SectionHeader icon={faCalendarAlt} titulo="Aprobaciones · Vencimientos" onBack={() => setSeccion("menu")} info={INFO.vencimientos} />
+        <SectionHeader icon={faCalendarAlt} titulo="Aprobaciones · Renovaciones" onBack={() => setSeccion("menu")} info={INFO.vencimientos} />
         <div className="space-y-3 px-4 pt-4">
           {buscador}
           <PedidosDeRenovacion coincide={coincide} onCambio={cargar} />

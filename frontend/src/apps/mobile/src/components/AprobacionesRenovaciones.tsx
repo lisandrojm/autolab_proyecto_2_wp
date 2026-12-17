@@ -43,7 +43,7 @@ export function PedidosDeRenovacion({ coincide, onCambio }: { coincide: (nombre:
   const claveDe = (c: ContratoPorVencer) => `${c.userProjectId}::${c.fechaBaja}::${c.indice}`;
 
   const rechazar = async (c: ContratoPorVencer) => {
-    const r = await sweetAlert.motivo("Rechazar la renovación", `${c.nombre} · ${c.proyectoNombre}. El contrato vuelve a Vencimientos y ${c.renovacionPedida?.porNombre || "el supervisor"} ve el motivo.`, { placeholder: "Por qué no se renueva…", confirmText: "Rechazar" });
+    const r = await sweetAlert.motivo("Rechazar la renovación", `${c.nombre} · ${c.proyectoNombre}. El contrato vuelve a Renovaciones y ${c.renovacionPedida?.porNombre || "el supervisor"} ve el motivo.`, { placeholder: "Por qué no se renueva…", confirmText: "Rechazar" });
     if (!r.isConfirmed) return;
     setProcesando(claveDe(c));
     try {

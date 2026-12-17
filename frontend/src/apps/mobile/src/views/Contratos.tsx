@@ -64,7 +64,7 @@ function DetalleDeContrato({ c, onCerrar }: { c: MiContrato; onCerrar: () => voi
  * Como el resto de la app, se elige con tarjetas: tocar una entra y la flecha vuelve a las tarjetas.
  */
 const INFO =
-  "«Solicitud de contratación» es donde se piden altas (si tu rol lo permite). «Vencimientos» muestra los contratos de tu gente que terminan, para renovarlos o dejarlos vencer. «Mis contratos» muestra todos tus contratos, en todos tus proyectos: primero los vigentes y después los que ya terminaron o todavía no empezaron.";
+  "«Solicitud de contratación» es donde se piden altas (si tu rol lo permite). «Renovaciones» muestra los contratos de tu gente que terminan, para renovarlos o dejarlos vencer. «Mis contratos» muestra todos tus contratos, en todos tus proyectos: primero los vigentes y después los que ya terminaron o todavía no empezaron.";
 
 type Parte = "menu" | "mis";
 
@@ -118,7 +118,7 @@ export default function Contratos({ onNavigate, puedeSolicitar, puedeVencimiento
           <MenuDeTarjetas
             opciones={[
               ...(puedeSolicitar ? [{ id: "solicitud" as const, label: "Solicitud de contratación", icon: faUsers, contador: nuevas }] : []),
-              ...(puedeVencimientos ? [{ id: "vencimientos" as const, label: "Vencimientos", icon: faCalendarAlt, contador: porVencer }] : []),
+              ...(puedeVencimientos ? [{ id: "vencimientos" as const, label: "Renovaciones", icon: faCalendarAlt, contador: porVencer }] : []),
             ]}
             onElegir={elegir}
           />

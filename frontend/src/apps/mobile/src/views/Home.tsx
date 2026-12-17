@@ -336,7 +336,7 @@ export default function Home({ onNavigate }: HomeProps) {
     sola tarjeta es un toque de más. Qué ve cada rol se elige en Permisos («Lo ve»).
   */
   if (puede(MOBILE_USERS)) quickActions.push(userCreateAction);
-  else if (puede(MOBILE_VENCIMIENTOS)) quickActions.push({ icon: faCalendarAlt, title: "Vencimientos", view: "vencimientos" as ViewType, disabled: false, nuevos: porVencer });
+  else if (puede(MOBILE_VENCIMIENTOS)) quickActions.push({ icon: faCalendarAlt, title: "Renovaciones", view: "vencimientos" as ViewType, disabled: false, nuevos: porVencer });
 
   if (puede(MOBILE_TEAMS)) {
     quickActions.push({ icon: faSitemap, title: "Equipos", view: "my_teams" as ViewType, disabled: false });
