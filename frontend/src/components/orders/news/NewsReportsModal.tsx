@@ -2418,17 +2418,17 @@ export const NewsReportsModal: React.FC<NewsReportsModalProps> = ({ isOpen, onCl
           <div className="flex justify-end gap-2 w-full flex-wrap">
             {errorConsolidado && <span className="text-xs text-red-600 dark:text-red-400 self-center mr-auto">{errorConsolidado}</span>}
             {/*
-              SÓLO «NOVEDADES» Y «EXPORTAR JORNALEROS» (17/12/2026, pedido del usuario): se sacaron Exportar Consolidado
+              SÓLO «REPORTE JORNALEROS» Y «REPORTE NOVEDADES» (17/12/2026, pedido del usuario; antes «Exportar Jornaleros» y «Novedades»): se sacaron Exportar Consolidado
               Mes, Exportar Detalle Diario y Consolidado Empresas. Sus funciones quedan en el archivo por si vuelven.
             */}
-            <button onClick={handleExportNovedades} disabled={statsByEmployee.length === 0} title="Lo que muestra el detalle de cada novedad, de todo el período: una pestaña por persona y día, y otra con el consolidado por persona" className="px-5 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition-colors flex items-center gap-2 text-sm font-semibold disabled:opacity-50 disabled:cursor-not-allowed shadow-sm">
-              <FontAwesomeIcon icon={faFileExcel} />
-              Novedades
-            </button>
             {/* La planilla mensual de liquidación: sale de las solicitudes de Jornada, no de los partes, así que no depende de la tabla. */}
             <button onClick={() => setPlanillaJornalerosAbierta(true)} className="px-5 py-2 bg-emerald-700 text-white rounded-lg hover:bg-emerald-800 transition-colors flex items-center gap-2 text-sm font-semibold shadow-sm">
               <FontAwesomeIcon icon={faFileExcel} />
-              Exportar Jornaleros
+              Reporte Jornaleros
+            </button>
+            <button onClick={handleExportNovedades} disabled={statsByEmployee.length === 0} title="Lo que muestra el detalle de cada novedad, de todo el período: una pestaña por persona y día, y otra con el consolidado por persona" className="px-5 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition-colors flex items-center gap-2 text-sm font-semibold disabled:opacity-50 disabled:cursor-not-allowed shadow-sm">
+              <FontAwesomeIcon icon={faFileExcel} />
+              Reporte Novedades
             </button>
           </div>
         }
