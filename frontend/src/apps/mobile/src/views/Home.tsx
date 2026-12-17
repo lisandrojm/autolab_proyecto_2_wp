@@ -410,8 +410,9 @@ export default function Home({ onNavigate }: HomeProps) {
   // Lo nuevo de adentro se suma en la tarjeta de entrada, así no queda escondido.
   const nuevosDe = (lista: any[]) => lista.reduce((t, a) => t + (a.disabled ? 0 : a.nuevos || 0), 0);
   const entradas = [
-    { icon: faUser, title: "Personal", view: "home" as ViewType, disabled: false, onClick: () => elegirSeccion("personal"), nuevos: nuevosDe(personales) },
+    // Primero Gestión y después Personal (17/12/2026, pedido del usuario).
     { icon: faBriefcase, title: "Gestión", view: "home" as ViewType, disabled: false, onClick: () => elegirSeccion("gestion"), nuevos: nuevosDe(deGestion) },
+    { icon: faUser, title: "Personal", view: "home" as ViewType, disabled: false, onClick: () => elegirSeccion("personal"), nuevos: nuevosDe(personales) },
   ];
   const visibles = seccionVisible === null ? entradas : seccionVisible === "gestion" ? deGestion : personales;
 
