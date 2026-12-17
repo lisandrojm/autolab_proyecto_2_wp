@@ -8,6 +8,8 @@ cd herramientas-bd && npm i
 
 La conexión va **siempre por variable de entorno**: ningún script tiene credenciales adentro.
 
+**Para aplicar la migración en producción, seguir [la entrega](../documentation/entrega-migracion.md)**: tiene el orden completo, ensayado el 17/12/2026. Las herramientas se niegan a tocar `weprodu_production_integration` salvo que se confirme con `CONFIRMO_PRODUCCION=weprodu_production_integration` ([`base-de-trabajo.mts`](base-de-trabajo.mts)).
+
 | Script | Qué hace | ¿Escribe? |
 |---|---|---|
 | `perfil.mjs` | Por cada colección: cantidad de documentos, tamaño, índices y validadores, más la frecuencia y los tipos de cada campo (sobre una muestra; `MUESTRA=5000` por defecto). | No |
