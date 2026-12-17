@@ -34,6 +34,7 @@ La conexión va **siempre por variable de entorno**: ningún script tiene creden
 | `corregir-cuits.mts` | Aplica en la copia las correcciones de CUIT aprobadas, guardando el valor anterior. | Sólo con `--aplicar` |
 | `absorber-perfiles.mts` | Lleva cada perfil de `users_profiles` a `personas.detallePerfil` (§3.4) y completa en la persona sólo los datos que le faltan. Informa los perfiles sin persona. Corre con `tsx`. | Sólo con `--aplicar` |
 | `preparar-fichas.mts` | Corte de `users` (D5, D8): archiva en `fichas_historicas` las fichas que no pasaron al padrón, completa en las personas lo que sólo estaba en la ficha y crea la vista `fichas_lectura` que lee el modelo `User`. Frena si alguna ficha no tiene destino. Con la vista instalada, sólo la actualiza y verifica. Corre con `tsx`. | Sólo con `--aplicar` |
+| `retirar-copias.mts` | Etapa 6: con `--sellar`, al aplicar el corte, guarda la huella de `users` y `users_profiles`; con `--aplicar`, después de desplegar, verifica que no cambiaron y que ninguna cuenta pierde un acceso a un cliente, borra `projects.assignedUsers`, `clients.assignedUsers`, `clients.usuarios` y `usuarios.clientIds` con sus índices, y renombra las dos colecciones a `*_retirada`. Se puede volver a correr. | Sólo con `--sellar` o `--aplicar` |
 | `copiar-base.mjs` | Clona `ORIGEN` en `DESTINO` (colecciones con sus opciones, documentos e índices) y deja `_copia_meta`. **No pisa:** aborta si el destino ya tiene colecciones. | Solo en `DESTINO` |
 
 ```bash
@@ -151,6 +152,26 @@ DB=weprodu_propuesta npx tsx absorber-perfiles.mts
 DB=weprodu_propuesta npx tsx absorber-perfiles.mts --aplicar
 DB=weprodu_propuesta npx tsx preparar-fichas.mts
 DB=weprodu_propuesta npx tsx preparar-fichas.mts --aplicar
+DB=weprodu_propuesta node retirar-copias.mts --sellar
+```
+
+`--sellar` guarda en `semillas_aplicadas` (clave `huella-users-corte`) la cantidad de documentos y un hash del contenido de `users` y `users_profiles`. Tiene que correr en el momento del corte, antes de que arranque el código nuevo: es la referencia para saber después que nada volvió a escribir ahí.
+
+#### Retirar `users` y las copias viejas (etapa 6)
+
+Con el código nuevo andando en producción un tiempo, simular y después aplicar:
+
+```bash
+DB=weprodu_propuesta node retirar-copias.mts --detalles
+DB=weprodu_propuesta node retirar-copias.mts --aplicar
+```
+
+No aplica nada si cambió la huella (algo escribió en `users` o `users_profiles` después del corte: averiguar qué) o si alguna cuenta perdería un acceso a un cliente que tendría que estar en `usuarios_clientes` (correr `migrar-accesos-clientes.mts`). Los accesos de personas sin cuenta sólo se informan: con D8 el acceso exige una cuenta. Las colecciones quedan como `users_retirada` y `users_profiles_retirada`: para volver atrás, renombrarlas de nuevo. Borrarlas del todo es el último paso, a mano y con un respaldo, cuando ya no se necesiten:
+
+```bash
+mongodump --uri "$MONGO_URI" --db "$DB" --collection users_retirada --gzip --archive=users_retirada.gz
+mongodump --uri "$MONGO_URI" --db "$DB" --collection users_profiles_retirada --gzip --archive=users_profiles_retirada.gz
+mongosh "$MONGO_URI" --eval 'const d = db.getSiblingDB(process.env.DB); d.users_retirada.drop(); d.users_profiles_retirada.drop()'
 ```
 
 Si cambia la vista (`server/src/compartido/vistaFichas.ts`), volver a correr `preparar-fichas.mts --aplicar`: con la vista instalada no importa nada, sólo la actualiza y verifica que cada ficha aparezca una vez y sin contraseña.

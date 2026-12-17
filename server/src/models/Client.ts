@@ -53,8 +53,6 @@ export interface IClient extends Document {
     preferences?: string;
   };
 
-  assignedUsers: Types.ObjectId[];
-  usuarios?: { userId: Types.ObjectId; permiso: "ver" | "editar" }[];
 
   brandKit?: {
     logos?: {
@@ -150,16 +148,8 @@ const clientSchema = new Schema<IClient>(
 
     createdBy: { type: String }, // opcional por seed
 
-    // `assignedUsers` y `usuarios`: el acceso de antes de D2, congelado. El acceso está en
-    // `usuarios_clientes` (`services/accesoClientes.ts`). Se retiran con un `$unset`.
-    assignedUsers: [{ type: Schema.Types.ObjectId, ref: "User", index: true }],
-
-    usuarios: [
-      {
-        userId: { type: Schema.Types.ObjectId, ref: "User", required: true },
-        permiso: { type: String, enum: ["ver", "editar"], default: "ver" },
-      },
-    ],
+    // `assignedUsers` y `usuarios`, el acceso de antes de D2, se retiraron: el acceso está en
+    // `usuarios_clientes` (`services/accesoClientes.ts`). `herramientas-bd/retirar-copias.mts` los borra.
 
     favorite: { type: Boolean, default: false, index: true },
 

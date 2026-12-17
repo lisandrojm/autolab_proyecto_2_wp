@@ -144,7 +144,6 @@ export interface IProject extends Document {
    * estar ausente. Lo carga `herramientas-bd/migrar-responsables.mts` para los proyectos anteriores.
    */
   responsableUsuarioId: Types.ObjectId | null;
-  assignedUsers: Types.ObjectId[];
   teamConfig?: {
     userId: Types.ObjectId;
     canRegister: boolean;
@@ -246,7 +245,8 @@ const projectSchema = new Schema<IProject>(
     createdBy: { type: String, required: true },
     responsableUsuarioId: { type: Schema.Types.ObjectId, ref: "Usuario", default: null },
 
-    assignedUsers: [{ type: Schema.Types.ObjectId, ref: "User", index: true }],
+    // `assignedUsers`, la copia del equipo, se retiró (D1): el equipo sale de los vínculos
+    // (`services/vinculos.ts`) y `herramientas-bd/retirar-copias.mts` borra el campo y su índice.
 
     // Configuración específica de miembros para Novedades
     teamConfig: [

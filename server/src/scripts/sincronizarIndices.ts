@@ -26,7 +26,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import path from "node:path";
 
 /** Modelos que no se cargan: registran el mismo nombre que otro vigente, o no se usan. */
-const EXCLUIDOS = new Set(["UserOld.ts", "ClientOld.ts", "ProjectOld.ts", "DemoCredential.ts"]);
+const EXCLUIDOS = new Set(["DemoCredential.ts"]);
 
 interface IndiceDeclarado {
   key: Record<string, any>;

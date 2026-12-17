@@ -334,7 +334,8 @@ const userSchema = new Schema<IUser>(
     email: { type: String, required: true, unique: false, lowercase: true, trim: true },
     password: { type: String, required: true, minlength: 6 },
     roles: { type: [Schema.Types.ObjectId], ref: "Role", default: [] },
-    // `clientIds` y `projectIds`: copias congeladas (D2 y D1). Se retiran con un `$unset`.
+    // `clientIds` y `projectIds` no se guardan en ningún lado: la vista no los trae. Los completan
+    // `conClientes` (D2) y `services/vinculos.ts` (D1) cuando una ruta los pide; si no, quedan vacíos.
     clientIds: { type: [Schema.Types.ObjectId], ref: "Client", default: [] },
     projectIds: { type: [Schema.Types.ObjectId], ref: "Project", default: [] },
     tenantId: { type: Schema.Types.ObjectId, ref: "Tenant", required: true },
