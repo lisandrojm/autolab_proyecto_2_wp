@@ -2,7 +2,7 @@ import React, { useMemo, useState, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import { format, startOfMonth, endOfMonth, isWithinInterval, parseISO, eachDayOfInterval } from "date-fns";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faCalendar, faBriefcase, faUser, faClock, faUserSlash, faMoneyBillWave, faSearch, faFileContract, faTimes, faIdBadge, faCalendarDays, faHourglassHalf, faDollarSign, faClipboardList, faLocationDot, faStar, faFileExcel, faCircleInfo, faChartSimple, faFileLines, faChevronLeft, faChevronRight, faFilter, faSpinner, faLayerGroup, faTableList } from "@fortawesome/free-solid-svg-icons";
+import { faCalendar, faBriefcase, faUser, faClock, faUserSlash, faMoneyBillWave, faSearch, faFileContract, faTimes, faIdBadge, faCalendarDays, faHourglassHalf, faDollarSign, faClipboardList, faLocationDot, faStar, faFileExcel, faCircleInfo, faChartSimple, faFileLines, faChevronLeft, faChevronRight, faFilter, faSpinner, faLayerGroup } from "@fortawesome/free-solid-svg-icons";
 import { Modal } from "../../ui/Modal";
 import { SelectorBadges } from "../../ui/SelectorBadges";
 import { User, UserProjectMetadata } from "../../../api/users";
@@ -2385,6 +2385,9 @@ export const NewsReportsModal: React.FC<NewsReportsModalProps> = ({ isOpen, onCl
     });
   };
 
+  // Sin botón desde el 17/12/2026 (ver el pie): quedan para volver a ponerlos sin reescribirlas.
+  void [handleExportXLS, handleDailyExportXLS, handleExportConsolidado];
+
   return (
     <>
       <Modal
@@ -2414,27 +2417,13 @@ export const NewsReportsModal: React.FC<NewsReportsModalProps> = ({ isOpen, onCl
         footer={
           <div className="flex justify-end gap-2 w-full flex-wrap">
             {errorConsolidado && <span className="text-xs text-red-600 dark:text-red-400 self-center mr-auto">{errorConsolidado}</span>}
-            <button onClick={handleExportXLS} disabled={statsByEmployee.length === 0} className="px-5 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors flex items-center gap-2 text-sm font-semibold disabled:opacity-50 disabled:cursor-not-allowed shadow-sm">
-              <FontAwesomeIcon icon={faFileExcel} />
-              Exportar Consolidado Mes
-            </button>
-            <button onClick={handleDailyExportXLS} disabled={statsByEmployee.length === 0} className="px-5 py-2 bg-green-600 dark:bg-green-700 text-white rounded-lg hover:bg-green-700 transition-colors flex items-center gap-2 text-sm font-semibold disabled:opacity-50 disabled:cursor-not-allowed shadow-sm">
-              <FontAwesomeIcon icon={faClipboardList} />
-              Exportar Detalle Diario
-            </button>
+            {/*
+              SÓLO «NOVEDADES» Y «EXPORTAR JORNALEROS» (17/12/2026, pedido del usuario): se sacaron Exportar Consolidado
+              Mes, Exportar Detalle Diario y Consolidado Empresas. Sus funciones quedan en el archivo por si vuelven.
+            */}
             <button onClick={handleExportNovedades} disabled={statsByEmployee.length === 0} title="Lo que muestra el detalle de cada novedad, de todo el período: una pestaña por persona y día, y otra con el consolidado por persona" className="px-5 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition-colors flex items-center gap-2 text-sm font-semibold disabled:opacity-50 disabled:cursor-not-allowed shadow-sm">
               <FontAwesomeIcon icon={faFileExcel} />
               Novedades
-            </button>
-            {/*
-              EL CONSOLIDADO EMPRESAS (20/11/2026): una hoja por empresa del contrato con las 34 columnas de la
-              planilla de liquidación, más novedades por persona, compensatorios, feriados, resumen, detalle,
-              partes, a revisar y glosario. Por proyecto: sin uno elegido no hay a quién acotar «sin ningún
-              parte en el mes». El período es el del filtro de fechas (ver «Período de liquidación»).
-            */}
-            <button onClick={handleExportConsolidado} disabled={idsProyectosDelConsolidado.length === 0 || exportandoConsolidado} title={idsProyectosDelConsolidado.length === 0 ? "No hay proyectos en el período" : `${consolidadoDeTodos ? `Todos los proyectos del período (${idsProyectosDelConsolidado.length}); elegí alguno en el filtro para acotarlo. ` : `${idsProyectosDelConsolidado.length} proyecto(s) del filtro. `}Una hoja por empresa para pegar en la planilla de liquidación, más novedades por persona, compensatorios, feriados, detalle diario, partes, a revisar y glosario (${dateFrom.split("-").reverse().join("/")} al ${dateTo.split("-").reverse().join("/")})`} className="px-5 py-2 bg-teal-700 text-white rounded-lg hover:bg-teal-800 transition-colors flex items-center gap-2 text-sm font-semibold disabled:opacity-50 disabled:cursor-not-allowed shadow-sm">
-              <FontAwesomeIcon icon={exportandoConsolidado ? faSpinner : faTableList} spin={exportandoConsolidado} />
-              Consolidado Empresas
             </button>
             {/* La planilla mensual de liquidación: sale de las solicitudes de Jornada, no de los partes, así que no depende de la tabla. */}
             <button onClick={() => setPlanillaJornalerosAbierta(true)} className="px-5 py-2 bg-emerald-700 text-white rounded-lg hover:bg-emerald-800 transition-colors flex items-center gap-2 text-sm font-semibold shadow-sm">
