@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faBellConcierge, faBriefcase, faCartShopping, faCalendarAlt, faCheck, faEye, faCircleCheck, faCircleXmark, faClock, faClockRotateLeft, faHourglassHalf, faMagnifyingGlass, faScaleBalanced, faListCheck, faUmbrellaBeach, faUserCheck, faXmark } from "@fortawesome/free-solid-svg-icons";
+import { faBellConcierge, faBriefcase, faCartShopping, faCalendarAlt, faCheck, faEye, faCircleCheck, faCircleXmark, faClock, faClockRotateLeft, faHourglassHalf, faMagnifyingGlass, faUmbrellaBeach, faUserCheck, faXmark } from "@fortawesome/free-solid-svg-icons";
 import { LoadingSpinner } from "../../../../components/ui/LoadingSpinner";
 import { vacationsAPI, type ItemDeAprobacion, type ItemDeHistorial } from "../../../../api/vacations";
 import { fechaCorta } from "@compartido/planVacaciones/fechas";
@@ -11,7 +11,7 @@ import { useRefrescoEnFoco } from "../hooks/useRefrescoEnFoco";
 import { sweetAlert } from "../utils/sweetAlert";
 import { ViewType } from "../types";
 import { compensatoriosAPI } from "../../../../api/compensatorios";
-import { PedidosDeCompensatorios, DiasPorValidar } from "../components/AprobacionesCompensatorios";
+import { PedidosDeCompensatorios } from "../components/AprobacionesCompensatorios";
 
 /**
  * ═══════════════════════════════════════════════════════════════════════
@@ -32,13 +32,12 @@ import { PedidosDeCompensatorios, DiasPorValidar } from "../components/Aprobacio
  */
 
 type Seccion = "vacaciones" | "compensatorios" | "pedidos";
-type ParteCompensatorios = "pedidos" | "validar";
 type ParteVacaciones = "para_aprobar" | "esperando" | "historial";
 
 const INFO = {
-  menu: "Lo que la gente de tu equipo pide y espera tu aprobación, separado en Vacaciones, Compensatorios y Pedidos. El número de cada tarjeta es cuántas cosas esperan tu respuesta.\n\nLos pedidos todavía no pasan por acá: la tarjeta queda apagada hasta que se sumen.",
+  menu: "Lo que la gente de tu equipo pide y espera tu aprobación, separado en Vacaciones y Pedidos. El número de cada tarjeta es cuántas cosas esperan tu respuesta.",
   compensatorios:
-    "Los compensatorios se aprueban en orden: primero el supervisor del área y turno, después el coordinador del proyecto, y con eso quedan aprobados. Si la persona es supervisor, lo aprueba sólo el coordinador.\n\n«Días por validar» son los días que ganó la gente por trabajar un feriado o un franco, según el parte: confirmá que se trabajó para que sumen al saldo.",
+    "Los pedidos de compensatorio (tomarse un día a favor) se aprueban en orden: primero el supervisor del área y turno, después el coordinador del proyecto, y con eso quedan aprobados. Si la persona es supervisor, lo aprueba sólo el coordinador.\n\nLos días a favor no se validan: el feriado o franco trabajado suma solo cuando el parte lo marca presente.",
   vacaciones:
     "Las vacaciones suben por la jerarquía del proyecto: primero las aprueba el supervisor del área y turno, después el coordinador del proyecto y al final el administrador. Si en el proyecto no hay supervisor o coordinador, ese paso se saltea.\n\n«Para aprobar» es lo que espera tu respuesta. «Esperando al supervisor» (sólo coordinadores) es lo que el supervisor todavía no aprobó: podés pedirle que lo revise.\n\n«Historial» es lo que ya aprobaste o rechazaste, como supervisor o como coordinador, y en qué quedó cada solicitud.",
 };
@@ -79,7 +78,8 @@ export default function Aprobaciones({ onNavigate, soloVacaciones = false, volve
   const [seccion, setSeccion] = useState<Seccion | "menu">(soloVacaciones ? "vacaciones" : "menu");
   const [parte, setParte] = useState<ParteVacaciones | "menu">("menu");
   // COMPENSATORIOS (15/12/2026): pedidos para aprobar y días por validar, con sus contadores.
-  const [parteComp, setParteComp] = useState<ParteCompensatorios | "menu">("menu");
+  // El filtro por tipo de Aprobaciones › Pedidos.
+  const [tipoPedido, setTipoPedido] = useState("todos");
   const [contComp, setContComp] = useState({ pedidos: 0, validar: 0 });
   // Buscador por nombre (10/12/2026): filtra la lista que se está viendo; sin tildes ni mayúsculas.
   const [busqueda, setBusqueda] = useState("");
@@ -396,13 +396,9 @@ export default function Aprobaciones({ onNavigate, soloVacaciones = false, volve
       icon: faUmbrellaBeach,
       contador: paraAprobar.length,
     },
-    {
-      id: "compensatorios",
-      label: "Compensatorios",
-      icon: faScaleBalanced,
-      contador: contComp.pedidos + contComp.validar,
-    },
-    { id: "pedidos", label: "Pedidos", icon: faCartShopping, disabled: true },
+    // PEDIDOS (17/12/2026, pedido del usuario): el compensatorio es un tipo de pedido —tomarse un día a favor—,
+    // así que va acá adentro. Los «Días por validar» ya no existen: el día a favor suma solo desde el parte.
+    { id: "pedidos", label: "Pedidos", icon: faCartShopping, contador: contComp.pedidos },
   ];
 
   if (seccion === "menu")
@@ -416,37 +412,42 @@ export default function Aprobaciones({ onNavigate, soloVacaciones = false, volve
             onElegir={(id) => {
               setSeccion(id);
               setParte("menu");
-              setParteComp("menu");
+              setTipoPedido("todos");
             }}
           />
         </div>
       </div>
     );
 
-  if (seccion === "compensatorios") {
-    const opcionesComp: OpcionDeMenu<ParteCompensatorios>[] = [
-      { id: "pedidos", label: "Pedidos para aprobar", icon: faUserCheck, contador: contComp.pedidos },
-      { id: "validar", label: "Días por validar", icon: faListCheck, contador: contComp.validar },
+  if (seccion === "pedidos" || seccion === "compensatorios") {
+    /*
+      TODOS LOS PEDIDOS EN UNA LISTA, CON FILTRO POR TIPO (17/12/2026, pedido del usuario): acá llegan los
+      pedidos de cualquier tipo. Hoy el único con aprobación es «Compensatorio»; los demás se suman al filtro
+      cuando tengan su circuito.
+    */
+    const tipos = [
+      { id: "todos", label: "Todos" },
+      { id: "compensatorio", label: "Compensatorio" },
     ];
-    const actual = opcionesComp.find((o) => o.id === parteComp);
     const refrescar = () => cargar();
     return (
       <div className="flex-1 pb-24">
-        <SectionHeader
-          icon={actual?.icon ?? faScaleBalanced}
-          titulo={actual?.label ?? "Aprobaciones · Compensatorios"}
-          onBack={() => (actual ? setParteComp("menu") : setSeccion("menu"))}
-          info={INFO.compensatorios}
-        />
+        <SectionHeader icon={faCartShopping} titulo="Aprobaciones · Pedidos" onBack={() => setSeccion("menu")} info={INFO.compensatorios} />
         <div className="space-y-3 px-4 pt-4">
-          {!actual ? (
-            <MenuDeTarjetas opciones={opcionesComp} onElegir={setParteComp} />
-          ) : (
-            <>
-              {buscador}
-              {parteComp === "pedidos" ? <PedidosDeCompensatorios coincide={coincide} onCambio={refrescar} /> : <DiasPorValidar coincide={coincide} onCambio={refrescar} />}
-            </>
-          )}
+          {buscador}
+          <div className="flex flex-wrap gap-2">
+            {tipos.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setTipoPedido(t.id)}
+                className={`rounded-full border px-3 py-1 text-xs font-semibold ${tipoPedido === t.id ? "border-blue-500 bg-blue-50 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300" : "border-slate-200 text-slate-600 dark:border-slate-700 dark:text-slate-300"}`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+          {(tipoPedido === "todos" || tipoPedido === "compensatorio") && <PedidosDeCompensatorios coincide={coincide} onCambio={refrescar} />}
         </div>
       </div>
     );

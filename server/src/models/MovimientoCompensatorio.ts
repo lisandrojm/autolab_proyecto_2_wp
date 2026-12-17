@@ -6,7 +6,7 @@ import { ESTADOS_MOVIMIENTO, TIPOS_MOVIMIENTO, type EstadoMovimiento, type TipoM
  * (`compartido/compensatorios/reglas.ts`). Nunca se borra un movimiento: se anula (`CANCELLED`).
  *
  *   · Lotes (cantidad > 0): feriado / franco / 12 de agosto / no laborable trabajado, o ajuste manual +.
- *     Los que nacen de un parte arrancan `PENDING_VALIDATION`; al validarlos pasan a `AVAILABLE`, y a `USED`
+ *     Los que nacen de un parte arrancan `AVAILABLE` (desde el 17/12/2026; antes `PENDING_VALIDATION` y había que validarlos), y a `USED`
  *     cuando se consumieron enteros (vuelven a `AVAILABLE` si se revierte el consumo).
  *   · Salidas (cantidad < 0): consumo (solicitud aprobada o parte con «Compensatorios»), ajuste manual −,
  *     vencimiento. `asignaciones` = de qué lotes salió (FIFO); `sinCubrir` = lo que no alcanzó.

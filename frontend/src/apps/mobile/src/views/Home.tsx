@@ -115,11 +115,10 @@ export default function Home({ onNavigate }: HomeProps) {
   const [paraAprobar, setParaAprobar] = useState(0);
   const contarParaAprobar = useCallback(() => {
     if (!(user?.permissions || []).includes(MOBILE_APPROVALS)) return;
-    // + compensatorios (15/12/2026): pedidos que esperan mi aprobación y días por validar.
+    // + pedidos de compensatorio que esperan mi aprobación (los días a favor ya no se validan, 17/12/2026).
     Promise.all([
       vacationsAPI.contarParaAprobar().catch(() => 0),
       compensatoriosAPI.contarSolicitudes().catch(() => 0),
-      compensatoriosAPI.contarPorValidar().catch(() => 0),
     ]).then((n) => setParaAprobar(n.reduce((a, b) => a + b, 0)));
   }, [user]);
   useEffect(() => {

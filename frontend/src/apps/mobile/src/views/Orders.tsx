@@ -16,6 +16,7 @@ import { getOrderNumber, getCategoryName, getSubcategoriesArray } from "../utils
 import { InfoModal } from "../../../../components/ui/InfoModal";
 import { useProfile } from "../hooks/useProfile";
 import { orderConfigAPI } from "../../../../api/orderConfig";
+import CompensatoriosEmpleado from "../components/CompensatoriosEmpleado";
 import { esFechaBajaVigente } from "../../../../utils/contratoVigencia";
 
 interface OrdersProps {
@@ -33,6 +34,8 @@ interface ContractDayRule {
   sunday: boolean;
   holiday: boolean;
 }
+
+const TIPO_COMPENSATORIO = "__compensatorio__";
 
 export default function Orders({ onNavigate, initialCategoryType, onIntentConsumed }: OrdersProps) {
   const { orders, loading, createOrder, updateOrderStatus, refetch } = useOrders();
@@ -71,6 +74,12 @@ export default function Orders({ onNavigate, initialCategoryType, onIntentConsum
   const [orderSettings, setOrderSettings] = useState<{ contractRules: ContractDayRule[] } | null>(null);
 
   const selectedCategory = categories.find((c) => c._id === selectedCategoryId) || null;
+  /*
+    COMPENSATORIO COMO TIPO DE PEDIDO (17/12/2026, pedido del usuario): tomarse un día a favor. No es un
+    OrderConfig: abre el mismo formulario del banco (saldo + días + «Pedir»), que tiene su propia aprobación
+    supervisor → coordinador y aparece en Aprobaciones › Pedidos › Compensatorio.
+  */
+  const esCompensatorio = selectedCategoryId === TIPO_COMPENSATORIO;
 
   // Cierra el formulario y desbloquea el tipo de pedido.
   const closeForm = () => {
@@ -742,7 +751,23 @@ export default function Orders({ onNavigate, initialCategoryType, onIntentConsum
                 </button>
               </div>
 
-              <form id="order-form" onSubmit={handleSubmit} className="overflow-y-auto p-4">
+              {esCompensatorio && (
+                <div className="overflow-y-auto p-4 space-y-4">
+                  <div>
+                    <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">Tipo de pedido</label>
+                    <select value={selectedCategoryId} onChange={(e) => setSelectedCategoryId(e.target.value)} className="w-full rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-4 py-2">
+                      {categories.map((cat) => (
+                        <option key={cat._id} value={cat._id}>
+                          {cat.name}
+                        </option>
+                      ))}
+                      <option value={TIPO_COMPENSATORIO}>Compensatorio (tomarme un día a favor)</option>
+                    </select>
+                  </div>
+                  <CompensatoriosEmpleado />
+                </div>
+              )}
+              <form id="order-form" onSubmit={handleSubmit} className={`overflow-y-auto p-4 ${esCompensatorio ? "hidden" : ""}`}>
                 <div className="space-y-4">
                   {/* Debug Contract Badge */}
                   {detectedContractName && <div className="mb-4 inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-purple-100 text-purple-800 dark:bg-purple-900/30 dark:text-purple-300">Contrato: {detectedContractName}</div>}
@@ -759,6 +784,7 @@ export default function Orders({ onNavigate, initialCategoryType, onIntentConsum
                               {cat.name}
                             </option>
                           ))}
+                          {!lockCategory && <option value={TIPO_COMPENSATORIO}>Compensatorio (tomarme un día a favor)</option>}
                         </select>
                         {lockCategory && <p className="mt-1 text-xs text-slate-400">Tipo fijado: estás solicitando un cambio de datos personales.</p>}
                       </>
@@ -897,9 +923,11 @@ export default function Orders({ onNavigate, initialCategoryType, onIntentConsum
                   <button type="button" onClick={closeForm} className="flex-1 rounded h-10 bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 font-medium hover:bg-slate-300 dark:hover:bg-slate-600 transition-colors">
                     Cancelar
                   </button>
-                  <button type="submit" form="order-form" disabled={submitting} className="flex-1 rounded h-10 bg-blue-500 text-white font-medium hover:bg-blue-600 transition-colors disabled:opacity-50">
-                    {submitting ? "Enviando..." : "Enviar Pedido"}
-                  </button>
+                  {!esCompensatorio && (
+                    <button type="submit" form="order-form" disabled={submitting} className="flex-1 rounded h-10 bg-blue-500 text-white font-medium hover:bg-blue-600 transition-colors disabled:opacity-50">
+                      {submitting ? "Enviando..." : "Enviar Pedido"}
+                    </button>
+                  )}
                 </div>
               </div>
             </div>
