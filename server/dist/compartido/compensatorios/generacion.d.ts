@@ -2,7 +2,7 @@ import { type TipoMovimiento } from "./reglas.js";
 /**
  * BANCO DE COMPENSATORIOS (15/12/2026): qué dice un parte (novedad) sobre el banco de cada persona.
  *
- * GENERA (un lote «por validar») quien TRABAJÓ ese día —presente, tarde, o reemplazando a otro— si:
+ * GENERA (un lote DISPONIBLE: desde el 17/12/2026 no pasa por «Días por validar», decisión del usuario) quien TRABAJÓ ese día —presente, tarde, o reemplazando a otro— si:
  *   · el día es feriado de un tipo que genera (Configuración › Feriados + configuración del banco). El 12/08 se
  *     carga como «Convencional»; «No laborable» y «Feriado Puente» cuentan como no laborable trabajado; o
  *   · es su FRANCO: decisión del usuario (15/12), franco = un día que NO está en los días de la semana de su

@@ -115,14 +115,23 @@ export async function sincronizarNovedad(tenantId, novedadId, opciones = {}) {
         if (!m) {
             acciones.push({ accion: "generar", userId, detalle: `${g.feriado ? g.feriado.nombre : "Franco"} trabajado (${numero})` });
             if (!enSeco)
-                await MovimientoCompensatorio.updateOne({ tenantId: tid, claveOrigen: `nov:${nid}:${userId}:gen` }, { $setOnInsert: { ...datos, tenantId: tid, userId: oid(userId), estado: "PENDING_VALIDATION", novedadId: nid, attendanceId: filaDe(userId)?._id ?? null, creadoPor: opciones.actorId ? oid(opciones.actorId) : null } }, { upsert: true });
+                await MovimientoCompensatorio.updateOne({ tenantId: tid, claveOrigen: `nov:${nid}:${userId}:gen` }, 
+                // DISPONIBLE AL NACER (17/12/2026, decisión del usuario): el parte ya dice que trabajó ese feriado o
+                // franco; no pasa por «Días por validar». Antes nacía PENDING_VALIDATION.
+                { $setOnInsert: { ...datos, tenantId: tid, userId: oid(userId), estado: "AVAILABLE", validadoEn: new Date(), novedadId: nid, attendanceId: filaDe(userId)?._id ?? null, creadoPor: opciones.actorId ? oid(opciones.actorId) : null } }, { upsert: true });
         }
         else if (m.estado === "CANCELLED") {
             acciones.push({ accion: "reactivar", userId, detalle: `El parte ${numero} vuelve a decir que trabajó` });
             if (!enSeco)
-                await MovimientoCompensatorio.updateOne({ _id: m._id }, { $set: { ...datos, estado: "PENDING_VALIDATION", anulacion: null, aRevisar: null, validadoPor: null, validadoEn: null } });
+                await MovimientoCompensatorio.updateOne({ _id: m._id }, { $set: { ...datos, estado: "AVAILABLE", anulacion: null, aRevisar: null, validadoPor: null, validadoEn: new Date() } });
         }
-        else if (m.estado === "PENDING_VALIDATION" && (m.tipo !== g.tipo || m.cantidad !== g.cantidad)) {
+        else if (m.estado === "PENDING_VALIDATION") {
+            // Los que quedaron «por validar» de antes del 17/12: pasan a disponibles al reprocesar el parte.
+            acciones.push({ accion: "actualizar", userId, detalle: `Disponible sin validar (${numero})` });
+            if (!enSeco)
+                await MovimientoCompensatorio.updateOne({ _id: m._id, estado: "PENDING_VALIDATION" }, { $set: { ...datos, estado: "AVAILABLE", aRevisar: null, validadoEn: new Date() } });
+        }
+        else if (m.estado === "AVAILABLE" && (m.tipo !== g.tipo || m.cantidad !== g.cantidad)) {
             acciones.push({ accion: "actualizar", userId, detalle: `Cambió el motivo (${numero})` });
             if (!enSeco)
                 await MovimientoCompensatorio.updateOne({ _id: m._id }, { $set: datos });

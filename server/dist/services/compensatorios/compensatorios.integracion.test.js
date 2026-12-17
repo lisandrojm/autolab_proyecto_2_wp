@@ -37,7 +37,7 @@ describe("Banco de Compensatorios: desde los partes", { skip: !URI ? "sin MONGO_
         await mongoose.connection.dropDatabase();
         await mongoose.disconnect();
     });
-    it("feriado trabajado genera por validar, para todos los presentes", async () => {
+    it("feriado trabajado genera disponible (sin validar, 17/12/2026), para todos los presentes", async () => {
         const id = await parte("2026-12-08", [
             { employeeId: ana, status: "present" },
             { employeeId: beto, status: "present" },
@@ -45,15 +45,15 @@ describe("Banco de Compensatorios: desde los partes", { skip: !URI ? "sin MONGO_
         const acciones = await sincronizarNovedad(tid, id);
         assert.equal(acciones.filter((a) => a.accion === "generar").length, 2);
         const [m] = await movsDe(ana);
-        assert.deepEqual([m.tipo, m.estado, m.vencimiento], ["HOLIDAY_WORKED", "PENDING_VALIDATION", "2027-03-31"]);
+        assert.deepEqual([m.tipo, m.estado, m.vencimiento], ["HOLIDAY_WORKED", "AVAILABLE", "2027-03-31"]);
         assert.deepEqual((m.validadores || []).map(String), [String(supervisor)]);
         // Idempotente: reprocesar no duplica.
         assert.equal((await sincronizarNovedad(tid, id)).length, 0);
         assert.equal((await movsDe(ana)).length, 1);
-        // El detalle de la novedad: lo ve quien la cargó (y puede validar); un tercero, nada.
+        // El detalle de la novedad: lo ve quien la cargó (ya no hay nada que validar); un tercero, nada.
         const delParte = await deLaNovedad(tid, String(id), String(supervisor), false);
         assert.equal(delParte.length, 2);
-        assert.ok(delParte.every((x) => x.puedoValidar));
+        assert.ok(delParte.every((x) => !x.puedoValidar));
         assert.equal((await deLaNovedad(tid, String(id), String(new Types.ObjectId()), false)).length, 0);
     });
     it("rotativo: trabajar de más en la semana no genera solo (16/12/2026)", async () => {
@@ -98,7 +98,7 @@ describe("Banco de Compensatorios: desde los partes", { skip: !URI ? "sin MONGO_
             return false;
         };
         resincronizarPorContratoSinFallar(tid, proyecto, franco);
-        assert.ok(await esperar((ms) => ms.some((m) => m.tipo === "REST_DAY_WORKED" && m.estado === "PENDING_VALIDATION")), "no apareció el compensatorio");
+        assert.ok(await esperar((ms) => ms.some((m) => m.tipo === "REST_DAY_WORKED" && m.estado === "AVAILABLE")), "no apareció el compensatorio");
         await UserProject.collection.updateOne({ userId: eva }, { $set: { "contracts.1.estadoContrato": "ANULADO" } });
         resincronizarPorContratoSinFallar(tid, proyecto, franco);
         assert.ok(await esperar((ms) => ms.every((m) => m.estado === "CANCELLED")), "no se anuló");
@@ -120,10 +120,7 @@ describe("Banco de Compensatorios: desde los partes", { skip: !URI ? "sin MONGO_
         const m = (await movsDe(ana)).find((x) => x.fechaOrigen === "2026-12-19");
         assert.equal(m.estado, "CANCELLED");
     });
-    it("validar suma al saldo; el parte con «Compensatorios» descuenta aunque no haya solicitud", async () => {
-        const pendientes = (await movsDe(ana)).filter((m) => m.estado === "PENDING_VALIDATION").map((m) => String(m._id));
-        const r = await validarEnLote(tid, pendientes, "confirmar", String(supervisor), false);
-        assert.equal(r.hechos, 2);
+    it("lo generado ya suma al saldo; el parte con «Compensatorios» descuenta aunque no haya solicitud", async () => {
         assert.equal((await resumenDePersona(tid, ana, "2026-12-21")).resumen.saldo, 2);
         const id = await parte("2026-12-22", [{ employeeId: ana, status: "absent", absenceReason: "Compensatorios" }]);
         await sincronizarNovedad(tid, id);
@@ -133,25 +130,31 @@ describe("Banco de Compensatorios: desde los partes", { skip: !URI ? "sin MONGO_
         await sincronizarNovedad(tid, id);
         assert.equal((await resumenDePersona(tid, ana, "2026-12-22")).resumen.saldo, 2);
     });
-    it("sin saldo queda en negativo y se cubre al validar uno nuevo", async () => {
-        const id = await parte("2026-12-23", [{ employeeId: beto, status: "absent", absenceReason: "Compensatorio" }]);
-        await sincronizarNovedad(tid, id);
-        assert.equal((await resumenDePersona(tid, beto, "2026-12-23")).resumen.saldo, -1);
-        const pendiente = (await movsDe(beto)).find((m) => m.estado === "PENDING_VALIDATION");
-        await validarEnLote(tid, [String(pendiente._id)], "confirmar", String(supervisor), false);
-        const r = (await resumenDePersona(tid, beto, "2026-12-23")).resumen;
+    it("sin saldo queda en negativo y se cubre solo con un feriado trabajado", async () => {
+        const fede = new Types.ObjectId();
+        await UserProject.collection.insertOne({ projectId: proyecto, userId: fede, contracts: [{ fecha_alta_contrato: "2026-01-01", fecha_baja_contrato: "2026-12-31", estadoContrato: "VIGENTE", dias_semana: [1, 2, 3, 4, 5] }] });
+        await sincronizarNovedad(tid, await parte("2026-12-23", [{ employeeId: fede, status: "absent", absenceReason: "Compensatorio" }]));
+        assert.equal((await resumenDePersona(tid, fede, "2026-12-23")).resumen.saldo, -1);
+        await sincronizarNovedad(tid, await parte("2026-12-08", [{ employeeId: fede, status: "present" }]));
+        const r = (await resumenDePersona(tid, fede, "2026-12-23")).resumen;
         assert.equal(r.saldo, 0);
-        assert.equal((await movsDe(beto)).find((m) => m.tipo === "CONSUMPTION").sinCubrir, 0);
+        assert.equal((await movsDe(fede)).find((m) => m.tipo === "CONSUMPTION").sinCubrir, 0);
+    });
+    it("uno «por validar» de antes del 17/12 pasa a disponible al reprocesar el parte", async () => {
+        const gus = new Types.ObjectId();
+        const id = await parte("2026-12-08", [{ employeeId: gus, status: "present" }]);
+        await sincronizarNovedad(tid, id);
+        await MovimientoCompensatorio.collection.updateOne({ userId: gus }, { $set: { estado: "PENDING_VALIDATION", validadoEn: null } });
+        // Mientras tanto, quien no está en la lista no lo valida.
+        const pend = (await movsDe(gus)).map((m) => String(m._id));
+        assert.equal((await validarEnLote(tid, pend, "confirmar", String(new Types.ObjectId()), false)).hechos, 0);
+        await sincronizarNovedad(tid, id);
+        assert.deepEqual((await movsDe(gus)).map((m) => m.estado), ["AVAILABLE"]);
     });
     it("el alta manual exige comentario y no la valida quien no está en la lista", async () => {
         await assert.rejects(altaManual(tid, { userId: String(ana), cantidad: 1, fecha: "2026-12-01", comentario: " " }, String(supervisor)));
         await altaManual(tid, { userId: String(ana), cantidad: 0.5, fecha: "2026-12-01", comentario: "Saldo de planilla" }, String(supervisor));
         assert.equal((await resumenDePersona(tid, ana, "2026-12-23")).resumen.saldo, 2.5);
-        const id = await parte("2026-12-08", [{ employeeId: beto, status: "present" }]);
-        await sincronizarNovedad(tid, id);
-        const otro = (await movsDe(beto)).filter((m) => m.estado === "PENDING_VALIDATION").map((m) => String(m._id));
-        const r = await validarEnLote(tid, otro, "confirmar", String(new Types.ObjectId()), false);
-        assert.equal(r.hechos, 0);
     });
 });
 describe("Banco de Compensatorios: solicitud → aprobación → parte", { skip: !URI ? "sin MONGO_PRUEBA_URI" : !esLocal ? "MONGO_PRUEBA_URI no es localhost: no se corre" : false }, () => {
