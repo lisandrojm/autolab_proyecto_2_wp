@@ -1,14 +1,15 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faCheck, faDownload, faEye, faRotate, faScaleBalanced, faUpload, faXmark } from "@fortawesome/free-solid-svg-icons";
+import { faCheck, faDownload, faEye, faPen, faPlus, faRocket, faRotate, faScaleBalanced, faTrash, faUpload, faXmark } from "@fortawesome/free-solid-svg-icons";
+import { Modal } from "../components/ui/Modal";
 import { PageLayout } from "../components/ui/PageLayout";
 import { ComoSeGeneran } from "../components/compensatorios/ComoSeGeneran";
 import { LoadingSpinner } from "../components/ui/LoadingSpinner";
 import { TablaConEncabezadoFijo } from "../components/ui/TablaConEncabezadoFijo";
 import { sweetAlert } from "../utils/sweetAlert";
 import { useAuthStore } from "../stores/authStore";
-import { compensatoriosAPI, ETIQUETA_ESTADO_SOLICITUD, ETIQUETA_PASO, type ConfigCompensatorios, type PorValidar, type Solicitud, type TablaBanco } from "../api/compensatorios";
+import { compensatoriosAPI, ETIQUETA_ESTADO_SOLICITUD, ETIQUETA_PASO, type CampaniaCompensatorio, type ConfigCompensatorios, type DatosCampania, type FilaCampania, type PorValidar, type Solicitud, type TablaBanco } from "../api/compensatorios";
 import { ETIQUETA_TIPO } from "@compartido/compensatorios/reglas";
 import { TIPOS_DE_FERIADO } from "@compartido/tiposDeFeriado";
 import { DetallePersonaModal } from "../components/compensatorios/DetallePersonaModal";
@@ -17,7 +18,7 @@ import { SECCIONES_COMPENSATORIOS, seccionDeRuta } from "../config/seccionesComp
 
 /**
  * BANCO DE COMPENSATORIOS (15/12/2026). Cada sección es una ruta y un ítem del menú (Operación › Compensatorios),
- * no una pestaña: Banco, Por validar, Solicitudes e Importar. La configuración vive en Configuración › Compensatorios.
+ * no una pestaña: Banco, Por validar, Solicitudes, Campañas e Importar. La configuración vive en Configuración › Compensatorios.
  * Las reglas son las de `@compartido/compensatorios/*`; el server decide.
  */
 
@@ -453,7 +454,7 @@ const ImportarSeccion: React.FC = () => {
     <div className="grid gap-6 lg:grid-cols-2">
       <section className="space-y-3 rounded-lg border border-gray-200 p-4 dark:border-gray-700">
         <h3 className="font-semibold text-gray-900 dark:text-white">Importación inicial de saldos</h3>
-        <p className="text-sm text-gray-600 dark:text-gray-300">Un Excel con CUIL (o DNI o email), días, fecha y comentario. Cada fila suma días ya validados que vencen el 31/03 del año siguiente a su fecha. Primero se ve la vista previa; subir dos veces el mismo archivo no duplica.</p>
+        <p className="text-sm text-gray-600 dark:text-gray-300">Un Excel con CUIL (o DNI o email), días, fecha y comentario. Cada fila suma días ya validados que vencen el 31/03 del año siguiente a su fecha (o en la fecha límite de la campaña que cubre esa fecha). Primero se ve la vista previa; subir dos veces el mismo archivo no duplica.</p>
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" onClick={bajarPlantilla} className="btn-secondary text-sm">
             <FontAwesomeIcon icon={faDownload} className="mr-1.5" />
@@ -536,6 +537,270 @@ const ImportarSeccion: React.FC = () => {
           </div>
         )}
       </section>
+    </div>
+  );
+};
+
+// ─── Campañas (17/12/2026) ───────────────────────────────────────────────
+
+const ESTILO_ESTADO: Record<CampaniaCompensatorio["estado"], string> = {
+  borrador: "bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-200",
+  lanzada: "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300",
+  cerrada: "bg-slate-200 text-slate-600 dark:bg-slate-700 dark:text-slate-300",
+};
+const ETIQUETA_ESTADO_CAMPANIA: Record<CampaniaCompensatorio["estado"], string> = { borrador: "Borrador", lanzada: "Lanzada", cerrada: "Cerrada" };
+
+const nuevaCampania = (): DatosCampania => {
+  const anio = Number(hoy().slice(0, 4));
+  return { nombre: `Compensatorios ${anio}`, desde: `${anio}-01-01`, hasta: `${anio}-12-31`, fechaLimite: `${anio + 1}-03-31` };
+};
+
+const CampaniasSeccion: React.FC = () => {
+  const [lista, setLista] = useState<CampaniaCompensatorio[] | null>(null);
+  const [form, setForm] = useState<{ id: string | null; datos: DatosCampania; lanzada: boolean } | null>(null);
+  const [guardando, setGuardando] = useState(false);
+  const [abierta, setAbierta] = useState<string | null>(null);
+  const [detalle, setDetalle] = useState<{ campania: CampaniaCompensatorio; filas: FilaCampania[] } | null>(null);
+  const [verPersona, setVerPersona] = useState<{ userId: string; persona: string } | null>(null);
+
+  const cargar = useCallback(() => {
+    compensatoriosAPI
+      .campanias()
+      .then(setLista)
+      .catch((e) => {
+        sweetAlert.error("No se pudieron cargar las campañas", errorDe(e));
+        setLista([]);
+      });
+  }, []);
+  useEffect(() => {
+    cargar();
+  }, [cargar]);
+  useEffect(() => {
+    if (!abierta) return setDetalle(null);
+    setDetalle(null);
+    compensatoriosAPI
+      .campania(abierta)
+      .then(setDetalle)
+      .catch((e) => {
+        sweetAlert.error("No se pudo cargar la campaña", errorDe(e));
+        setAbierta(null);
+      });
+  }, [abierta]);
+
+  const guardar = async () => {
+    if (!form) return;
+    setGuardando(true);
+    try {
+      if (form.id) {
+        const r = await compensatoriosAPI.editarCampania(form.id, form.datos);
+        if (form.lanzada) sweetAlert.success("Campaña actualizada", `${r.lotesMovidos} lote(s) con el vencimiento nuevo.`);
+      } else await compensatoriosAPI.crearCampania(form.datos);
+      setForm(null);
+      cargar();
+      if (form.id && abierta === form.id) setAbierta(null);
+    } catch (e) {
+      sweetAlert.error("No se pudo guardar", errorDe(e));
+    } finally {
+      setGuardando(false);
+    }
+  };
+  const lanzar = async (c: CampaniaCompensatorio) => {
+    const ok = await sweetAlert.confirm(
+      `¿Lanzar «${c.nombre}»?`,
+      `Los compensatorios ganados entre el ${fechaDM(c.desde)} y el ${fechaDM(c.hasta)} van a vencer el ${fechaDM(c.fechaLimite)} en lugar del vencimiento de la configuración. Lo que no se tome para esa fecha se pierde. Se avisa a cada persona con días para tomar.`,
+      "Sí, lanzar",
+    );
+    if (!ok.isConfirmed) return;
+    try {
+      const r = await compensatoriosAPI.lanzarCampania(c._id);
+      sweetAlert.success("Campaña lanzada", `${r.lotesMovidos} lote(s) con el vencimiento de la campaña · ${r.avisadas} persona(s) avisadas.`);
+      cargar();
+    } catch (e) {
+      sweetAlert.error("No se pudo lanzar", errorDe(e));
+    }
+  };
+  const eliminar = async (c: CampaniaCompensatorio) => {
+    const ok = await sweetAlert.confirm(
+      `¿Eliminar «${c.nombre}»?`,
+      c.estado === "lanzada" ? `Los compensatorios ganados en el período vuelven a vencer según la configuración.` : "Es un borrador: no cambia ningún vencimiento.",
+    );
+    if (!ok.isConfirmed) return;
+    try {
+      await compensatoriosAPI.eliminarCampania(c._id);
+      if (abierta === c._id) setAbierta(null);
+      cargar();
+    } catch (e) {
+      sweetAlert.error("No se pudo eliminar", errorDe(e));
+    }
+  };
+
+  if (!lista) return <LoadingSpinner message="Cargando datos..." />;
+  const totales = detalle?.filas.reduce((t, f) => ({ ganados: t.ganados + f.ganados, tomados: t.tomados + f.tomados, vencidos: t.vencidos + f.vencidos, disponibles: t.disponibles + f.disponibles }), { ganados: 0, tomados: 0, vencidos: 0, disponibles: 0 });
+  const r1 = (n: number) => Math.round(n * 10) / 10;
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="text-sm text-gray-600 dark:text-gray-300">Los compensatorios ganados en el período de la campaña vencen en su fecha límite en lugar del vencimiento de la configuración. Lo que no se toma para esa fecha se pierde. Se piden igual que siempre, día por día.</p>
+        <button type="button" onClick={() => setForm({ id: null, datos: nuevaCampania(), lanzada: false })} className="btn-primary ml-auto text-sm">
+          <FontAwesomeIcon icon={faPlus} className="mr-1.5" />
+          Nueva campaña
+        </button>
+      </div>
+
+      <TablaConEncabezadoFijo className="rounded border dark:border-slate-700" tabla="w-full text-sm" exportar="campanias-de-compensatorios">
+        <thead>
+          <tr className="text-left text-xs uppercase text-gray-500 dark:text-gray-400">
+            <th className="col-fija-izq px-3 py-2">Campaña</th>
+            <th className="px-3 py-2">Ganados entre</th>
+            <th className="px-3 py-2">Fecha límite</th>
+            <th className="px-3 py-2">Estado</th>
+            <th className="px-3 py-2 text-right">Días ganados</th>
+            <th className="px-3 py-2 text-right">Personas</th>
+            <th className="col-acciones px-3 py-2">Acciones</th>
+          </tr>
+        </thead>
+        <tbody>
+          {lista.map((c) => (
+            <tr key={c._id} className={`border-t border-gray-100 hover:bg-gray-50 dark:border-gray-700 dark:hover:bg-gray-700/50 ${abierta === c._id ? "bg-blue-50 dark:bg-blue-900/20" : ""}`}>
+              <td className="px-3 py-2 font-medium text-gray-900 dark:text-white whitespace-nowrap">{c.nombre}</td>
+              <td className="px-3 py-2 whitespace-nowrap">
+                {fechaDM(c.desde)} al {fechaDM(c.hasta)}
+              </td>
+              <td className="px-3 py-2 font-semibold whitespace-nowrap">{fechaDM(c.fechaLimite)}</td>
+              <td className="px-3 py-2">
+                <span className={`rounded px-2 py-0.5 text-xs font-medium ${ESTILO_ESTADO[c.estado]}`}>{ETIQUETA_ESTADO_CAMPANIA[c.estado]}</span>
+              </td>
+              <td className="px-3 py-2 text-right">{c.ganados ?? 0}</td>
+              <td className="px-3 py-2 text-right">{c.personas ?? 0}</td>
+              <td className="px-3 py-2 whitespace-nowrap">
+                <div className="flex items-center gap-3">
+                  <button type="button" title="Ver personas" onClick={() => setAbierta(abierta === c._id ? null : c._id)} className="text-blue-600 hover:text-blue-800 dark:text-blue-400">
+                    <FontAwesomeIcon icon={faEye} />
+                  </button>
+                  {c.estado !== "cerrada" && (
+                    <button type="button" title="Editar" onClick={() => setForm({ id: c._id, datos: { nombre: c.nombre, desde: c.desde, hasta: c.hasta, fechaLimite: c.fechaLimite }, lanzada: c.estado === "lanzada" })} className="text-gray-600 hover:text-gray-900 dark:text-gray-300">
+                      <FontAwesomeIcon icon={faPen} />
+                    </button>
+                  )}
+                  {c.estado === "borrador" && (
+                    <button type="button" onClick={() => lanzar(c)} className="rounded bg-emerald-600 px-2 py-0.5 text-xs font-medium text-white hover:bg-emerald-700">
+                      <FontAwesomeIcon icon={faRocket} className="mr-1" />
+                      Lanzar
+                    </button>
+                  )}
+                  {c.estado !== "cerrada" && (
+                    <button type="button" title="Eliminar" onClick={() => eliminar(c)} className="text-red-600 hover:text-red-800">
+                      <FontAwesomeIcon icon={faTrash} />
+                    </button>
+                  )}
+                </div>
+              </td>
+            </tr>
+          ))}
+          {lista.length === 0 && (
+            <tr>
+              <td colSpan={7} className="px-3 py-8 text-center text-gray-500">
+                Todavía no hay campañas. Sin campaña, los compensatorios vencen según la configuración.
+              </td>
+            </tr>
+          )}
+        </tbody>
+      </TablaConEncabezadoFijo>
+
+      {abierta && (
+        <section className="space-y-2">
+          {!detalle ? (
+            <LoadingSpinner message="Cargando datos..." />
+          ) : (
+            <>
+              <div className="flex flex-wrap items-baseline gap-2">
+                <h3 className="font-semibold text-gray-900 dark:text-white">{detalle.campania.nombre}</h3>
+                {totales && (
+                  <span className="ml-auto text-sm text-gray-500">
+                    {detalle.filas.length} personas · {r1(totales.ganados)} ganados · {r1(totales.tomados)} tomados · {r1(totales.vencidos)} vencidos · <b className="text-emerald-600">{r1(totales.disponibles)} por tomar</b>
+                  </span>
+                )}
+              </div>
+              <TablaConEncabezadoFijo className="rounded border dark:border-slate-700" tabla="w-full text-sm" exportar={`campania-${detalle.campania.nombre}`}>
+                <thead>
+                  <tr className="text-left text-xs uppercase text-gray-500 dark:text-gray-400">
+                    <th className="col-fija-izq px-3 py-2">Colaborador</th>
+                    <th className="px-3 py-2 text-right">Ganados</th>
+                    <th className="px-3 py-2 text-right">Tomados</th>
+                    <th className="px-3 py-2 text-right">Vencidos</th>
+                    <th className="px-3 py-2 text-right">Por tomar</th>
+                    <th className="px-3 py-2">Vence</th>
+                    <th className="col-acciones px-3 py-2">Acciones</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {detalle.filas.map((f) => (
+                    <tr key={f.userId} className="border-t border-gray-100 hover:bg-gray-50 dark:border-gray-700 dark:hover:bg-gray-700/50">
+                      <td className="px-3 py-2 font-medium text-gray-900 dark:text-white whitespace-nowrap">{f.persona}</td>
+                      <td className="px-3 py-2 text-right">{f.ganados}</td>
+                      <td className="px-3 py-2 text-right">{f.tomados}</td>
+                      <td className={`px-3 py-2 text-right ${f.vencidos ? "text-red-600" : ""}`}>{f.vencidos}</td>
+                      <td className="px-3 py-2 text-right font-bold text-emerald-600 dark:text-emerald-400">{f.disponibles}</td>
+                      <td className="px-3 py-2 whitespace-nowrap">{f.disponibles > 0 && f.vence ? fechaDM(f.vence) : "—"}</td>
+                      <td className="px-3 py-2">
+                        <button type="button" title="Ver movimientos" onClick={() => setVerPersona({ userId: f.userId, persona: f.persona })} className="text-blue-600 hover:text-blue-800 dark:text-blue-400">
+                          <FontAwesomeIcon icon={faEye} />
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                  {detalle.filas.length === 0 && (
+                    <tr>
+                      <td colSpan={7} className="px-3 py-8 text-center text-gray-500">
+                        Nadie ganó compensatorios en este período.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </TablaConEncabezadoFijo>
+            </>
+          )}
+        </section>
+      )}
+
+      {form && (
+        <Modal
+          isOpen
+          onClose={() => setForm(null)}
+          title={form.id ? "Editar campaña" : "Nueva campaña"}
+          size="md"
+          footer={
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setForm(null)} className="btn-secondary text-sm">
+                Cancelar
+              </button>
+              <button type="button" disabled={guardando} onClick={guardar} className="btn-primary text-sm disabled:opacity-50">
+                <FontAwesomeIcon icon={faCheck} className="mr-1.5" />
+                Guardar
+              </button>
+            </div>
+          }
+        >
+          <div className="space-y-4">
+            <Campo titulo="Nombre">
+              <input value={form.datos.nombre} onChange={(e) => setForm({ ...form, datos: { ...form.datos, nombre: e.target.value } })} className="input-field" />
+            </Campo>
+            <Campo titulo="Compensatorios ganados entre" ayuda="El día trabajado (feriado o franco) tiene que caer en este período.">
+              <div className="flex flex-wrap items-center gap-2">
+                <input type="date" value={form.datos.desde} onChange={(e) => setForm({ ...form, datos: { ...form.datos, desde: e.target.value } })} className="input-field max-w-[11rem]" />
+                <span className="text-sm text-gray-500">y</span>
+                <input type="date" value={form.datos.hasta} onChange={(e) => setForm({ ...form, datos: { ...form.datos, hasta: e.target.value } })} className="input-field max-w-[11rem]" />
+              </div>
+            </Campo>
+            <Campo titulo="Fecha límite para tomarlos" ayuda="Lo que no se tome para esta fecha se pierde. Reemplaza el vencimiento de la configuración para lo ganado en el período.">
+              <input type="date" value={form.datos.fechaLimite} onChange={(e) => setForm({ ...form, datos: { ...form.datos, fechaLimite: e.target.value } })} className="input-field max-w-[11rem]" />
+            </Campo>
+            {form.lanzada && <p className="text-xs text-amber-700 dark:text-amber-400">La campaña está lanzada: al guardar se mueve el vencimiento de los compensatorios del período.</p>}
+          </div>
+        </Modal>
+      )}
+
+      {verPersona && <DetallePersonaModal userId={verPersona.userId} persona={verPersona.persona} puedeAnular onClose={() => setVerPersona(null)} onCambio={() => abierta && compensatoriosAPI.campania(abierta).then(setDetalle)} />}
     </div>
   );
 };
@@ -680,6 +945,7 @@ export const CompensatoriosPage: React.FC = () => {
       {seccion === "banco" && <Banco esAdmin={esAdmin} />}
       {seccion === "validacion" && <PorValidarSeccion />}
       {seccion === "solicitudes" && <SolicitudesSeccion esAdmin={esAdmin} />}
+      {seccion === "campanias" && <CampaniasSeccion />}
       {seccion === "importar" && <ImportarSeccion />}
       {seccion === "config" && <ConfigCompensatoriosSeccion />}
     </PageLayout>

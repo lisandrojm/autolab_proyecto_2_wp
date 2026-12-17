@@ -10,7 +10,7 @@ import { ViewType } from "../types";
  * Es el mismo bloque que está en «Mis Vacaciones», en el perfil y en Pedidos (tipo «Compensatorio»): un solo componente.
  */
 const INFO =
-  "Los compensatorios son días a favor que ganás al trabajar un feriado, un franco o un día no laborable. Acá ves cuántos tenés, cuándo vencen (el 31/03) y podés pedir tomártelos. El pedido lo aprueba tu supervisor y después tu coordinador.";
+  "Los compensatorios son días a favor que ganás al trabajar un feriado, un franco o un día no laborable. Acá ves cuántos tenés, cuándo vencen (el 31/03, o la fecha límite de la campaña) y podés pedir tomártelos. El pedido lo aprueba tu supervisor y después tu coordinador.";
 
 export default function MisCompensatorios({ onNavigate, onSolicitar }: { onNavigate: (v: ViewType) => void; /** Lleva al pedido de compensatorio de Pedidos (17/12/2026). Sin permiso de Pedidos, se pide acá. */ onSolicitar?: () => void }) {
   return (

@@ -118,7 +118,7 @@ export const ComoSeGeneran: React.FC = () => {
           Lo valida quien cargó el parte (el supervisor) o el coordinador del proyecto. El admin puede validar todo. Para rechazarlo hay que escribir el motivo.
         </li>
         <li>
-          Validado, vence el <b>{vence} del año siguiente</b> a la fecha trabajada. Se puede pedir desde el lunes de la semana siguiente, y se usan primero los días
+          Validado, vence el <b>{vence} del año siguiente</b> a la fecha trabajada, salvo que una <b>campaña</b> lanzada cubra esa fecha: entonces vence en la fecha límite de la campaña y lo que no se tomó se pierde. Se puede pedir desde el lunes de la semana siguiente, y se usan primero los días
           que vencen antes.
         </li>
       </ul>

@@ -128,6 +128,32 @@ export const ETIQUETA_ESTADO_SOLICITUD: Record<EstadoSolicitud, string> = {
 
 export const ETIQUETA_PASO: Record<string, string> = { supervisor: "Supervisor", coordinador: "Coordinador", admin: "Admin" };
 
+/** Campaña (17/12/2026): lo ganado entre `desde` y `hasta` vence en `fechaLimite` en vez del 31/03. */
+export interface CampaniaCompensatorio {
+  _id: string;
+  nombre: string;
+  desde: string;
+  hasta: string;
+  fechaLimite: string;
+  estado: "borrador" | "lanzada" | "cerrada";
+  lanzadaEl?: string | null;
+  lanzadaPor?: { firstName?: string; lastName?: string } | null;
+  ganados?: number;
+  personas?: number;
+}
+
+export interface FilaCampania {
+  userId: string;
+  persona: string;
+  ganados: number;
+  tomados: number;
+  vencidos: number;
+  disponibles: number;
+  vence: string | null;
+}
+
+export type DatosCampania = Pick<CampaniaCompensatorio, "nombre" | "desde" | "hasta" | "fechaLimite">;
+
 export const compensatoriosAPI = {
   async config(): Promise<ConfigCompensatorios> {
     return (await axios.get(`${BASE}/config`)).data;
@@ -188,6 +214,24 @@ export const compensatoriosAPI = {
   },
   async aprobadosDelDia(fecha: string, projectId?: string | null): Promise<string[]> {
     return (await axios.get(`${BASE}/aprobados-del-dia`, { params: { fecha, projectId: projectId || undefined } })).data?.userIds ?? [];
+  },
+  async campanias(): Promise<CampaniaCompensatorio[]> {
+    return (await axios.get(`${BASE}/campanias`)).data;
+  },
+  async campania(id: string): Promise<{ campania: CampaniaCompensatorio; filas: FilaCampania[] }> {
+    return (await axios.get(`${BASE}/campanias/${id}`, { timeout: 3 * 60 * 1000 })).data;
+  },
+  async crearCampania(datos: DatosCampania): Promise<CampaniaCompensatorio> {
+    return (await axios.post(`${BASE}/campanias`, datos)).data;
+  },
+  async editarCampania(id: string, datos: DatosCampania): Promise<{ lotesMovidos: number }> {
+    return (await axios.put(`${BASE}/campanias/${id}`, datos)).data;
+  },
+  async lanzarCampania(id: string): Promise<{ lotesMovidos: number; avisadas: number }> {
+    return (await axios.post(`${BASE}/campanias/${id}/lanzar`, {}, { timeout: 5 * 60 * 1000 })).data;
+  },
+  async eliminarCampania(id: string): Promise<{ lotesMovidos: number }> {
+    return (await axios.delete(`${BASE}/campanias/${id}`)).data;
   },
   async plantilla(): Promise<Blob> {
     return (await axios.get(`${BASE}/importar/plantilla`, { responseType: "blob" })).data;
