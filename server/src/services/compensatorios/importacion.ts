@@ -3,8 +3,7 @@ import { Types } from "mongoose";
 import xlsx from "xlsx";
 import { User } from "../../models/User.js";
 import { MovimientoCompensatorio } from "../../models/MovimientoCompensatorio.js";
-import { ConfigCompensatorios } from "../../models/ConfigCompensatorios.js";
-import { vencimientoDe } from "../../compartido/compensatorios/reglas.js";
+import { resolverVencimiento } from "./campanias.js";
 import { hoyArgentina } from "../../utils/contratoVigencia.js";
 import { ErrorCompensatorio, oid } from "./banco.js";
 import { saldarDeudas } from "./ledger.js";
@@ -66,7 +65,7 @@ export async function importarSaldos(tenantId: Types.ObjectId, archivo: Buffer, 
     for (const d of [u.documento, u.metadata?.documento]) if (dig(d).length >= 6) porDni.set(dig(d), u);
     if (u.email) porEmail.set(String(u.email).toLowerCase().trim(), u);
   }
-  const config = await ConfigCompensatorios.getOrCreateDefault(tenantId);
+  const vencimientoDe = await resolverVencimiento(tenantId);
   const hoy = hoyArgentina();
 
   const resultado: FilaImportada[] = filas.map((crudo, i) => {
@@ -85,7 +84,7 @@ export async function importarSaldos(tenantId: Types.ObjectId, archivo: Buffer, 
     else if (dias == null || !Number.isFinite(dias) || dias <= 0) error = "Días inválidos (tiene que ser mayor que 0)";
     else if (Math.round(dias * 2) !== dias * 2) error = "Los días van enteros o en medios";
     else if (fecha > hoy) error = "La fecha no puede ser futura";
-    return { fila: i + 2, persona: u ? [u.firstName, u.lastName].filter(Boolean).join(" ") : null, userId: u ? String(u._id) : null, dias, fecha, vencimiento: vencimientoDe(fecha, config.vencimiento), comentario, error };
+    return { fila: i + 2, persona: u ? [u.firstName, u.lastName].filter(Boolean).join(" ") : null, userId: u ? String(u._id) : null, dias, fecha, vencimiento: vencimientoDe(fecha), comentario, error };
   });
 
   const claves = resultado.map((f) => `imp:${huella}:${f.fila}`);

@@ -267,6 +267,48 @@ describe("Banco de Compensatorios: vencimiento, avisos e importación", { skip: 
     assert.equal(avisos, 2);
   });
 
+  it("campaña: lo ganado en el período vence en la fecha límite; eliminarla lo devuelve al 31/03", async () => {
+    const { crearCampania, lanzarCampania, actualizarCampania, eliminarCampania, detalleDeCampania } = await import("./campanias.js");
+    const { Notification } = await import("../../models/Notification.js");
+    const lote = async (fecha: string) => (await MovimientoCompensatorio.findOne({ tenantId: tid, userId: dani, fechaOrigen: fecha }).lean()) as any;
+    await altaManual(tid, { userId: String(dani), cantidad: 2, fecha: "2026-08-10", comentario: "En el período" }, String(dani));
+    await altaManual(tid, { userId: String(dani), cantidad: 1, fecha: "2026-10-10", comentario: "Fuera del período" }, String(dani));
+    const c = await crearCampania(tid, { nombre: "Invierno", desde: "2026-07-01", hasta: "2026-09-30", fechaLimite: "2026-12-31" }, String(dani));
+    assert.equal((await lote("2026-08-10")).vencimiento, "2027-03-31"); // en borrador no toca nada
+    await assert.rejects(crearCampania(tid, { nombre: "Mal", desde: "2026-07-01", hasta: "2026-09-30", fechaLimite: "2026-09-01" }, String(dani)));
+    const r = await lanzarCampania(tid, String(c._id), String(dani), "2026-12-17");
+    assert.deepEqual([r.lotesMovidos, r.avisadas], [1, 1]);
+    assert.equal((await lote("2026-08-10")).vencimiento, "2026-12-31");
+    assert.equal((await lote("2026-10-10")).vencimiento, "2027-03-31");
+    assert.equal(await Notification.countDocuments({ tenantId: tid, userId: dani, type: "compensatorio_campania" }), 1);
+    // Lo nuevo del período nace con la fecha de la campaña.
+    await altaManual(tid, { userId: String(dani), cantidad: 1, fecha: "2026-09-15", comentario: "Tarde" }, String(dani));
+    assert.equal((await lote("2026-09-15")).vencimiento, "2026-12-31");
+    // Otra lanzada que se pisa: no.
+    const otra = await crearCampania(tid, { nombre: "Pisada", desde: "2026-09-01", hasta: "2026-10-31", fechaLimite: "2027-01-31" }, String(dani));
+    await assert.rejects(lanzarCampania(tid, String(otra._id), String(dani), "2026-12-17"), /se pisa/);
+    // Mover la fecha límite mueve los lotes.
+    await actualizarCampania(tid, String(c._id), { nombre: "Invierno", desde: "2026-07-01", hasta: "2026-09-30", fechaLimite: "2027-01-15" }, "2026-12-17");
+    assert.equal((await lote("2026-08-10")).vencimiento, "2027-01-15");
+    const d = await detalleDeCampania(tid, String(c._id), "2026-12-17");
+    assert.deepEqual([d.filas[0].ganados, d.filas[0].disponibles, d.filas[0].vence], [3, 3, "2027-01-15"]);
+    // Eliminarla devuelve el vencimiento de la configuración.
+    await eliminarCampania(tid, String(c._id), "2026-12-17");
+    assert.equal((await lote("2026-08-10")).vencimiento, "2027-03-31");
+    assert.equal((await lote("2026-09-15")).vencimiento, "2027-03-31");
+  });
+
+  it("campaña: lo que no se tomó para la fecha límite se pierde", async () => {
+    const { crearCampania, lanzarCampania, detalleDeCampania } = await import("./campanias.js");
+    const { tareaDiaria } = await import("./vencimientos.js");
+    await altaManual(tid, { userId: String(dani), cantidad: 1, fecha: "2026-11-02", comentario: "Noviembre" }, String(dani));
+    const c = await crearCampania(tid, { nombre: "Noviembre", desde: "2026-11-01", hasta: "2026-11-30", fechaLimite: "2026-12-20" }, String(dani));
+    await lanzarCampania(tid, String(c._id), String(dani), "2026-12-17");
+    assert.equal((await tareaDiaria(tid, "2026-12-21")).vencidos, 1);
+    const d = await detalleDeCampania(tid, String(c._id), "2026-12-21");
+    assert.deepEqual([d.campania.estado, d.filas[0].vencidos, d.filas[0].disponibles], ["cerrada", 1, 0]);
+  });
+
   it("importa en seco, después de verdad, y no duplica el mismo archivo", async () => {
     const xlsx = (await import("xlsx")).default;
     const { importarSaldos } = await import("./importacion.js");

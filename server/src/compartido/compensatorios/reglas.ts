@@ -97,6 +97,30 @@ export function vencimientoDe(fechaOrigen: string, regla: ReglaVencimiento = REG
   return `${anio}-${String(mes).padStart(2, "0")}-${String(dia).padStart(2, "0")}`;
 }
 
+/**
+ * CAMPAÑAS DE COMPENSATORIOS (17/12/2026): lo ganado entre `desde` y `hasta` vence en la `fechaLimite` de la
+ * campaña lanzada en vez del 31/03 de la regla. Si hubiera dos que cubren el mismo día (no debería: al lanzar se
+ * valida que no se pisen), gana la que vence después.
+ */
+export interface PlazoDeCampania {
+  desde: string;
+  hasta: string;
+  fechaLimite: string;
+}
+
+export function campaniaDe<T extends PlazoDeCampania>(fechaOrigen: string, campanias: T[]): T | null {
+  let elegida: T | null = null;
+  for (const c of campanias) if (c.desde <= fechaOrigen && fechaOrigen <= c.hasta && (!elegida || c.fechaLimite > elegida.fechaLimite)) elegida = c;
+  return elegida;
+}
+
+export function vencimientoConCampanias(fechaOrigen: string, regla: ReglaVencimiento | undefined, campanias: PlazoDeCampania[]): string {
+  return campaniaDe(fechaOrigen, campanias)?.fechaLimite ?? vencimientoDe(fechaOrigen, regla);
+}
+
+/** ¿Se pisan dos períodos? (bordes incluidos) */
+export const sePisan = (a: { desde: string; hasta: string }, b: { desde: string; hasta: string }) => a.desde <= b.hasta && b.desde <= a.hasta;
+
 /** Desde cuándo se puede tomar lo generado en `fechaOrigen`: el lunes de la semana siguiente. */
 export function usableDesde(fechaOrigen: string): string {
   const dow = diaDeLaSemana(fechaOrigen); // domingo = 0

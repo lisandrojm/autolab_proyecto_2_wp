@@ -8,7 +8,8 @@ import { Contrato } from "../../models/Contrato.js";
 import { MovimientoCompensatorio } from "../../models/MovimientoCompensatorio.js";
 import { ConfigCompensatorios } from "../../models/ConfigCompensatorios.js";
 import { SolicitudCompensatorio } from "../../models/SolicitudCompensatorio.js";
-import { sumarDias, vencimientoDe } from "../../compartido/compensatorios/reglas.js";
+import { sumarDias } from "../../compartido/compensatorios/reglas.js";
+import { resolverVencimiento } from "./campanias.js";
 import { personasDelParte, queGenera, type ContratoDelDia, type FeriadoDelDia, type Generacion } from "../../compartido/compensatorios/generacion.js";
 import { esContratoAnulado, fechaISO } from "../../utils/contratoVigencia.js";
 import { oid } from "./banco.js";
@@ -133,11 +134,12 @@ export async function sincronizarNovedad(tenantId: Types.ObjectId | string, nove
     if (g) deseado.set(userId, g);
   }
   const validadores = deseado.size ? await validadoresDe(tid, nov) : [];
+  const vencimientoDelDia = deseado.size ? (await resolverVencimiento(tid))(fecha) : "";
   const filaDe = (userId: string) => (nov.attendance || []).find((f: any) => str(f.employeeId) === userId || str(f.replacementId) === userId);
 
   for (const [userId, g] of deseado) {
     const m = genExistente.get(userId);
-    const datos = { tipo: g.tipo, cantidad: g.cantidad, feriado: g.feriado, fechaOrigen: fecha, vencimiento: vencimientoDe(fecha, config.vencimiento), projectId: nov.projectId ?? null, validadores };
+    const datos = { tipo: g.tipo, cantidad: g.cantidad, feriado: g.feriado, fechaOrigen: fecha, vencimiento: vencimientoDelDia, projectId: nov.projectId ?? null, validadores };
     if (!m) {
       acciones.push({ accion: "generar", userId, detalle: `${g.feriado ? g.feriado.nombre : "Franco"} trabajado (${numero})` });
       if (!enSeco)

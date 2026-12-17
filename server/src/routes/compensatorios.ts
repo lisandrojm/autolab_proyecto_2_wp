@@ -14,6 +14,7 @@ import { puedeAprobarEtapa } from "../compartido/vacaciones/etapaDeAprobacion.js
 import { SolicitudCompensatorio } from "../models/SolicitudCompensatorio.js";
 import { importarSaldos, plantillaImportacion } from "../services/compensatorios/importacion.js";
 import { tareaDiaria, totalesPorProyecto } from "../services/compensatorios/vencimientos.js";
+import { actualizarCampania, crearCampania, detalleDeCampania, eliminarCampania, lanzarCampania, listarCampanias, type DatosCampania } from "../services/compensatorios/campanias.js";
 import { hoyArgentina } from "../utils/contratoVigencia.js";
 import { MovimientoCompensatorio } from "../models/MovimientoCompensatorio.js";
 import { ErrorCompensatorio, PERMISO_ADMIN_COMPENSATORIOS, PERMISO_CONFIG_COMPENSATORIOS, puedeVerPersona, resumenDePersona, tablaDelBanco } from "../services/compensatorios/banco.js";
@@ -289,6 +290,58 @@ router.post("/importar", requirePermission(PERMISO_ADMIN_COMPENSATORIOS), subida
     res.json(await importarSaldos(req.tenantObjectId!, req.file.buffer, { enSeco: req.query.enSeco !== "false", actorId: req.user!.userId }));
   } catch (e) {
     responderError(res, e, "POST /importar");
+  }
+});
+
+// ─── campañas (17/12/2026): lo ganado en un período vence en la fecha límite de la campaña ───
+
+const campaniaSchema = z.object({ nombre: z.string().trim().min(1).max(120), desde: fechaIso, hasta: fechaIso, fechaLimite: fechaIso });
+
+router.get("/campanias", requirePermission(PERMISO_ADMIN_COMPENSATORIOS), async (req: Req, res: Response) => {
+  try {
+    res.json(await listarCampanias(req.tenantObjectId!));
+  } catch (e) {
+    responderError(res, e, "GET /campanias");
+  }
+});
+
+router.get("/campanias/:id", requirePermission(PERMISO_ADMIN_COMPENSATORIOS), async (req: Req, res: Response) => {
+  try {
+    res.json(await detalleDeCampania(req.tenantObjectId!, req.params.id));
+  } catch (e) {
+    responderError(res, e, "GET /campanias/:id");
+  }
+});
+
+router.post("/campanias", requirePermission(PERMISO_ADMIN_COMPENSATORIOS), async (req: Req, res: Response) => {
+  try {
+    res.status(201).json(await crearCampania(req.tenantObjectId!, campaniaSchema.parse(req.body) as DatosCampania, req.user!.userId));
+  } catch (e) {
+    responderError(res, e, "POST /campanias");
+  }
+});
+
+router.put("/campanias/:id", requirePermission(PERMISO_ADMIN_COMPENSATORIOS), async (req: Req, res: Response) => {
+  try {
+    res.json(await actualizarCampania(req.tenantObjectId!, req.params.id, campaniaSchema.parse(req.body) as DatosCampania));
+  } catch (e) {
+    responderError(res, e, "PUT /campanias/:id");
+  }
+});
+
+router.post("/campanias/:id/lanzar", requirePermission(PERMISO_ADMIN_COMPENSATORIOS), async (req: Req, res: Response) => {
+  try {
+    res.json(await lanzarCampania(req.tenantObjectId!, req.params.id, req.user!.userId));
+  } catch (e) {
+    responderError(res, e, "POST /campanias/:id/lanzar");
+  }
+});
+
+router.delete("/campanias/:id", requirePermission(PERMISO_ADMIN_COMPENSATORIOS), async (req: Req, res: Response) => {
+  try {
+    res.json(await eliminarCampania(req.tenantObjectId!, req.params.id));
+  } catch (e) {
+    responderError(res, e, "DELETE /campanias/:id");
   }
 });
 
