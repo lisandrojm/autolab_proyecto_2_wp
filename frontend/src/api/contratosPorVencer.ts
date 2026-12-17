@@ -40,6 +40,10 @@ export interface ContratoPorVencer {
   motivo: "supervisa" | "coordina";
   /** Ya se había pedido la renovación y la rechazaron o cancelaron: vuelve a estar sin resolver. */
   renovacionRechazada: boolean;
+  /** El supervisor pidió renovarlo y espera al coordinador del proyecto (17/12/2026). Falta en un server viejo. */
+  renovacionPedida?: { porNombre: string; el: string } | null;
+  /** El coordinador rechazó el pedido del supervisor: quién y por qué. */
+  pedidoRechazado?: { porNombre: string; motivo: string } | null;
   /** Dura más de un mes y el preaviso largo está prendido (se avisa 60 días antes). Falta en un server viejo. */
   largo?: boolean;
   /** Rojo: 30 días o menos los largos, 2 o menos el resto. Falta en un server viejo. */
@@ -88,6 +92,35 @@ export const contratosPorVencerAPI = {
   /** No se renueva: sale de la lista y el contrato termina en su fecha. Se decide calificando a la persona. */
   async dejarVencer(c: ContratoPorVencer, calificacion: NuevaCalificacion): Promise<void> {
     await axios.post(`/contratos-por-vencer/dejar-vencer`, { userProjectId: c.userProjectId, fechaBajaContrato: c.fechaBaja, indiceContrato: c.indice, ...calificacion });
+  },
+
+  /**
+   * EL SUPERVISOR PIDE LA RENOVACIÓN (17/12/2026): califica y la deja esperando al coordinador del proyecto, que la
+   * completa y la manda desde Aprobaciones › Vencimientos.
+   */
+  async pedirRenovacion(c: ContratoPorVencer, calificacion: NuevaCalificacion): Promise<void> {
+    await axios.post(`/contratos-por-vencer/pedir-renovacion`, { userProjectId: c.userProjectId, fechaBajaContrato: c.fechaBaja, indiceContrato: c.indice, ...calificacion });
+  },
+
+  /** El supervisor cancela su pedido: el contrato vuelve a su bandeja como estaba. */
+  async cancelarPedido(c: ContratoPorVencer): Promise<void> {
+    await axios.post(`/contratos-por-vencer/cancelar-pedido`, { userProjectId: c.userProjectId, fechaBajaContrato: c.fechaBaja, indiceContrato: c.indice });
+  },
+
+  /** Los pedidos de renovación de los supervisores que esperan al coordinador que mira. */
+  async pedidos(): Promise<ContratoPorVencer[]> {
+    const { data } = await axios.get(`/contratos-por-vencer/pedidos`);
+    return Array.isArray(data?.contratos) ? data.contratos : [];
+  },
+
+  async contarPedidos(): Promise<number> {
+    const { data } = await axios.get(`/contratos-por-vencer/pedidos/count`);
+    return Number(data?.count) || 0;
+  },
+
+  /** El coordinador no acepta el pedido: el contrato vuelve a la lista, marcado. */
+  async rechazarPedido(c: ContratoPorVencer, motivo: string): Promise<void> {
+    await axios.post(`/contratos-por-vencer/rechazar-pedido`, { userProjectId: c.userProjectId, fechaBajaContrato: c.fechaBaja, indiceContrato: c.indice, motivo });
   },
 
   /** La calificación al renovar: va antes de abrir el formulario de la renovación. */

@@ -20,6 +20,10 @@ import mongoose, { Schema, Types } from "mongoose";
  *   esa solicitud después se RECHAZA o se CANCELA, el contrato vuelve a la lista: la renovación no pasó.
  * - `dejar_vencer`: no se renueva; el contrato termina en su fecha. Queda quién lo decidió y cuándo.
  *
+ * - `pedida` (17/12/2026): el SUPERVISOR (áreas/turnos) pidió renovarlo y espera al coordinador del proyecto, que
+ *   la completa y la manda (eso la pasa a `renovar`, conservando `pedidaPor*`) o la rechaza.
+ * - `pedido_rechazado`: el coordinador rechazó el pedido del supervisor. El contrato vuelve a la lista marcado.
+ *
  * Una decisión nueva sobre el mismo contrato pisa a la anterior (se guarda con upsert).
  */
 export interface IRenovacionContrato {
@@ -33,7 +37,16 @@ export interface IRenovacionContrato {
   indiceContrato: number;
   /** La `contratoKey` del contrato (etapa 2c): la identidad que no depende de la posición. `null` en lo viejo sin backfill. */
   contratoKey?: Types.ObjectId | null;
-  decision: "renovar" | "dejar_vencer";
+  decision: "renovar" | "dejar_vencer" | "pedida" | "pedido_rechazado";
+  /** Quién pidió la renovación (supervisor) y cuándo. Queda también después de que el coordinador la manda. */
+  pedidaPor?: Types.ObjectId;
+  pedidaPorNombre?: string;
+  pedidaEl?: Date;
+  /** Quién rechazó el pedido (coordinador), cuándo y por qué. */
+  rechazadaPor?: Types.ObjectId;
+  rechazadaPorNombre?: string;
+  rechazadaEl?: Date;
+  motivoRechazo?: string;
   /** La solicitud de renovación, cuando `decision` es "renovar". */
   solicitudId?: Types.ObjectId;
   decididoPor?: Types.ObjectId;
@@ -50,7 +63,14 @@ const renovacionContratoSchema = new Schema<IRenovacionContrato>(
     fechaBajaContrato: { type: String, required: true },
     indiceContrato: { type: Number, required: true, default: 0 },
     contratoKey: { type: Schema.Types.ObjectId, default: null, index: true },
-    decision: { type: String, enum: ["renovar", "dejar_vencer"], required: true },
+    decision: { type: String, enum: ["renovar", "dejar_vencer", "pedida", "pedido_rechazado"], required: true },
+    pedidaPor: { type: Schema.Types.ObjectId, ref: "User" },
+    pedidaPorNombre: { type: String },
+    pedidaEl: { type: Date },
+    rechazadaPor: { type: Schema.Types.ObjectId, ref: "User" },
+    rechazadaPorNombre: { type: String },
+    rechazadaEl: { type: Date },
+    motivoRechazo: { type: String },
     solicitudId: { type: Schema.Types.ObjectId, ref: "User" },
     decididoPor: { type: Schema.Types.ObjectId, ref: "User" },
     decididoPorNombre: { type: String },

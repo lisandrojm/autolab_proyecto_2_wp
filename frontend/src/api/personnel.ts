@@ -153,6 +153,9 @@ export const NOVEDAD_VACACION_RECORDATORIO = "vacacion_recordatorio";
 export const NOVEDAD_CAMPANIA_INVITACION = "campania_invitacion";
 export const NOVEDAD_CAMPANIA_RECORDATORIO = "campania_recordatorio";
 export const NOVEDAD_VACACION_OTORGADA = "vacacion_otorgada";
+/** Renovación pedida por un supervisor: al coordinador (para aprobar) y al supervisor (cómo terminó). 17/12/2026. */
+export const NOVEDAD_RENOVACION_PEDIDA = "renovacion_pedida";
+export const NOVEDAD_RENOVACION_PEDIDO_RESUELTO = "renovacion_pedido_resuelto";
 
 /**
  * Todo lo que se cuenta en la tarjeta Contratación: la solicitud que entra y cada decisión posterior.

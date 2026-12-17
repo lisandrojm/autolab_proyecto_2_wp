@@ -292,6 +292,12 @@ export interface IUserMetadata {
   /** Qué contrato renueva: (UserProject, fecha de baja), que es como se identifica un contrato. */
   renovacionDe?: { userProjectId?: Types.ObjectId; fechaBajaContrato?: string; indiceContrato?: number; contratoKey?: Types.ObjectId | null };
   /**
+   * EL RECORRIDO DE UNA RENOVACIÓN PEDIDA POR UN SUPERVISOR (17/12/2026): quién la pidió y quién (el coordinador
+   * del proyecto) la completó y la mandó. Lo pone el server al guardar la solicitud; es lo que ve el admin.
+   */
+  renovacionPedidaPor?: { userId?: Types.ObjectId; nombre?: string; el?: Date };
+  renovacionEnviadaPor?: { userId?: Types.ObjectId; nombre?: string; el?: Date };
+  /**
    * Con qué se superponía el alta cuando se pidió (contratos en cualquier proyecto y otras solicitudes
    * pendientes de la misma persona): la foto que ve quien aprueba. La pone el server al crear y al
    * editar la solicitud (ver `services/superposicion.ts`); nunca viene del cliente.
@@ -516,6 +522,9 @@ const userSchema = new Schema<IUser>(
         /** Etapa 2c: la clave del contrato que se renueva (la pone el server al guardar la solicitud). */
         contratoKey: { type: Schema.Types.ObjectId },
       },
+      // Ver el comentario de la interfaz.
+      renovacionPedidaPor: { userId: { type: Schema.Types.ObjectId, ref: "User" }, nombre: String, el: Date },
+      renovacionEnviadaPor: { userId: { type: Schema.Types.ObjectId, ref: "User" }, nombre: String, el: Date },
       // Ver el comentario de la interfaz.
       avisosSuperposicion: {
         type: [{ _id: false, tipo: String, origen: String, proyectoNombre: String, desde: String, hasta: String, vigente: Boolean, sinDatos: [String], mensaje: String }],

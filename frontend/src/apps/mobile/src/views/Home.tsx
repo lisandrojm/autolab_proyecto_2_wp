@@ -6,7 +6,7 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
   hace que la tarjeta y la pantalla se lean como la misma cosa; con íconos elegidos aparte, entrar a
   «Contratación» llevaba a una pantalla que arriba mostraba otro dibujo.
 */
-import { faBell, faBriefcase, faCalendar, faCircleCheck, faHourglassHalf, faLink, faScaleBalanced, faShoppingCart, faSignOutAlt, faSitemap, faUmbrellaBeach, faUser, faUsers } from "@fortawesome/free-solid-svg-icons";
+import { faBell, faBriefcase, faCalendar, faCalendarAlt, faCircleCheck, faHourglassHalf, faLink, faScaleBalanced, faShoppingCart, faSignOutAlt, faSitemap, faUmbrellaBeach, faUser, faUsers } from "@fortawesome/free-solid-svg-icons";
 import { ViewType } from "../types";
 import { useAuthStore } from "../../../../stores/authStore";
 import { salirDeLaApp } from "../utils/salirDeLaApp";
@@ -51,7 +51,7 @@ const MOSTRAR_NOTIFICACION_DESTACADA = false;
 */
 const VISTAS_PERSONALES: ViewType[] = ["campania", "vacations", "compensatorios", "orders", "mis_contratos"];
 const CLAVE_SECCION = "home.seccion";
-const ORDEN_DE_TARJETAS: ViewType[] = ["campania", "vacations", "compensatorios", "orders", "mis_contratos", "contratos", "user_history", "registro", "my_teams", "activity_logs", "approvals"];
+const ORDEN_DE_TARJETAS: ViewType[] = ["campania", "vacations", "compensatorios", "orders", "mis_contratos", "contratos", "user_history", "vencimientos", "registro", "my_teams", "activity_logs", "approvals"];
 
 interface HomeProps {
   onNavigate: (view: ViewType) => void;
@@ -140,6 +140,8 @@ export default function Home({ onNavigate }: HomeProps) {
     Promise.all([
       vacationsAPI.contarParaAprobar().catch(() => 0),
       compensatoriosAPI.contarSolicitudes().catch(() => 0),
+      // + renovaciones que pidieron los supervisores y esperan al coordinador del proyecto (17/12/2026).
+      (user?.permissions || []).includes(PROJECT_SUPERVISOR) ? contratosPorVencerAPI.contarPedidos().catch(() => 0) : Promise.resolve(0),
     ]).then((n) => setParaAprobar(n.reduce((a, b) => a + b, 0)));
   }, [user]);
   useEffect(() => {
@@ -328,7 +330,13 @@ export default function Home({ onNavigate }: HomeProps) {
     «Contratación» queda sólo para quien gestiona (Solicitud de contratación o Vencimientos).
   */
   quickActions.push({ icon: faScaleBalanced, title: "Compensatorios", view: "compensatorios" as ViewType, disabled: sinContrato });
-  if (puede(MOBILE_USERS) || puede(MOBILE_VENCIMIENTOS)) quickActions.push(userCreateAction);
+  /*
+    SÓLO VENCIMIENTOS (17/12/2026, pedido del usuario: «en el rol supervisor en contratos debería haber solamente
+    Vencimientos»). Sin Solicitud de contratación, la tarjeta se llama Vencimientos y entra directo: un menú de una
+    sola tarjeta es un toque de más. Qué ve cada rol se elige en Permisos («Lo ve»).
+  */
+  if (puede(MOBILE_USERS)) quickActions.push(userCreateAction);
+  else if (puede(MOBILE_VENCIMIENTOS)) quickActions.push({ icon: faCalendarAlt, title: "Vencimientos", view: "vencimientos" as ViewType, disabled: false, nuevos: porVencer });
 
   if (puede(MOBILE_TEAMS)) {
     quickActions.push({ icon: faSitemap, title: "Equipos", view: "my_teams" as ViewType, disabled: false });
@@ -379,6 +387,7 @@ export default function Home({ onNavigate }: HomeProps) {
     orders: MOBILE_ORDERS,
     vacations: MOBILE_VACATIONS,
     user_history: MOBILE_USERS,
+    vencimientos: MOBILE_VENCIMIENTOS,
     registro: MOBILE_REGISTRO,
     approvals: MOBILE_APPROVALS,
     campania: MOBILE_VACATIONS,

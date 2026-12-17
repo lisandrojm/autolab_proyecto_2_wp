@@ -224,6 +224,26 @@ export const SolicitudDetalleModal: React.FC<Props> = ({ isOpen, onClose, solici
           */}
           {Array.isArray(m.avisosSuperposicion) && m.avisosSuperposicion.length > 0 && <AvisosSuperposicion avisos={m.avisosSuperposicion} titulo="Se superpone con contrato que ya tiene" />}
 
+          {/*
+            EL RECORRIDO DE UNA RENOVACIÓN PEDIDA POR UN SUPERVISOR (17/12/2026, pedido del usuario): quién la pidió desde
+            Vencimientos y qué coordinador la completó y la mandó. Lo guarda el server al recibirla.
+          */}
+          {m.renovacionPedidaPor?.nombre && (
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-200">
+              <p className="font-bold">Recorrido de la renovación</p>
+              <ol className="mt-1.5 space-y-1 text-[13px]">
+                <li>
+                  <span className="font-semibold">Pedida por {m.renovacionPedidaPor.nombre}</span> (supervisor){m.renovacionPedidaPor.el ? ` · ${fecha(m.renovacionPedidaPor.el)}` : ""}
+                </li>
+                {m.renovacionEnviadaPor?.nombre && (
+                  <li>
+                    <span className="font-semibold">Completada y enviada por {m.renovacionEnviadaPor.nombre}</span> (coordinador){m.renovacionEnviadaPor.el ? ` · ${fecha(m.renovacionEnviadaPor.el)}` : ""}
+                  </li>
+                )}
+              </ol>
+            </div>
+          )}
+
           {/* Por qué se rechazó: lo primero, porque explica todo lo que sigue. */}
           {estado === "rechazada" && m.solicitudMotivoRechazo && (
             <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300">

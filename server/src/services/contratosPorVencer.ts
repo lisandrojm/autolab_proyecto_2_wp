@@ -57,6 +57,13 @@ export const URGENTE_CORTO_DIAS = 2;
   QUIÉN LO VE:
    - El SUPERVISOR del proyecto (responsable): todos los contratos del proyecto.
    - El COORDINADOR: sólo los de las áreas y turnos que coordina.
+  (En el código «supervisa»/«coordina»; en pantalla es al revés: Coordinador del proyecto / Supervisor.)
+
+  QUIÉN RENUEVA (17/12/2026, pedido del usuario): el responsable del proyecto («Coordinador» en pantalla) renueva
+  directo. El de áreas y turnos («Supervisor» en pantalla, `motivo: "coordina"`) PIDE la renovación: queda
+  `decision: "pedida"` y el contrato sigue en su lista, esperando. El coordinador la ve en Aprobaciones ›
+  Vencimientos, la completa en el formulario de la renovación y la manda (la solicitud guarda quién la pidió), o la
+  rechaza (vuelve a la lista marcada). «Dejar vencer» lo sigue decidiendo cada uno.
 */
 
 export interface ContratoPorVencer {
@@ -88,6 +95,14 @@ export interface ContratoPorVencer {
   diasRestantes: number;
   motivo: "supervisa" | "coordina";
   renovacionRechazada: boolean;
+  /**
+   * PEDIDO DEL SUPERVISOR (17/12/2026). El supervisor (áreas/turnos) no manda la renovación: la pide, y el coordinador
+   * del proyecto la completa y la manda desde Aprobaciones › Vencimientos. Mientras espera, el contrato sigue en la
+   * lista con esto puesto (y no suma al número del inicio). `null`: nadie la pidió.
+   */
+  renovacionPedida: { porNombre: string; el: string } | null;
+  /** El coordinador rechazó el pedido del supervisor: quién y por qué. Va junto con `renovacionRechazada`. */
+  pedidoRechazado: { porNombre: string; motivo: string } | null;
   /**
    * Siempre «vencimiento» (renovar o dejar vencer). Las pruebas que terminan tienen su propio módulo, «Pruebas por
    * vencer» (`services/pruebasPorVencer.ts`, 29/11/2026); el móvil las muestra en la misma pantalla.
@@ -288,7 +303,8 @@ async function calcular(tenantId: Types.ObjectId | string, userId: string, hoy: 
       decisionDe.get(`${up._id}::${baja}::${indice}`) ??
       (indice !== 0 && fechaISO(up.contracts?.[0]?.fecha_baja_contrato) !== baja ? decisionDe.get(`${up._id}::${baja}::0`) : undefined);
     if (d?.decision === "dejar_vencer") return;
-    const estado = d ? estadoDe.get(String(d.solicitudId)) : undefined;
+    const estado = d?.decision === "renovar" ? estadoDe.get(String(d.solicitudId)) : undefined;
+    const pedida = d?.decision === "pedida";
     if (d && (estado === "pendiente" || estado === "aprobada")) return;
     if ((pedidaDespuesDe.get(`${up.userId}:${pid}`) || []).some((inicio) => inicio >= baja)) return;
 
@@ -320,11 +336,15 @@ async function calcular(tenantId: Types.ObjectId | string, userId: string, hoy: 
       fechaBaja: baja,
       diasRestantes,
       motivo: supervisa.has(pid) ? "supervisa" : "coordina",
-      renovacionRechazada: !!d,
+      // Un pedido que espera al coordinador no es un rechazo; uno rechazado o una solicitud rechazada/cancelada, sí.
+      renovacionRechazada: !!d && !pedida,
+      renovacionPedida: pedida ? { porNombre: d.pedidaPorNombre || "", el: d.pedidaEl ? new Date(d.pedidaEl).toISOString() : "" } : null,
+      pedidoRechazado: d?.decision === "pedido_rechazado" ? { porNombre: d.rechazadaPorNombre || "", motivo: d.motivoRechazo || "" } : null,
       tipoAviso: "vencimiento",
       largo,
       urgente: diasRestantes <= (largo ? URGENTE_LARGO_DIAS : URGENTE_CORTO_DIAS),
-      cuentaEnElInicio: diasRestantes <= (largo ? URGENTE_LARGO_DIAS : DIAS_DE_AVISO),
+      // Pedida: ya la movió el supervisor; al coordinador le cuenta en Aprobaciones, no acá.
+      cuentaEnElInicio: !pedida && diasRestantes <= (largo ? URGENTE_LARGO_DIAS : DIAS_DE_AVISO),
       sugerencia: null,
       plantilla: {
         firstName: persona.firstName || "",

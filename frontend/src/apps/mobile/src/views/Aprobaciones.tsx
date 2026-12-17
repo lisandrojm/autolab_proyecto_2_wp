@@ -12,6 +12,10 @@ import { sweetAlert } from "../utils/sweetAlert";
 import { ViewType } from "../types";
 import { compensatoriosAPI } from "../../../../api/compensatorios";
 import { PedidosDeCompensatorios } from "../components/AprobacionesCompensatorios";
+import { PedidosDeRenovacion } from "../components/AprobacionesRenovaciones";
+import { contratosPorVencerAPI } from "../../../../api/contratosPorVencer";
+import { useAuthStore } from "../../../../stores/authStore";
+import { PROJECT_SUPERVISOR } from "../../../../utils/permisosMobile";
 
 /**
  * ═══════════════════════════════════════════════════════════════════════
@@ -31,11 +35,13 @@ import { PedidosDeCompensatorios } from "../components/AprobacionesCompensatorio
  * devuelve la bandeja.
  */
 
-type Seccion = "vacaciones" | "compensatorios" | "pedidos";
+type Seccion = "vacaciones" | "compensatorios" | "pedidos" | "vencimientos";
 type ParteVacaciones = "para_aprobar" | "esperando" | "historial";
 
 const INFO = {
-  menu: "Lo que la gente de tu equipo pide y espera tu aprobación, separado en Vacaciones y Pedidos. El número de cada tarjeta es cuántas cosas esperan tu respuesta.",
+  menu: "Lo que la gente de tu equipo pide y espera tu aprobación, separado en Vacaciones, Pedidos y Vencimientos. El número de cada tarjeta es cuántas cosas esperan tu respuesta.",
+  vencimientos:
+    "Las renovaciones de contrato que pidieron los supervisores de tus proyectos. «Completar y enviar» abre la renovación ya cargada: revisala, corregí lo que haga falta y mandala. La solicitud queda con el nombre de quien la pidió y el tuyo.\n\n«Rechazar» pide el motivo: el contrato vuelve a Vencimientos y el supervisor ve por qué.",
   compensatorios:
     "Los pedidos de compensatorio (tomarse un día a favor) se aprueban en orden: primero el supervisor del área y turno, después el coordinador del proyecto, y con eso quedan aprobados. Si la persona es supervisor, lo aprueba sólo el coordinador.\n\nLos días a favor no se validan: el feriado o franco trabajado suma solo cuando el parte lo marca presente.",
   vacaciones:
@@ -81,6 +87,9 @@ export default function Aprobaciones({ onNavigate, soloVacaciones = false, volve
   // El filtro por tipo de Aprobaciones › Pedidos.
   const [tipoPedido, setTipoPedido] = useState("todos");
   const [contComp, setContComp] = useState({ pedidos: 0, validar: 0 });
+  // VENCIMIENTOS (17/12/2026): renovaciones pedidas por los supervisores. Sólo para el coordinador del proyecto.
+  const esCoordinadorDelProyecto = (useAuthStore((s) => s.user)?.permissions || []).includes(PROJECT_SUPERVISOR);
+  const [pedidosRenovacion, setPedidosRenovacion] = useState(0);
   // Buscador por nombre (10/12/2026): filtra la lista que se está viendo; sin tildes ni mayúsculas.
   const [busqueda, setBusqueda] = useState("");
   const normalizar = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
@@ -113,7 +122,12 @@ export default function Aprobaciones({ onNavigate, soloVacaciones = false, volve
     Promise.all([compensatoriosAPI.contarSolicitudes(), compensatoriosAPI.contarPorValidar()])
       .then(([pedidos, validar]) => setContComp({ pedidos, validar }))
       .catch(() => {});
-  }, []);
+    if (esCoordinadorDelProyecto)
+      contratosPorVencerAPI
+        .contarPedidos()
+        .then(setPedidosRenovacion)
+        .catch(() => {});
+  }, [esCoordinadorDelProyecto]);
   useEffect(() => {
     cargar();
   }, [cargar]);
@@ -399,6 +413,8 @@ export default function Aprobaciones({ onNavigate, soloVacaciones = false, volve
     // PEDIDOS (17/12/2026, pedido del usuario): el compensatorio es un tipo de pedido —tomarse un día a favor—,
     // así que va acá adentro. Los «Días por validar» ya no existen: el día a favor suma solo desde el parte.
     { id: "pedidos", label: "Pedidos", icon: faCartShopping, contador: contComp.pedidos },
+    // Las renovaciones que pidieron los supervisores (17/12/2026): se llama igual que la lista de donde salen.
+    ...(esCoordinadorDelProyecto ? [{ id: "vencimientos" as const, label: "Vencimientos", icon: faCalendarAlt, contador: pedidosRenovacion }] : []),
   ];
 
   if (seccion === "menu")
@@ -415,6 +431,17 @@ export default function Aprobaciones({ onNavigate, soloVacaciones = false, volve
               setTipoPedido("todos");
             }}
           />
+        </div>
+      </div>
+    );
+
+  if (seccion === "vencimientos")
+    return (
+      <div className="flex-1 pb-24">
+        <SectionHeader icon={faCalendarAlt} titulo="Aprobaciones · Vencimientos" onBack={() => setSeccion("menu")} info={INFO.vencimientos} />
+        <div className="space-y-3 px-4 pt-4">
+          {buscador}
+          <PedidosDeRenovacion coincide={coincide} onCambio={cargar} />
         </div>
       </div>
     );

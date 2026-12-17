@@ -1,11 +1,11 @@
 import { useEffect } from "react";
 import { LoadingSpinner } from "../../../../components/ui/LoadingSpinner";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faBell, faCheckDouble, faEnvelope, faEnvelopeOpen, faLink, faUserPlus, faCircleCheck, faCircleXmark, faBan, faRotateLeft, faUmbrellaBeach } from "@fortawesome/free-solid-svg-icons";
+import { faBell, faCheckDouble, faEnvelope, faEnvelopeOpen, faLink, faUserPlus, faCircleCheck, faCircleXmark, faBan, faRotateLeft, faUmbrellaBeach, faFileContract } from "@fortawesome/free-solid-svg-icons";
 import { IconDefinition } from "@fortawesome/fontawesome-svg-core";
 import SectionHeader from "../components/SectionHeader";
 import { useNotifications } from "../hooks/useNotifications";
-import { NOVEDAD_REGISTRO, NOVEDAD_SOLICITUD, NOVEDAD_SOLICITUD_APROBADA, NOVEDAD_SOLICITUD_CANCELADA, NOVEDAD_SOLICITUD_REABIERTA, NOVEDAD_SOLICITUD_RECHAZADA, NOVEDAD_PLAN_VACACIONES_ENVIADO, NOVEDAD_PLAN_VACACIONES_RESUELTO, NOVEDAD_ALTA_ARCA_EXTERNA, NOVEDAD_VACACION_PARA_APROBAR, NOVEDAD_VACACION_RECORDATORIO, NOVEDAD_CAMPANIA_INVITACION, NOVEDAD_CAMPANIA_RECORDATORIO, NOVEDAD_VACACION_OTORGADA } from "../../../../api/personnel";
+import { NOVEDAD_REGISTRO, NOVEDAD_SOLICITUD, NOVEDAD_SOLICITUD_APROBADA, NOVEDAD_SOLICITUD_CANCELADA, NOVEDAD_SOLICITUD_REABIERTA, NOVEDAD_SOLICITUD_RECHAZADA, NOVEDAD_PLAN_VACACIONES_ENVIADO, NOVEDAD_PLAN_VACACIONES_RESUELTO, NOVEDAD_ALTA_ARCA_EXTERNA, NOVEDAD_VACACION_PARA_APROBAR, NOVEDAD_VACACION_RECORDATORIO, NOVEDAD_CAMPANIA_INVITACION, NOVEDAD_CAMPANIA_RECORDATORIO, NOVEDAD_VACACION_OTORGADA, NOVEDAD_RENOVACION_PEDIDA, NOVEDAD_RENOVACION_PEDIDO_RESUELTO } from "../../../../api/personnel";
 import { ViewType } from "../types";
 import { useAvisoCampania, textoAvisoCampania } from "../hooks/avisoCampania";
 
@@ -40,6 +40,9 @@ const NOVEDADES: Record<string, { icono: IconDefinition; vista?: ViewType }> = {
   [NOVEDAD_CAMPANIA_INVITACION]: { icono: faUmbrellaBeach, vista: "campania" },
   [NOVEDAD_CAMPANIA_RECORDATORIO]: { icono: faUmbrellaBeach, vista: "campania" },
   [NOVEDAD_VACACION_OTORGADA]: { icono: faCircleCheck, vista: "campania" },
+  // Renovación pedida por un supervisor: el coordinador la aprueba en Aprobaciones; el supervisor ve cómo quedó en Vencimientos.
+  [NOVEDAD_RENOVACION_PEDIDA]: { icono: faFileContract, vista: "approvals" },
+  [NOVEDAD_RENOVACION_PEDIDO_RESUELTO]: { icono: faFileContract, vista: "vencimientos" },
 };
 
 const cuando = (iso: string) => {

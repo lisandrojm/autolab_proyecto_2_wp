@@ -189,7 +189,7 @@ function App() {
       // (ahí vive el formulario de la renovación), abierta directo en esa sección y volviendo a Contratos.
       case "vencimientos":
         // Con su propio permiso desde el 03/12/2026 (antes, el de Contratación).
-        return puede(MOBILE_VENCIMIENTOS) ? <UserHistory key="vencimientos" onNavigate={setCurrentView} pestanaInicial="por_vencer" /> : inicio;
+        return puede(MOBILE_VENCIMIENTOS) ? <UserHistory key="vencimientos" onNavigate={setCurrentView} pestanaInicial="por_vencer" volverA={puede(MOBILE_USERS) ? "contratos" : "home"} /> : inicio;
       // «Pruebas por vencer» (29/11/2026): qué ve cada uno lo decide el server (supervisor, coordinador, Admin).
       case "pruebas":
         return puede(MOBILE_PRUEBAS) ? <PruebasPorVencer onNavigate={setCurrentView} /> : inicio;
