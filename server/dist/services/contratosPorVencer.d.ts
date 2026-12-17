@@ -40,6 +40,20 @@ export interface ContratoPorVencer {
     motivo: "supervisa" | "coordina";
     renovacionRechazada: boolean;
     /**
+     * PEDIDO DEL SUPERVISOR (17/12/2026). El supervisor (áreas/turnos) no manda la renovación: la pide, y el coordinador
+     * del proyecto la completa y la manda desde Aprobaciones › Vencimientos. Mientras espera, el contrato sigue en la
+     * lista con esto puesto (y no suma al número del inicio). `null`: nadie la pidió.
+     */
+    renovacionPedida: {
+        porNombre: string;
+        el: string;
+    } | null;
+    /** El coordinador rechazó el pedido del supervisor: quién y por qué. Va junto con `renovacionRechazada`. */
+    pedidoRechazado: {
+        porNombre: string;
+        motivo: string;
+    } | null;
+    /**
      * Siempre «vencimiento» (renovar o dejar vencer). Las pruebas que terminan tienen su propio módulo, «Pruebas por
      * vencer» (`services/pruebasPorVencer.ts`, 29/11/2026); el móvil las muestra en la misma pantalla.
      */

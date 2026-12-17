@@ -303,6 +303,20 @@ export interface IUserMetadata {
         contratoKey?: Types.ObjectId | null;
     };
     /**
+     * EL RECORRIDO DE UNA RENOVACIÓN PEDIDA POR UN SUPERVISOR (17/12/2026): quién la pidió y quién (el coordinador
+     * del proyecto) la completó y la mandó. Lo pone el server al guardar la solicitud; es lo que ve el admin.
+     */
+    renovacionPedidaPor?: {
+        userId?: Types.ObjectId;
+        nombre?: string;
+        el?: Date;
+    };
+    renovacionEnviadaPor?: {
+        userId?: Types.ObjectId;
+        nombre?: string;
+        el?: Date;
+    };
+    /**
      * Con qué se superponía el alta cuando se pidió (contratos en cualquier proyecto y otras solicitudes
      * pendientes de la misma persona): la foto que ve quien aprueba. La pone el server al crear y al
      * editar la solicitud (ver `services/superposicion.ts`); nunca viene del cliente.

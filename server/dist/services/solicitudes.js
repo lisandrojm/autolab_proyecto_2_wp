@@ -7,7 +7,7 @@ import { RenovacionContrato } from "../models/RenovacionContrato.js";
 import { claveEnPosicion } from "../utils/identidadContrato.js";
 import { olvidarContratosPorVencer } from "./contratosPorVencer.js";
 import { guardarSolicitudEnDropbox } from "./espejoDropboxSolicitudes.js";
-import { NOVEDAD_SOLICITUD, nombreDePersona, notificar, responsablesDeProyectos } from "./novedadesNotificaciones.js";
+import { NOVEDAD_RENOVACION_PEDIDO_RESUELTO, NOVEDAD_SOLICITUD, nombreDePersona, notificar, responsablesDeProyectos } from "./novedadesNotificaciones.js";
 import { pedidoDesdeSolicitud, superposicionesDeAlta } from "./superposicion.js";
 import { nombreParaComparar, nombresCoinciden } from "../compartido/nombresCoinciden.js";
 /*
@@ -118,6 +118,8 @@ export async function efectosDeSolicitudNueva(tenantId, creadorId, user) {
                     const conEsaBaja = (up.contracts || []).flatMap((c, i) => (fechaISO(c.fecha_baja_contrato) === fecha ? [i] : []));
                     indiceContrato = conEsaBaja.length === 1 ? conEsaBaja[0] : 0;
                 }
+                // ¿La había pedido un supervisor? (17/12/2026) Se lee antes de pisar la decisión, que conserva `pedidaPor*`.
+                const previa = await RenovacionContrato.findOne({ tenantId, userProjectId: up._id, fechaBajaContrato: fecha, indiceContrato }).select("decision pedidaPor pedidaPorNombre pedidaEl").lean();
                 await RenovacionContrato.updateOne({ tenantId, userProjectId: up._id, fechaBajaContrato: fecha, indiceContrato }, {
                     $set: {
                         userId: up.userId,
@@ -134,6 +136,28 @@ export async function efectosDeSolicitudNueva(tenantId, creadorId, user) {
                 const clave = claveEnPosicion(up.contracts, indiceContrato);
                 if (clave)
                     await User.updateOne({ _id: user._id }, { $set: { "metadata.renovacionDe.indiceContrato": indiceContrato, "metadata.renovacionDe.contratoKey": clave } });
+                /*
+                  EL RECORRIDO, para el admin: quién la pidió (el supervisor) y quién la completó y la mandó (el coordinador).
+                  Sólo si el pedido seguía esperando: una decisión vieja de otro tipo no es un pedido.
+                */
+                if (previa?.decision === "pedida" && previa.pedidaPor) {
+                    const nombreQuien = `${quien?.firstName || ""} ${quien?.lastName || ""}`.trim();
+                    await User.updateOne({ _id: user._id }, {
+                        $set: {
+                            "metadata.renovacionPedidaPor": { userId: previa.pedidaPor, nombre: previa.pedidaPorNombre || "", el: previa.pedidaEl },
+                            "metadata.renovacionEnviadaPor": { userId: new Types.ObjectId(creadorId), nombre: nombreQuien, el: new Date() },
+                        },
+                    });
+                    await notificar({
+                        tenantId,
+                        destinatarios: [previa.pedidaPor],
+                        type: NOVEDAD_RENOVACION_PEDIDO_RESUELTO,
+                        title: "Renovación aprobada",
+                        message: `${nombreDePersona(user)} · la completó y la mandó ${nombreQuien}`,
+                        refId: user._id,
+                        excepto: creadorId,
+                    });
+                }
                 olvidarContratosPorVencer();
             }
         }

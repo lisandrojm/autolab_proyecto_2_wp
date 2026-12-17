@@ -13,6 +13,8 @@ export declare const NOVEDAD_VACACION_RECORDATORIO = "vacacion_recordatorio";
 export declare const NOVEDAD_CAMPANIA_INVITACION = "campania_invitacion";
 export declare const NOVEDAD_CAMPANIA_RECORDATORIO = "campania_recordatorio";
 export declare const NOVEDAD_VACACION_OTORGADA = "vacacion_otorgada";
+export declare const NOVEDAD_RENOVACION_PEDIDA = "renovacion_pedida";
+export declare const NOVEDAD_RENOVACION_PEDIDO_RESUELTO = "renovacion_pedido_resuelto";
 /** Los tipos que la app cuenta por tarjeta. Agregar uno acá sin tocar la app lo deja sin contar. */
 export declare const TIPOS_NOVEDAD: string[];
 interface Aviso {

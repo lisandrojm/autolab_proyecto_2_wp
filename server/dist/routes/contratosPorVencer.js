@@ -7,6 +7,7 @@ import { RenovacionContrato } from "../models/RenovacionContrato.js";
 import { calificarFinDeContrato, leerCalificacion, reglasDeEstrellas } from "../services/calificaciones.js";
 import { DIAS_DE_AVISO, DIAS_DE_AVISO_MAX, listarContratosPorVencer, olvidarContratosPorVencer } from "../services/contratosPorVencer.js";
 import { claveDeContrato } from "../services/claveDeContrato.js";
+import { NOVEDAD_RENOVACION_PEDIDA, NOVEDAD_RENOVACION_PEDIDO_RESUELTO, notificar, responsablesDeProyectos } from "../services/novedadesNotificaciones.js";
 /*
   «Por vencer» de Contratación (móvil). Qué contratos entran y quién los ve está en
   `services/contratosPorVencer.ts`; acá sólo se lista y se decide.
@@ -154,6 +155,149 @@ router.post("/calificar", requireTenant, authenticateToken, async (req, res) => 
     catch (error) {
         console.error("Calificar contrato por vencer error:", error);
         res.status(500).json({ error: "No se pudo guardar la calificación." });
+    }
+});
+/*
+  RENOVACIÓN PEDIDA POR EL SUPERVISOR (17/12/2026, pedido del usuario).
+
+  El supervisor (áreas/turnos, `motivo: "coordina"` en el código) no manda la renovación: la PIDE. Califica igual que
+  al renovar, y el contrato queda `pedida` hasta que el coordinador del proyecto la completa y la manda (el
+  formulario de siempre, `POST /users`, que pasa la decisión a `renovar` y guarda en la solicitud quién la pidió) o
+  la rechaza. Ver `services/contratosPorVencer.ts`.
+*/
+const nombreDe = async (userId) => {
+    const u = await User.findById(userId).select("firstName lastName metadata.fullName").lean();
+    return u?.metadata?.fullName || `${u?.firstName || ""} ${u?.lastName || ""}`.trim();
+};
+router.post("/pedir-renovacion", requireTenant, authenticateToken, async (req, res) => {
+    try {
+        const calificacion = leerCalificacion(req.body, await reglasDeEstrellas(req.tenantObjectId));
+        if ("error" in calificacion) {
+            res.status(400).json({ error: calificacion.error });
+            return;
+        }
+        const lista = await listaParaDecidir(req.tenantObjectId, req.user.userId);
+        const elegido = contratoPedido(lista, req.body);
+        if ("error" in elegido) {
+            res.status(elegido.codigo).json({ error: elegido.error });
+            return;
+        }
+        const contrato = elegido.contrato;
+        // El coordinador del proyecto no pide: renueva directo.
+        if (contrato.motivo !== "coordina") {
+            res.status(409).json({ error: "Sos coordinador de este proyecto: renovalo directamente." });
+            return;
+        }
+        if (contrato.renovacionPedida) {
+            res.status(409).json({ error: "La renovación ya está pedida y espera al coordinador." });
+            return;
+        }
+        const nombre = await nombreDe(req.user.userId);
+        await RenovacionContrato.updateOne({ tenantId: req.tenantObjectId, userProjectId: new Types.ObjectId(contrato.userProjectId), fechaBajaContrato: contrato.fechaBaja, indiceContrato: contrato.indice }, {
+            $set: {
+                userId: new Types.ObjectId(contrato.userId),
+                projectId: new Types.ObjectId(contrato.projectId),
+                decision: "pedida",
+                contratoKey: await claveDeContrato(contrato.userProjectId, contrato.indice),
+                pedidaPor: new Types.ObjectId(req.user.userId),
+                pedidaPorNombre: nombre,
+                pedidaEl: new Date(),
+                decididoPor: new Types.ObjectId(req.user.userId),
+                decididoPorNombre: nombre,
+                decididoEl: new Date(),
+            },
+            $unset: { solicitudId: "", rechazadaPor: "", rechazadaPorNombre: "", rechazadaEl: "", motivoRechazo: "" },
+        }, { upsert: true });
+        await calificarFinDeContrato({ tenantId: req.tenantObjectId, contrato, ...calificacion, decision: "renovar", calificadoPor: req.user.userId });
+        olvidarContratosPorVencer();
+        await notificar({
+            tenantId: req.tenantObjectId,
+            destinatarios: await responsablesDeProyectos(req.tenantObjectId, [contrato.projectId]),
+            type: NOVEDAD_RENOVACION_PEDIDA,
+            title: "Renovación para aprobar",
+            message: `${contrato.nombre} · ${contrato.proyectoNombre} · pedida por ${nombre}`,
+            excepto: req.user.userId,
+        });
+        res.json({ ok: true });
+    }
+    catch (error) {
+        console.error("Pedir renovación error:", error);
+        res.status(500).json({ error: "No se pudo pedir la renovación." });
+    }
+});
+// El supervisor se arrepiente (17/12/2026): el pedido se borra y el contrato vuelve a su bandeja como estaba.
+router.post("/cancelar-pedido", requireTenant, authenticateToken, async (req, res) => {
+    try {
+        const lista = await listaParaDecidir(req.tenantObjectId, req.user.userId);
+        const elegido = contratoPedido(lista.filter((c) => c.renovacionPedida), req.body);
+        if ("error" in elegido) {
+            res.status(elegido.codigo).json({ error: "Esa renovación ya no está esperando al coordinador." });
+            return;
+        }
+        const contrato = elegido.contrato;
+        // Sólo si sigue «pedida»: si el coordinador ya la mandó o la rechazó, no se toca.
+        await RenovacionContrato.deleteOne({ tenantId: req.tenantObjectId, userProjectId: new Types.ObjectId(contrato.userProjectId), fechaBajaContrato: contrato.fechaBaja, indiceContrato: contrato.indice, decision: "pedida" });
+        olvidarContratosPorVencer();
+        res.json({ ok: true });
+    }
+    catch (error) {
+        console.error("Cancelar pedido de renovación error:", error);
+        res.status(500).json({ error: "No se pudo cancelar el pedido." });
+    }
+});
+/** Los pedidos de renovación que esperan a quien mira: los de los proyectos donde es coordinador (responsable). */
+const pedidosParaMi = async (tenantId, userId) => (await listaParaDecidir(tenantId, userId)).filter((c) => c.renovacionPedida && c.motivo === "supervisa");
+router.get("/pedidos", requireTenant, authenticateToken, async (req, res) => {
+    try {
+        const pedidos = await pedidosParaMi(req.tenantObjectId, req.user.userId);
+        pedidos.sort((a, b) => a.diasRestantes - b.diasRestantes);
+        res.json({ contratos: pedidos });
+    }
+    catch (error) {
+        console.error("Pedidos de renovación error:", error);
+        res.status(500).json({ error: "No se pudieron cargar los pedidos de renovación." });
+    }
+});
+router.get("/pedidos/count", requireTenant, authenticateToken, async (req, res) => {
+    try {
+        res.json({ count: (await pedidosParaMi(req.tenantObjectId, req.user.userId)).length });
+    }
+    catch (error) {
+        console.error("Pedidos de renovación (count) error:", error);
+        res.status(500).json({ error: "No se pudieron contar los pedidos de renovación." });
+    }
+});
+// El coordinador no acepta el pedido: el contrato vuelve a la lista, marcado, para los dos.
+router.post("/rechazar-pedido", requireTenant, authenticateToken, async (req, res) => {
+    try {
+        const motivo = String(req.body?.motivo || "").trim().slice(0, 500);
+        const pedidos = await pedidosParaMi(req.tenantObjectId, req.user.userId);
+        const elegido = contratoPedido(pedidos, req.body);
+        if ("error" in elegido) {
+            res.status(elegido.codigo).json({ error: "Ese pedido ya no está esperando tu aprobación." });
+            return;
+        }
+        const contrato = elegido.contrato;
+        const filtro = { tenantId: req.tenantObjectId, userProjectId: new Types.ObjectId(contrato.userProjectId), fechaBajaContrato: contrato.fechaBaja, indiceContrato: contrato.indice };
+        const previo = await RenovacionContrato.findOne(filtro).select("pedidaPor").lean();
+        const nombre = await nombreDe(req.user.userId);
+        await RenovacionContrato.updateOne(filtro, {
+            $set: { decision: "pedido_rechazado", contratoKey: await claveDeContrato(contrato.userProjectId, contrato.indice), rechazadaPor: new Types.ObjectId(req.user.userId), rechazadaPorNombre: nombre, rechazadaEl: new Date(), motivoRechazo: motivo, decididoPor: new Types.ObjectId(req.user.userId), decididoPorNombre: nombre, decididoEl: new Date() },
+        });
+        olvidarContratosPorVencer();
+        await notificar({
+            tenantId: req.tenantObjectId,
+            destinatarios: [previo?.pedidaPor],
+            type: NOVEDAD_RENOVACION_PEDIDO_RESUELTO,
+            title: "Renovación rechazada",
+            message: `${contrato.nombre} · ${contrato.proyectoNombre} · ${nombre}${motivo ? `: ${motivo}` : ""}`,
+            excepto: req.user.userId,
+        });
+        res.json({ ok: true });
+    }
+    catch (error) {
+        console.error("Rechazar pedido de renovación error:", error);
+        res.status(500).json({ error: "No se pudo rechazar el pedido." });
     }
 });
 export { router as contratosPorVencerRoutes };

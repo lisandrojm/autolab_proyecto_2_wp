@@ -207,7 +207,8 @@ async function calcular(tenantId, userId, hoy, dias, vencidos = false, preaviso 
             (indice !== 0 && fechaISO(up.contracts?.[0]?.fecha_baja_contrato) !== baja ? decisionDe.get(`${up._id}::${baja}::0`) : undefined);
         if (d?.decision === "dejar_vencer")
             return;
-        const estado = d ? estadoDe.get(String(d.solicitudId)) : undefined;
+        const estado = d?.decision === "renovar" ? estadoDe.get(String(d.solicitudId)) : undefined;
+        const pedida = d?.decision === "pedida";
         if (d && (estado === "pendiente" || estado === "aprobada"))
             return;
         if ((pedidaDespuesDe.get(`${up.userId}:${pid}`) || []).some((inicio) => inicio >= baja))
@@ -239,11 +240,15 @@ async function calcular(tenantId, userId, hoy, dias, vencidos = false, preaviso 
             fechaBaja: baja,
             diasRestantes,
             motivo: supervisa.has(pid) ? "supervisa" : "coordina",
-            renovacionRechazada: !!d,
+            // Un pedido que espera al coordinador no es un rechazo; uno rechazado o una solicitud rechazada/cancelada, sí.
+            renovacionRechazada: !!d && !pedida,
+            renovacionPedida: pedida ? { porNombre: d.pedidaPorNombre || "", el: d.pedidaEl ? new Date(d.pedidaEl).toISOString() : "" } : null,
+            pedidoRechazado: d?.decision === "pedido_rechazado" ? { porNombre: d.rechazadaPorNombre || "", motivo: d.motivoRechazo || "" } : null,
             tipoAviso: "vencimiento",
             largo,
             urgente: diasRestantes <= (largo ? URGENTE_LARGO_DIAS : URGENTE_CORTO_DIAS),
-            cuentaEnElInicio: diasRestantes <= (largo ? URGENTE_LARGO_DIAS : DIAS_DE_AVISO),
+            // Pedida: ya la movió el supervisor; al coordinador le cuenta en Aprobaciones, no acá.
+            cuentaEnElInicio: !pedida && diasRestantes <= (largo ? URGENTE_LARGO_DIAS : DIAS_DE_AVISO),
             sugerencia: null,
             plantilla: {
                 firstName: persona.firstName || "",
