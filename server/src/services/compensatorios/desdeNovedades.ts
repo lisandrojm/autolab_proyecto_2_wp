@@ -13,6 +13,7 @@ import { resolverVencimiento } from "./campanias.js";
 import { personasDelParte, queGenera, type ContratoDelDia, type FeriadoDelDia, type Generacion } from "../../compartido/compensatorios/generacion.js";
 import { esContratoAnulado, fechaISO } from "../../utils/contratoVigencia.js";
 import { oid } from "./banco.js";
+import { cubiertosPorSaldoInicial } from "./saldoInicial.js";
 import { anularMovimiento, registrarSalida, saldarDeudas } from "./ledger.js";
 
 /**
@@ -133,6 +134,9 @@ export async function sincronizarNovedad(tenantId: Types.ObjectId | string, nove
     const g = queGenera(fecha, feriado, contratos.get(userId) ?? [], enroque, config);
     if (g) deseado.set(userId, g);
   }
+  // Con saldo arrastrado de una planilla que ya contaba este feriado, el parte no lo genera otra vez (18/12/2026).
+  const enLaPlanilla = feriado ? await cubiertosPorSaldoInicial(tid, [...deseado].filter(([, g]) => g.feriado).map(([u]) => u), fecha) : new Set<string>();
+  for (const u of enLaPlanilla) deseado.delete(u);
   const validadores = deseado.size ? await validadoresDe(tid, nov) : [];
   const vencimientoDelDia = deseado.size ? (await resolverVencimiento(tid))(fecha) : "";
   const filaDe = (userId: string) => (nov.attendance || []).find((f: any) => str(f.employeeId) === userId || str(f.replacementId) === userId);
@@ -166,8 +170,9 @@ export async function sincronizarNovedad(tenantId: Types.ObjectId | string, nove
   }
   for (const [userId, m] of genExistente) {
     if (deseado.has(userId) || m.estado === "CANCELLED") continue;
-    acciones.push({ accion: "anular_generado", userId, detalle: `El parte ${numero} ya no dice que trabajó ese día` });
-    if (!enSeco) await anularMovimiento(m, `El parte ${numero} ya no dice que trabajó ese día`, opciones.actorId);
+    const motivo = enLaPlanilla.has(userId) ? "Ese feriado ya está en el saldo inicial de la planilla" : `El parte ${numero} ya no dice que trabajó ese día`;
+    acciones.push({ accion: "anular_generado", userId, detalle: motivo });
+    if (!enSeco) await anularMovimiento(m, motivo, opciones.actorId);
   }
 
   // ── lo tomado ──
