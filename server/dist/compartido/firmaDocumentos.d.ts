@@ -19,7 +19,8 @@
  *
  * Reglas puras, compartidas por el server (que valida) y las pantallas (que dibujan los badges y los selectores).
  */
-export type EntidadFirma = "vacacion" | "pedido";
+/** `compensatorio` (18/12/2026): la solicitud de días del banco, con su propio documento y plantilla, como Vacaciones. */
+export type EntidadFirma = "vacacion" | "pedido" | "compensatorio";
 /**
  * Las etapas, en el orden del flujo (09/12/2026: las mismas cinco que la firma de contratos). `solicitud` y
  * `envio_documentacion` salen del estado de la solicitud/pedido y de si su documento ya entró a Dropbox Sign; las otras

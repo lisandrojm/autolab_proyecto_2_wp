@@ -19,7 +19,7 @@
  *
  * Reglas puras, compartidas por el server (que valida) y las pantallas (que dibujan los badges y los selectores).
  */
-export const ENTIDADES_FIRMA = ["vacacion", "pedido"];
+export const ENTIDADES_FIRMA = ["vacacion", "pedido", "compensatorio"];
 export const BASES_FIRMA = ["solicitud", "envio_documentacion", "pending", "sent", "signed"];
 /** Cómo se llama y se ve cada etapa si nadie la cambió (lo mismo que se veía antes: «Firma Pendiente», etc.). */
 export const ESTADO_FIRMA_POR_DEFECTO = {
@@ -30,7 +30,7 @@ export const ESTADO_FIRMA_POR_DEFECTO = {
     sent: { nombre: "Firma enviada", color: "#0ea5e9", queEs: "Se mandó a firmar y se espera la firma de la persona (en Dropbox Sign, el Pendbox)." },
     signed: { nombre: "Disponible", color: "#16a34a", queEs: "Volvió firmada (en Dropbox Sign, Requested signatures)." },
 };
-export const ETIQUETA_ENTIDAD = { vacacion: "Vacaciones", pedido: "Pedidos" };
+export const ETIQUETA_ENTIDAD = { vacacion: "Vacaciones", pedido: "Pedidos", compensatorio: "Compensatorios" };
 /** El tipo de badge que ya usan las pantallas → la etapa interna. */
 export const BASE_DE_BADGE = { firma_solicitud: "solicitud", firma_envio_documentacion: "envio_documentacion", firma_pendiente: "pending", firma_enviado_a_firmar: "sent", firma_firmado: "signed" };
 /** Al revés: la etapa → el tipo de badge que dibujan las pantallas. */
@@ -92,7 +92,7 @@ export function validarEstadoFirma(body, o) {
     const entidad = body.entidad;
     const base = (o.esBase && o.baseActual ? o.baseActual : body.base);
     if (!ENTIDADES_FIRMA.includes(entidad))
-        return { ok: false, error: "Entidad desconocida: tiene que ser vacación o pedido." };
+        return { ok: false, error: "Entidad desconocida: tiene que ser vacación, pedido o compensatorio." };
     if (!BASES_FIRMA.includes(base))
         return { ok: false, error: "Etapa desconocida: tiene que ser pendiente, enviada o firmada." };
     const nombre = typeof body.nombre === "string" ? body.nombre.trim().replace(/\s+/g, " ") : "";

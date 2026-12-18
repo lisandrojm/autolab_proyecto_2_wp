@@ -31,7 +31,7 @@ import { esCampoAncla } from "./anclasNombre.js";
  * `PATRON_POR_DEFECTO`: nunca reemplazar uno existente, porque cada tipo tiene su fila guardada por
  * tenant (`NomenclaturaArchivo`) y su patrón personalizado.
  */
-export const TIPOS_NOMENCLATURA = ["Contrato", "ReciboSueldo", "Release", "AltaAFIP", "ConstanciaCUIT", "Documentacion", "Pedido", "Vacacion"];
+export const TIPOS_NOMENCLATURA = ["Contrato", "ReciboSueldo", "Release", "AltaAFIP", "ConstanciaCUIT", "Documentacion", "Pedido", "Vacacion", "Compensatorio"];
 /**
  * TODOS los tipos tienen que poder leerse de vuelta. Sin excepción.
  *
@@ -158,6 +158,8 @@ export const VARIABLES_POR_TIPO = (() => {
         // esta persona" y no solo "es un pedido de esta persona".
         Pedido: [V.centroDeCosto, V.proyecto, V.proyectoId, V.apellido, V.nombres, V.tipo, { ...V.numero, requerida: true }, V.fecha, { ...V.cuit, requerida: true }, { ...V.email, requerida: true }, V.empresaCuit, { ...V.codigo, requerida: true }, V.timestamp],
         Vacacion: [V.centroDeCosto, V.proyecto, V.proyectoId, V.apellido, V.nombres, V.tipo, { ...V.numero, requerida: true }, V.anio, { ...V.cuit, requerida: true }, { ...V.email, requerida: true }, V.empresaCuit, { ...V.codigo, requerida: true }, V.timestamp],
+        // La solicitud de compensatorio (18/12/2026): lo mismo que una de vacaciones.
+        Compensatorio: [V.centroDeCosto, V.proyecto, V.proyectoId, V.apellido, V.nombres, V.tipo, { ...V.numero, requerida: true }, V.anio, { ...V.cuit, requerida: true }, { ...V.email, requerida: true }, V.empresaCuit, { ...V.codigo, requerida: true }, V.timestamp],
     };
 })();
 /**
@@ -196,6 +198,7 @@ export const PATRON_POR_DEFECTO = (() => {
         Pedido: "{{centroDeCosto}}_{{proyecto}}_{{apellido}}_{{tipo}}_{{numero}}_{{fecha}}_{{cuit}}_{{email}}_Empresa-{{empresaCuit}}_{{codigo}}",
         // Sin {{proyecto}} (11/12/2026, pedido del usuario): el centro de costo ya identifica al proyecto.
         Vacacion: "{{centroDeCosto}}_{{apellido}}_{{tipo}}_{{numero}}_{{anio}}_{{cuit}}_{{email}}_Empresa-{{empresaCuit}}_{{codigo}}",
+        Compensatorio: "{{centroDeCosto}}_{{apellido}}_{{tipo}}_{{numero}}_{{anio}}_{{cuit}}_{{email}}_Empresa-{{empresaCuit}}_{{codigo}}",
     };
 })();
 /**

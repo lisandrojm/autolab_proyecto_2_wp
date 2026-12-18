@@ -15,8 +15,12 @@ export declare const oid: (v: unknown) => Types.ObjectId;
 /** Los movimientos como los quieren las reglas (ids en string). */
 export declare function aBase(m: any): MovimientoBase;
 export declare function movimientosDe(tenantId: Types.ObjectId | string, userId: Types.ObjectId | string): Promise<any[]>;
+/** Los días pedidos que esperan aprobación, por persona: están reservados, todavía no descontados (18/12/2026). */
+export declare function pendientesPorPersona(tenantId: Types.ObjectId | string, userIds: unknown[]): Promise<Map<string, number>>;
 export declare function resumenDePersona(tenantId: Types.ObjectId | string, userId: Types.ObjectId | string, hoy?: string): Promise<{
     resumen: import("../../compartido/compensatorios/reglas.js").ResumenBanco;
+    pendientes: number;
+    disponibles: number;
     movimientos: any[];
     config: {
         alertasVencimientoDias: number[];
@@ -40,6 +44,7 @@ export declare function tablaDelBanco(tenantId: Types.ObjectId, quien: string, e
         persona: any;
         cuil: any;
         proyectoIds: string[];
+        pendientes: number;
         resumen: import("../../compartido/compensatorios/reglas.js").ResumenBanco;
     }[];
     proyectos: {

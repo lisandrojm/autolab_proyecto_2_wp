@@ -131,6 +131,17 @@ datosNombre) {
         throw new Error("Failed to save vacation PDF to storage");
     }
 }
+/** La solicitud de compensatorio (18/12/2026): como la de vacaciones, en su carpeta. `identidadTag`: ver `savePdfToStorage`. */
+export async function savePdfCompensatorioToStorage(tenantId, userId, numero, pdfBuffer, identidadTag, datosNombre) {
+    if (!isValidObjectId(tenantId) || !isValidObjectId(userId))
+        throw new Error("No se pudo guardar el PDF: tenant o persona inválidos");
+    const carpeta = path.join(process.cwd(), "storage", tenantId, userId, "compensatorios", "pdfs");
+    await ensureDir(carpeta);
+    const cuit = (identidadTag || "").replace(/[^a-zA-Z0-9_-]/g, "");
+    const archivo = `${await nombreArchivo(tenantId, "Compensatorio", { ...(datosNombre || {}), tipo: "Compensatorio", numero: numero.replace(/[^a-zA-Z0-9-]/g, "_"), cuit, timestamp: Date.now(), fecha: fechaDeHoy(), anio: datosNombre?.anio || fechaDeHoy().slice(0, 4) }, 4, { userId })}.pdf`;
+    await fs.writeFile(path.join(carpeta, archivo), pdfBuffer);
+    return `/storage/${tenantId}/${userId}/compensatorios/pdfs/${archivo}`;
+}
 export async function deletePdfFromStorage(pdfUrl) {
     try {
         if (!pdfUrl)

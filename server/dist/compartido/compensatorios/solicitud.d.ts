@@ -27,6 +27,8 @@ export declare function revisarSolicitud(entrada: {
     hoy: string;
     config: ConfigSolicitud;
     lotes: LoteConRestante[];
+    /** Días de otras solicitudes que esperan aprobación: ya apartan su saldo (18/12/2026). */
+    reservadas?: string[];
     /** Días que ya ocupa otra cosa: fecha → qué (vacaciones, otra solicitud). */
     ocupadas?: Record<string, string>;
     /** Compañeros con compensatorio aprobado: fecha → nombres. */

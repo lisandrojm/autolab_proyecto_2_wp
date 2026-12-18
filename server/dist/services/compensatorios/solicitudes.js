@@ -13,15 +13,23 @@ import { esMotivoCompensatorio } from "../../compartido/compensatorios/generacio
 import { hoyArgentina } from "../../utils/contratoVigencia.js";
 import { cadenaDeAprobacion } from "../vacaciones/cadenaDeAprobacion.js";
 import { notificar } from "../novedadesNotificaciones.js";
+import { adminsDelTenant } from "../pruebasPorVencer.js";
+import { alAprobarConFirma, firmaPorDropboxSignActiva, generarDocumento, yaEnDropboxSign } from "../firmaVacacionesPedidos.js";
 import { aBase, ErrorCompensatorio, movimientosDe, oid } from "./banco.js";
 import { anularMovimiento, registrarSalida } from "./ledger.js";
 import { sincronizarNovedad } from "./desdeNovedades.js";
 /**
  * BANCO DE COMPENSATORIOS (15/12/2026): la solicitud de la persona.
  *
- * Jerarquía (pedido del usuario): Colaborador → Supervisor de su área/turno → Coordinador del proyecto, y con el
- * coordinador queda APROBADA. Se reusa la cadena de Vacaciones (`cadenaDeAprobacion`): un nivel sin nadie se saltea,
- * lo de un supervisor lo aprueba sólo el coordinador, y lo de un coordinador (o sin cadena) el admin.
+ * Jerarquía, la de Vacaciones (18/12/2026, pedido del usuario): Colaborador → Supervisor de su área/turno →
+ * Coordinador del proyecto → ADMIN. La aprobación final la da el admin desde el panel, no el coordinador. Se reusa
+ * la cadena de Vacaciones (`cadenaDeAprobacion`): un nivel sin nadie se saltea, lo de un supervisor pasa sólo por el
+ * coordinador, y lo de un coordinador (o sin cadena) va directo al admin. El admin puede aprobar sin esperar a la
+ * jerarquía (el panel le avisa quién falta).
+ *
+ * Mientras está pendiente, sus días quedan RESERVADOS: no se pueden volver a pedir, y al rechazarla o cancelarla
+ * vuelven solos. Al aprobarla, si la configuración pide firma, se genera el documento («compensatorio») y sigue el
+ * circuito de Dropbox Sign de vacaciones y pedidos.
  *
  * Al aprobar: un consumo por día (FIFO estricto, «sol:<solicitud>:<fecha>») y la persona queda ausente
  * «Compensatorios» en los partes ya cargados de ese día; si el parte todavía no existe, la app la precarga así
@@ -55,8 +63,14 @@ export async function revisar(tenantId, userId, fechas, opciones = {}) {
                 if (lista.includes(f) && !ocupadas[f])
                     ocupadas[f] = `otro compensatorio pedido (${s.numero})`;
     }
-    const companieros = await companierosConCompensatorio(tenantId, userId, lista);
-    return revisarSolicitud({ fechas: lista, hoy: hoyArgentina(), config, lotes, ocupadas, companieros }, { ignorarAviso: opciones.ignorarAviso });
+    const [companieros, pendientes] = await Promise.all([
+        companierosConCompensatorio(tenantId, userId, lista),
+        SolicitudCompensatorio.find({ tenantId, userId: oid(userId), estado: "pending", ...(opciones.excluirSolicitudId ? { _id: { $ne: oid(opciones.excluirSolicitudId) } } : {}) })
+            .select("fechas")
+            .lean(),
+    ]);
+    const reservadas = pendientes.flatMap((s) => s.fechas);
+    return revisarSolicitud({ fechas: lista, hoy: hoyArgentina(), config, lotes, reservadas, ocupadas, companieros }, { ignorarAviso: opciones.ignorarAviso });
 }
 /** Compañeros de la misma área (comparten supervisor; si no hay, el proyecto) con compensatorio aprobado ese día. */
 async function companierosConCompensatorio(tenantId, userId, fechas) {
@@ -83,7 +97,7 @@ async function companierosConCompensatorio(tenantId, userId, fechas) {
     return out;
 }
 const avisarAlNivel = async (s, nivel) => {
-    const destinatarios = nivel === "admin" ? [] : aprobadoresDe(s.cadena, nivel);
+    const destinatarios = nivel === "admin" ? await adminsDelTenant(oid(s.tenantId)) : aprobadoresDe(s.cadena, nivel);
     if (!destinatarios.length)
         return;
     const persona = await User.findById(s.userId).select("firstName lastName fullName name").lean();
@@ -131,7 +145,7 @@ async function cargar(tenantId, id) {
         throw new ErrorCompensatorio("No existe la solicitud", 404);
     return s;
 }
-/** Aprueba el paso que le toca a `quien` (supervisor o coordinador). Con el coordinador queda aprobada. */
+/** Aprueba el paso que le toca a `quien` (supervisor o coordinador) y pasa al siguiente; el último es siempre el admin. */
 export async function aprobarEtapa(tenantId, id, quien) {
     const s = await cargar(tenantId, id);
     const nivel = puedeAprobarEtapa({ status: s.estado, cadena: s.cadena, aprobaciones: s.aprobaciones }, quien);
@@ -140,13 +154,11 @@ export async function aprobarEtapa(tenantId, id, quien) {
     const proyecto = s.cadena?.proyectos?.find((p) => (nivel === "supervisor" ? p.supervisores : p.coordinadores).some((u) => String(u) === quien))?.projectId ?? null;
     await SolicitudCompensatorio.updateOne({ _id: s._id }, { $set: { [`aprobaciones.${nivel}`]: { userId: oid(quien), projectId: proyecto, at: new Date() } } });
     const actualizada = await SolicitudCompensatorio.findById(s._id).lean();
-    if (nivel === "coordinador")
-        return aplicarAprobacion(actualizada, quien);
     const sigue = nivelQueFalta(actualizada);
     await avisarAlNivel(actualizada, sigue);
     return actualizada;
 }
-/** El admin aprueba cualquier solicitud pendiente (lo de un coordinador, o sin cadena, sólo lo puede él). */
+/** LA APROBACIÓN FINAL, la del admin: descuenta los días y manda el documento a firmar. */
 export async function aprobarComoAdmin(tenantId, id, quien) {
     const s = await cargar(tenantId, id);
     if (s.estado !== "pending")
@@ -178,7 +190,8 @@ async function aplicarAprobacion(s, quien) {
             await MovimientoCompensatorio.updateOne({ _id: m._id }, { $set: { estado: "AVAILABLE", anulacion: null } });
         throw e;
     }
-    await SolicitudCompensatorio.updateOne({ _id: s._id }, { $set: { estado: "approved" } });
+    const requiereFirma = (await ConfigCompensatorios.getOrCreateDefault(tid)).requiereFirma !== false;
+    await SolicitudCompensatorio.updateOne({ _id: s._id }, { $set: { estado: "approved", approvedBy: oid(quien), approvedAt: new Date(), requiresSignature: requiereFirma, ...(requiereFirma ? { signatureStatus: "pending" } : {}) } });
     // El parte: si ya está cargado ese día, la fila de la persona pasa a ausente «Compensatorios».
     const motivo = await motivoDelParte(tid);
     const partes = await Request.find({ tenantId: tid, date: { $in: s.fechas }, $or: [{ "attendance.employeeId": oid(uid) }] }).select("_id").lean();
@@ -191,11 +204,39 @@ async function aplicarAprobacion(s, quien) {
         destinatarios: [uid],
         type: NOVEDAD_COMPENSATORIO_RESUELTO,
         title: "Compensatorio aprobado",
-        message: `Te aprobaron el compensatorio ${s.fechas.map(dm).join(", ")} (${s.numero}).`,
+        message: `Te aprobaron el compensatorio ${s.fechas.map(dm).join(", ")} (${s.numero}).${requiereFirma ? " Te va a llegar por mail el documento para firmar." : ""}`,
         linkUrl: "/compensatorios",
         refId: s._id,
         excepto: quien,
     });
+    if (requiereFirma)
+        await prepararDocumento(s._id);
+    return SolicitudCompensatorio.findById(s._id).lean();
+}
+/**
+ * Con la firma por Dropbox Sign prendida, al aprobar se genera el documento y va al Outbox. Apagada, o si algo falla,
+ * la solicitud queda aprobada igual y espera en «Generar documentos», como las de vacaciones.
+ */
+async function prepararDocumento(id) {
+    try {
+        const registro = await SolicitudCompensatorio.findById(id);
+        if (!registro || !(await firmaPorDropboxSignActiva(registro.tenantId, "compensatorio")))
+            return;
+        await generarDocumento("compensatorio", registro);
+        await alAprobarConFirma("compensatorio", registro);
+    }
+    catch (e) {
+        console.warn(`[COMPENSATORIOS] documento de ${id}: ${e?.message || e}. Queda en «Generar documentos».`);
+    }
+}
+/** «Firmado» a mano (firmó en papel o por fuera). No con el documento ya en Dropbox Sign: ése avanza solo. */
+export async function marcarFirmada(tenantId, id, quien) {
+    const s = await cargar(tenantId, id);
+    if (s.estado !== "approved" || !s.requiresSignature)
+        throw new ErrorCompensatorio("Sólo se marca firmada una aprobada que requiere firma.", 409);
+    if (await yaEnDropboxSign("compensatorio", s))
+        throw new ErrorCompensatorio("Su documento está en Dropbox Sign: queda firmada sola cuando vuelve.", 409);
+    await SolicitudCompensatorio.updateOne({ _id: s._id }, { $set: { signatureStatus: "signed", signedAt: new Date(), signedBy: oid(quien), estadoFirmaId: null } });
     return SolicitudCompensatorio.findById(s._id).lean();
 }
 export async function rechazar(tenantId, id, quien, esAdmin, motivo) {

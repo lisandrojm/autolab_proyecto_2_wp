@@ -54,6 +54,8 @@ export interface ListaDePruebas {
 }
 /** ¿Es Admin (o SuperAdmin) del tenant? Por su rol principal o por alguno de sus roles. */
 export declare function esAdminDelTenant(tenantId: Types.ObjectId, userId: string, primaryRole?: string | null): Promise<boolean>;
+/** Los Admin del tenant: a quienes les llega la tarea de baja. */
+export declare function adminsDelTenant(tenantId: Types.ObjectId): Promise<string[]>;
 /**
  * ¿ESTE CONTRATO ESTÁ EN PERÍODO DE PRUEBA HOY? Para el filtro «En período de prueba» de Gestionar Equipo (29/11/2026):
  * del tipo «a prueba» (también los de FRAME, por `tipoDelCatalogo`), sin baja, no anulado, con la prueba sin terminar.

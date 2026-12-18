@@ -188,6 +188,7 @@ describe("Banco de Compensatorios: solicitud → aprobación → parte", { skip:
     const tid = new Types.ObjectId();
     const proyecto = new Types.ObjectId();
     const coordinador = new Types.ObjectId();
+    const admin = new Types.ObjectId();
     const carla = new Types.ObjectId();
     let solicitudes;
     const sumar = (d) => new Date(Date.now() + d * 86400_000).toISOString().slice(0, 10);
@@ -208,6 +209,7 @@ describe("Banco de Compensatorios: solicitud → aprobación → parte", { skip:
         await altaManual(tid, { userId: String(carla), cantidad: 2, fecha: "2026-12-01", comentario: "Saldo inicial" }, String(coordinador));
     });
     after(async () => {
+        await (await import("node:fs/promises")).rm(`storage/${tid}`, { recursive: true, force: true }); // el PDF de prueba
         await mongoose.connection.dropDatabase();
         await mongoose.disconnect();
     });
@@ -215,14 +217,25 @@ describe("Banco de Compensatorios: solicitud → aprobación → parte", { skip:
         await assert.rejects(solicitudes.crearSolicitud(tid, String(carla), { fechas: [sumar(2)] }, String(carla)), /aviso/);
         await assert.rejects(solicitudes.crearSolicitud(tid, String(carla), { fechas: [sumar(20), sumar(21), sumar(22)] }, String(carla)), /alcanzan/);
     });
-    it("la aprueba el coordinador, descuenta y marca el parte; si el parte la marca trabajando, se revierte", async () => {
+    it("el coordinador da su paso y la final es del admin: ahí descuenta y marca el parte; si el parte la marca trabajando, se revierte", async () => {
         const dia = sumar(20);
         const parteId = (await Request.collection.insertOne({ tenantId: tid, userId: coordinador, projectId: proyecto, date: dia, reportNumber: `PRU-REG-SOL-${dia}`, attendance: [{ _id: new Types.ObjectId(), employeeId: carla, status: "present" }] })).insertedId;
         const s = await solicitudes.crearSolicitud(tid, String(carla), { fechas: [dia] }, String(carla));
         assert.equal(solicitudes.pasoDe(s), "coordinador");
         await assert.rejects(solicitudes.aprobarEtapa(tid, String(s._id), String(new Types.ObjectId())), /no espera/);
-        const ok = await solicitudes.aprobarEtapa(tid, String(s._id), String(coordinador));
-        assert.equal(ok.estado, "approved");
+        // Pendiente: los días están reservados, no descontados. No se puede pedir más que lo que queda.
+        let banco = await resumenDePersona(tid, carla);
+        assert.deepEqual([banco.resumen.saldo, banco.pendientes, banco.disponibles], [2, 1, 1]);
+        assert.equal((await solicitudes.revisar(tid, String(carla), [sumar(24)])).errores.length, 0);
+        assert.match((await solicitudes.revisar(tid, String(carla), [sumar(24), sumar(25)])).errores.join(" "), /alcanzan.*1 día\(s\) pendientes/);
+        const conCoordinador = await solicitudes.aprobarEtapa(tid, String(s._id), String(coordinador));
+        assert.deepEqual([conCoordinador.estado, solicitudes.pasoDe(conCoordinador)], ["pending", "admin"]);
+        assert.equal((await resumenDePersona(tid, carla)).resumen.saldo, 2);
+        await assert.rejects(solicitudes.aprobarEtapa(tid, String(s._id), String(coordinador)), /no espera/);
+        const ok = await solicitudes.aprobarComoAdmin(tid, String(s._id), String(admin));
+        assert.deepEqual([ok.estado, ok.requiresSignature, ok.signatureStatus, String(ok.approvedBy)], ["approved", true, "pending", String(admin)]);
+        banco = await resumenDePersona(tid, carla);
+        assert.deepEqual([banco.pendientes, banco.disponibles], [0, 1]);
         assert.equal((await resumenDePersona(tid, carla)).resumen.saldo, 1);
         const parte = await Request.collection.findOne({ _id: parteId });
         assert.deepEqual([parte.attendance[0].status, parte.attendance[0].absenceReason], ["absent", "Compensatorios"]);
@@ -237,10 +250,45 @@ describe("Banco de Compensatorios: solicitud → aprobación → parte", { skip:
     });
     it("cancelar una aprobada devuelve los días", async () => {
         const s = await solicitudes.crearSolicitud(tid, String(carla), { fechas: [sumar(30)] }, String(carla));
-        await solicitudes.aprobarEtapa(tid, String(s._id), String(coordinador));
+        await solicitudes.aprobarComoAdmin(tid, String(s._id), String(admin));
         assert.equal((await resumenDePersona(tid, carla)).resumen.saldo, 1);
         await solicitudes.cancelar(tid, String(s._id), String(carla), false);
         assert.equal((await resumenDePersona(tid, carla)).resumen.saldo, 2);
+    });
+    it("rechazada o cancelada sin aprobar: lo reservado vuelve", async () => {
+        const s = await solicitudes.crearSolicitud(tid, String(carla), { fechas: [sumar(33), sumar(34)] }, String(carla));
+        assert.equal((await resumenDePersona(tid, carla)).disponibles, 0);
+        await solicitudes.rechazar(tid, String(s._id), String(admin), true, "Prueba");
+        assert.equal((await resumenDePersona(tid, carla)).disponibles, 2);
+    });
+    it("el documento: plantilla propia, PDF, Firma enviada y Disponible por el circuito de Dropbox Sign", async () => {
+        const firma = await import("../firmaVacacionesPedidos.js");
+        const { DocumentoGenerado } = await import("../../models/DocumentoGenerado.js");
+        const { Pdf } = await import("../../models/Pdf.js");
+        const { SolicitudCompensatorio } = await import("../../models/SolicitudCompensatorio.js");
+        const { leerAnclas } = await import("../../utils/anclasNombre.js");
+        const { esDocumentoDelContrato } = await import("../../utils/circuitoContrato.js");
+        const s = await solicitudes.crearSolicitud(tid, String(carla), { fechas: [sumar(40)] }, String(carla));
+        await solicitudes.aprobarComoAdmin(tid, String(s._id), String(admin));
+        const esperaGenerar = async () => (await firma.paraGenerar(tid, "compensatorio")).some((x) => x.numero === s.numero);
+        assert.equal(await esperaGenerar(), true);
+        const url = await firma.generarDocumento("compensatorio", await firma.buscarParaFirma("compensatorio", s._id, tid));
+        assert.match(url, /\/compensatorios\/pdfs\/.*-COMP-\d{6}.*ID-\d{6}\.pdf$/);
+        assert.equal(await Pdf.countDocuments({ tenantId: tid, code: "compensatorio" }), 1);
+        const codigo = leerAnclas(url.split("/").pop()).codigo;
+        const reg = await DocumentoGenerado.findOne({ tenantId: tid, codigo }).lean();
+        assert.equal(esDocumentoDelContrato(reg, url), false);
+        // Como lo deja el envío al Outbox, sin Dropbox.
+        await DocumentoGenerado.updateOne({ _id: reg._id }, { $set: { clase: "compensatorio", refId: s._id } });
+        assert.equal(await esperaGenerar(), false);
+        assert.deepEqual((await firma.documentosEsperandoFirma(tid)).map((d) => d.codigo), [codigo]);
+        await assert.rejects(solicitudes.marcarFirmada(tid, String(s._id), String(admin)), /Dropbox Sign/);
+        const doc = { clase: "compensatorio", refId: s._id };
+        assert.match(await firma.marcarEnviado(doc), /Firma enviada/);
+        assert.match(await firma.marcarFirmado(doc), /quedó firmado/);
+        assert.equal((await SolicitudCompensatorio.findById(s._id).lean()).signatureStatus, "signed");
+        assert.equal((await firma.documentosEsperandoFirma(tid)).length, 0);
+        assert.equal((await resumenDePersona(tid, carla)).resumen.saldo, 1, "la firma no vuelve a descontar");
     });
 });
 describe("Banco de Compensatorios: vencimiento, avisos e importación", { skip: !URI ? "sin MONGO_PRUEBA_URI" : !esLocal ? "MONGO_PRUEBA_URI no es localhost: no se corre" : false }, () => {

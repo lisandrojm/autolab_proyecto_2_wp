@@ -1,6 +1,6 @@
 /**
  * ESTADOS Y DEPENDENCIAS DE LA FIRMA DE VACACIONES Y PEDIDOS (08/12/2026). Ver `compartido/firmaDocumentos.ts`.
- *   GET    /?entidad=vacacion|pedido  → cualquiera con sesión (los badges de la app también los dibujan).
+ *   GET    /?entidad=vacacion|pedido|compensatorio  → cualquiera con sesión (los badges de la app también los dibujan).
  *   POST   /                          → un estado nuevo (atado a una etapa).
  *   PUT    /dependencias              → los pasos del flujo («Guardar flujo»).
  *   PUT    /asignar                   → el estado de una solicitud o un pedido, dentro de su etapa.

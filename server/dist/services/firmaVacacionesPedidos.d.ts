@@ -1,10 +1,10 @@
 import { Types } from "mongoose";
 import { getTenantDropboxConfig } from "./dropboxService.js";
 type TenantDropboxConfig = NonNullable<ReturnType<typeof getTenantDropboxConfig>>;
-import type { EntidadFirma } from "../compartido/firmaDocumentos.js";
+import { type EntidadFirma } from "../compartido/firmaDocumentos.js";
 /**
  * ═══════════════════════════════════════════════════════════════════════
- * FIRMA DE VACACIONES Y PEDIDOS POR DROPBOX SIGN (parte B, 08/12/2026)
+ * FIRMA DE VACACIONES, PEDIDOS Y COMPENSATORIOS POR DROPBOX SIGN (parte B, 08/12/2026; Compensatorios, 18/12/2026)
  * ═══════════════════════════════════════════════════════════════════════
  *
  * Pedido del usuario: «para Firma pendiente, Firma enviada y Disponible deben ser exactamente las mismas carpetas de
@@ -23,6 +23,11 @@ import type { EntidadFirma } from "../compartido/firmaDocumentos.js";
  * circuito de contratos lo deja pasar sin tocar ningún contrato (`esDocumentoDelContrato`).
  */
 export declare const CLASES_FIRMA: Record<EntidadFirma, string>;
+export declare const modeloDeFirma: (entidad: EntidadFirma) => any;
+export declare const campoEstadoDeFirma: (entidad: EntidadFirma) => "estado" | "status";
+export declare const numeroDeFirma: (entidad: EntidadFirma, r: any) => string;
+/** Un registro por id, dentro del tenant; el pedido trae su categoría. */
+export declare const buscarParaFirma: (entidad: EntidadFirma, id: unknown, tenantId?: unknown) => Promise<any>;
 /** ¿Está prendida la firma por Dropbox Sign para esa entidad en el tenant? */
 export declare function firmaPorDropboxSignActiva(tenantId: any, entidad: EntidadFirma): Promise<boolean>;
 /** ¿Ya subió este circuito el documento de esa solicitud o pedido? (para no mandar dos copias al Outbox). */
@@ -62,7 +67,7 @@ export declare function marcarFirmado(doc: {
 export declare function documentosEsperandoFirma(tid: Types.ObjectId, filtro?: Record<string, unknown>): Promise<{
     _id: any;
     codigo: string;
-    clase: "vacacion" | "pedido";
+    clase: EntidadFirma;
     refId: any;
 }[]>;
 /**

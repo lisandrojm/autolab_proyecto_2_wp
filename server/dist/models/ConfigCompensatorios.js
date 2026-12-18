@@ -14,6 +14,9 @@ const configSchema = new Schema({
     tiposDeFeriadoQueGeneran: { type: [String], default: () => [...TIPOS_DE_FERIADO_QUE_GENERAN_POR_DEFECTO] },
     alertasVencimientoDias: { type: [Number], default: () => [60, 30] },
     cancelacionHastaDiasAntes: { type: Number, default: 1, min: 0 },
+    requiereFirma: { type: Boolean, default: true },
+    pdfId: { type: String, default: null },
+    firmaPorDropboxSign: { type: Boolean, default: false },
     secuenciaSolicitudes: { type: Number, default: 0, min: 0 },
     ultimoResumenMensual: { type: String, default: null },
 }, { timestamps: true, collection: "compensatorios_config" });

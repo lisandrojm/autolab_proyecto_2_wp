@@ -45,7 +45,7 @@ export async function esAdminDelTenant(tenantId, userId, primaryRole) {
     return (await Role.countDocuments({ _id: { $in: u.roles }, tenantId, name: ES_ADMIN })) > 0;
 }
 /** Los Admin del tenant: a quienes les llega la tarea de baja. */
-async function adminsDelTenant(tenantId) {
+export async function adminsDelTenant(tenantId) {
     const roles = await Role.find({ tenantId, name: ES_ADMIN }).select("_id").lean();
     if (!roles.length)
         return [];

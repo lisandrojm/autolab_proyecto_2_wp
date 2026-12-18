@@ -11,4 +11,6 @@ datosNombre?: Record<string, string>): Promise<string>;
 export declare function savePdfVacationToStorage(tenantId: string, userId: string, vacationNumber: string, pdfBuffer: Buffer, identidadTag?: string, 
 /** Datos extra para el patrón de nomenclatura (proyecto, persona, empleadora). */
 datosNombre?: Record<string, string>): Promise<string>;
+/** La solicitud de compensatorio (18/12/2026): como la de vacaciones, en su carpeta. `identidadTag`: ver `savePdfToStorage`. */
+export declare function savePdfCompensatorioToStorage(tenantId: string, userId: string, numero: string, pdfBuffer: Buffer, identidadTag?: string, datosNombre?: Record<string, string>): Promise<string>;
 export declare function deletePdfFromStorage(pdfUrl: string): Promise<void>;

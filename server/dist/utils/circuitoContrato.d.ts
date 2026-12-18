@@ -32,7 +32,7 @@ export declare const esReciboDeSueldo: (registro: {
  * del código (`documentos_generados`) manda el registro; sin registro (archivos de antes de los códigos),
  * el nombre.
  */
-/** Un documento de una solicitud de vacaciones o de un pedido (firma por Dropbox Sign, 08/12/2026). Nunca es de un contrato. */
+/** Un documento de una solicitud de vacaciones, de un pedido o de compensatorios (firma por Dropbox Sign, 08/12/2026). Nunca es de un contrato. */
 export declare const esDeVacacionOPedido: (registro: {
     tipo?: string | null;
     clase?: string | null;

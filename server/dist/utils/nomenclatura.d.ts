@@ -30,7 +30,7 @@
  * `PATRON_POR_DEFECTO`: nunca reemplazar uno existente, porque cada tipo tiene su fila guardada por
  * tenant (`NomenclaturaArchivo`) y su patrón personalizado.
  */
-export declare const TIPOS_NOMENCLATURA: readonly ["Contrato", "ReciboSueldo", "Release", "AltaAFIP", "ConstanciaCUIT", "Documentacion", "Pedido", "Vacacion"];
+export declare const TIPOS_NOMENCLATURA: readonly ["Contrato", "ReciboSueldo", "Release", "AltaAFIP", "ConstanciaCUIT", "Documentacion", "Pedido", "Vacacion", "Compensatorio"];
 export type TipoNomenclatura = (typeof TIPOS_NOMENCLATURA)[number];
 /**
  * TODOS los tipos tienen que poder leerse de vuelta. Sin excepción.

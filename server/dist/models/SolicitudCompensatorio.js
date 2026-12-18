@@ -3,10 +3,10 @@ import { ConfigCompensatorios } from "./ConfigCompensatorios.js";
 /**
  * BANCO DE COMPENSATORIOS (15/12/2026): el pedido de la persona para tomarse días del banco.
  *
- * Sube por la jerarquía del usuario (15/12): Colaborador → Supervisor de su área/turno → Coordinador del
- * proyecto, y con el coordinador queda APROBADA (a diferencia de Vacaciones, no pasa por el admin). La cadena
- * es la misma foto que arma Vacaciones (`services/vacaciones/cadenaDeAprobacion.ts`): lo de un supervisor lo
- * aprueba sólo el coordinador, y lo de un coordinador (o sin cadena) el admin.
+ * Igual que Vacaciones (18/12/2026, pedido del usuario): Colaborador → Supervisor de su área/turno → Coordinador
+ * del proyecto → ADMIN, que da la aprobación final desde el panel. La cadena es la misma foto que arma Vacaciones
+ * (`services/vacaciones/cadenaDeAprobacion.ts`). Aprobada, lleva un documento para firmar por el mismo circuito de
+ * Dropbox Sign que vacaciones y pedidos (`services/firmaVacacionesPedidos.ts`, entidad «compensatorio»).
  *
  * Al aprobarla se escriben los consumos (`MovimientoCompensatorio` CONSUMPTION, uno por día, FIFO) y la persona
  * queda ausente «Compensatorios» en el parte de ese día (si ya está cargado) o precargada así (si no).
@@ -42,6 +42,16 @@ const solicitudSchema = new Schema({
     rechazo: { type: new Schema({ userId: { type: Schema.Types.ObjectId, ref: "User" }, nivel: { type: String, enum: ["supervisor", "coordinador", "admin"] }, motivo: String, at: Date }, { _id: false }), default: null },
     cancelacion: { type: new Schema({ userId: { type: Schema.Types.ObjectId, ref: "User" }, at: Date, motivo: String }, { _id: false }), default: null },
     creadoPor: { type: Schema.Types.ObjectId, ref: "User", default: null },
+    approvedBy: { type: Schema.Types.ObjectId, ref: "User", default: null },
+    approvedAt: { type: Date, default: null },
+    requiresSignature: { type: Boolean, default: false },
+    signatureStatus: { type: String, enum: ["pending", "sent", "signed"] },
+    signatureSentAt: Date,
+    signedAt: Date,
+    signedBy: { type: Schema.Types.ObjectId, ref: "User", default: null },
+    estadoFirmaId: { type: Schema.Types.ObjectId, default: null },
+    firmaEnCircuito: { type: Boolean, default: false },
+    pdfPreAprobacionUrl: String,
 }, { timestamps: true, collection: "compensatorios_solicitudes" });
 solicitudSchema.index({ tenantId: 1, userId: 1, estado: 1 });
 solicitudSchema.index({ tenantId: 1, estado: 1, createdAt: -1 });

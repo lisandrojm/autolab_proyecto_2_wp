@@ -323,6 +323,28 @@ export function prepareVacationVariables(vacation, user, tenantName, vacationNum
     };
 }
 // ... keep existing imports or remove if unused for this file, but to be safe I'll replace the functionality.
+/** Las variables de la plantilla «compensatorio» (18/12/2026). Las fechas de la solicitud son «YYYY-MM-DD». */
+export function prepareCompensatorioVariables(s, user, tenantName) {
+    const nombreCompleto = sanitizeHtml(`${user.firstName || ""} ${user.lastName || ""}`.trim() || "Usuario");
+    const fechas = [...(s.fechas || [])].sort().map((f) => f.split("-").reverse().join("/"));
+    return {
+        categoria: "Compensatorio",
+        subcategoria: "",
+        dias: String(s.cantidadDias),
+        fechas: fechas.join(", "),
+        fechasMultiples: fechas.join(", "),
+        fechaUnica: fechas.join(", "),
+        fechaDesde: fechas[0] || "-",
+        fechaHasta: fechas[fechas.length - 1] || "-",
+        nombreCompleto,
+        nombreUsuario: nombreCompleto,
+        firma: MARCA_FIRMA,
+        numeroPedido: sanitizeHtml(s.numero || "-"),
+        numeroOrden: sanitizeHtml(s.numero || "-"),
+        tenantName: sanitizeHtml(tenantName),
+        descripcion: sanitizeHtml(s.comentario || "-"),
+    };
+}
 export function replacePdfVariables(htmlTemplate, variables) {
     let result = htmlTemplate;
     Object.entries(variables).forEach(([key, value]) => {
@@ -410,6 +432,8 @@ export function getDummyVariables(code) {
                 fechaHasta: "14/01/2024",
                 descripcion: "Vacaciones anuales correspondientes al periodo 2023",
             };
+        case "compensatorio":
+            return { ...defaults, categoria: "Compensatorio", subcategoria: "", dias: "2", fechaDesde: "10/03/2024", fechaHasta: "11/03/2024", numeroOrden: "EMP-COMP-000001", descripcion: "-" };
         case "objeto":
             return {
                 ...defaults,

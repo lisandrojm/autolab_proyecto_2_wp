@@ -8,7 +8,7 @@
  * «Outbox_cancelados», al lado del Outbox. Lo que ya está en Pendbox ya se mandó: no se toca.
  *
  * Cuándo es «cancelado», sin arriesgar nunca algo vivo:
- *   · Vacación / pedido: la solicitud o el pedido está rechazado, cancelado o ya no existe.
+ *   · Vacación / pedido / compensatorio: la solicitud o el pedido está rechazado, cancelado o ya no existe.
  *   · Contrato / release: su contrato quedó ANULADO. El anulado es una «lápida» sin fechas en el lugar que tenía el
  *     contrato (etapa 2b), así que se reconoce por la posición guardada al generar el documento y SÓLO si ninguna
  *     fila coincide por fechas. Si el contrato no se identifica con seguridad, no se toca.
