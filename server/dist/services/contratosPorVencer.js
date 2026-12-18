@@ -242,8 +242,10 @@ async function calcular(tenantId, userId, hoy, dias, vencidos = false, preaviso 
             motivo: supervisa.has(pid) ? "supervisa" : "coordina",
             // Un pedido que espera al coordinador no es un rechazo; uno rechazado o una solicitud rechazada/cancelada, sí.
             renovacionRechazada: !!d && !pedida,
-            renovacionPedida: pedida ? { porNombre: d.pedidaPorNombre || "", el: d.pedidaEl ? new Date(d.pedidaEl).toISOString() : "" } : null,
-            pedidoRechazado: d?.decision === "pedido_rechazado" ? { porNombre: d.rechazadaPorNombre || "", motivo: d.motivoRechazo || "" } : null,
+            renovacionPedida: pedida
+                ? { porNombre: d.pedidaPorNombre || "", el: d.pedidaEl ? new Date(d.pedidaEl).toISOString() : "", pedido: d.pedido === "no_renovar" ? "no_renovar" : "renovar", comentario: d.comentarioPedido || "" }
+                : null,
+            pedidoRechazado: d?.decision === "pedido_rechazado" ? { porNombre: d.rechazadaPorNombre || "", motivo: d.motivoRechazo || "", pedido: d.pedido === "no_renovar" ? "no_renovar" : "renovar" } : null,
             tipoAviso: "vencimiento",
             largo,
             urgente: diasRestantes <= (largo ? URGENTE_LARGO_DIAS : URGENTE_CORTO_DIAS),

@@ -178,7 +178,7 @@ const userSchema = new Schema({
             contratoKey: { type: Schema.Types.ObjectId },
         },
         // Ver el comentario de la interfaz.
-        renovacionPedidaPor: { userId: { type: Schema.Types.ObjectId, ref: "User" }, nombre: String, el: Date },
+        renovacionPedidaPor: { userId: { type: Schema.Types.ObjectId, ref: "User" }, nombre: String, el: Date, comentario: String },
         renovacionEnviadaPor: { userId: { type: Schema.Types.ObjectId, ref: "User" }, nombre: String, el: Date },
         // Ver el comentario de la interfaz.
         avisosSuperposicion: {

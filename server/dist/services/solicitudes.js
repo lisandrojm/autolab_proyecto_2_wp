@@ -119,7 +119,7 @@ export async function efectosDeSolicitudNueva(tenantId, creadorId, user) {
                     indiceContrato = conEsaBaja.length === 1 ? conEsaBaja[0] : 0;
                 }
                 // ¿La había pedido un supervisor? (17/12/2026) Se lee antes de pisar la decisión, que conserva `pedidaPor*`.
-                const previa = await RenovacionContrato.findOne({ tenantId, userProjectId: up._id, fechaBajaContrato: fecha, indiceContrato }).select("decision pedidaPor pedidaPorNombre pedidaEl").lean();
+                const previa = await RenovacionContrato.findOne({ tenantId, userProjectId: up._id, fechaBajaContrato: fecha, indiceContrato }).select("decision pedido comentarioPedido pedidaPor pedidaPorNombre pedidaEl").lean();
                 await RenovacionContrato.updateOne({ tenantId, userProjectId: up._id, fechaBajaContrato: fecha, indiceContrato }, {
                     $set: {
                         userId: up.userId,
@@ -140,11 +140,12 @@ export async function efectosDeSolicitudNueva(tenantId, creadorId, user) {
                   EL RECORRIDO, para el admin: quién la pidió (el supervisor) y quién la completó y la mandó (el coordinador).
                   Sólo si el pedido seguía esperando: una decisión vieja de otro tipo no es un pedido.
                 */
-                if (previa?.decision === "pedida" && previa.pedidaPor) {
+                // Un «no renovar» sugerido que el coordinador renueva igual no es un pedido de renovación.
+                if (previa?.decision === "pedida" && previa.pedidaPor && previa.pedido !== "no_renovar") {
                     const nombreQuien = `${quien?.firstName || ""} ${quien?.lastName || ""}`.trim();
                     await User.updateOne({ _id: user._id }, {
                         $set: {
-                            "metadata.renovacionPedidaPor": { userId: previa.pedidaPor, nombre: previa.pedidaPorNombre || "", el: previa.pedidaEl },
+                            "metadata.renovacionPedidaPor": { userId: previa.pedidaPor, nombre: previa.pedidaPorNombre || "", el: previa.pedidaEl, comentario: previa.comentarioPedido || "" },
                             "metadata.renovacionEnviadaPor": { userId: new Types.ObjectId(creadorId), nombre: nombreQuien, el: new Date() },
                         },
                     });

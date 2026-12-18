@@ -11,6 +11,8 @@ const renovacionContratoSchema = new Schema({
     pedidaPor: { type: Schema.Types.ObjectId, ref: "User" },
     pedidaPorNombre: { type: String },
     pedidaEl: { type: Date },
+    pedido: { type: String, enum: ["renovar", "no_renovar"] },
+    comentarioPedido: { type: String },
     rechazadaPor: { type: Schema.Types.ObjectId, ref: "User" },
     rechazadaPorNombre: { type: String },
     rechazadaEl: { type: Date },

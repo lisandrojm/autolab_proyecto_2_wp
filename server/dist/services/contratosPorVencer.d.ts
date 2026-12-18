@@ -47,11 +47,14 @@ export interface ContratoPorVencer {
     renovacionPedida: {
         porNombre: string;
         el: string;
+        pedido: "renovar" | "no_renovar";
+        comentario: string;
     } | null;
     /** El coordinador rechazó el pedido del supervisor: quién y por qué. Va junto con `renovacionRechazada`. */
     pedidoRechazado: {
         porNombre: string;
         motivo: string;
+        pedido: "renovar" | "no_renovar";
     } | null;
     /**
      * Siempre «vencimiento» (renovar o dejar vencer). Las pruebas que terminan tienen su propio módulo, «Pruebas por

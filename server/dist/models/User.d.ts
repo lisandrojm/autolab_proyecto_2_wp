@@ -310,6 +310,7 @@ export interface IUserMetadata {
         userId?: Types.ObjectId;
         nombre?: string;
         el?: Date;
+        comentario?: string;
     };
     renovacionEnviadaPor?: {
         userId?: Types.ObjectId;
