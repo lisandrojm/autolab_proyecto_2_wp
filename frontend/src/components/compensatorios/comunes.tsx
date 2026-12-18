@@ -38,7 +38,6 @@ export const ResumenTarjetas: React.FC<{ resumen: ResumenBanco }> = ({ resumen }
     <Tarjeta titulo="Generados" valor={resumen.generados} />
     <Tarjeta titulo="Usados" valor={resumen.usados} />
     <Tarjeta titulo="Vencidos" valor={resumen.vencidos} />
-    <Tarjeta titulo="Por validar" valor={resumen.porValidar} tono="text-amber-600" />
     <Tarjeta titulo="Próximo vencimiento" valor={<Semaforo resumen={resumen} />} />
   </div>
 );

@@ -186,8 +186,8 @@ export default function CompensatoriosEmpleado({
           <p className={`text-3xl font-extrabold ${resumen.saldo < 0 ? "text-red-600" : "text-blue-500"}`}>{resumen.saldo}</p>
         </div>
         <div className="text-center">
-          <p className="text-xs text-slate-400 mb-1">Por validar</p>
-          <p className="text-xl font-bold text-amber-500">{resumen.porValidar}</p>
+          <p className="text-xs text-slate-400 mb-1">Ganados</p>
+          <p className="text-xl font-bold text-emerald-500">{resumen.generados}</p>
         </div>
         <div className="text-center">
           <p className="text-xs text-slate-400 mb-1">Usados</p>

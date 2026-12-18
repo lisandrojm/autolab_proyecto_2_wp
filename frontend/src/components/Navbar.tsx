@@ -24,7 +24,6 @@ import { campaniasVacacionesAPI } from '../api/campaniasVacaciones';
 import { pasosDeFlujo, PERMISO_FLUJO, RUTA_TODAS_LAS_VACACIONES, RUTA_TODOS_LOS_PEDIDOS, TODOS_DEL_FLUJO, type EntidadFlujo } from '../config/flujoFirma';
 import { useFlujoFirmaStore } from '../stores/flujoFirmaStore';
 import { SECCIONES_COMPENSATORIOS } from '../config/seccionesCompensatorios';
-import { compensatoriosAPI } from '../api/compensatorios';
 import { ITEMS_DE_TODOS, RUTAS_DE_TODOS, numeroDeItem, useNumerosDeTodos } from './contratos/PestanasContratos';
 
 interface AdminCounts {
@@ -444,17 +443,7 @@ export const MobileNavbar: React.FC = () => {
     if (user && (hasPermission('admin_vacations:view') || hasPermission('admin_orders:view'))) useFlujoFirmaStore.getState().cargar();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sesion, location.pathname]);
-  // Banco de Compensatorios (15/12/2026): lo que espera validación y las solicitudes que me tocan resolver.
-  const [numerosCompensatorios, setNumerosCompensatorios] = useState<{ validacion?: number; solicitudes?: number }>({});
-  useEffect(() => {
-    if (!user || !hasPermission('admin_compensatorios:view')) return;
-    const contar = () =>
-      Promise.all([compensatoriosAPI.contarPorValidar().catch(() => undefined), compensatoriosAPI.contarSolicitudes().catch(() => undefined)]).then(([validacion, solicitudes]) => setNumerosCompensatorios({ validacion, solicitudes }));
-    contar();
-    window.addEventListener('compensatorios:contadores', contar);
-    return () => window.removeEventListener('compensatorios:contadores', contar);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sesion, location.pathname]);
+  // Los contadores de Compensatorios (por validar / solicitudes) se fueron con esas secciones del menú (18/12/2026).
 
   useEffect(() => {
     const fetchAdminCounts = async () => {
@@ -611,8 +600,7 @@ export const MobileNavbar: React.FC = () => {
       // Banco de Compensatorios (15/12/2026): cada sección es un ítem; «Configuración» va en Configuración como «Compensatorios».
       for (const sec of SECCIONES_COMPENSATORIOS) {
         if (!puedeAbrir(sec.ruta)) continue;
-        const n = sec.clave === 'validacion' ? numerosCompensatorios.validacion : sec.clave === 'solicitudes' ? numerosCompensatorios.solicitudes : undefined;
-        base.push({ permiso: sec.permiso, path: sec.ruta, icon: faScaleBalanced, label: sec.clave === 'config' ? 'Compensatorios' : sec.label, scope: 'global', accionable: n !== undefined, pendientes: typeof n === 'number' ? n : undefined });
+        base.push({ permiso: sec.permiso, path: sec.ruta, icon: faScaleBalanced, label: sec.clave === 'config' ? 'Compensatorios' : sec.label, scope: 'global' });
       }
       // «Pedidos | Todos»: la lista completa, arriba del flujo (12/12/2026). La de vacaciones es una de sus secciones.
       if (puedeAbrir(RUTA_TODOS_LOS_PEDIDOS)) base.push({ permiso: PERMISO_FLUJO.pedido, path: RUTA_TODOS_LOS_PEDIDOS, icon: faShoppingCart, label: TODOS_DEL_FLUJO.pedido.label, scope: 'global', title: `${TODOS_DEL_FLUJO.pedido.label}: ${TODOS_DEL_FLUJO.pedido.descripcion}` });
@@ -732,7 +720,7 @@ export const MobileNavbar: React.FC = () => {
     }
 
     return base;
-  }, [puedeAbrir, adminCounts, user?.tenantSlug, contadores, numerosFlujo, numerosCompensatorios]);
+  }, [puedeAbrir, adminCounts, user?.tenantSlug, contadores, numerosFlujo]);
 
   const handleMenuClick = () => {};
 
@@ -888,7 +876,7 @@ export const MobileNavbar: React.FC = () => {
     const vacacionesGeneralGroup = { path: '#vacaciones-general', groupKey: 'vacacionesGeneral', icon: faUmbrellaBeach, label: 'Vacaciones', scope: 'global' as const, children: vacacionesGeneralChildren, accionable: true, pendientes: accionableDe('vacacion') || undefined };
     const pedidosGeneralChildren = conBloques(PEDIDOS_BLOQUES, 'pedidos');
     const compensatoriosChildren = SECCIONES_COMPENSATORIOS.filter((sec) => sec.clave !== 'config').map((sec) => adminItems.find((item) => item.path === sec.ruta)).filter(Boolean) as typeof adminItems;
-    const compensatoriosGroup = { path: '#compensatorios', groupKey: 'compensatorios', icon: faScaleBalanced, label: 'Compensatorios', scope: 'global' as const, children: compensatoriosChildren, accionable: true, pendientes: (numerosCompensatorios.validacion || 0) + (numerosCompensatorios.solicitudes || 0) || undefined };
+    const compensatoriosGroup = { path: '#compensatorios', groupKey: 'compensatorios', icon: faScaleBalanced, label: 'Compensatorios', scope: 'global' as const, children: compensatoriosChildren, accionable: true, pendientes: undefined };
     const pedidosGeneralGroup = { path: '#pedidos-general', groupKey: 'pedidosGeneral', icon: faShoppingCart, label: 'Pedidos', scope: 'global' as const, children: pedidosGeneralChildren, accionable: true, pendientes: accionableDe('pedido') || undefined };
     /*
       ADMIN GENERAL EN DOS BLOQUES, EN ESTE ORDEN (13/12/2026, pedido del usuario), no alfabético:

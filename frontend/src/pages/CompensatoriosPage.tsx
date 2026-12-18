@@ -35,7 +35,6 @@ const SITUACIONES: { clave: string; label: string; cumple: (r: TablaBanco["filas
   { clave: "", label: "Todas las situaciones", cumple: () => true },
   { clave: "con_saldo", label: "Con saldo", cumple: (r) => r.saldo > 0 },
   { clave: "por_vencer", label: "Con días por vencer", cumple: (r) => r.semaforo === "rojo" || r.semaforo === "amarillo" },
-  { clave: "por_validar", label: "Con días por validar", cumple: (r) => r.porValidar > 0 },
   { clave: "negativo", label: "Saldo negativo", cumple: (r) => r.saldo < 0 },
   { clave: "sin_saldo", label: "Sin saldo", cumple: (r) => r.saldo === 0 },
   { clave: "con_vencidos", label: "Con días vencidos", cumple: (r) => r.vencidos > 0 },
@@ -219,7 +218,6 @@ const Banco: React.FC<{ esAdmin: boolean; onCantidad: (n: number | null) => void
             <th className="px-3 py-2 text-right">Generados</th>
             <th className="px-3 py-2 text-right">Usados</th>
             <th className="px-3 py-2 text-right">Vencidos</th>
-            <th className="px-3 py-2 text-right">Por validar</th>
             <th className="px-3 py-2">Próximo vencimiento</th>
             <th className="col-acciones px-3 py-2">Acciones</th>
           </tr>
@@ -233,7 +231,6 @@ const Banco: React.FC<{ esAdmin: boolean; onCantidad: (n: number | null) => void
               <td className="px-3 py-2 text-right">{f.resumen.generados}</td>
               <td className="px-3 py-2 text-right">{f.resumen.usados}</td>
               <td className="px-3 py-2 text-right">{f.resumen.vencidos}</td>
-              <td className="px-3 py-2 text-right text-amber-600">{f.resumen.porValidar || ""}</td>
               <td className="px-3 py-2">
                 <Semaforo resumen={f.resumen} />
               </td>
@@ -246,7 +243,7 @@ const Banco: React.FC<{ esAdmin: boolean; onCantidad: (n: number | null) => void
           ))}
           {filas.length === 0 && (
             <tr>
-              <td colSpan={9} className="px-3 py-8 text-center text-gray-500">
+              <td colSpan={8} className="px-3 py-8 text-center text-gray-500">
                 Nadie tiene movimientos con estos filtros.
               </td>
             </tr>
@@ -1047,6 +1044,9 @@ export const ConfigCompensatoriosSeccion: React.FC = () => {
 
 // ─── La página ────────────────────────────────────────────────────────────
 
+// Fuera del menú desde el 18/12/2026 (ver `config/seccionesCompensatorios.ts`); quedan por si vuelven.
+void [PorValidarSeccion, SolicitudesSeccion, ImportarSeccion];
+
 export const CompensatoriosPage: React.FC = () => {
   const { pathname } = useLocation();
   const seccion = seccionDeRuta(pathname);
@@ -1064,10 +1064,7 @@ export const CompensatoriosPage: React.FC = () => {
       infoModal={{ isOpen: verInfo, onOpen: () => setVerInfo(true), onClose: () => setVerInfo(false), title: "Cómo se generan los compensatorios", size: "lg", content: <ComoSeGeneran /> }}
     >
       {seccion === "banco" && <Banco esAdmin={esAdmin} onCantidad={setCantidad} />}
-      {seccion === "validacion" && <PorValidarSeccion />}
-      {seccion === "solicitudes" && <SolicitudesSeccion esAdmin={esAdmin} />}
       {seccion === "campanias" && <CampaniasSeccion />}
-      {seccion === "importar" && <ImportarSeccion />}
       {seccion === "config" && <ConfigCompensatoriosSeccion />}
     </PageLayout>
   );
