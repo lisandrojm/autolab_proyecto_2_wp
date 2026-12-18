@@ -26,8 +26,27 @@ const hoy = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Ar
 
 // ─── Banco ────────────────────────────────────────────────────────────────
 
-const Banco: React.FC<{ esAdmin: boolean }> = ({ esAdmin }) => {
+/**
+ * FILTRO POR SITUACIÓN Y POR CAMPAÑA (18/12/2026, pedido del usuario: «cuántas personas hay», «debería haber un
+ * filtro», «el banco debería estar por campaña»). El banco es TODO lo de cada persona; elegir una campaña muestra
+ * sólo lo ganado en su período, con su fecha límite.
+ */
+const SITUACIONES: { clave: string; label: string; cumple: (r: TablaBanco["filas"][number]["resumen"]) => boolean }[] = [
+  { clave: "", label: "Todas las situaciones", cumple: () => true },
+  { clave: "con_saldo", label: "Con saldo", cumple: (r) => r.saldo > 0 },
+  { clave: "por_vencer", label: "Con días por vencer", cumple: (r) => r.semaforo === "rojo" || r.semaforo === "amarillo" },
+  { clave: "por_validar", label: "Con días por validar", cumple: (r) => r.porValidar > 0 },
+  { clave: "negativo", label: "Saldo negativo", cumple: (r) => r.saldo < 0 },
+  { clave: "sin_saldo", label: "Sin saldo", cumple: (r) => r.saldo === 0 },
+  { clave: "con_vencidos", label: "Con días vencidos", cumple: (r) => r.vencidos > 0 },
+];
+
+const Banco: React.FC<{ esAdmin: boolean; onCantidad: (n: number | null) => void }> = ({ esAdmin, onCantidad }) => {
   const [datos, setDatos] = useState<TablaBanco | null>(null);
+  const [situacion, setSituacion] = useState("");
+  const [campanias, setCampanias] = useState<CampaniaCompensatorio[]>([]);
+  const [campaniaId, setCampaniaId] = useState("");
+  const [deCampania, setDeCampania] = useState<{ campania: CampaniaCompensatorio; filas: FilaCampania[] } | null>(null);
   const [busqueda, setBusqueda] = useState("");
   const [cliente, setCliente] = useState("");
   const [proyecto, setProyecto] = useState("");
@@ -43,7 +62,23 @@ const Banco: React.FC<{ esAdmin: boolean }> = ({ esAdmin }) => {
   }, []);
   useEffect(() => {
     cargar();
-  }, [cargar]);
+    if (esAdmin)
+      compensatoriosAPI
+        .campanias()
+        .then(setCampanias)
+        .catch(() => setCampanias([]));
+  }, [cargar, esAdmin]);
+  useEffect(() => {
+    setDeCampania(null);
+    if (!campaniaId) return;
+    compensatoriosAPI
+      .campania(campaniaId)
+      .then(setDeCampania)
+      .catch((e) => {
+        sweetAlert.error("No se pudo cargar la campaña", errorDe(e));
+        setCampaniaId("");
+      });
+  }, [campaniaId]);
 
   const proyectosDelCliente = useMemo(() => (datos?.proyectos || []).filter((p) => !cliente || p.clientId === cliente).sort((a, b) => a.name.localeCompare(b.name)), [datos, cliente]);
   const filas = useMemo(() => {
@@ -54,9 +89,22 @@ const Banco: React.FC<{ esAdmin: boolean }> = ({ esAdmin }) => {
       if (q && !f.persona.toLowerCase().includes(q) && !f.cuil.includes(q.replace(/\D/g, "") || "§")) return false;
       if (proyecto && !f.proyectoIds.includes(proyecto)) return false;
       if (cliente && !f.proyectoIds.some((id) => delCliente.has(id))) return false;
+      if (!SITUACIONES.find((x) => x.clave === situacion)!.cumple(f.resumen)) return false;
       return true;
     });
-  }, [datos, busqueda, proyecto, cliente, proyectosDelCliente]);
+  }, [datos, busqueda, proyecto, cliente, proyectosDelCliente, situacion]);
+  // Con una campaña elegida: sus filas, con los mismos filtros de persona, cliente, proyecto y situación.
+  const filasCampania = useMemo(() => {
+    if (!deCampania) return [];
+    const visibles = new Set(filas.map((f) => f.userId));
+    const conFiltroDePersona = !!(busqueda.trim() || proyecto || cliente || situacion);
+    return deCampania.filas.filter((f) => !conFiltroDePersona || visibles.has(f.userId));
+  }, [deCampania, filas, busqueda, proyecto, cliente, situacion]);
+  const proyectosDe = useMemo(() => new Map((datos?.filas || []).map((f) => [f.userId, f.proyectoIds])), [datos]);
+  const cantidad = !datos ? null : campaniaId ? (deCampania ? filasCampania.length : null) : filas.length;
+  useEffect(() => {
+    onCantidad(cantidad);
+  }, [cantidad, onCantidad]);
   const nombreProyecto = useMemo(() => new Map((datos?.proyectos || []).map((p) => [p._id, p.name])), [datos]);
   const totales = useMemo(() => filas.reduce((t, f) => ({ saldo: t.saldo + f.resumen.saldo, porVencer: t.porVencer + (f.resumen.semaforo === "rojo" || f.resumen.semaforo === "amarillo" ? 1 : 0) }), { saldo: 0, porVencer: 0 }), [filas]);
 
@@ -88,10 +136,80 @@ const Banco: React.FC<{ esAdmin: boolean }> = ({ esAdmin }) => {
             </option>
           ))}
         </select>
-        <span className="ml-auto text-sm text-gray-500">
-          {filas.length} personas · {Math.round(totales.saldo * 10) / 10} días en el banco · {totales.porVencer} con días por vencer
-        </span>
+        <select value={situacion} onChange={(e) => setSituacion(e.target.value)} className="input-field max-w-xs">
+          {SITUACIONES.map((x) => (
+            <option key={x.clave} value={x.clave}>
+              {x.label}
+            </option>
+          ))}
+        </select>
+        {esAdmin && (
+          <select value={campaniaId} onChange={(e) => setCampaniaId(e.target.value)} className="input-field max-w-xs" title="El banco es todo lo de cada persona; una campaña muestra sólo lo ganado en su período">
+            <option value="">Todo el banco (sin campaña)</option>
+            {campanias.map((c) => (
+              <option key={c._id} value={c._id}>
+                Campaña: {c.nombre} ({fechaDM(c.desde)} al {fechaDM(c.hasta)})
+              </option>
+            ))}
+          </select>
+        )}
       </div>
+      {!campaniaId ? (
+        <p className="text-sm text-gray-600 dark:text-gray-300">
+          <b className="text-gray-900 dark:text-white">{filas.length} personas</b>
+          {filas.length !== datos.filas.length ? ` de ${datos.filas.length}` : ""} · {Math.round(totales.saldo * 10) / 10} días en el banco · {totales.porVencer} con días por vencer
+          <span className="text-gray-400"> · Todo lo de cada persona, de cualquier período. Para ver sólo lo de una campaña, elegila arriba.</span>
+        </p>
+      ) : !deCampania ? (
+        <LoadingSpinner message="Cargando datos..." />
+      ) : (
+        <p className="text-sm text-gray-600 dark:text-gray-300">
+          <b className="text-gray-900 dark:text-white">{filasCampania.length} personas</b> · campaña <b>{deCampania.campania.nombre}</b>: lo ganado entre el {fechaDM(deCampania.campania.desde)} y el {fechaDM(deCampania.campania.hasta)}, que vence el{" "}
+          <b>{fechaDM(deCampania.campania.fechaLimite)}</b> ({deCampania.campania.estado === "borrador" ? "en borrador: todavía no cambió ningún vencimiento" : deCampania.campania.estado}) · {Math.round(filasCampania.reduce((t, f) => t + f.disponibles, 0) * 10) / 10} días por tomar
+        </p>
+      )}
+      {campaniaId && deCampania && (
+        <TablaConEncabezadoFijo className="rounded border dark:border-slate-700" tabla="w-full text-sm" exportar={`banco-campania-${deCampania.campania.nombre}`}>
+          <thead>
+            <tr className="text-left text-xs uppercase text-gray-500 dark:text-gray-400">
+              <th className="col-fija-izq px-3 py-2">Colaborador</th>
+              <th className="px-3 py-2">Proyectos</th>
+              <th className="px-3 py-2 text-right">Ganados</th>
+              <th className="px-3 py-2 text-right">Tomados</th>
+              <th className="px-3 py-2 text-right">Vencidos</th>
+              <th className="px-3 py-2 text-right">Por tomar</th>
+              <th className="px-3 py-2">Vence</th>
+              <th className="col-acciones px-3 py-2">Acciones</th>
+            </tr>
+          </thead>
+          <tbody>
+            {filasCampania.map((f) => (
+              <tr key={f.userId} className="border-t border-gray-100 hover:bg-gray-50 dark:border-gray-700 dark:hover:bg-gray-700/50">
+                <td className="px-3 py-2 font-medium text-gray-900 dark:text-white whitespace-nowrap">{f.persona}</td>
+                <td className="px-3 py-2 text-xs text-gray-600 dark:text-gray-300">{(proyectosDe.get(f.userId) || []).map((id) => nombreProyecto.get(id)).filter(Boolean).join(", ")}</td>
+                <td className="px-3 py-2 text-right">{f.ganados}</td>
+                <td className="px-3 py-2 text-right">{f.tomados}</td>
+                <td className={`px-3 py-2 text-right ${f.vencidos ? "text-red-600" : ""}`}>{f.vencidos}</td>
+                <td className="px-3 py-2 text-right font-bold text-emerald-600 dark:text-emerald-400">{f.disponibles}</td>
+                <td className="px-3 py-2 whitespace-nowrap">{f.disponibles > 0 && f.vence ? fechaDM(f.vence) : "—"}</td>
+                <td className="px-3 py-2">
+                  <button type="button" title="Ver movimientos" onClick={() => setAbierta({ userId: f.userId, persona: f.persona })} className="text-blue-600 hover:text-blue-800 dark:text-blue-400">
+                    <FontAwesomeIcon icon={faEye} />
+                  </button>
+                </td>
+              </tr>
+            ))}
+            {filasCampania.length === 0 && (
+              <tr>
+                <td colSpan={8} className="px-3 py-8 text-center text-gray-500">
+                  Nadie ganó compensatorios en el período de esta campaña con estos filtros.
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </TablaConEncabezadoFijo>
+      )}
+      {!campaniaId && (
       <TablaConEncabezadoFijo className="rounded border dark:border-slate-700" tabla="w-full text-sm" exportar="banco-de-compensatorios">
         <thead>
           <tr className="text-left text-xs uppercase text-gray-500 dark:text-gray-400">
@@ -135,6 +253,7 @@ const Banco: React.FC<{ esAdmin: boolean }> = ({ esAdmin }) => {
           )}
         </tbody>
       </TablaConEncabezadoFijo>
+      )}
       {abierta && <DetallePersonaModal userId={abierta.userId} persona={abierta.persona} puedeAnular={esAdmin} onClose={() => setAbierta(null)} onCambio={cargar} />}
     </div>
   );
@@ -935,14 +1054,16 @@ export const CompensatoriosPage: React.FC = () => {
   const esAdmin = hasPermission("admin_compensatorios:view");
   const def = SECCIONES_COMPENSATORIOS.find((s) => s.clave === seccion)!;
   const [verInfo, setVerInfo] = useState(false);
+  const [cantidad, setCantidad] = useState<number | null>(null);
   return (
     <PageLayout
       title={`Compensatorios | ${def.label}`}
+      badge={seccion === "banco" && cantidad != null ? { text: `${cantidad} personas`, variant: "blue", tooltip: "Personas en el banco con los filtros de abajo" } : undefined}
       faIcon={{ icon: faScaleBalanced }}
       // Cómo se generan ante un feriado o un franco (15/12/2026, pedido del usuario): en todas las secciones.
       infoModal={{ isOpen: verInfo, onOpen: () => setVerInfo(true), onClose: () => setVerInfo(false), title: "Cómo se generan los compensatorios", size: "lg", content: <ComoSeGeneran /> }}
     >
-      {seccion === "banco" && <Banco esAdmin={esAdmin} />}
+      {seccion === "banco" && <Banco esAdmin={esAdmin} onCantidad={setCantidad} />}
       {seccion === "validacion" && <PorValidarSeccion />}
       {seccion === "solicitudes" && <SolicitudesSeccion esAdmin={esAdmin} />}
       {seccion === "campanias" && <CampaniasSeccion />}
