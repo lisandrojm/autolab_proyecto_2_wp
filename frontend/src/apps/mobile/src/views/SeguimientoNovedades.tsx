@@ -367,7 +367,7 @@ export default function SeguimientoNovedades({ onNavigate, embebido, propio }: S
                       key={clave}
                       onClick={() => setDiaElegido(esElegido ? null : clave)}
                       disabled={clave > hoy}
-                      className={`aspect-square rounded-lg border text-sm font-bold transition ${ESTILO_DIA[estado]} ${esElegido ? "ring-2 ring-slate-900 dark:ring-white" : esHoy ? "ring-1 ring-blue-400" : ""} disabled:opacity-40`}
+                      className={`h-10 rounded-lg border text-sm font-bold transition ${ESTILO_DIA[estado]} ${esElegido ? "ring-2 ring-slate-900 dark:ring-white" : esHoy ? "ring-1 ring-blue-400" : ""} disabled:opacity-40`}
                     >
                       {d.getDate()}
                     </button>
@@ -413,17 +413,23 @@ export default function SeguimientoNovedades({ onNavigate, embebido, propio }: S
               </div>
             )}
 
-            {/* 4. COORDINADOR ELEGIDO: lo que le falta */}
+            {/*
+              4. ELEGIDO: quién es y lo que le falta, FIJO ABAJO (18/12/2026, pedido del usuario), pegado arriba de la barra
+              de navegación. La lista se abre con su propio scroll. El espaciador evita que tape el final del contenido.
+            */}
+            {elegido && <div aria-hidden className={verFaltantes && elegido.missingCount > 0 ? "h-[calc(30vh+8rem)]" : "h-32"} />}
             {elegido && (
-              <div className="space-y-2 rounded-xl border border-blue-300 bg-blue-50/50 p-3 dark:border-blue-800 dark:bg-blue-950/20">
+              <div className="fixed bottom-[73px] left-1/2 z-20 w-full -translate-x-1/2 space-y-2 border-t border-blue-300 bg-white px-4 py-3 shadow-[0_-8px_20px_rgba(0,0,0,0.15)] dark:border-blue-800 dark:bg-slate-900 xl:w-1/2">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <p className="font-bold text-slate-900 dark:text-slate-100">{elegido.name}</p>
-                    {elegido.projects.map((p) => (
-                      <p key={p.projectId} className="text-[11px] text-slate-500 dark:text-slate-400">
-                        {p.projectName} · {p.areas.join(", ")}
-                      </p>
-                    ))}
+                    <div className="max-h-12 overflow-y-auto">
+                      {elegido.projects.map((p) => (
+                        <p key={p.projectId} className="truncate text-[11px] text-slate-500 dark:text-slate-400">
+                          {p.projectName} · {p.areas.join(", ")}
+                        </p>
+                      ))}
+                    </div>
                   </div>
                   {elegido.missingCount > 0 && botonRecordar(elegido.userId)}
                 </div>
@@ -434,11 +440,11 @@ export default function SeguimientoNovedades({ onNavigate, embebido, propio }: S
                 ) : (
                   <>
                     <button onClick={() => setVerFaltantes((v) => !v)} className="flex w-full items-center justify-between rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm font-semibold text-red-700 dark:border-red-900/70 dark:bg-red-950/20 dark:text-red-300">
-                      {propio ? "Te faltan" : "Le faltan"} {elegido.missingCount} novedades
-                      <FontAwesomeIcon icon={verFaltantes ? faChevronUp : faChevronDown} />
+                      {propio ? "Te" : "Le"} {elegido.missingCount === 1 ? "falta 1 novedad" : `faltan ${elegido.missingCount} novedades`}
+                      <FontAwesomeIcon icon={verFaltantes ? faChevronDown : faChevronUp} />
                     </button>
                     {verFaltantes && (
-                      <div className="space-y-1.5">
+                      <div className="max-h-[30vh] space-y-1.5 overflow-y-auto">
                         {elegido.projects.flatMap((p) =>
                           p.missingDates.map((d) => {
                             const aTiempo = (p.pendingDates || []).includes(d);
