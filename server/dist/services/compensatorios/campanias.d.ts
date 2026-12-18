@@ -16,7 +16,7 @@ export interface DatosCampania {
     hasta: string;
     fechaLimite: string;
 }
-/** Por persona: lo ganado en el período, lo tomado, lo vencido y lo que le queda. */
+/** Por persona: lo ganado en el período, lo tomado, lo vencido y lo que le queda; y su saldo global. */
 export declare function detalleDeCampania(tenantId: Types.ObjectId, id: string, hoy?: string): Promise<{
     campania: any;
     filas: {
@@ -27,6 +27,7 @@ export declare function detalleDeCampania(tenantId: Types.ObjectId, id: string, 
         vencidos: number;
         disponibles: number;
         vence: string;
+        saldoGlobal: number;
     }[];
 }>;
 export declare function listarCampanias(tenantId: Types.ObjectId, hoy?: string): Promise<any[]>;
