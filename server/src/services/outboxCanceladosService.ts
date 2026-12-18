@@ -3,6 +3,7 @@ import { Types } from "mongoose";
 import { DocumentoGenerado } from "../models/DocumentoGenerado.js";
 import { Vacation } from "../models/Vacation.js";
 import { Order } from "../models/Order.js";
+import { SolicitudCompensatorio } from "../models/SolicitudCompensatorio.js";
 import UserProject from "../models/UserProject.js";
 import { createFolder, getTenantDropboxConfig, listFolder, moveEntry } from "./dropboxService.js";
 import { desencolar } from "./dropboxSignBot/corridaEnvio.js";
@@ -50,6 +51,9 @@ export async function retirarCanceladosDelOutbox(tenantId: string, cfg: TenantDr
     if (d.clase === "vacacion" || d.clase === "pedido") {
       const r = d.refId ? await (d.clase === "vacacion" ? Vacation.findById(d.refId).select("status").lean() : Order.findById(d.refId).select("status").lean()) : null;
       if (registroNoVigente(r as any)) motivo = d.clase === "vacacion" ? "vacacion_no_vigente" : "pedido_no_vigente";
+    } else if (d.clase === "compensatorio") {
+      const r: any = d.refId ? await SolicitudCompensatorio.findById(d.refId).select("estado").lean() : null;
+      if (registroNoVigente(r ? { status: r.estado } : null)) motivo = "compensatorio_no_vigente";
     } else if (!d.clase && esDocumentoDelContrato(d, archivo.name) && d.userProjectId) {
       const up: any = upPorId.get(String(d.userProjectId));
       // Sin el vínculo no se sabe qué pasó (se pudo recrear): no se toca.

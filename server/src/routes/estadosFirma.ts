@@ -2,10 +2,10 @@ import { Router } from "express";
 import { Types } from "mongoose";
 import { EstadoFirma } from "../models/EstadoFirma.js";
 import { Vacation } from "../models/Vacation.js";
-import { Order } from "../models/Order.js";
 import { VacationConfig } from "../models/VacationConfig.js";
 import { OrderGeneralConfig } from "../models/OrderGeneralConfig.js";
-import { empresasDelDocumento, enviarAOutbox, firmaPorDropboxSignActiva, generarDocumento, paraGenerar, quitarDocumento } from "../services/firmaVacacionesPedidos.js";
+import { ConfigCompensatorios } from "../models/ConfigCompensatorios.js";
+import { buscarParaFirma, campoEstadoDeFirma, empresasDelDocumento, enviarAOutbox, firmaPorDropboxSignActiva, generarDocumento, modeloDeFirma, numeroDeFirma, paraGenerar, quitarDocumento } from "../services/firmaVacacionesPedidos.js";
 import { DocumentoGenerado } from "../models/DocumentoGenerado.js";
 import { CampaniaVacaciones } from "../models/CampaniaVacaciones.js";
 import { DropboxSignEnvio } from "../models/DropboxSignEnvio.js";
@@ -18,7 +18,7 @@ import { etapaDeFirma, BASES_FIRMA, ENTIDADES_FIRMA, ESTADO_FIRMA_POR_DEFECTO, P
 
 /**
  * ESTADOS Y DEPENDENCIAS DE LA FIRMA DE VACACIONES Y PEDIDOS (08/12/2026). Ver `compartido/firmaDocumentos.ts`.
- *   GET    /?entidad=vacacion|pedido  → cualquiera con sesión (los badges de la app también los dibujan).
+ *   GET    /?entidad=vacacion|pedido|compensatorio  → cualquiera con sesión (los badges de la app también los dibujan).
  *   POST   /                          → un estado nuevo (atado a una etapa).
  *   PUT    /dependencias              → los pasos del flujo («Guardar flujo»).
  *   PUT    /asignar                   → el estado de una solicitud o un pedido, dentro de su etapa.
@@ -29,8 +29,8 @@ import { etapaDeFirma, BASES_FIRMA, ENTIDADES_FIRMA, ESTADO_FIRMA_POR_DEFECTO, P
 const router = Router();
 router.use(requireTenant, authenticateToken);
 
-const PERMISO_CONFIG: Record<EntidadFirma, string> = { vacacion: "config_vacations:view", pedido: "config_orders:view" };
-const PERMISO_ADMIN: Record<EntidadFirma, string> = { vacacion: "admin_vacations:view", pedido: "admin_orders:view" };
+const PERMISO_CONFIG: Record<EntidadFirma, string> = { vacacion: "config_vacations:view", pedido: "config_orders:view", compensatorio: "config_compensatorios:view" };
+const PERMISO_ADMIN: Record<EntidadFirma, string> = { vacacion: "admin_vacations:view", pedido: "admin_orders:view", compensatorio: "admin_compensatorios:view" };
 const tenantDe = (req: any) => new Types.ObjectId(String(req.tenantObjectId || req.tenantId));
 const plano = (e: any) => ({ _id: String(e._id), entidad: e.entidad, base: e.base, nombre: e.nombre, color: e.color, categoriaIds: (e.categoriaIds || []).map(String), esBase: !!e.esBase, paso: typeof e.paso === "number" ? e.paso : null });
 
@@ -105,6 +105,9 @@ router.put("/config", async (req: any, res) => {
     if (entidad === "vacacion") {
       const r = await VacationConfig.updateOne({ tenantId: tid }, { $set: { firmaPorDropboxSign: valor } });
       if (!r.matchedCount) return res.status(400).json({ error: "Primero guardá la Configuración Global de vacaciones." });
+    } else if (entidad === "compensatorio") {
+      await ConfigCompensatorios.getOrCreateDefault(tid);
+      await ConfigCompensatorios.updateOne({ tenantId: tid }, { $set: { firmaPorDropboxSign: valor } });
     } else await OrderGeneralConfig.updateOne({ tenantId: tid }, { $set: { firmaPorDropboxSign: valor } }, { upsert: true });
     res.json({ entidad, firmaPorDropboxSign: valor });
   } catch (e: any) {
@@ -129,8 +132,7 @@ router.get("/flujo/contadores", async (req: any, res) => {
     const entidad = req.query.entidad as EntidadFirma;
     if (!ENTIDADES_FIRMA.includes(entidad)) return res.status(400).json({ error: "Entidad desconocida." });
     if (!(await tienePermiso(req, PERMISO_ADMIN[entidad]))) return res.json({ solicitudes: null, generar: null });
-    const Modelo: any = entidad === "vacacion" ? Vacation : Order;
-    const [solicitudes, generar] = await Promise.all([Modelo.countDocuments({ tenantId: tid, status: POR_APROBAR }), paraGenerar(tid, entidad).then((l) => l.length)]);
+    const [solicitudes, generar] = await Promise.all([modeloDeFirma(entidad).countDocuments({ tenantId: tid, [campoEstadoDeFirma(entidad)]: POR_APROBAR }), paraGenerar(tid, entidad).then((l) => l.length)]);
     res.json({ solicitudes, generar });
   } catch (e: any) {
     console.error("[FLUJO-FIRMA] contadores:", e?.message || e);
@@ -153,9 +155,9 @@ router.get("/flujo/generar", async (req: any, res) => {
     res.json(
       lista.map((r) => ({
         _id: String(r._id),
-        numero: entidad === "vacacion" ? r.vacationNumber : r.orderNumber,
+        numero: numeroDeFirma(entidad, r),
         persona: persona(r.userId),
-        detalle: entidad === "vacacion" ? { desde: r.startDate, hasta: r.endDate, dias: r.daysRequested } : { categoria: r.categoryId?.name || r.category || "" },
+        detalle: entidad === "vacacion" ? { desde: r.startDate, hasta: r.endDate, dias: r.daysRequested } : entidad === "compensatorio" ? { fechas: r.fechas, dias: r.cantidadDias } : { categoria: r.categoryId?.name || r.category || "" },
         signatureStatus: r.signatureStatus,
         pdfUrl: r.pdfPreAprobacionUrl || null,
         aprobadaAt: r.approvedAt || null,
@@ -180,8 +182,8 @@ router.post("/flujo/generar", async (req: any, res) => {
     if (!(await tienePermiso(req, PERMISO_ADMIN[entidad]))) return res.status(403).json({ error: "No tenés permiso." });
     const resultados: { id: string; numero: string; ok: boolean; pdfUrl?: string; error?: string }[] = [];
     for (const id of ids) {
-      const r: any = entidad === "vacacion" ? await Vacation.findOne({ _id: id, tenantId: tid }) : await Order.findOne({ _id: id, tenantId: tid }).populate("categoryId");
-      const numero = r ? (entidad === "vacacion" ? r.vacationNumber : r.orderNumber) : id;
+      const r: any = await buscarParaFirma(entidad, id, tid);
+      const numero = r ? numeroDeFirma(entidad, r) : id;
       if (!r) {
         resultados.push({ id, numero, ok: false, error: "no existe" });
         continue;
@@ -207,7 +209,7 @@ router.post("/flujo/quitar-documento", async (req: any, res) => {
     const id = String(req.body?.id || "");
     if (!ENTIDADES_FIRMA.includes(entidad) || !Types.ObjectId.isValid(id)) return res.status(400).json({ error: "Datos incompletos." });
     if (!(await tienePermiso(req, PERMISO_ADMIN[entidad]))) return res.status(403).json({ error: "No tenés permiso." });
-    const r: any = entidad === "vacacion" ? await Vacation.findOne({ _id: id, tenantId: tid }) : await Order.findOne({ _id: id, tenantId: tid });
+    const r: any = await modeloDeFirma(entidad).findOne({ _id: id, tenantId: tid });
     if (!r) return res.status(404).json({ error: "No existe." });
     await quitarDocumento(entidad, r);
     res.json({ ok: true });
@@ -272,7 +274,7 @@ router.post("/flujo/resetear-por-archivo", async (req: any, res) => {
     // El número de la solicitud en el nombre (…-VAC-000123): de respaldo, si el archivo no trae el código del documento.
     const numerosVac = [...new Set(archivos.map((a) => (/([A-Z0-9]+-VAC-\d{6})/i.exec(a)?.[1] || "").toUpperCase()).filter(Boolean))];
     if (!codigos.length && !numerosVac.length) return res.json({ reseteadas: 0, liberados: 0 });
-    const docs: any[] = codigos.length ? await DocumentoGenerado.find({ tenantId: tid, codigo: { $in: codigos }, clase: { $in: ["vacacion", "pedido"] } }).select("codigo clase refId").lean() : [];
+    const docs: any[] = codigos.length ? await DocumentoGenerado.find({ tenantId: tid, codigo: { $in: codigos }, clase: { $in: ENTIDADES_FIRMA } }).select("codigo clase refId").lean() : [];
     let reseteadas = 0;
     let liberados = 0;
     /*
@@ -299,7 +301,7 @@ router.post("/flujo/resetear-por-archivo", async (req: any, res) => {
       {
         await DropboxSignEnvio.deleteMany({ tenantId: tid, codigo: d.codigo, estado: "en_cola" });
         await DocumentoGenerado.updateOne({ _id: d._id }, { $unset: { clase: "", refId: "" } });
-        await Order.updateOne({ _id: d.refId, tenantId: tid, signatureStatus: { $ne: "signed" } }, { $set: { firmaEnCircuito: false, estadoFirmaId: null } });
+        await modeloDeFirma(entidad).updateOne({ _id: d.refId, tenantId: tid, signatureStatus: { $ne: "signed" } }, { $set: { firmaEnCircuito: false, estadoFirmaId: null } });
         liberados++;
       }
     }
@@ -320,8 +322,8 @@ router.post("/flujo/enviar-outbox", async (req: any, res) => {
     if (!(await tienePermiso(req, PERMISO_ADMIN[entidad]))) return res.status(403).json({ error: "No tenés permiso." });
     const resultados: { id: string; numero: string; ok: boolean; error?: string }[] = [];
     for (const id of ids) {
-      const r: any = entidad === "vacacion" ? await Vacation.findOne({ _id: id, tenantId: tid }) : await Order.findOne({ _id: id, tenantId: tid });
-      const numero = r ? (entidad === "vacacion" ? r.vacationNumber : r.orderNumber) : id;
+      const r: any = await modeloDeFirma(entidad).findOne({ _id: id, tenantId: tid });
+      const numero = r ? numeroDeFirma(entidad, r) : id;
       if (!r) {
         resultados.push({ id, numero, ok: false, error: "no existe" });
         continue;
@@ -369,10 +371,10 @@ router.put("/asignar", async (req: any, res) => {
     if (!ENTIDADES_FIRMA.includes(entidad) || !Types.ObjectId.isValid(id)) return res.status(400).json({ error: "Datos incompletos." });
     if (!(await tienePermiso(req, PERMISO_ADMIN[entidad]))) return res.status(403).json({ error: "No tenés permiso para cambiar este estado." });
 
-    const registro: any = entidad === "vacacion" ? await Vacation.findOne({ _id: id, tenantId: tid }) : await Order.findOne({ _id: id, tenantId: tid }).populate("categoryId", "requiresSignature");
-    if (!registro) return res.status(404).json({ error: entidad === "vacacion" ? "Solicitud no encontrada." : "Pedido no encontrado." });
-    const requiere = entidad === "vacacion" ? !!(registro.requiresSignature || registro.rules?.requiereFirma) : !!registro.categoryId?.requiresSignature;
-    const etapa = etapaDeFirma({ requiere, status: registro.status, signatureStatus: registro.signatureStatus, enCircuito: !!registro.firmaEnCircuito });
+    const registro: any = await buscarParaFirma(entidad, id, tid);
+    if (!registro) return res.status(404).json({ error: entidad === "pedido" ? "Pedido no encontrado." : "Solicitud no encontrada." });
+    const requiere = entidad === "vacacion" ? !!(registro.requiresSignature || registro.rules?.requiereFirma) : entidad === "compensatorio" ? !!registro.requiresSignature : !!registro.categoryId?.requiresSignature;
+    const etapa = etapaDeFirma({ requiere, status: registro[campoEstadoDeFirma(entidad)], signatureStatus: registro.signatureStatus, enCircuito: !!registro.firmaEnCircuito });
     if (!etapa) return res.status(400).json({ error: "No requiere firma: no tiene estado de firma." });
     const categoriaId = entidad === "pedido" ? String(registro.categoryId?._id || registro.categoryId || "") : null;
 
@@ -422,8 +424,7 @@ router.delete("/:id", async (req: any, res) => {
     if (!(await tienePermiso(req, PERMISO_CONFIG[actual.entidad]))) return res.status(403).json({ error: "No tenés permiso para configurar esta sección." });
     await actual.deleteOne();
     // Quien lo tenía vuelve a mostrar el de su etapa (el guardado que no existe no vale; se limpia igual).
-    const Modelo: any = actual.entidad === "vacacion" ? Vacation : Order;
-    await Modelo.updateMany({ tenantId: tid, estadoFirmaId: actual._id }, { $set: { estadoFirmaId: null } });
+    await modeloDeFirma(actual.entidad).updateMany({ tenantId: tid, estadoFirmaId: actual._id }, { $set: { estadoFirmaId: null } });
     res.json({ eliminado: true });
   } catch (e: any) {
     console.error("[ESTADOS-FIRMA] borrar:", e?.message || e);

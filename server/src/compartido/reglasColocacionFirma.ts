@@ -238,6 +238,18 @@ export const REGLAS_BASE: ReglaColocacion[] = [
     validaciones: [{ tipo: "lejosDeTexto", patron: "Aclaraci[oó]n", distanciaMin: 12 }],
     descripcion: "Pedido (cualquier categoría con firma), última página: sobre la línea «Firma: ____» del empleado, al pie a la izquierda",
   },
+  // Compensatorios (18/12/2026): el mismo generador y la misma línea de firma que vacaciones y pedidos.
+  {
+    tipo: "Compensatorio",
+    patronNombre: "-COMP-\\d{6}",
+    estado: "activo",
+    pagina: "ultima",
+    anclas: [{ tipo: "derechaDelRotulo", rotulo: "Firma:", ocurrencia: "ultima", excluir: EXCLUIR_SIEMPRE, offset: { dx: 0, dy: 0 } }],
+    ocr: null,
+    campo: { alto: 45, anchoFijo: 170 },
+    validaciones: [{ tipo: "lejosDeTexto", patron: "Aclaraci[oó]n", distanciaMin: 12 }],
+    descripcion: "Solicitud de compensatorio (plantilla «compensatorio»), última página: sobre la línea «Firma: ____» del empleado, al pie a la izquierda",
+  },
 ];
 
 /* ─────────────────────────── texto ─────────────────────────── */

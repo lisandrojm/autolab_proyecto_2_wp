@@ -7,7 +7,7 @@ import mongoose, { Schema, Document, Types } from "mongoose";
  */
 export interface IEstadoFirma extends Document {
   tenantId: Types.ObjectId;
-  entidad: "vacacion" | "pedido";
+  entidad: "vacacion" | "pedido" | "compensatorio";
   base: "solicitud" | "envio_documentacion" | "pending" | "sent" | "signed";
   nombre: string;
   color: string;
@@ -20,7 +20,7 @@ export interface IEstadoFirma extends Document {
 const estadoFirmaSchema = new Schema<IEstadoFirma>(
   {
     tenantId: { type: Schema.Types.ObjectId, ref: "Tenant", required: true, index: true },
-    entidad: { type: String, enum: ["vacacion", "pedido"], required: true },
+    entidad: { type: String, enum: ["vacacion", "pedido", "compensatorio"], required: true },
     base: { type: String, enum: ["solicitud", "envio_documentacion", "pending", "sent", "signed"], required: true },
     nombre: { type: String, required: true, trim: true, maxlength: 40 },
     color: { type: String, required: true },

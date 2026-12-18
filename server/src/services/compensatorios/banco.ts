@@ -1,6 +1,7 @@
 import { Types } from "mongoose";
 import { MovimientoCompensatorio } from "../../models/MovimientoCompensatorio.js";
 import { ConfigCompensatorios } from "../../models/ConfigCompensatorios.js";
+import { SolicitudCompensatorio } from "../../models/SolicitudCompensatorio.js";
 import { lotesConRestante, resumenDe, type MovimientoBase } from "../../compartido/compensatorios/reglas.js";
 import { hoyArgentina } from "../../utils/contratoVigencia.js";
 import { cadenaDeAprobacion } from "../vacaciones/cadenaDeAprobacion.js";
@@ -43,11 +44,18 @@ export async function movimientosDe(tenantId: Types.ObjectId | string, userId: T
   return MovimientoCompensatorio.find({ tenantId: oid(tenantId), userId: oid(userId) }).sort({ fechaOrigen: 1, createdAt: 1 }).lean();
 }
 
+/** Los días pedidos que esperan aprobación, por persona: están reservados, todavía no descontados (18/12/2026). */
+export async function pendientesPorPersona(tenantId: Types.ObjectId | string, userIds: unknown[]): Promise<Map<string, number>> {
+  const filas: any[] = await SolicitudCompensatorio.aggregate([{ $match: { tenantId: oid(tenantId), userId: { $in: userIds.map(oid) }, estado: "pending" } }, { $group: { _id: "$userId", dias: { $sum: "$cantidadDias" } } }]);
+  return new Map(filas.map((f) => [String(f._id), Number(f.dias) || 0]));
+}
+
 export async function resumenDePersona(tenantId: Types.ObjectId | string, userId: Types.ObjectId | string, hoy: string = hoyArgentina()) {
   const { MovimientoCompensatorio: M } = await import("../../models/MovimientoCompensatorio.js");
-  const [movs, config, detalle] = await Promise.all([
+  const [movs, config, pendientes, detalle] = await Promise.all([
     movimientosDe(tenantId, userId),
     ConfigCompensatorios.getOrCreateDefault(tenantId),
+    pendientesPorPersona(tenantId, [userId]),
     M.find({ tenantId: oid(tenantId), userId: oid(userId) })
       .sort({ fechaOrigen: -1, createdAt: -1 })
       .populate("novedadId", "reportNumber date")
@@ -59,7 +67,10 @@ export async function resumenDePersona(tenantId: Types.ObjectId | string, userId
   ]);
   const restante = new Map(lotesConRestante(movs.map(aBase)).map((l) => [l._id, l.restante]));
   const movimientos = (detalle as any[]).map((m) => ({ ...m, restante: restante.get(String(m._id)) ?? null }));
-  return { resumen: resumenDe(movs.map(aBase), hoy, config.alertasVencimientoDias), movimientos, config: { alertasVencimientoDias: config.alertasVencimientoDias, avisoMinimoDias: config.avisoMinimoDias, maximoContinuoDias: config.maximoContinuoDias, cancelacionHastaDiasAntes: config.cancelacionHastaDiasAntes } };
+  const resumen = resumenDe(movs.map(aBase), hoy, config.alertasVencimientoDias);
+  const pedidos = pendientes.get(String(userId)) ?? 0;
+  // `pendientes`: pedidos sin aprobar. `disponibles`: lo que todavía se puede pedir.
+  return { resumen, pendientes: pedidos, disponibles: resumen.saldo - pedidos, movimientos, config: { alertasVencimientoDias: config.alertasVencimientoDias, avisoMinimoDias: config.avisoMinimoDias, maximoContinuoDias: config.maximoContinuoDias, cancelacionHastaDiasAntes: config.cancelacionHastaDiasAntes } };
 }
 
 /**
@@ -94,6 +105,7 @@ export async function tablaDelBanco(tenantId: Types.ObjectId, quien: string, esA
   const porPersona = new Map<string, any[]>();
   for (const m of movs) porPersona.set(String(m.userId), [...(porPersona.get(String(m.userId)) ?? []), m]);
   const config = await ConfigCompensatorios.getOrCreateDefault(tenantId);
+  const pendientes = await pendientesPorPersona(tenantId, [...porPersona.keys()]);
   const usuarios: any[] = await User.find({ _id: { $in: [...porPersona.keys()].map(oid) } }).select("firstName lastName email documento cuit metadata.cuit metadata.documento projectIds").lean();
   const idsProyecto = new Set<string>();
   for (const u of usuarios) for (const p of u.projectIds || []) idsProyecto.add(String(p));
@@ -108,6 +120,7 @@ export async function tablaDelBanco(tenantId: Types.ObjectId, quien: string, esA
       persona: [u.firstName, u.lastName].filter(Boolean).join(" ") || u.email,
       cuil: u.cuit || u.metadata?.cuit || "",
       proyectoIds: [...ids].filter((id) => proyectos.some((p) => String(p._id) === id)),
+      pendientes: pendientes.get(String(u._id)) ?? 0,
       resumen: resumenDe(deLaPersona.map(aBase), hoy, config.alertasVencimientoDias),
     };
   });

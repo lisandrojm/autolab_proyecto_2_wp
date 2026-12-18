@@ -5,6 +5,9 @@ import { Order } from "../models/Order.js";
 import { OrderConfig } from "../models/OrderConfig.js";
 import { VacationConfig } from "../models/VacationConfig.js";
 import { OrderGeneralConfig } from "../models/OrderGeneralConfig.js";
+import { ConfigCompensatorios } from "../models/ConfigCompensatorios.js";
+import { SolicitudCompensatorio } from "../models/SolicitudCompensatorio.js";
+import { plantillaDeCompensatorio } from "./compensatorios/plantilla.js";
 import { DocumentoGenerado } from "../models/DocumentoGenerado.js";
 import { Notification } from "../models/Notification.js";
 import { Tenant } from "../models/Tenant.js";
@@ -16,14 +19,14 @@ import { borrarArchivoStorage, leerArchivoStorage } from "./firmaDigital/documen
 import { Pdf } from "../models/Pdf.js";
 import { DropboxSignEnvio } from "../models/DropboxSignEnvio.js";
 import { User } from "../models/User.js";
-import { generateOrderPDF, generateVacationPDF } from "../utils/pdfGenerator.js";
+import { generateCompensatorioPDF, generateOrderPDF, generateVacationPDF } from "../utils/pdfGenerator.js";
 import { resolveContractEmpresa } from "../utils/contractEmpresa.js";
 import { aplicarSiCorresponde } from "./pedidoCambioDeTurno.js";
-import type { EntidadFirma } from "../compartido/firmaDocumentos.js";
+import { ENTIDADES_FIRMA, type EntidadFirma } from "../compartido/firmaDocumentos.js";
 
 /**
  * ═══════════════════════════════════════════════════════════════════════
- * FIRMA DE VACACIONES Y PEDIDOS POR DROPBOX SIGN (parte B, 08/12/2026)
+ * FIRMA DE VACACIONES, PEDIDOS Y COMPENSATORIOS POR DROPBOX SIGN (parte B, 08/12/2026; Compensatorios, 18/12/2026)
  * ═══════════════════════════════════════════════════════════════════════
  *
  * Pedido del usuario: «para Firma pendiente, Firma enviada y Disponible deben ser exactamente las mismas carpetas de
@@ -42,12 +45,27 @@ import type { EntidadFirma } from "../compartido/firmaDocumentos.js";
  * circuito de contratos lo deja pasar sin tocar ningún contrato (`esDocumentoDelContrato`).
  */
 
-export const CLASES_FIRMA: Record<EntidadFirma, string> = { vacacion: "vacacion", pedido: "pedido" };
-const ES_CLASE = (c: unknown): c is "vacacion" | "pedido" => c === "vacacion" || c === "pedido";
+export const CLASES_FIRMA: Record<EntidadFirma, string> = { vacacion: "vacacion", pedido: "pedido", compensatorio: "compensatorio" };
+const ES_CLASE = (c: unknown): c is EntidadFirma => c === "vacacion" || c === "pedido" || c === "compensatorio";
+
+/*
+  LO QUE CAMBIA DE UNA ENTIDAD A OTRA (18/12/2026, al sumar Compensatorios): su modelo, cómo se llama su número y su
+  estado, y si requiere firma. La solicitud de compensatorio guarda `estado` y `numero`; las otras dos, `status` y
+  `vacationNumber`/`orderNumber`.
+*/
+export const modeloDeFirma = (entidad: EntidadFirma): any => (entidad === "vacacion" ? Vacation : entidad === "pedido" ? Order : SolicitudCompensatorio);
+export const campoEstadoDeFirma = (entidad: EntidadFirma): "estado" | "status" => (entidad === "compensatorio" ? "estado" : "status");
+export const numeroDeFirma = (entidad: EntidadFirma, r: any): string => (entidad === "vacacion" ? r.vacationNumber : entidad === "pedido" ? r.orderNumber : r.numero);
+/** Un registro por id, dentro del tenant; el pedido trae su categoría. */
+export const buscarParaFirma = async (entidad: EntidadFirma, id: unknown, tenantId?: unknown): Promise<any> => {
+  const q = modeloDeFirma(entidad).findOne({ _id: id, ...(tenantId ? { tenantId } : {}) });
+  return entidad === "pedido" ? q.populate("categoryId") : q;
+};
 
 /** ¿Está prendida la firma por Dropbox Sign para esa entidad en el tenant? */
 export async function firmaPorDropboxSignActiva(tenantId: any, entidad: EntidadFirma): Promise<boolean> {
-  const cfg: any = entidad === "vacacion" ? await VacationConfig.findOne({ tenantId }).select("firmaPorDropboxSign").lean() : await OrderGeneralConfig.findOne({ tenantId }).select("firmaPorDropboxSign").lean();
+  const Config: any = entidad === "vacacion" ? VacationConfig : entidad === "pedido" ? OrderGeneralConfig : ConfigCompensatorios;
+  const cfg: any = await Config.findOne({ tenantId }).select("firmaPorDropboxSign").lean();
   return cfg?.firmaPorDropboxSign === true;
 }
 
@@ -103,22 +121,29 @@ export async function alAprobarConFirma(entidad: EntidadFirma, registro: any): P
   }
 }
 
-const registroDe = async (clase: "vacacion" | "pedido", refId: any) => (clase === "vacacion" ? Vacation.findById(refId) : Order.findById(refId).populate("categoryId"));
-const VIVO = (r: any) => r && !["rejected", "cancelled"].includes(String(r.status));
+const registroDe = (clase: EntidadFirma, refId: any) => buscarParaFirma(clase, refId);
+const VIVO = (clase: EntidadFirma, r: any) => r && !["rejected", "cancelled"].includes(String(r[campoEstadoDeFirma(clase)]));
+/** Cómo se nombra cada uno en los avisos y en el log. */
+const DICE: Record<EntidadFirma, { el: string; de: string; type: string; link: (r: any) => string }> = {
+  vacacion: { el: "La solicitud", de: "tus vacaciones", type: "vacation", link: () => "/vacations" },
+  pedido: { el: "El pedido", de: "tu pedido", type: "order", link: (r) => `/orders/${r._id}` },
+  compensatorio: { el: "El compensatorio", de: "tu compensatorio", type: "compensatorio_resuelto", link: () => "/compensatorios" },
+};
 
 /** Pendbox: Dropbox Sign ya lo mandó. «Firma pendiente» → «Firma enviada». Idempotente. */
 export async function marcarEnviado(doc: { clase?: string | null; refId?: any }): Promise<string> {
   if (!ES_CLASE(doc.clase) || !doc.refId) return "";
   const r: any = await registroDe(doc.clase, doc.refId);
-  if (!VIVO(r)) return ` La ${doc.clase === "vacacion" ? "solicitud" : "pedido"} ya no está vigente: no cambia.`;
+  if (!VIVO(doc.clase, r)) return ` ${DICE[doc.clase].el} ya no está vigente: no cambia.`;
   if (r.signatureStatus !== "pending") return r.signatureStatus === "sent" ? " Ya estaba en «Firma enviada»." : "";
   r.signatureStatus = "sent";
   r.signatureSentAt = new Date();
   r.estadoFirmaId = null;
   await r.save();
-  const numero = doc.clase === "vacacion" ? r.vacationNumber : r.orderNumber;
-  await Notification.create({ tenantId: r.tenantId, userId: r.userId, type: doc.clase === "vacacion" ? "vacation" : "order", title: "Documento para firmar", message: `Te llegó por mail (Dropbox Sign) el documento de ${doc.clase === "vacacion" ? "tus vacaciones" : "tu pedido"} N°: ${numero} para firmar.`, linkUrl: doc.clase === "vacacion" ? "/vacations" : `/orders/${r._id}` }).catch(() => undefined);
-  return ` ${doc.clase === "vacacion" ? "La solicitud" : "El pedido"} ${numero} pasó a «Firma enviada».`;
+  const numero = numeroDeFirma(doc.clase, r);
+  const dice = DICE[doc.clase];
+  await Notification.create({ tenantId: r.tenantId, userId: r.userId, type: dice.type, title: "Documento para firmar", message: `Te llegó por mail (Dropbox Sign) el documento de ${dice.de} N°: ${numero} para firmar.`, linkUrl: dice.link(r) }).catch(() => undefined);
+  return ` ${dice.el} ${numero} pasó a «Firma enviada».`;
 }
 
 /**
@@ -129,7 +154,7 @@ export async function marcarEnviado(doc: { clase?: string | null; refId?: any })
 export async function marcarFirmado(doc: { clase?: string | null; refId?: any }): Promise<string> {
   if (!ES_CLASE(doc.clase) || !doc.refId) return "";
   const r: any = await registroDe(doc.clase, doc.refId);
-  if (!VIVO(r) || r.signatureStatus === "signed" || !["pending", "sent"].includes(String(r.signatureStatus))) return "";
+  if (!VIVO(doc.clase, r) || r.signatureStatus === "signed" || !["pending", "sent"].includes(String(r.signatureStatus))) return "";
   r.signatureStatus = "signed";
   r.signedAt = new Date();
   r.signedBy = r.approvedBy || null;
@@ -138,6 +163,12 @@ export async function marcarFirmado(doc: { clase?: string | null; refId?: any })
     await r.save();
     if (r.approvedBy) await Notification.create({ tenantId: r.tenantId, userId: r.approvedBy, type: "vacation", title: "Documento firmado", message: `Volvió firmado por Dropbox Sign el documento de la solicitud N°: ${r.vacationNumber}.`, linkUrl: `/vacations/${r._id}` }).catch(() => undefined);
     return ` La solicitud ${r.vacationNumber} quedó firmada.`;
+  }
+  if (doc.clase === "compensatorio") {
+    // Los días ya se descontaron al aprobar: acá sólo cambia la firma.
+    await r.save();
+    await Notification.create({ tenantId: r.tenantId, userId: r.userId, type: DICE.compensatorio.type, title: "Firma confirmada", message: `Volvió firmado el documento de tu compensatorio N°: ${r.numero}.`, linkUrl: "/compensatorios" }).catch(() => undefined);
+    return ` El compensatorio ${r.numero} quedó firmado.`;
   }
   const category = r.categoryId?._id ? r.categoryId : await OrderConfig.findById(r.categoryId);
   await aplicarSiCorresponde(r, category, { tenantId: r.tenantId, porUserId: r.approvedBy ? String(r.approvedBy) : undefined } as any);
@@ -150,15 +181,13 @@ export async function marcarFirmado(doc: { clase?: string | null; refId?: any })
  * LOS DOCUMENTOS DE ESTE CIRCUITO QUE TODAVÍA ESPERAN LA FIRMA (Outbox o Pendbox): su solicitud o pedido sigue vigente
  * y no está firmado. Los firmados, rechazados o cancelados ya terminaron su camino.
  */
-export async function documentosEsperandoFirma(tid: Types.ObjectId, filtro: Record<string, unknown> = {}): Promise<{ _id: any; codigo: string; clase: "vacacion" | "pedido"; refId: any }[]> {
-  const docs: any[] = await DocumentoGenerado.find({ tenantId: tid, clase: { $in: ["vacacion", "pedido"] }, refId: { $ne: null }, ...filtro }).select("codigo clase refId").lean();
+export async function documentosEsperandoFirma(tid: Types.ObjectId, filtro: Record<string, unknown> = {}): Promise<{ _id: any; codigo: string; clase: EntidadFirma; refId: any }[]> {
+  const docs: any[] = await DocumentoGenerado.find({ tenantId: tid, clase: { $in: Object.values(CLASES_FIRMA) }, refId: { $ne: null }, ...filtro }).select("codigo clase refId").lean();
   const idsDe = (clase: string) => docs.filter((d) => d.clase === clase).map((d) => d.refId);
-  const vivos = { status: { $nin: ["rejected", "cancelled"] }, signatureStatus: { $in: ["pending", "sent"] } };
-  const [vs, os] = await Promise.all([
-    Vacation.find({ _id: { $in: idsDe("vacacion") }, ...vivos }).select("_id").lean(),
-    Order.find({ _id: { $in: idsDe("pedido") }, ...vivos } as any).select("_id").lean(),
-  ]);
-  const esperan = new Set([...(vs as any[]), ...(os as any[])].map((x) => String(x._id)));
+  const vivos: any[][] = await Promise.all(
+    ENTIDADES_FIRMA.map((e) => modeloDeFirma(e).find({ _id: { $in: idsDe(e) }, [campoEstadoDeFirma(e)]: { $nin: ["rejected", "cancelled"] }, signatureStatus: { $in: ["pending", "sent"] } }).select("_id").lean()),
+  );
+  const esperan = new Set(vivos.flat().map((x) => String(x._id)));
   return docs.filter((d) => esperan.has(String(d.refId)));
 }
 
@@ -240,6 +269,10 @@ export async function generarDocumento(entidad: EntidadFirma, registro: any, emp
     const template = templateId ? await Pdf.findOne({ _id: templateId, tenantId: registro.tenantId, isActive: true }) : null;
     if (!template) throw new Error("no hay plantilla de vacaciones activa");
     r = await generateVacationPDF(registro, template, user, String(registro.tenantId), tenantName, registro.vacationNumber, empresa);
+  } else if (entidad === "compensatorio") {
+    const template = await plantillaDeCompensatorio(registro.tenantId);
+    if (!template) throw new Error("no hay plantilla de compensatorios activa");
+    r = await generateCompensatorioPDF(registro, template, user, String(registro.tenantId), tenantName, empresa);
   } else {
     const category = registro.categoryId?._id ? registro.categoryId : await OrderConfig.findById(registro.categoryId);
     const template = await plantillaDelPedido(registro.tenantId, category);
@@ -265,6 +298,14 @@ export async function paraGenerar(tid: Types.ObjectId, entidad: EntidadFirma): P
       .lean();
     return vs.filter((v) => !enCircuito.has(String(v._id)));
   }
+  if (entidad === "compensatorio") {
+    const cs: any[] = await SolicitudCompensatorio.find({ tenantId: tid, estado: "approved", requiresSignature: true, signatureStatus: { $ne: "signed" } })
+      .populate("userId", "firstName lastName")
+      .select("numero userId fechas cantidadDias signatureStatus pdfPreAprobacionUrl approvedAt")
+      .sort({ approvedAt: -1 })
+      .lean();
+    return cs.filter((c) => !enCircuito.has(String(c._id)));
+  }
   const os: any[] = await Order.find({ tenantId: tid, status: "approved", signatureStatus: { $ne: "signed" } })
     .populate("userId", "firstName lastName")
     .populate("categoryId", "name requiresSignature")
@@ -281,14 +322,14 @@ export async function paraGenerar(tid: Types.ObjectId, entidad: EntidadFirma): P
  */
 export async function generarYEnviarPendientes(tid: Types.ObjectId, log: (l: string) => void, escribir = true): Promise<{ revisados: number; generados: number; enviados: number; errores: { persona: string; proyecto: string; motivo: string }[] }> {
   const res = { revisados: 0, generados: 0, enviados: 0, errores: [] as { persona: string; proyecto: string; motivo: string }[] };
-  for (const entidad of ["vacacion", "pedido"] as EntidadFirma[]) {
+  for (const entidad of ENTIDADES_FIRMA) {
     for (const item of await paraGenerar(tid, entidad)) {
       res.revisados++;
       if (!escribir) continue;
       const persona = `${item.userId?.firstName || ""} ${item.userId?.lastName || ""}`.trim() || "Persona";
-      const numero = entidad === "vacacion" ? item.vacationNumber : item.orderNumber;
+      const numero = numeroDeFirma(entidad, item);
       try {
-        const registro: any = entidad === "vacacion" ? await Vacation.findById(item._id) : await Order.findById(item._id).populate("categoryId");
+        const registro: any = await buscarParaFirma(entidad, item._id);
         if (!registro.pdfPreAprobacionUrl) {
           await generarDocumento(entidad, registro);
           res.generados++;
@@ -332,7 +373,7 @@ export async function liberarPerdidos(tenantId: string, cfg: TenantDropboxConfig
     if (presentes.has(d.codigo)) continue;
     await DropboxSignEnvio.deleteMany({ tenantId: tid, codigo: d.codigo, estado: "en_cola" });
     await DocumentoGenerado.updateOne({ _id: d._id }, { $unset: { clase: "", refId: "" } });
-    await (d.clase === "vacacion" ? Vacation : (Order as any)).updateOne({ _id: d.refId }, { $set: { firmaEnCircuito: false, estadoFirmaId: null } });
+    await modeloDeFirma(d.clase).updateOne({ _id: d.refId }, { $set: { firmaEnCircuito: false, estadoFirmaId: null } });
     liberados++;
     console.log(`[FIRMA-VAC-PED] ${d.codigo}: no está en ninguna carpeta de Dropbox Sign; sale de la cola y vuelve a Generar documentos.`);
   }

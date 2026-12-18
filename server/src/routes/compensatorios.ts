@@ -9,7 +9,7 @@ import { ConfigCompensatorios } from "../models/ConfigCompensatorios.js";
 import { TIPOS_DE_FERIADO } from "../compartido/tiposDeFeriado.js";
 import { altaManual, type AltaManual, bandejaDeValidacion, contarPorValidar, deLaNovedad, reprocesarPartes, validarEnLote } from "../services/compensatorios/validacion.js";
 import { anularMovimiento } from "../services/compensatorios/ledger.js";
-import { aprobadosDelDia, aprobarComoAdmin, aprobarEtapa, cancelar, crearSolicitud, listarSolicitudes, rechazar, revisar } from "../services/compensatorios/solicitudes.js";
+import { aprobadosDelDia, aprobarComoAdmin, aprobarEtapa, cancelar, crearSolicitud, listarSolicitudes, marcarFirmada, rechazar, revisar } from "../services/compensatorios/solicitudes.js";
 import { puedeAprobarEtapa } from "../compartido/vacaciones/etapaDeAprobacion.js";
 import { SolicitudCompensatorio } from "../models/SolicitudCompensatorio.js";
 import { importarSaldos, plantillaImportacion } from "../services/compensatorios/importacion.js";
@@ -24,7 +24,7 @@ import { ErrorCompensatorio, PERMISO_ADMIN_COMPENSATORIOS, PERMISO_CONFIG_COMPEN
  *
  * Quién puede qué (pedido del usuario, jerarquía Coordinador / Supervisor / Colaborador):
  *   · Colaborador: ve su banco (`/mi-banco`), pide y cancela lo suyo.
- *   · Supervisor y coordinador: ven el banco de la gente de su cadena, validan lo generado, aprueban/rechazan.
+ *   · Supervisor y coordinador: ven el banco de la gente de su cadena y aprueban su paso (la final es del admin, 18/12/2026).
  *   · Admin del módulo (`admin_compensatorios:view`): todo el banco, altas manuales, importación.
  *   · Configuración (`config_compensatorios:view`): parámetros del tenant.
  */
@@ -58,6 +58,7 @@ const configSchema = z.object({
   tiposDeFeriadoQueGeneran: z.array(z.enum(TIPOS_DE_FERIADO)),
   alertasVencimientoDias: z.array(z.number().int().min(1).max(365)).max(5),
   cancelacionHastaDiasAntes: z.number().int().min(0).max(365),
+  requiereFirma: z.boolean(),
 });
 
 router.get("/config", async (req: Req, res: Response) => {
@@ -213,10 +214,11 @@ router.post("/solicitudes", async (req: Req, res: Response) => {
 
 router.get("/solicitudes", async (req: Req, res: Response) => {
   try {
-    const esAdmin = await esAdminDe(req);
+    const esAdmin = req.query.jerarquia !== "1" && (await esAdminDe(req));
     const userId = typeof req.query.userId === "string" && Types.ObjectId.isValid(req.query.userId) ? req.query.userId : undefined;
     if (userId && !(await puedeVerPersona(req.tenantObjectId!, req.user!.userId, userId, esAdmin))) throw new ErrorCompensatorio("No tenés acceso a esta persona", 403);
     const estado = typeof req.query.estado === "string" && req.query.estado ? req.query.estado : undefined;
+    // `jerarquia=1` (la app): sólo lo de mi cadena, aunque sea admin. La aprobación final se da desde el panel.
     res.json(await listarSolicitudes(req.tenantObjectId!, { quien: req.user!.userId, esAdmin, estado, userId, soloMias: req.query.mias === "1" }));
   } catch (e) {
     responderError(res, e, "GET /solicitudes");
@@ -225,7 +227,7 @@ router.get("/solicitudes", async (req: Req, res: Response) => {
 
 router.get("/solicitudes/contar", async (req: Req, res: Response) => {
   try {
-    const esAdmin = await esAdminDe(req);
+    const esAdmin = req.query.jerarquia !== "1" && (await esAdminDe(req));
     const lista = await listarSolicitudes(req.tenantObjectId!, { quien: req.user!.userId, esAdmin, estado: "pending" });
     res.json({ total: lista.filter((s) => s.puedoResolver).length });
   } catch (e) {
@@ -238,11 +240,22 @@ router.put("/solicitudes/:id/aprobar", async (req: Req, res: Response) => {
     const s: any = await SolicitudCompensatorio.findOne({ _id: req.params.id, tenantId: req.tenantObjectId }).lean();
     if (!s) throw new ErrorCompensatorio("No existe la solicitud", 404);
     const quien = req.user!.userId;
-    if (puedeAprobarEtapa({ status: s.estado, cadena: s.cadena, aprobaciones: s.aprobaciones }, quien)) res.json(await aprobarEtapa(req.tenantObjectId!, req.params.id, quien));
-    else if (await esAdminDe(req)) res.json(await aprobarComoAdmin(req.tenantObjectId!, req.params.id, quien));
+    // El panel manda `final`: quien es admin y además coordinador del proyecto da ahí la aprobación final, no su paso.
+    if (req.body?.final === true) {
+      if (!(await esAdminDe(req))) throw new ErrorCompensatorio("La aprobación final la da el administrador.", 403);
+      res.json(await aprobarComoAdmin(req.tenantObjectId!, req.params.id, quien));
+    } else if (puedeAprobarEtapa({ status: s.estado, cadena: s.cadena, aprobaciones: s.aprobaciones }, quien)) res.json(await aprobarEtapa(req.tenantObjectId!, req.params.id, quien));
     else throw new ErrorCompensatorio("Esta solicitud no espera tu aprobación.", 403);
   } catch (e) {
     responderError(res, e, "PUT /solicitudes/:id/aprobar");
+  }
+});
+
+router.put("/solicitudes/:id/firmada", requirePermission(PERMISO_ADMIN_COMPENSATORIOS), async (req: Req, res: Response) => {
+  try {
+    res.json(await marcarFirmada(req.tenantObjectId!, req.params.id, req.user!.userId));
+  } catch (e) {
+    responderError(res, e, "PUT /solicitudes/:id/firmada");
   }
 });
 

@@ -6,13 +6,13 @@ import { IOrderConfig } from "../models/OrderConfig.js";
 import { IPdf } from "../models/Pdf.js";
 import { IUser, User } from "../models/User.js";
 import { IVacation } from "../models/Vacation.js";
-import { savePdfToStorage, savePdfVacationToStorage } from "./pdfStorage.js";
+import { savePdfCompensatorioToStorage, savePdfToStorage, savePdfVacationToStorage } from "./pdfStorage.js";
 import { buildIdentidadTag, emailNomenclatura } from "./employeeDocData.js";
 import { Company } from "../models/Company.js";
 import { Project } from "../models/Project.js";
 import { resolveContractEmpresa } from "./contractEmpresa.js";
 import { centroDeCostoDelProyecto } from "../services/nomenclaturaService.js";
-import { prepareVariables, prepareVacationVariables, replacePdfVariables, getDummyVariables, getSystemVariables, sanitizeHtml } from "./pdfVariableReplacer.js";
+import { prepareVariables, prepareVacationVariables, prepareCompensatorioVariables, replacePdfVariables, getDummyVariables, getSystemVariables, sanitizeHtml } from "./pdfVariableReplacer.js";
 
 /**
  * Bloque `CUIL-...[_DNI-...]` para el nombre del archivo. Si el `user` que llegó no trae `metadata`
@@ -482,5 +482,27 @@ export async function generateVacationPDF(vacation: IVacation, template: IPdf, u
       success: false,
       error: error instanceof Error ? error.message : "Unknown error",
     };
+  }
+}
+
+/** EL DOCUMENTO DE UNA SOLICITUD DE COMPENSATORIO (18/12/2026): el mismo armado que vacaciones, con su plantilla. */
+export async function generateCompensatorioPDF(solicitud: { numero: string; userId: unknown; fechas: string[]; cantidadDias: number; comentario?: string }, template: IPdf, user: IUser, tenantId: string, tenantName: string, empresaIdOverride?: string): Promise<GeneratePdfResult> {
+  try {
+    const userId = String((user as any)._id || solicitud.userId);
+    let resolucion: any = null;
+    try {
+      resolucion = await resolveContractEmpresa(userId, empresaIdOverride);
+    } catch (e) {
+      console.error("[PDF GENERATOR] resolveContractEmpresa error:", e);
+    }
+    const company = resolucion?.empresa ?? null;
+    const html = await buildPdfHtml(tenantId, template.content, prepareCompensatorioVariables(solicitud, user, tenantName), template.title, user, template.usaMembrete ?? false, company);
+    const pdf = await htmlPdf.generatePdf({ content: html }, { format: "A4", printBackground: true, margin: { top: "20mm", right: "15mm", bottom: "20mm", left: "15mm" } });
+    const anio = [...solicitud.fechas].sort()[0]?.slice(0, 4);
+    const pdfUrl = await savePdfCompensatorioToStorage(tenantId, userId, solicitud.numero, pdf, await resolverIdentidadTag(user), { ...(await datosNombrePdf(user, company, resolucion)), ...(anio ? { anio } : {}) });
+    return { pdfUrl, success: true };
+  } catch (error) {
+    console.error("[PDF GENERATOR ERROR] Compensatorio:", error);
+    return { pdfUrl: "", success: false, error: error instanceof Error ? error.message : "Unknown error" };
   }
 }

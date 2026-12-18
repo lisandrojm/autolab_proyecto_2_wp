@@ -46,6 +46,8 @@ export function revisarSolicitud(
     hoy: string;
     config: ConfigSolicitud;
     lotes: LoteConRestante[];
+    /** Días de otras solicitudes que esperan aprobación: ya apartan su saldo (18/12/2026). */
+    reservadas?: string[];
     /** Días que ya ocupa otra cosa: fecha → qué (vacaciones, otra solicitud). */
     ocupadas?: Record<string, string>;
     /** Compañeros con compensatorio aprobado: fecha → nombres. */
@@ -67,17 +69,19 @@ export function revisarSolicitud(
   for (const f of fechas) if (entrada.ocupadas?.[f]) errores.push(`El ${dm(f)} ya tenés ${entrada.ocupadas[f]}.`);
 
   // Saldo: FIFO estricto, día por día, descontando lo que ya usaron los días anteriores de esta misma solicitud.
+  // Lo pedido antes y todavía sin aprobar va primero: si no, se podía pedir dos veces el mismo día a favor.
   const lotes = entrada.lotes.map((l) => ({ ...l }));
   const sinSaldo: string[] = [];
-  for (const f of fechas) {
+  const reservadas = [...(entrada.reservadas ?? [])].sort();
+  for (const [i, f] of [...reservadas, ...fechas].entries()) {
     const { asignaciones, sinCubrir } = asignarFIFO(lotes, 1, f, { estricto: true });
-    if (sinCubrir > 0) sinSaldo.push(f);
+    if (sinCubrir > 0 && i >= reservadas.length) sinSaldo.push(f);
     for (const a of asignaciones) {
       const l = lotes.find((x) => x._id === a.movimientoId)!;
       l.restante = Math.round((l.restante - a.cantidad) * 1000) / 1000;
     }
   }
-  if (sinSaldo.length) errores.push(`No te alcanzan los días ya disponibles para: ${sinSaldo.map(dm).join(", ")}. Lo generado se puede usar desde la semana siguiente y hasta que vence.`);
+  if (sinSaldo.length) errores.push(`No te alcanzan los días ya disponibles para: ${sinSaldo.map(dm).join(", ")}. Lo generado se puede usar desde la semana siguiente y hasta que vence${reservadas.length ? `, y tenés ${reservadas.length} día(s) pendientes de aprobación` : ""}.`);
 
   for (const f of fechas) {
     const quienes = entrada.companieros?.[f] ?? [];

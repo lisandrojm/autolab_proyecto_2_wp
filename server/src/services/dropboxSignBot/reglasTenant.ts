@@ -13,7 +13,7 @@ const conPatronDeAltaActual = (reglas: ReglaColocacion[]): ReglaColocacion[] => 
  * Dropbox Sign). Una copia guardada es la lista entera, así que sin esto una regla nueva de fábrica no regiría nunca.
  * Sólo se suman las de estos tipos y sólo si faltan: lo que el tenant tiene, aunque sea distinto, se respeta.
  */
-const TIPOS_NUEVOS_DE_FABRICA = ["Vacacion", "Pedido"];
+const TIPOS_NUEVOS_DE_FABRICA = ["Vacacion", "Pedido", "Compensatorio"];
 export const conReglasNuevasDeFabrica = (reglas: ReglaColocacion[]): ReglaColocacion[] => [...reglas, ...REGLAS_BASE.filter((b) => TIPOS_NUEVOS_DE_FABRICA.includes(b.tipo) && !reglas.some((r) => r.tipo === b.tipo))];
 
 /**

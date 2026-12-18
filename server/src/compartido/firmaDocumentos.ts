@@ -20,7 +20,8 @@
  * Reglas puras, compartidas por el server (que valida) y las pantallas (que dibujan los badges y los selectores).
  */
 
-export type EntidadFirma = "vacacion" | "pedido";
+/** `compensatorio` (18/12/2026): la solicitud de días del banco, con su propio documento y plantilla, como Vacaciones. */
+export type EntidadFirma = "vacacion" | "pedido" | "compensatorio";
 /**
  * Las etapas, en el orden del flujo (09/12/2026: las mismas cinco que la firma de contratos). `solicitud` y
  * `envio_documentacion` salen del estado de la solicitud/pedido y de si su documento ya entró a Dropbox Sign; las otras
@@ -28,7 +29,7 @@ export type EntidadFirma = "vacacion" | "pedido";
  */
 export type BaseFirma = "solicitud" | "envio_documentacion" | "pending" | "sent" | "signed";
 
-export const ENTIDADES_FIRMA: EntidadFirma[] = ["vacacion", "pedido"];
+export const ENTIDADES_FIRMA: EntidadFirma[] = ["vacacion", "pedido", "compensatorio"];
 export const BASES_FIRMA: BaseFirma[] = ["solicitud", "envio_documentacion", "pending", "sent", "signed"];
 
 /** Cómo se llama y se ve cada etapa si nadie la cambió (lo mismo que se veía antes: «Firma Pendiente», etc.). */
@@ -41,7 +42,7 @@ export const ESTADO_FIRMA_POR_DEFECTO: Record<BaseFirma, { nombre: string; color
   signed: { nombre: "Disponible", color: "#16a34a", queEs: "Volvió firmada (en Dropbox Sign, Requested signatures)." },
 };
 
-export const ETIQUETA_ENTIDAD: Record<EntidadFirma, string> = { vacacion: "Vacaciones", pedido: "Pedidos" };
+export const ETIQUETA_ENTIDAD: Record<EntidadFirma, string> = { vacacion: "Vacaciones", pedido: "Pedidos", compensatorio: "Compensatorios" };
 
 export interface EstadoFirma {
   _id?: string;
@@ -124,7 +125,7 @@ export function validarEstadoFirma(
 ): { ok: true; estado: Omit<EstadoFirma, "_id" | "esBase" | "paso"> } | { ok: false; error: string } {
   const entidad = body.entidad as EntidadFirma;
   const base = (o.esBase && o.baseActual ? o.baseActual : body.base) as BaseFirma;
-  if (!ENTIDADES_FIRMA.includes(entidad)) return { ok: false, error: "Entidad desconocida: tiene que ser vacación o pedido." };
+  if (!ENTIDADES_FIRMA.includes(entidad)) return { ok: false, error: "Entidad desconocida: tiene que ser vacación, pedido o compensatorio." };
   if (!BASES_FIRMA.includes(base)) return { ok: false, error: "Etapa desconocida: tiene que ser pendiente, enviada o firmada." };
   const nombre = typeof body.nombre === "string" ? body.nombre.trim().replace(/\s+/g, " ") : "";
   if (!nombre) return { ok: false, error: "Poné un nombre al estado." };

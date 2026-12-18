@@ -100,7 +100,7 @@ export async function esAdminDelTenant(tenantId: Types.ObjectId, userId: string,
 }
 
 /** Los Admin del tenant: a quienes les llega la tarea de baja. */
-async function adminsDelTenant(tenantId: Types.ObjectId): Promise<string[]> {
+export async function adminsDelTenant(tenantId: Types.ObjectId): Promise<string[]> {
   const roles = await Role.find({ tenantId, name: ES_ADMIN }).select("_id").lean();
   if (!roles.length) return [];
   const users = await User.find({ tenantId, roles: { $in: roles.map((r) => r._id) } }).select("_id").lean();

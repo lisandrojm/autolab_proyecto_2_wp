@@ -3,12 +3,13 @@ import { z } from "zod";
 import { Pdf } from "../models/Pdf.js";
 import { authenticateToken, AuthenticatedRequest } from "../middleware/auth.js";
 import { requireTenant, TenantRequest } from "../middleware/tenant.js";
+import { asegurarPlantillaDeCompensatorio } from "../services/compensatorios/plantilla.js";
 import { htmlHasText } from "../utils/documentPdf.js";
 
 const router = Router();
 
 const PdfSchema = z.object({
-  code: z.enum(["dinero", "fechaRango", "fechaUnica", "fechasMultiples", "vacaciones", "objeto", "otros", "datosPersonales", "cambioTurno"]),
+  code: z.enum(["dinero", "fechaRango", "fechaUnica", "fechasMultiples", "vacaciones", "objeto", "otros", "datosPersonales", "cambioTurno", "compensatorio"]),
   name: z.string().min(1).max(100),
   title: z.string().optional(),
   // El editor devuelve "<p></p>" cuando está vacío (pasa min(10) con "<p><br></p>"), así que además
@@ -21,6 +22,7 @@ const PdfSchema = z.object({
 
 router.get("/", authenticateToken, requireTenant, async (req: AuthenticatedRequest & TenantRequest, res) => {
   try {
+    await asegurarPlantillaDeCompensatorio(req.tenantObjectId); // la primera vez, con el texto que tenía el pedido
     const templates = await Pdf.find({
       tenantId: req.tenantObjectId,
     }).sort({ createdAt: -1 });

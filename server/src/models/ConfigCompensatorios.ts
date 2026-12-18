@@ -18,6 +18,11 @@ export interface IConfigCompensatorios extends Document {
   alertasVencimientoDias: number[];
   /** El colaborador puede cancelar su solicitud aprobada hasta N días antes del primer día (0 = hasta el día anterior). */
   cancelacionHastaDiasAntes: number;
+  /** La solicitud aprobada lleva un documento para firmar (18/12/2026), con la plantilla «compensatorio» o la de `pdfId`. */
+  requiereFirma: boolean;
+  pdfId?: string | null;
+  /** Al aprobar, el documento va solo al Outbox de Dropbox Sign (Configuración › Compensatorios › Estados de firma). */
+  firmaPorDropboxSign?: boolean;
   secuenciaSolicitudes: number;
   /** El último mes («AAAA-MM») en que se mandó el resumen mensual al admin. */
   ultimoResumenMensual?: string | null;
@@ -47,6 +52,9 @@ const configSchema = new Schema<IConfigCompensatorios, IConfigCompensatoriosMode
     tiposDeFeriadoQueGeneran: { type: [String], default: () => [...TIPOS_DE_FERIADO_QUE_GENERAN_POR_DEFECTO] },
     alertasVencimientoDias: { type: [Number], default: () => [60, 30] },
     cancelacionHastaDiasAntes: { type: Number, default: 1, min: 0 },
+    requiereFirma: { type: Boolean, default: true },
+    pdfId: { type: String, default: null },
+    firmaPorDropboxSign: { type: Boolean, default: false },
     secuenciaSolicitudes: { type: Number, default: 0, min: 0 },
     ultimoResumenMensual: { type: String, default: null },
   },

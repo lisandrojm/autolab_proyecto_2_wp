@@ -238,7 +238,7 @@ async function avanzarContratoDelAviso(tenantId: string, ident: AnclasNombre, ar
     */
     const registro: any = ident.codigo ? await DocumentoGenerado.findOne({ tenantId, codigo: ident.codigo }).select("tipo clase archivo refId").lean() : null;
     // Una solicitud de vacaciones o un pedido (08/12/2026): pasa a «Firma enviada»; ningún contrato cambia.
-    if (registro?.clase === "vacacion" || registro?.clase === "pedido") return (await marcarEnviado(registro)) || " Es una vacación o un pedido: el estado del contrato no cambia.";
+    if (registro?.clase === "vacacion" || registro?.clase === "pedido" || registro?.clase === "compensatorio") return (await marcarEnviado(registro)) || " Es una vacación, un pedido o un compensatorio: el estado del contrato no cambia.";
     if (!esDocumentoDelContrato(registro, archivo)) return " No es el contrato ni el release (es una constancia o un recibo): el estado del contrato no cambia.";
     const { estado } = await resolverProposito("pendbox");
     const destino = estado ? await Info.findOne({ type: "estado-empleado", name: estado }) : null;
