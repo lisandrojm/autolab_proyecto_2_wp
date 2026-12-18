@@ -14,7 +14,7 @@ import { compensatoriosAPI, ETIQUETA_ESTADO_SOLICITUD, ETIQUETA_PASO, type Campa
 import { ETIQUETA_TIPO } from "@compartido/compensatorios/reglas";
 import { TIPOS_DE_FERIADO } from "@compartido/tiposDeFeriado";
 import { DetallePersonaModal } from "../components/compensatorios/DetallePersonaModal";
-import { Semaforo, errorDe, fechaDM } from "../components/compensatorios/comunes";
+import { errorDe, fechaDM } from "../components/compensatorios/comunes";
 import { SECCIONES_COMPENSATORIOS, seccionDeRuta } from "../config/seccionesCompensatorios";
 
 /**
@@ -106,7 +106,7 @@ const Banco: React.FC<{ esAdmin: boolean; onCantidad: (n: number | null) => void
     onCantidad(cantidad);
   }, [cantidad, onCantidad]);
   const nombreProyecto = useMemo(() => new Map((datos?.proyectos || []).map((p) => [p._id, p.name])), [datos]);
-  const totales = useMemo(() => filas.reduce((t, f) => ({ saldo: t.saldo + f.resumen.saldo, porVencer: t.porVencer + (f.resumen.semaforo === "rojo" || f.resumen.semaforo === "amarillo" ? 1 : 0) }), { saldo: 0, porVencer: 0 }), [filas]);
+  const saldoTotal = useMemo(() => filas.reduce((t, f) => t + f.resumen.saldo, 0), [filas]);
 
   if (!datos) return <LoadingSpinner message="Cargando datos..." />;
   return (
@@ -146,8 +146,8 @@ const Banco: React.FC<{ esAdmin: boolean; onCantidad: (n: number | null) => void
       {!campaniaId ? (
         <p className="text-sm text-gray-600 dark:text-gray-300">
           <b className="text-gray-900 dark:text-white">{filas.length} personas</b>
-          {filas.length !== datos.filas.length ? ` de ${datos.filas.length}` : ""} · {Math.round(totales.saldo * 10) / 10} días en el banco · {totales.porVencer} con días por vencer
-          <span className="text-gray-400"> · Global: todo lo de cada persona, de todas las campañas. Los saldos negativos quedan acá: no se resetean al cerrar una campaña.</span>
+          {filas.length !== datos.filas.length ? ` de ${datos.filas.length}` : ""} · {Math.round(saldoTotal * 10) / 10} días en el banco
+          <span className="text-gray-400"> · El saldo total de cada persona, sumando todas las campañas y los negativos. Los vencimientos son de cada campaña: están en Campañas.</span>
         </p>
       ) : !deCampania ? (
         <LoadingSpinner message="Cargando datos..." />
@@ -167,7 +167,6 @@ const Banco: React.FC<{ esAdmin: boolean; onCantidad: (n: number | null) => void
               <th className="px-3 py-2 text-right">Tomados</th>
               <th className="px-3 py-2 text-right">Vencidos</th>
               <th className="px-3 py-2 text-right">Por tomar</th>
-              <th className="px-3 py-2">Vence</th>
               <th className="px-3 py-2 text-right" title="El saldo en todo el banco: los negativos no se resetean con la campaña">
                 Saldo global
               </th>
@@ -183,7 +182,6 @@ const Banco: React.FC<{ esAdmin: boolean; onCantidad: (n: number | null) => void
                 <td className="px-3 py-2 text-right">{f.tomados}</td>
                 <td className={`px-3 py-2 text-right ${f.vencidos ? "text-red-600" : ""}`}>{f.vencidos}</td>
                 <td className="px-3 py-2 text-right font-bold text-emerald-600 dark:text-emerald-400">{f.disponibles}</td>
-                <td className="px-3 py-2 whitespace-nowrap">{f.disponibles > 0 && f.vence ? fechaDM(f.vence) : "—"}</td>
                 <td className={`px-3 py-2 text-right font-semibold ${f.saldoGlobal < 0 ? "text-red-600" : ""}`}>{f.saldoGlobal}</td>
                 <td className="px-3 py-2">
                   <button type="button" title="Ver movimientos" onClick={() => setAbierta({ userId: f.userId, persona: f.persona })} className="text-blue-600 hover:text-blue-800 dark:text-blue-400">
@@ -194,7 +192,7 @@ const Banco: React.FC<{ esAdmin: boolean; onCantidad: (n: number | null) => void
             ))}
             {filasCampania.length === 0 && (
               <tr>
-                <td colSpan={9} className="px-3 py-8 text-center text-gray-500">
+                <td colSpan={8} className="px-3 py-8 text-center text-gray-500">
                   Nadie ganó compensatorios en el período de esta campaña con estos filtros.
                 </td>
               </tr>
@@ -202,6 +200,7 @@ const Banco: React.FC<{ esAdmin: boolean; onCantidad: (n: number | null) => void
           </tbody>
         </TablaConEncabezadoFijo>
       )}
+      {/* Sin vencimiento (18/12/2026, pedido del usuario): la fecha es de la campaña, y acá se repetía en cada fila. */}
       {!campaniaId && (
       <TablaConEncabezadoFijo className="rounded border dark:border-slate-700" tabla="w-full text-sm" exportar="banco-de-compensatorios">
         <thead>
@@ -212,7 +211,6 @@ const Banco: React.FC<{ esAdmin: boolean; onCantidad: (n: number | null) => void
             <th className="px-3 py-2 text-right">Generados</th>
             <th className="px-3 py-2 text-right">Usados</th>
             <th className="px-3 py-2 text-right">Vencidos</th>
-            <th className="px-3 py-2">Próximo vencimiento</th>
             <th className="col-acciones px-3 py-2">Acciones</th>
           </tr>
         </thead>
@@ -226,9 +224,6 @@ const Banco: React.FC<{ esAdmin: boolean; onCantidad: (n: number | null) => void
               <td className="px-3 py-2 text-right">{f.resumen.usados}</td>
               <td className="px-3 py-2 text-right">{f.resumen.vencidos}</td>
               <td className="px-3 py-2">
-                <Semaforo resumen={f.resumen} />
-              </td>
-              <td className="px-3 py-2">
                 <button type="button" title="Ver movimientos" onClick={() => setAbierta({ userId: f.userId, persona: f.persona })} className="text-blue-600 hover:text-blue-800 dark:text-blue-400">
                   <FontAwesomeIcon icon={faEye} />
                 </button>
@@ -237,7 +232,7 @@ const Banco: React.FC<{ esAdmin: boolean; onCantidad: (n: number | null) => void
           ))}
           {filas.length === 0 && (
             <tr>
-              <td colSpan={8} className="px-3 py-8 text-center text-gray-500">
+              <td colSpan={7} className="px-3 py-8 text-center text-gray-500">
                 Nadie tiene movimientos con estos filtros.
               </td>
             </tr>
@@ -830,6 +825,9 @@ const CampaniasSeccion: React.FC = () => {
             <>
               <div className="flex flex-wrap items-baseline gap-2">
                 <h3 className="font-semibold text-gray-900 dark:text-white">{detalle.campania.nombre}</h3>
+                <span className="text-sm text-gray-600 dark:text-gray-300">
+                  {detalle.campania.estado === "borrador" ? "En borrador: al lanzarla vencería el" : "Vence el"} <b>{fechaDM(detalle.campania.fechaLimite)}</b>
+                </span>
                 {totales && (
                   <span className="ml-auto text-sm text-gray-500">
                     {detalle.filas.length} personas · {r1(totales.ganados)} ganados · {r1(totales.tomados)} tomados · {r1(totales.vencidos)} vencidos · <b className="text-emerald-600">{r1(totales.disponibles)} por tomar</b>
@@ -844,7 +842,6 @@ const CampaniasSeccion: React.FC = () => {
                     <th className="px-3 py-2 text-right">Tomados</th>
                     <th className="px-3 py-2 text-right">Vencidos</th>
                     <th className="px-3 py-2 text-right">Por tomar</th>
-                    <th className="px-3 py-2">Vence</th>
                     <th className="col-acciones px-3 py-2">Acciones</th>
                   </tr>
                 </thead>
@@ -856,7 +853,6 @@ const CampaniasSeccion: React.FC = () => {
                       <td className="px-3 py-2 text-right">{f.tomados}</td>
                       <td className={`px-3 py-2 text-right ${f.vencidos ? "text-red-600" : ""}`}>{f.vencidos}</td>
                       <td className="px-3 py-2 text-right font-bold text-emerald-600 dark:text-emerald-400">{f.disponibles}</td>
-                      <td className="px-3 py-2 whitespace-nowrap">{f.disponibles > 0 && f.vence ? fechaDM(f.vence) : "—"}</td>
                       <td className="px-3 py-2">
                         <button type="button" title="Ver movimientos" onClick={() => setVerPersona({ userId: f.userId, persona: f.persona })} className="text-blue-600 hover:text-blue-800 dark:text-blue-400">
                           <FontAwesomeIcon icon={faEye} />
@@ -866,7 +862,7 @@ const CampaniasSeccion: React.FC = () => {
                   ))}
                   {detalle.filas.length === 0 && (
                     <tr>
-                      <td colSpan={7} className="px-3 py-8 text-center text-gray-500">
+                      <td colSpan={6} className="px-3 py-8 text-center text-gray-500">
                         Nadie ganó compensatorios en este período.
                       </td>
                     </tr>
