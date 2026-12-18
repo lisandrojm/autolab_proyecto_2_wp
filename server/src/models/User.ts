@@ -295,7 +295,7 @@ export interface IUserMetadata {
    * EL RECORRIDO DE UNA RENOVACIÓN PEDIDA POR UN SUPERVISOR (17/12/2026): quién la pidió y quién (el coordinador
    * del proyecto) la completó y la mandó. Lo pone el server al guardar la solicitud; es lo que ve el admin.
    */
-  renovacionPedidaPor?: { userId?: Types.ObjectId; nombre?: string; el?: Date };
+  renovacionPedidaPor?: { userId?: Types.ObjectId; nombre?: string; el?: Date; comentario?: string };
   renovacionEnviadaPor?: { userId?: Types.ObjectId; nombre?: string; el?: Date };
   /**
    * Con qué se superponía el alta cuando se pidió (contratos en cualquier proyecto y otras solicitudes
@@ -523,7 +523,7 @@ const userSchema = new Schema<IUser>(
         contratoKey: { type: Schema.Types.ObjectId },
       },
       // Ver el comentario de la interfaz.
-      renovacionPedidaPor: { userId: { type: Schema.Types.ObjectId, ref: "User" }, nombre: String, el: Date },
+      renovacionPedidaPor: { userId: { type: Schema.Types.ObjectId, ref: "User" }, nombre: String, el: Date, comentario: String },
       renovacionEnviadaPor: { userId: { type: Schema.Types.ObjectId, ref: "User" }, nombre: String, el: Date },
       // Ver el comentario de la interfaz.
       avisosSuperposicion: {

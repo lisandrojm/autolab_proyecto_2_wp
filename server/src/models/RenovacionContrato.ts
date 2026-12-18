@@ -24,6 +24,10 @@ import mongoose, { Schema, Types } from "mongoose";
  *   la completa y la manda (eso la pasa a `renovar`, conservando `pedidaPor*`) o la rechaza.
  * - `pedido_rechazado`: el coordinador rechazó el pedido del supervisor. El contrato vuelve a la lista marcado.
  *
+ * QUÉ PIDE EL SUPERVISOR (18/12/2026, pedido del usuario): `pedido` = "renovar" (lo de siempre) o "no_renovar" (sugiere
+ * dejarlo vencer; si el coordinador lo acepta la decisión pasa a `dejar_vencer`). `comentarioPedido`: lo que el supervisor
+ * le quiere decir al coordinador, opcional. Lo viejo sin `pedido` es "renovar".
+ *
  * Una decisión nueva sobre el mismo contrato pisa a la anterior (se guarda con upsert).
  */
 export interface IRenovacionContrato {
@@ -42,6 +46,8 @@ export interface IRenovacionContrato {
   pedidaPor?: Types.ObjectId;
   pedidaPorNombre?: string;
   pedidaEl?: Date;
+  pedido?: "renovar" | "no_renovar";
+  comentarioPedido?: string;
   /** Quién rechazó el pedido (coordinador), cuándo y por qué. */
   rechazadaPor?: Types.ObjectId;
   rechazadaPorNombre?: string;
@@ -67,6 +73,8 @@ const renovacionContratoSchema = new Schema<IRenovacionContrato>(
     pedidaPor: { type: Schema.Types.ObjectId, ref: "User" },
     pedidaPorNombre: { type: String },
     pedidaEl: { type: Date },
+    pedido: { type: String, enum: ["renovar", "no_renovar"] },
+    comentarioPedido: { type: String },
     rechazadaPor: { type: Schema.Types.ObjectId, ref: "User" },
     rechazadaPorNombre: { type: String },
     rechazadaEl: { type: Date },

@@ -100,9 +100,9 @@ export interface ContratoPorVencer {
    * del proyecto la completa y la manda desde Aprobaciones › Vencimientos. Mientras espera, el contrato sigue en la
    * lista con esto puesto (y no suma al número del inicio). `null`: nadie la pidió.
    */
-  renovacionPedida: { porNombre: string; el: string } | null;
+  renovacionPedida: { porNombre: string; el: string; pedido: "renovar" | "no_renovar"; comentario: string } | null;
   /** El coordinador rechazó el pedido del supervisor: quién y por qué. Va junto con `renovacionRechazada`. */
-  pedidoRechazado: { porNombre: string; motivo: string } | null;
+  pedidoRechazado: { porNombre: string; motivo: string; pedido: "renovar" | "no_renovar" } | null;
   /**
    * Siempre «vencimiento» (renovar o dejar vencer). Las pruebas que terminan tienen su propio módulo, «Pruebas por
    * vencer» (`services/pruebasPorVencer.ts`, 29/11/2026); el móvil las muestra en la misma pantalla.
@@ -338,8 +338,10 @@ async function calcular(tenantId: Types.ObjectId | string, userId: string, hoy: 
       motivo: supervisa.has(pid) ? "supervisa" : "coordina",
       // Un pedido que espera al coordinador no es un rechazo; uno rechazado o una solicitud rechazada/cancelada, sí.
       renovacionRechazada: !!d && !pedida,
-      renovacionPedida: pedida ? { porNombre: d.pedidaPorNombre || "", el: d.pedidaEl ? new Date(d.pedidaEl).toISOString() : "" } : null,
-      pedidoRechazado: d?.decision === "pedido_rechazado" ? { porNombre: d.rechazadaPorNombre || "", motivo: d.motivoRechazo || "" } : null,
+      renovacionPedida: pedida
+        ? { porNombre: d.pedidaPorNombre || "", el: d.pedidaEl ? new Date(d.pedidaEl).toISOString() : "", pedido: d.pedido === "no_renovar" ? "no_renovar" : "renovar", comentario: d.comentarioPedido || "" }
+        : null,
+      pedidoRechazado: d?.decision === "pedido_rechazado" ? { porNombre: d.rechazadaPorNombre || "", motivo: d.motivoRechazo || "", pedido: d.pedido === "no_renovar" ? "no_renovar" : "renovar" } : null,
       tipoAviso: "vencimiento",
       largo,
       urgente: diasRestantes <= (largo ? URGENTE_LARGO_DIAS : URGENTE_CORTO_DIAS),

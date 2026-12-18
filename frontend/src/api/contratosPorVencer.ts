@@ -41,9 +41,9 @@ export interface ContratoPorVencer {
   /** Ya se había pedido la renovación y la rechazaron o cancelaron: vuelve a estar sin resolver. */
   renovacionRechazada: boolean;
   /** El supervisor pidió renovarlo y espera al coordinador del proyecto (17/12/2026). Falta en un server viejo. */
-  renovacionPedida?: { porNombre: string; el: string } | null;
+  renovacionPedida?: { porNombre: string; el: string; pedido?: "renovar" | "no_renovar"; comentario?: string } | null;
   /** El coordinador rechazó el pedido del supervisor: quién y por qué. */
-  pedidoRechazado?: { porNombre: string; motivo: string } | null;
+  pedidoRechazado?: { porNombre: string; motivo: string; pedido?: "renovar" | "no_renovar" } | null;
   /** Dura más de un mes y el preaviso largo está prendido (se avisa 60 días antes). Falta en un server viejo. */
   largo?: boolean;
   /** Rojo: 30 días o menos los largos, 2 o menos el resto. Falta en un server viejo. */
@@ -98,8 +98,14 @@ export const contratosPorVencerAPI = {
    * EL SUPERVISOR PIDE LA RENOVACIÓN (17/12/2026): califica y la deja esperando al coordinador del proyecto, que la
    * completa y la manda desde Aprobaciones › Vencimientos.
    */
-  async pedirRenovacion(c: ContratoPorVencer, calificacion: NuevaCalificacion): Promise<void> {
-    await axios.post(`/contratos-por-vencer/pedir-renovacion`, { userProjectId: c.userProjectId, fechaBajaContrato: c.fechaBaja, indiceContrato: c.indice, ...calificacion });
+  /** `pedido`: renovar o sugerir no renovar (18/12/2026); `comentarioPedido`: lo que lee el coordinador. */
+  async pedirRenovacion(c: ContratoPorVencer, calificacion: NuevaCalificacion, pedido: "renovar" | "no_renovar" = "renovar", comentarioPedido = ""): Promise<void> {
+    await axios.post(`/contratos-por-vencer/pedir-renovacion`, { userProjectId: c.userProjectId, fechaBajaContrato: c.fechaBaja, indiceContrato: c.indice, ...calificacion, pedido, comentarioPedido });
+  },
+
+  /** El coordinador acepta el «no renovar» del supervisor: el contrato termina en su fecha. */
+  async aceptarNoRenovar(c: ContratoPorVencer): Promise<void> {
+    await axios.post(`/contratos-por-vencer/aceptar-no-renovar`, { userProjectId: c.userProjectId, fechaBajaContrato: c.fechaBaja, indiceContrato: c.indice });
   },
 
   /** El supervisor cancela su pedido: el contrato vuelve a su bandeja como estaba. */

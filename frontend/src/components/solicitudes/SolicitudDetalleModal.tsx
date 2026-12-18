@@ -234,6 +234,7 @@ export const SolicitudDetalleModal: React.FC<Props> = ({ isOpen, onClose, solici
               <ol className="mt-1.5 space-y-1 text-[13px]">
                 <li>
                   <span className="font-semibold">Pedida por {m.renovacionPedidaPor.nombre}</span> (supervisor){m.renovacionPedidaPor.el ? ` · ${fecha(m.renovacionPedidaPor.el)}` : ""}
+                  {m.renovacionPedidaPor.comentario && <span className="block italic">«{m.renovacionPedidaPor.comentario}»</span>}
                 </li>
                 {m.renovacionEnviadaPor?.nombre && (
                   <li>

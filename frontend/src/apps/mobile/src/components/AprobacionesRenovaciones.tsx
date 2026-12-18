@@ -14,6 +14,10 @@ import { sweetAlert } from "../utils/sweetAlert";
  * enviar» abre el formulario de la renovación ya cargado —el mismo de Vencimientos—: el coordinador lo corrige y lo
  * manda, y la solicitud guarda quién la pidió y quién la mandó (lo ve el admin). «Rechazar» pide el motivo y devuelve
  * el contrato a la lista de Vencimientos, marcado. Las reglas están en el server (`routes/contratosPorVencer.ts`).
+ *
+ * «NO RENOVAR» (18/12/2026): el supervisor también puede sugerir que el contrato termine. Acá se acepta («Dejar
+ * vencer», sin volver a calificar: ya calificó el supervisor) o se rechaza. Los dos pedidos traen el comentario
+ * opcional del supervisor.
  */
 const fechaCorta = (f: string) => {
   const [y, m, d] = String(f || "").slice(0, 10).split("-");
@@ -42,8 +46,24 @@ export function PedidosDeRenovacion({ coincide, onCambio }: { coincide: (nombre:
 
   const claveDe = (c: ContratoPorVencer) => `${c.userProjectId}::${c.fechaBaja}::${c.indice}`;
 
+  const aceptarNoRenovar = async (c: ContratoPorVencer) => {
+    const r = await sweetAlert.confirm("No renovar", `El contrato de ${c.nombre} en ${c.proyectoNombre} termina el ${fechaCorta(c.fechaBaja)} y sale de Renovaciones.`, "Dejar vencer", "Volver");
+    if (!r.isConfirmed) return;
+    setProcesando(claveDe(c));
+    try {
+      await contratosPorVencerAPI.aceptarNoRenovar(c);
+      setPedidos((prev) => (prev || []).filter((x) => claveDe(x) !== claveDe(c)));
+      onCambio();
+    } catch (e: any) {
+      sweetAlert.error("No se pudo guardar", e?.response?.data?.error || "Probá de nuevo en un momento.");
+    } finally {
+      setProcesando(null);
+    }
+  };
+
   const rechazar = async (c: ContratoPorVencer) => {
-    const r = await sweetAlert.motivo("Rechazar la renovación", `${c.nombre} · ${c.proyectoNombre}. El contrato vuelve a Renovaciones y ${c.renovacionPedida?.porNombre || "el supervisor"} ve el motivo.`, { placeholder: "Por qué no se renueva…", confirmText: "Rechazar" });
+    const noRenovar = c.renovacionPedida?.pedido === "no_renovar";
+    const r = await sweetAlert.motivo(noRenovar ? "Rechazar no renovar" : "Rechazar la renovación", `${c.nombre} · ${c.proyectoNombre}. El contrato vuelve a Renovaciones y ${c.renovacionPedida?.porNombre || "el supervisor"} ve el motivo.`, { placeholder: noRenovar ? "Por qué conviene renovarlo…" : "Por qué no se renueva…", confirmText: "Rechazar" });
     if (!r.isConfirmed) return;
     setProcesando(claveDe(c));
     try {
@@ -74,6 +94,7 @@ export function PedidosDeRenovacion({ coincide, onCambio }: { coincide: (nombre:
       {visibles.map((c) => {
         const clave = claveDe(c);
         const urgente = c.urgente ?? c.diasRestantes <= 2;
+        const noRenovar = c.renovacionPedida?.pedido === "no_renovar";
         return (
           <div key={clave} className="rounded-xl border bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-900/70">
             <div className="flex items-start justify-between gap-2">
@@ -105,24 +126,31 @@ export function PedidosDeRenovacion({ coincide, onCambio }: { coincide: (nombre:
               </div>
             </div>
 
-            <p className="mt-2 rounded-lg bg-amber-50 px-2.5 py-1.5 text-[11px] font-medium text-amber-700 dark:bg-amber-900/20 dark:text-amber-400">
-              Pedida por {c.renovacionPedida?.porNombre || "el supervisor"}
+            <p className={`mt-2 rounded-lg px-2.5 py-1.5 text-[11px] font-medium ${noRenovar ? "bg-red-50 text-red-700 dark:bg-red-900/20 dark:text-red-400" : "bg-amber-50 text-amber-700 dark:bg-amber-900/20 dark:text-amber-400"}`}>
+              {noRenovar ? `${c.renovacionPedida?.porNombre || "El supervisor"} sugiere no renovar` : `Pedida por ${c.renovacionPedida?.porNombre || "el supervisor"}`}
               {c.renovacionPedida?.el ? ` el ${fechaCorta(c.renovacionPedida.el)}` : ""}
+              {c.renovacionPedida?.comentario && <span className="mt-0.5 block font-normal italic">«{c.renovacionPedida.comentario}»</span>}
             </p>
-            {c.sugerencia && <SugerenciaEscalera s={c.sugerencia} className="mt-3" />}
+            {c.sugerencia && !noRenovar && <SugerenciaEscalera s={c.sugerencia} className="mt-3" />}
 
             <div className="mt-3 grid grid-cols-2 gap-2">
               <button type="button" onClick={() => void rechazar(c)} disabled={procesando === clave} className="rounded-lg border border-red-200 py-2 text-xs font-bold text-red-600 active:bg-red-50 disabled:opacity-50 dark:border-red-900 dark:text-red-400 dark:active:bg-red-950/30">
                 {procesando === clave ? "Guardando..." : "Rechazar"}
               </button>
-              <button
-                type="button"
-                onClick={() => setRenovacion({ plantilla: c.plantilla, userProjectId: c.userProjectId, fechaBajaContrato: c.fechaBaja, indiceContrato: c.indice })}
-                disabled={procesando === clave}
-                className="rounded-lg bg-emerald-600 py-2 text-xs font-bold text-white active:bg-emerald-700 disabled:opacity-50"
-              >
-                Completar y enviar
-              </button>
+              {noRenovar ? (
+                <button type="button" onClick={() => void aceptarNoRenovar(c)} disabled={procesando === clave} className="rounded-lg bg-red-600 py-2 text-xs font-bold text-white active:bg-red-700 disabled:opacity-50">
+                  Dejar vencer
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setRenovacion({ plantilla: c.plantilla, userProjectId: c.userProjectId, fechaBajaContrato: c.fechaBaja, indiceContrato: c.indice })}
+                  disabled={procesando === clave}
+                  className="rounded-lg bg-emerald-600 py-2 text-xs font-bold text-white active:bg-emerald-700 disabled:opacity-50"
+                >
+                  Completar y enviar
+                </button>
+              )}
             </div>
           </div>
         );

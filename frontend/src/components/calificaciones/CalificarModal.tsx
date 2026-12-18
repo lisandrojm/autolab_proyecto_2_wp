@@ -21,14 +21,20 @@ interface Props {
   detalle?: string;
   textoConfirmar: string;
   /** Tira error para dejar el modal abierto y mostrar el motivo. */
-  onConfirmar: (c: NuevaCalificacion) => Promise<void>;
+  onConfirmar: (c: NuevaCalificacion, nota?: string) => Promise<void>;
   /** Pinta el botón en rojo: dejar vencer no es lo mismo que renovar. */
   peligro?: boolean;
+  /**
+   * Suma un segundo comentario, opcional, para otra persona (18/12/2026: el supervisor le escribe al coordinador al
+   * pedir renovar o no renovar). Es el rótulo del campo; llega como segundo argumento de `onConfirmar`.
+   */
+  notaPara?: string;
 }
 
-export const CalificarModal: React.FC<Props> = ({ isOpen, onClose, titulo, nombre, detalle, textoConfirmar, onConfirmar, peligro }) => {
+export const CalificarModal: React.FC<Props> = ({ isOpen, onClose, titulo, nombre, detalle, textoConfirmar, onConfirmar, peligro, notaPara }) => {
   const [estrellas, setEstrellas] = useState(0);
   const [comentario, setComentario] = useState("");
+  const [nota, setNota] = useState("");
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState("");
 
@@ -37,6 +43,7 @@ export const CalificarModal: React.FC<Props> = ({ isOpen, onClose, titulo, nombr
     if (isOpen) {
       setEstrellas(0);
       setComentario("");
+      setNota("");
       setError("");
       setGuardando(false);
     }
@@ -52,7 +59,7 @@ export const CalificarModal: React.FC<Props> = ({ isOpen, onClose, titulo, nombr
     setGuardando(true);
     setError("");
     try {
-      await onConfirmar({ estrellas, comentario: comentario.trim() || undefined });
+      await onConfirmar({ estrellas, comentario: comentario.trim() || undefined }, nota.trim() || undefined);
     } catch (e: any) {
       setError(e?.response?.data?.error || e?.message || "No se pudo guardar. Probá de nuevo.");
       setGuardando(false);
@@ -77,7 +84,7 @@ export const CalificarModal: React.FC<Props> = ({ isOpen, onClose, titulo, nombr
         <EstrellasInput valor={estrellas} onChange={setEstrellas} disabled={guardando} />
 
         <label className="mt-4 block text-xs font-semibold text-slate-600 dark:text-slate-300">
-          Comentario <span className="font-normal text-slate-400">(opcional)</span>
+          {notaPara ? "Comentario sobre su actuación" : "Comentario"} <span className="font-normal text-slate-400">(opcional)</span>
           <textarea
             value={comentario}
             onChange={(e) => setComentario(e.target.value)}
@@ -88,6 +95,21 @@ export const CalificarModal: React.FC<Props> = ({ isOpen, onClose, titulo, nombr
             className="mt-1 w-full resize-none rounded-lg border border-slate-200 bg-white p-2.5 text-sm text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
           />
         </label>
+
+        {notaPara && (
+          <label className="mt-3 block text-xs font-semibold text-slate-600 dark:text-slate-300">
+            {notaPara} <span className="font-normal text-slate-400">(opcional)</span>
+            <textarea
+              value={nota}
+              onChange={(e) => setNota(e.target.value)}
+              maxLength={1000}
+              rows={2}
+              disabled={guardando}
+              placeholder="Lo que quieras que sepa"
+              className="mt-1 w-full resize-none rounded-lg border border-slate-200 bg-white p-2.5 text-sm text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+            />
+          </label>
+        )}
 
         {error && <p className="mt-2 text-xs font-medium text-red-600 dark:text-red-400">{error}</p>}
 

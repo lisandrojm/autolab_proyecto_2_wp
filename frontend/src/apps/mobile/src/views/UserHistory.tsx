@@ -268,10 +268,12 @@ export default function UserHistory({ onNavigate, pestanaInicial, volverA = "con
     «pedir» (17/12/2026): el SUPERVISOR (áreas/turnos, `motivo: "coordina"`) no manda la renovación, la pide; el
     coordinador del proyecto la completa y la manda desde Aprobaciones › Vencimientos. Ver el server.
   */
-  const [calificando, setCalificando] = useState<{ contrato: ContratoPorVencer; decision: "renovar" | "dejar_vencer" | "pedir" } | null>(null);
+  const [calificando, setCalificando] = useState<{ contrato: ContratoPorVencer; decision: "renovar" | "dejar_vencer" | "pedir" | "pedir_no_renovar" } | null>(null);
 
   const renovar = (c: ContratoPorVencer) => setCalificando({ contrato: c, decision: c.motivo === "coordina" ? "pedir" : "renovar" });
   const dejarVencer = (c: ContratoPorVencer) => setCalificando({ contrato: c, decision: "dejar_vencer" });
+  /** 18/12/2026: el supervisor también puede sugerir NO renovar; lo decide el coordinador del proyecto. */
+  const noRenovar = (c: ContratoPorVencer) => setCalificando({ contrato: c, decision: "pedir_no_renovar" });
 
   /** El supervisor cancela la solicitud que mandó: el contrato vuelve a quedar como estaba. */
   const cancelarPedido = async (c: ContratoPorVencer) => {
@@ -289,16 +291,17 @@ export default function UserHistory({ onNavigate, pestanaInicial, volverA = "con
   };
 
   /** Tira error para que el modal quede abierto y lo muestre. */
-  const confirmarCalificacion = async (calificacion: NuevaCalificacion) => {
+  const confirmarCalificacion = async (calificacion: NuevaCalificacion, nota?: string) => {
     if (!calificando) return;
     const { contrato: c, decision } = calificando;
-    if (decision === "pedir") {
+    if (decision === "pedir" || decision === "pedir_no_renovar") {
+      const noRenueva = decision === "pedir_no_renovar";
       setProcesando(claveDe(c));
       try {
-        await contratosPorVencerAPI.pedirRenovacion(c, calificacion);
+        await contratosPorVencerAPI.pedirRenovacion(c, calificacion, noRenueva ? "no_renovar" : "renovar", nota || "");
         setCalificando(null);
         cargarPorVencer().then(setPorVencer);
-        sweetAlert.success("Solicitud enviada", "El coordinador del proyecto la completa y la manda.");
+        sweetAlert.success("Solicitud enviada", noRenueva ? "El coordinador del proyecto decide si el contrato termina en su fecha." : "El coordinador del proyecto la completa y la manda.");
       } finally {
         setProcesando(null);
       }
@@ -457,7 +460,7 @@ export default function UserHistory({ onNavigate, pestanaInicial, volverA = "con
 
               {c.pedidoRechazado ? (
                 <p className="mt-2 text-[11px] font-medium text-red-600 dark:text-red-400">
-                  {c.pedidoRechazado.porNombre || "El coordinador"} rechazó el pedido de renovación{c.pedidoRechazado.motivo ? `: ${c.pedidoRechazado.motivo}` : "."}
+                  {c.pedidoRechazado.porNombre || "El coordinador"} rechazó {c.pedidoRechazado.pedido === "no_renovar" ? "no renovar" : "el pedido de renovación"}{c.pedidoRechazado.motivo ? `: ${c.pedidoRechazado.motivo}` : "."}
                 </p>
               ) : (
                 c.renovacionRechazada && <p className="mt-2 text-[11px] font-medium text-red-600 dark:text-red-400">Ya se pidió la renovación y la rechazaron o cancelaron.</p>
@@ -465,7 +468,10 @@ export default function UserHistory({ onNavigate, pestanaInicial, volverA = "con
               {/* Pedida por un supervisor (17/12/2026): espera al coordinador del proyecto. */}
               {c.renovacionPedida && c.motivo !== "coordina" && (
                 <p className="mt-2 rounded-lg bg-amber-50 px-2.5 py-1.5 text-[11px] font-medium text-amber-700 dark:bg-amber-900/20 dark:text-amber-400">
-                  Renovación pedida{c.renovacionPedida.porNombre ? ` por ${c.renovacionPedida.porNombre}` : ""}{c.renovacionPedida.el ? ` el ${fechaCorta(c.renovacionPedida.el)}` : ""} · la podés completar y mandar desde acá o desde Aprobaciones
+                  {c.renovacionPedida.pedido === "no_renovar" ? "Sugieren no renovar" : "Renovación pedida"}
+                  {c.renovacionPedida.porNombre ? ` por ${c.renovacionPedida.porNombre}` : ""}
+                  {c.renovacionPedida.el ? ` el ${fechaCorta(c.renovacionPedida.el)}` : ""} · {c.renovacionPedida.pedido === "no_renovar" ? "lo resolvés desde Aprobaciones" : "la podés completar y mandar desde acá o desde Aprobaciones"}
+                  {c.renovacionPedida.comentario && <span className="mt-0.5 block font-normal italic">«{c.renovacionPedida.comentario}»</span>}
                 </p>
               )}
               {/* La escalera de contratación (29/11/2026): qué plazo conviene para la renovación y por qué; en rojo, el umbral de 24 meses. */}
@@ -473,21 +479,31 @@ export default function UserHistory({ onNavigate, pestanaInicial, volverA = "con
               {c.sugerencia && c.motivo !== "coordina" && <SugerenciaEscalera s={c.sugerencia} className="mt-3" />}
 
               {/*
-                SUPERVISOR (17/12/2026, pedido del usuario): sólo «Renovar», que manda la solicitud al coordinador del
-                proyecto. Enviada, la tarjeta lo dice y se puede cancelar: vuelve a quedar como estaba.
+                SUPERVISOR (17/12/2026, pedido del usuario): «Renovar» manda la solicitud al coordinador del proyecto; desde el
+                18/12 también «No renovar», que se la sugiere. Las dos con comentario opcional para el coordinador. Enviada, la
+                tarjeta lo dice y se puede cancelar: vuelve a quedar como estaba.
               */}
               {c.motivo === "coordina" &&
                 (c.renovacionPedida ? (
                   <div className="mt-3 flex items-center justify-between gap-2 rounded-lg bg-emerald-50 px-3 py-2 dark:bg-emerald-900/20">
-                    <span className="text-xs font-bold text-emerald-700 dark:text-emerald-400">Solicitud enviada{c.renovacionPedida.el ? ` · ${fechaCorta(c.renovacionPedida.el)}` : ""}</span>
+                    <span className="min-w-0 text-xs font-bold text-emerald-700 dark:text-emerald-400">
+                      {c.renovacionPedida.pedido === "no_renovar" ? "No renovar sugerido" : "Solicitud enviada"}
+                      {c.renovacionPedida.el ? ` · ${fechaCorta(c.renovacionPedida.el)}` : ""}
+                      {c.renovacionPedida.comentario && <span className="block truncate font-normal italic">«{c.renovacionPedida.comentario}»</span>}
+                    </span>
                     <button type="button" onClick={() => void cancelarPedido(c)} disabled={procesando === clave} className="rounded-lg border border-red-200 px-3 py-1.5 text-xs font-bold text-red-600 active:bg-red-50 disabled:opacity-50 dark:border-red-900 dark:text-red-400">
                       {procesando === clave ? "Cancelando..." : "Cancelar"}
                     </button>
                   </div>
                 ) : (
-                  <button type="button" onClick={() => renovar(c)} disabled={procesando === clave} className="mt-3 w-full rounded-lg bg-emerald-600 py-2 text-xs font-bold text-white active:bg-emerald-700 disabled:opacity-50">
-                    {procesando === clave ? "Enviando..." : "Renovar"}
-                  </button>
+                  <div className="mt-3 grid grid-cols-2 gap-2">
+                    <button type="button" onClick={() => noRenovar(c)} disabled={procesando === clave} className="rounded-lg border border-slate-200 py-2 text-xs font-bold text-slate-600 active:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:text-slate-300 dark:active:bg-slate-800">
+                      No renovar
+                    </button>
+                    <button type="button" onClick={() => renovar(c)} disabled={procesando === clave} className="rounded-lg bg-emerald-600 py-2 text-xs font-bold text-white active:bg-emerald-700 disabled:opacity-50">
+                      {procesando === clave ? "Enviando..." : "Renovar"}
+                    </button>
+                  </div>
                 ))}
 
               {/* El supervisor que ya pidió la renovación no tiene nada más que hacer: espera al coordinador. */}
@@ -774,7 +790,7 @@ export default function UserHistory({ onNavigate, pestanaInicial, volverA = "con
         icon={pestana === "menu" ? faUsers : (SECCIONES.find((s) => s.id === pestana)?.icon ?? faUsers)}
         titulo={pestana === "menu" ? "Solicitud de Contratación" : (SECCIONES.find((s) => s.id === pestana)?.label ?? "Solicitud de Contratación")}
         onBack={() => (pestana === "menu" || pestana === "por_vencer" || (soloEnviados && pestana === "historial") ? onNavigate(volverA) : setPestana("menu"))}
-        info={"Pedí altas de personal. Con el + cargás una solicitud con los datos de la persona, el área y el turno donde va a trabajar.\n\nLa solicitud queda pendiente hasta que la aprueben. En «Enviados» están las solicitudes de contratación con el estado de cada una —pendiente, aprobada, rechazada o cancelada—; tocá una para ver el detalle. Quiénes se registraron con tu link no son solicitudes: eso se mira en Registro.\n\nEn «Renovaciones» aparecen los contratos de tu gente que terminan: renovalos —sale una solicitud con la etiqueta Renovación— o dejalos vencer. Si sos supervisor, «Renovar» le manda la solicitud al coordinador del proyecto, que la completa y la envía; mientras espera la podés cancelar. Con «Filtrar» elegís con cuánta anticipación verlos (7, 15, 30, 45 o 60 días, y queda guardado) y por qué tipo de contrato."}
+        info={"Pedí altas de personal. Con el + cargás una solicitud con los datos de la persona, el área y el turno donde va a trabajar.\n\nLa solicitud queda pendiente hasta que la aprueben. En «Enviados» están las solicitudes de contratación con el estado de cada una —pendiente, aprobada, rechazada o cancelada—; tocá una para ver el detalle. Quiénes se registraron con tu link no son solicitudes: eso se mira en Registro.\n\nEn «Renovaciones» aparecen los contratos de tu gente que terminan: renovalos —sale una solicitud con la etiqueta Renovación— o dejalos vencer. Si sos supervisor, «Renovar» le manda la solicitud al coordinador del proyecto, que la completa y la envía, y «No renovar» le sugiere dejarlo terminar en su fecha; en los dos podés dejarle un comentario y, mientras espera, cancelarlo. Con «Filtrar» elegís con cuánta anticipación verlos (7, 15, 30, 45 o 60 días, y queda guardado) y por qué tipo de contrato."}
       />
 
       <div className="px-4 pt-4">
@@ -1133,7 +1149,7 @@ export default function UserHistory({ onNavigate, pestanaInicial, volverA = "con
       <CalificarModal
         isOpen={!!calificando}
         onClose={() => setCalificando(null)}
-        titulo={calificando?.decision === "renovar" ? "Calificar y renovar" : calificando?.decision === "pedir" ? "Calificar y renovar" : "Calificar y dejar vencer"}
+        titulo={calificando?.decision === "renovar" || calificando?.decision === "pedir" ? "Calificar y renovar" : calificando?.decision === "pedir_no_renovar" ? "Calificar y no renovar" : "Calificar y dejar vencer"}
         nombre={calificando?.contrato.nombre || ""}
         detalle={
           calificando
@@ -1141,11 +1157,14 @@ export default function UserHistory({ onNavigate, pestanaInicial, volverA = "con
               ? `Después se abre la renovación del contrato en ${calificando.contrato.proyectoNombre}.`
               : calificando.decision === "pedir"
               ? `El pedido va al coordinador de ${calificando.contrato.proyectoNombre}: él completa la renovación y la manda.`
+              : calificando.decision === "pedir_no_renovar"
+              ? `La sugerencia va al coordinador de ${calificando.contrato.proyectoNombre}: él decide si el contrato termina el ${fechaCorta(calificando.contrato.fechaBaja)}.`
               : `El contrato en ${calificando.contrato.proyectoNombre} termina el ${fechaCorta(calificando.contrato.fechaBaja)} y no se renueva. Sale de esta lista.`
             : undefined
         }
-        textoConfirmar={calificando?.decision === "renovar" ? "Seguir con la renovación" : calificando?.decision === "pedir" ? "Enviar solicitud" : "Dejar vencer"}
-        peligro={calificando?.decision === "dejar_vencer"}
+        textoConfirmar={calificando?.decision === "renovar" ? "Seguir con la renovación" : calificando?.decision === "pedir" || calificando?.decision === "pedir_no_renovar" ? "Enviar solicitud" : "Dejar vencer"}
+        peligro={calificando?.decision === "dejar_vencer" || calificando?.decision === "pedir_no_renovar"}
+        notaPara={calificando?.decision === "pedir" || calificando?.decision === "pedir_no_renovar" ? "Comentario para el coordinador" : undefined}
         onConfirmar={confirmarCalificacion}
       />
 
