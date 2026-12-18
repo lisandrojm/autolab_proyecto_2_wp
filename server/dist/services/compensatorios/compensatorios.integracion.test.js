@@ -12,6 +12,7 @@ import { MovimientoCompensatorio } from "../../models/MovimientoCompensatorio.js
 import UserProject from "../../models/UserProject.js";
 import { sincronizarNovedad, resincronizarPorContratoSinFallar } from "./desdeNovedades.js";
 import { Contrato } from "../../models/Contrato.js";
+import { absorberFeriadosDelSaldoInicial } from "./saldoInicial.js";
 import { validarEnLote, altaManual, deLaNovedad } from "./validacion.js";
 import { resumenDePersona } from "./banco.js";
 const URI = process.env.MONGO_PRUEBA_URI || "";
@@ -139,6 +140,32 @@ describe("Banco de Compensatorios: desde los partes", { skip: !URI ? "sin MONGO_
         const r = (await resumenDePersona(tid, fede, "2026-12-23")).resumen;
         assert.equal(r.saldo, 0);
         assert.equal((await movsDe(fede)).find((m) => m.tipo === "CONSUMPTION").sinCubrir, 0);
+    });
+    it("saldo de planilla que ya contaba el feriado: no se duplica, lo tomado pasa al saldo inicial y editar el parte no lo revive", async () => {
+        const [fede, gina] = [new Types.ObjectId(), new Types.ObjectId()]; // fede con planilla, gina sin
+        const id = await parte("2026-12-08", [{ employeeId: fede, status: "present" }, { employeeId: gina, status: "present" }]);
+        await sincronizarNovedad(tid, id);
+        await sincronizarNovedad(tid, await parte("2026-12-17", [{ employeeId: fede, status: "absent", absenceReason: "Compensatorios" }]));
+        const inicial = await altaManual(tid, { userId: String(fede), cantidad: 4, fecha: "2026-12-17", comentario: "Planilla" }, String(supervisor));
+        const gen = async (u) => (await movsDe(u)).find((m) => String(m.claveOrigen).endsWith(":gen"));
+        assert.deepEqual([(await gen(fede)).estado, (await resumenDePersona(tid, fede, "2026-12-18")).resumen.saldo], ["USED", 4]);
+        assert.equal((await absorberFeriadosDelSaldoInicial(tid, fede, "2026-12-08", { enSeco: true, motivo: "planilla" })).length, 1);
+        assert.equal((await gen(fede)).estado, "USED"); // en seco no escribe
+        await MovimientoCompensatorio.updateOne({ _id: inicial._id }, { $set: { cubreFeriadosHasta: "2026-12-08" } });
+        await absorberFeriadosDelSaldoInicial(tid, fede, "2026-12-08", { enSeco: false, motivo: "planilla" });
+        assert.equal((await gen(fede)).estado, "CANCELLED");
+        const consumo = (await movsDe(fede)).find((m) => m.tipo === "CONSUMPTION");
+        assert.deepEqual([consumo.sinCubrir, consumo.asignaciones.map((a) => String(a.movimientoId))], [0, [String(inicial._id)]]);
+        assert.equal((await resumenDePersona(tid, fede, "2026-12-18")).resumen.saldo, 3);
+        // Reprocesar no lo revive, y a quien no tiene planilla no le cambia nada.
+        assert.equal((await sincronizarNovedad(tid, id)).length, 0);
+        assert.equal((await gen(fede)).estado, "CANCELLED");
+        assert.equal((await gen(gina)).estado, "AVAILABLE");
+        assert.equal((await absorberFeriadosDelSaldoInicial(tid, fede, "2026-12-08", { enSeco: false, motivo: "planilla" })).length, 0);
+        // Un feriado posterior a la planilla sí suma.
+        await Holiday.collection.insertOne({ tenantId: tid, date: new Date("2026-12-25T03:00:00Z"), name: "Navidad", type: "Nacional" });
+        await sincronizarNovedad(tid, await parte("2026-12-25", [{ employeeId: fede, status: "present" }]));
+        assert.equal((await resumenDePersona(tid, fede, "2026-12-26")).resumen.saldo, 4);
     });
     it("uno «por validar» de antes del 17/12 pasa a disponible al reprocesar el parte", async () => {
         const gus = new Types.ObjectId();

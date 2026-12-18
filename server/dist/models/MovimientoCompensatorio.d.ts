@@ -53,6 +53,11 @@ export interface IMovimientoCompensatorio extends Document {
     /** Umbrales de aviso de vencimiento ya avisados (60, 30): la tarea diaria no los repite. */
     alertas?: number[];
     importacionId?: string | null;
+    /**
+     * SALDO ARRASTRADO DE UNA PLANILLA (18/12/2026): la planilla ya contaba los feriados trabajados hasta este día
+     * (inclusive), así que los partes no los generan de nuevo para esta persona. Ver `saldoInicial.ts`.
+     */
+    cubreFeriadosHasta?: string | null;
     createdAt: Date;
     updatedAt: Date;
 }

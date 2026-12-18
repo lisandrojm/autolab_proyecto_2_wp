@@ -26,6 +26,7 @@ const movimientoSchema = new Schema({
     aRevisar: { type: String, default: null },
     alertas: { type: [Number], default: undefined },
     importacionId: { type: String, default: null },
+    cubreFeriadosHasta: { type: String },
 }, { timestamps: true, collection: "compensatorios_movimientos" });
 movimientoSchema.index({ tenantId: 1, userId: 1, fechaOrigen: 1 });
 movimientoSchema.index({ tenantId: 1, estado: 1, vencimiento: 1 });
