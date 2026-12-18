@@ -144,10 +144,10 @@ const Banco: React.FC<{ esAdmin: boolean; onCantidad: (n: number | null) => void
         </select>
         {esAdmin && (
           <select value={campaniaId} onChange={(e) => setCampaniaId(e.target.value)} className="input-field max-w-xs" title="El banco es todo lo de cada persona; una campaña muestra sólo lo ganado en su período">
-            <option value="">Todo el banco (sin campaña)</option>
+            <option value="">Global (todas las campañas)</option>
             {campanias.map((c) => (
               <option key={c._id} value={c._id}>
-                Campaña: {c.nombre} ({fechaDM(c.desde)} al {fechaDM(c.hasta)})
+                Campaña: {c.nombre} ({fechaDM(c.desde)} al {fechaDM(c.hasta)}, vence {fechaDM(c.fechaLimite)})
               </option>
             ))}
           </select>
@@ -157,14 +157,14 @@ const Banco: React.FC<{ esAdmin: boolean; onCantidad: (n: number | null) => void
         <p className="text-sm text-gray-600 dark:text-gray-300">
           <b className="text-gray-900 dark:text-white">{filas.length} personas</b>
           {filas.length !== datos.filas.length ? ` de ${datos.filas.length}` : ""} · {Math.round(totales.saldo * 10) / 10} días en el banco · {totales.porVencer} con días por vencer
-          <span className="text-gray-400"> · Todo lo de cada persona, de cualquier período. Para ver sólo lo de una campaña, elegila arriba.</span>
+          <span className="text-gray-400"> · Global: todo lo de cada persona, de todas las campañas. Los saldos negativos quedan acá: no se resetean al cerrar una campaña.</span>
         </p>
       ) : !deCampania ? (
         <LoadingSpinner message="Cargando datos..." />
       ) : (
         <p className="text-sm text-gray-600 dark:text-gray-300">
           <b className="text-gray-900 dark:text-white">{filasCampania.length} personas</b> · campaña <b>{deCampania.campania.nombre}</b>: lo ganado entre el {fechaDM(deCampania.campania.desde)} y el {fechaDM(deCampania.campania.hasta)}, que vence el{" "}
-          <b>{fechaDM(deCampania.campania.fechaLimite)}</b> ({deCampania.campania.estado === "borrador" ? "en borrador: todavía no cambió ningún vencimiento" : deCampania.campania.estado}) · {Math.round(filasCampania.reduce((t, f) => t + f.disponibles, 0) * 10) / 10} días por tomar
+          <b>{fechaDM(deCampania.campania.fechaLimite)}</b> ({deCampania.campania.porConfiguracion ? `por configuración, ${deCampania.campania.estado}` : deCampania.campania.estado === "borrador" ? "en borrador: todavía no cambió ningún vencimiento" : deCampania.campania.estado}) · {Math.round(filasCampania.reduce((t, f) => t + f.disponibles, 0) * 10) / 10} días por tomar
         </p>
       )}
       {campaniaId && deCampania && (
@@ -178,6 +178,9 @@ const Banco: React.FC<{ esAdmin: boolean; onCantidad: (n: number | null) => void
               <th className="px-3 py-2 text-right">Vencidos</th>
               <th className="px-3 py-2 text-right">Por tomar</th>
               <th className="px-3 py-2">Vence</th>
+              <th className="px-3 py-2 text-right" title="El saldo en todo el banco: los negativos no se resetean con la campaña">
+                Saldo global
+              </th>
               <th className="col-acciones px-3 py-2">Acciones</th>
             </tr>
           </thead>
@@ -191,6 +194,7 @@ const Banco: React.FC<{ esAdmin: boolean; onCantidad: (n: number | null) => void
                 <td className={`px-3 py-2 text-right ${f.vencidos ? "text-red-600" : ""}`}>{f.vencidos}</td>
                 <td className="px-3 py-2 text-right font-bold text-emerald-600 dark:text-emerald-400">{f.disponibles}</td>
                 <td className="px-3 py-2 whitespace-nowrap">{f.disponibles > 0 && f.vence ? fechaDM(f.vence) : "—"}</td>
+                <td className={`px-3 py-2 text-right font-semibold ${f.saldoGlobal < 0 ? "text-red-600" : ""}`}>{f.saldoGlobal}</td>
                 <td className="px-3 py-2">
                   <button type="button" title="Ver movimientos" onClick={() => setAbierta({ userId: f.userId, persona: f.persona })} className="text-blue-600 hover:text-blue-800 dark:text-blue-400">
                     <FontAwesomeIcon icon={faEye} />
@@ -200,7 +204,7 @@ const Banco: React.FC<{ esAdmin: boolean; onCantidad: (n: number | null) => void
             ))}
             {filasCampania.length === 0 && (
               <tr>
-                <td colSpan={8} className="px-3 py-8 text-center text-gray-500">
+                <td colSpan={9} className="px-3 py-8 text-center text-gray-500">
                   Nadie ganó compensatorios en el período de esta campaña con estos filtros.
                 </td>
               </tr>
@@ -756,7 +760,7 @@ const CampaniasSeccion: React.FC = () => {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
-        <p className="text-sm text-gray-600 dark:text-gray-300">Los compensatorios ganados en el período de la campaña vencen en su fecha límite en lugar del vencimiento de la configuración. Lo que no se toma para esa fecha se pierde. Se piden igual que siempre, día por día.</p>
+        <p className="text-sm text-gray-600 dark:text-gray-300">Cada año es una campaña «por configuración» (lo ganado en el año vence en la fecha de la configuración, hoy el 31/03 del año siguiente). Una campaña propia cambia esa fecha para lo ganado en su período. Lo que no se toma para la fecha límite se pierde; los saldos negativos no se resetean: siguen en el global.</p>
         <button type="button" onClick={() => setForm({ id: null, datos: nuevaCampania(), lanzada: false })} className="btn-primary ml-auto text-sm">
           <FontAwesomeIcon icon={faPlus} className="mr-1.5" />
           Nueva campaña
@@ -785,6 +789,11 @@ const CampaniasSeccion: React.FC = () => {
               <td className="px-3 py-2 font-semibold whitespace-nowrap">{fechaDM(c.fechaLimite)}</td>
               <td className="px-3 py-2">
                 <span className={`rounded px-2 py-0.5 text-xs font-medium ${ESTILO_ESTADO[c.estado]}`}>{ETIQUETA_ESTADO_CAMPANIA[c.estado]}</span>
+                {c.porConfiguracion && (
+                  <span className="ml-1 rounded bg-blue-100 px-2 py-0.5 text-xs font-medium text-blue-700 dark:bg-blue-900/40 dark:text-blue-300" title="Sale del vencimiento de la configuración: lo ganado en el año que no cubre otra campaña. Para cambiar su fecha, creá una campaña para ese período.">
+                    Por configuración
+                  </span>
+                )}
               </td>
               <td className="px-3 py-2 text-right">{c.ganados ?? 0}</td>
               <td className="px-3 py-2 text-right">{c.personas ?? 0}</td>
@@ -793,7 +802,7 @@ const CampaniasSeccion: React.FC = () => {
                   <button type="button" title="Ver personas" onClick={() => setAbierta(abierta === c._id ? null : c._id)} className="text-blue-600 hover:text-blue-800 dark:text-blue-400">
                     <FontAwesomeIcon icon={faEye} />
                   </button>
-                  {c.estado !== "cerrada" && (
+                  {c.estado !== "cerrada" && !c.porConfiguracion && (
                     <button type="button" title="Editar" onClick={() => setForm({ id: c._id, datos: { nombre: c.nombre, desde: c.desde, hasta: c.hasta, fechaLimite: c.fechaLimite }, lanzada: c.estado === "lanzada" })} className="text-gray-600 hover:text-gray-900 dark:text-gray-300">
                       <FontAwesomeIcon icon={faPen} />
                     </button>
@@ -804,7 +813,7 @@ const CampaniasSeccion: React.FC = () => {
                       Lanzar
                     </button>
                   )}
-                  {c.estado !== "cerrada" && (
+                  {c.estado !== "cerrada" && !c.porConfiguracion && (
                     <button type="button" title="Eliminar" onClick={() => eliminar(c)} className="text-red-600 hover:text-red-800">
                       <FontAwesomeIcon icon={faTrash} />
                     </button>
@@ -1058,7 +1067,7 @@ export const CompensatoriosPage: React.FC = () => {
   return (
     <PageLayout
       title={`Compensatorios | ${def.label}`}
-      badge={seccion === "banco" && cantidad != null ? { text: `${cantidad} personas`, variant: "blue", tooltip: "Personas en el banco con los filtros de abajo" } : undefined}
+      itemCount={seccion === "banco" && cantidad != null ? cantidad : undefined}
       faIcon={{ icon: faScaleBalanced }}
       // Cómo se generan ante un feriado o un franco (15/12/2026, pedido del usuario): en todas las secciones.
       infoModal={{ isOpen: verInfo, onOpen: () => setVerInfo(true), onClose: () => setVerInfo(false), title: "Cómo se generan los compensatorios", size: "lg", content: <ComoSeGeneran /> }}

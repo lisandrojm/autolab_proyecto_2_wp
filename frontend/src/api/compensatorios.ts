@@ -140,6 +140,8 @@ export interface CampaniaCompensatorio {
   lanzadaPor?: { firstName?: string; lastName?: string } | null;
   ganados?: number;
   personas?: number;
+  /** La anual que sale de la configuración (id `anual-AAAA`): no se edita, lanza ni elimina. */
+  porConfiguracion?: boolean;
 }
 
 export interface FilaCampania {
@@ -150,6 +152,8 @@ export interface FilaCampania {
   vencidos: number;
   disponibles: number;
   vence: string | null;
+  /** El saldo de la persona en todo el banco: las deudas no son de ninguna campaña y no se resetean. */
+  saldoGlobal: number;
 }
 
 export type DatosCampania = Pick<CampaniaCompensatorio, "nombre" | "desde" | "hasta" | "fechaLimite">;
