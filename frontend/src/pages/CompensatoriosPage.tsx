@@ -3,6 +3,7 @@ import { Link, useLocation } from "react-router-dom";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faCheck, faDownload, faEye, faPen, faPlus, faRocket, faRotate, faScaleBalanced, faTrash, faUpload, faXmark } from "@fortawesome/free-solid-svg-icons";
 import { Modal } from "../components/ui/Modal";
+import { SearchAndFilters } from "../components/ui/SearchAndFilters";
 import { PageLayout } from "../components/ui/PageLayout";
 import { ComoSeGeneran } from "../components/compensatorios/ComoSeGeneran";
 import { LoadingSpinner } from "../components/ui/LoadingSpinner";
@@ -110,49 +111,38 @@ const Banco: React.FC<{ esAdmin: boolean; onCantidad: (n: number | null) => void
   if (!datos) return <LoadingSpinner message="Cargando datos..." />;
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <input value={busqueda} onChange={(e) => setBusqueda(e.target.value)} placeholder="Buscar persona o CUIL…" className="input-field max-w-xs" />
-        <select
-          value={cliente}
-          onChange={(e) => {
-            setCliente(e.target.value);
-            setProyecto("");
-          }}
-          className="input-field max-w-xs"
-        >
-          <option value="">Todos los clientes</option>
-          {[...datos.clientes].sort((a, b) => a.name.localeCompare(b.name)).map((c) => (
-            <option key={c._id} value={c._id}>
-              {c.name}
-            </option>
-          ))}
-        </select>
-        <select value={proyecto} onChange={(e) => setProyecto(e.target.value)} className="input-field max-w-xs">
-          <option value="">Todos los proyectos</option>
-          {proyectosDelCliente.map((p) => (
-            <option key={p._id} value={p._id}>
-              {p.name}
-            </option>
-          ))}
-        </select>
-        <select value={situacion} onChange={(e) => setSituacion(e.target.value)} className="input-field max-w-xs">
-          {SITUACIONES.map((x) => (
-            <option key={x.clave} value={x.clave}>
-              {x.label}
-            </option>
-          ))}
-        </select>
-        {esAdmin && (
-          <select value={campaniaId} onChange={(e) => setCampaniaId(e.target.value)} className="input-field max-w-xs" title="El banco es todo lo de cada persona; una campaña muestra sólo lo ganado en su período">
-            <option value="">Global (todas las campañas)</option>
-            {campanias.map((c) => (
-              <option key={c._id} value={c._id}>
-                Campaña: {c.nombre} ({fechaDM(c.desde)} al {fechaDM(c.hasta)}, vence {fechaDM(c.fechaLimite)})
-              </option>
-            ))}
-          </select>
-        )}
-      </div>
+      {/* Los filtros en el modal de «Filtros Avanzados» con botones (18/12/2026, pedido del usuario), como Contratación. */}
+      <SearchAndFilters
+        searchTerm={busqueda}
+        onSearchChange={setBusqueda}
+        searchPlaceholder="Buscar persona o CUIL…"
+        selectFilters={[
+          {
+            label: "Cliente",
+            value: cliente,
+            onChange: (v) => {
+              setCliente(v);
+              setProyecto("");
+            },
+            placeholder: "Todos los clientes",
+            options: [...datos.clientes].sort((a, b) => a.name.localeCompare(b.name)).map((c) => ({ value: c._id, label: c.name })),
+          },
+          { label: "Proyecto", value: proyecto, onChange: setProyecto, placeholder: "Todos los proyectos", options: proyectosDelCliente.map((p) => ({ value: p._id, label: p.name })) },
+        ]}
+        radioFilters={[
+          { label: "Situación", value: situacion, onChange: setSituacion, options: SITUACIONES.map((x) => ({ value: x.clave, label: x.label })) },
+          ...(esAdmin
+            ? [
+                {
+                  label: "Campaña",
+                  value: campaniaId,
+                  onChange: setCampaniaId,
+                  options: [{ value: "", label: "Global (todas las campañas)" }, ...campanias.map((c) => ({ value: c._id, label: `${c.nombre} (vence ${fechaDM(c.fechaLimite)})` }))],
+                },
+              ]
+            : []),
+        ]}
+      />
       {!campaniaId ? (
         <p className="text-sm text-gray-600 dark:text-gray-300">
           <b className="text-gray-900 dark:text-white">{filas.length} personas</b>
