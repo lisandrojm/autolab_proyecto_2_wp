@@ -948,9 +948,14 @@ router.get("/projects/mis-areas-turnos", requireTenant, authenticateToken, async
             .select("name metadata.responsableId areasConfig coordinatorAssignments")
             .lean();
         let combinaciones = 0;
+        // 18/12/2026: ¿es responsable («Coordinador del proyecto» en pantalla) de alguno? Si no, en Novedades es supervisor:
+        // ve «Mis novedades» y su propio Cumplimiento, sin «Las que superviso».
+        let responsable = false;
         const proyectosConAlgo = [];
         for (const p of proyectos) {
             const supervisa = Number.isFinite(idFrame) && p.metadata?.responsableId != null && Number(p.metadata.responsableId) === idFrame;
+            if (supervisa)
+                responsable = true;
             const propias = supervisa
                 ? (p.areasConfig || []).reduce((n, ac) => n + (ac.shiftIds || []).length, 0)
                 : (p.coordinatorAssignments || []).filter((a) => String(a?.userId?._id || a?.userId || "") === String(req.user.userId) && a?.areaId && a?.shiftId).length;
@@ -959,7 +964,7 @@ router.get("/projects/mis-areas-turnos", requireTenant, authenticateToken, async
                 proyectosConAlgo.push({ _id: String(p._id), name: p.name || "" });
             }
         }
-        res.json({ combinaciones, proyectos: proyectosConAlgo });
+        res.json({ combinaciones, proyectos: proyectosConAlgo, responsable });
     }
     catch (error) {
         console.error("Get mis areas y turnos error:", error);

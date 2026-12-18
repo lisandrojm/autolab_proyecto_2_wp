@@ -391,6 +391,24 @@ router.post("/", async (req, res) => {
 // GET /compliance - Control de cumplimiento de novedades por coordinador (admin, o supervisor sobre sus proyectos)
 router.get("/compliance", async (req, res) => {
     try {
+        /*
+          `propio=1` (18/12/2026, pedido del usuario): el supervisor (áreas/turnos) ve en Cumplimiento SÓLO su calendario.
+          No pide el permiso de Cumplimiento: son sus propias novedades. Se acota a él y a los proyectos donde tiene
+          áreas y turnos asignados.
+        */
+        if (req.query.propio === "1" || req.query.propio === "true") {
+            const from = String(req.query.from || "");
+            const to = String(req.query.to || "");
+            if (!DATE_RE.test(from) || !DATE_RE.test(to) || from > to) {
+                res.status(400).json({ error: "Parámetros 'from'/'to' inválidos (YYYY-MM-DD, from<=to)" });
+                return;
+            }
+            const yo = req.user.userId;
+            const misProyectos = (await Project.find({ tenantId: req.tenantObjectId, "coordinatorAssignments.userId": new mongoose.Types.ObjectId(yo) }).distinct("_id")).map(String);
+            const pedidos = listaIds(req.query.projectId).filter((p) => misProyectos.includes(p));
+            res.json(await computeCompliance(req.tenantObjectId, { from, to, projectIds: pedidos.length ? pedidos : misProyectos, coordinatorId: yo }));
+            return;
+        }
         const alcance = await alcanceCumplimiento(req);
         // Uno o varios proyectos (lista separada por comas); todos tienen que estar en el alcance.
         const proyectosPedidos = listaIds(req.query.projectId);
