@@ -17,9 +17,12 @@ import { etapaDeFirma, type BaseFirma } from "@compartido/firmaDocumentos";
  *
  * El rótulo del menú es exactamente lo que va después de «Módulo |» en el título de la pantalla.
  *
- * Lo leen el menú (subgrupo «Flujo» de Vacaciones y de Pedidos), la tabla de permisos y `FlujoFirmaPage`.
+ * COMPENSATORIOS (18/12/2026): el mismo flujo, con sus documentos -COMP-. Su lista completa es el filtro «Todas» de
+ * Solicitudes (`/compensatorios/solicitudes`); `/compensatorios` es el Banco.
+ *
+ * Lo leen el menú (subgrupo «Flujo» de Vacaciones, Pedidos y Compensatorios), la tabla de permisos y `FlujoFirmaPage`.
  */
-export type EntidadFlujo = "vacacion" | "pedido";
+export type EntidadFlujo = "vacacion" | "pedido" | "compensatorio";
 export type ClavePasoFlujo = "solicitudes" | "generar-documentos" | "para-firmar" | "enviado-a-la-firma" | "firmados";
 
 export interface PasoFlujo {
@@ -40,10 +43,13 @@ export const RUTA_TODAS_LAS_VACACIONES = "/vacations/todas";
 /** La lista completa de pedidos (`OrdersPage` sin el filtro «Por aprobar»). No es un paso del flujo. */
 export const RUTA_TODOS_LOS_PEDIDOS = "/orders/todos";
 
+/** Las solicitudes de compensatorio: el paso 1 de su flujo. */
+export const RUTA_SOLICITUDES_COMPENSATORIOS = "/compensatorios/solicitudes";
+
 /** El nombre del módulo, la primera mitad del título («Vacaciones | Para firmar»). */
-export const MODULO_FLUJO: Record<EntidadFlujo, string> = { vacacion: "Vacaciones", pedido: "Pedidos" };
+export const MODULO_FLUJO: Record<EntidadFlujo, string> = { vacacion: "Vacaciones", pedido: "Pedidos", compensatorio: "Compensatorios" };
 /** La lista completa de cada módulo: primera en el menú, arriba de «Flujo». El rótulo concuerda en género. */
-export const TODOS_DEL_FLUJO: Record<EntidadFlujo, { label: string; ruta: string; descripcion: string }> = {
+export const TODOS_DEL_FLUJO: Record<Exclude<EntidadFlujo, "compensatorio">, { label: string; ruta: string; descripcion: string }> = {
   // «Listado» en los tres módulos (13/12/2026): ver `bandejasContratacion.ts`.
   vacacion: { label: "Listado", ruta: RUTA_TODAS_LAS_VACACIONES, descripcion: "Todas las solicitudes de vacaciones, cada una con el estado de la instancia en la que está. Las firmadas figuran como Disponible." },
   pedido: { label: "Listado", ruta: RUTA_TODOS_LOS_PEDIDOS, descripcion: "Todos los pedidos juntos, en cualquier estado, cada uno con el paso del flujo en el que está." },
@@ -51,15 +57,15 @@ export const TODOS_DEL_FLUJO: Record<EntidadFlujo, { label: string; ruta: string
 /** «Módulo | Vista»: el título de cada pantalla de vacaciones y pedidos sale de acá, con el mismo rótulo que el menú. */
 export const tituloDelFlujo = (entidad: EntidadFlujo, vista: string): string => `${MODULO_FLUJO[entidad]} | ${vista}`;
 
-export const RUTA_BASE_FLUJO: Record<EntidadFlujo, string> = { vacacion: "/vacations", pedido: "/orders" };
-export const PERMISO_FLUJO: Record<EntidadFlujo, string> = { vacacion: "admin_vacations:view", pedido: "admin_orders:view" };
-const QUE: Record<EntidadFlujo, { singular: string; plural: string }> = { vacacion: { singular: "la solicitud", plural: "las solicitudes de vacaciones" }, pedido: { singular: "el pedido", plural: "los pedidos" } };
+export const RUTA_BASE_FLUJO: Record<EntidadFlujo, string> = { vacacion: "/vacations", pedido: "/orders", compensatorio: "/compensatorios" };
+export const PERMISO_FLUJO: Record<EntidadFlujo, string> = { vacacion: "admin_vacations:view", pedido: "admin_orders:view", compensatorio: "admin_compensatorios:view" };
+const QUE: Record<EntidadFlujo, { singular: string; plural: string }> = { vacacion: { singular: "la solicitud", plural: "las solicitudes de vacaciones" }, pedido: { singular: "el pedido", plural: "los pedidos" }, compensatorio: { singular: "la solicitud", plural: "las solicitudes de compensatorio" } };
 
 export function pasosDeFlujo(entidad: EntidadFlujo): PasoFlujo[] {
   const base = RUTA_BASE_FLUJO[entidad];
   const q = QUE[entidad];
   const pasos: PasoFlujo[] = [
-    { entidad, clave: "solicitudes", numero: 1, label: "Solicitudes", ruta: base, descripcion: `Lo que espera aprobación (supervisor → coordinador → RR.HH., según quién pide). Al aprobar ${q.singular}, si requiere firma pasa a Generar documentos.`, accionable: true },
+    { entidad, clave: "solicitudes", numero: 1, label: "Solicitudes", ruta: entidad === "compensatorio" ? RUTA_SOLICITUDES_COMPENSATORIOS : base, descripcion: `Lo que espera aprobación (supervisor → coordinador → RR.HH., según quién pide). Al aprobar ${q.singular}, si requiere firma pasa a Generar documentos.`, accionable: true },
     { entidad, clave: "generar-documentos", numero: 2, label: "Generar documentos", ruta: `${base}/flujo/generar-documentos`, descripcion: `Aprobado que requiere firma y todavía no está en Dropbox Sign. Desde acá se manda el documento al Outbox.`, accionable: true },
     { entidad, clave: "para-firmar", numero: 3, label: "Para firmar", ruta: `${base}/flujo/para-firmar`, carpeta: "para_firmar", descripcion: "Lee el Outbox de Dropbox Sign: documentos listos para mandar a firmar (Firma pendiente).", accionable: true },
     { entidad, clave: "enviado-a-la-firma", numero: 4, label: "Enviado a la firma", ruta: `${base}/flujo/enviado-a-la-firma`, carpeta: "enviado_firma", descripcion: "Lee el Pendbox: Dropbox Sign ya lo mandó y se espera la firma (Firma enviada).", accionable: false },
@@ -68,7 +74,7 @@ export function pasosDeFlujo(entidad: EntidadFlujo): PasoFlujo[] {
   return pasos;
 }
 
-export const PASOS_FLUJO_FIRMA: PasoFlujo[] = [...pasosDeFlujo("vacacion"), ...pasosDeFlujo("pedido")];
+export const PASOS_FLUJO_FIRMA: PasoFlujo[] = [...pasosDeFlujo("vacacion"), ...pasosDeFlujo("pedido"), ...pasosDeFlujo("compensatorio")];
 
 /** Los pasos que no son una bandeja de `FlujoFirmaPage`: tienen su propia pantalla. */
 export const PASOS_CON_PANTALLA_PROPIA: ClavePasoFlujo[] = ["solicitudes"];

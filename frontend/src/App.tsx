@@ -646,6 +646,14 @@ function App() {
                   </ProtectedRoute>
                 }
               />
+              <Route
+                path="/compensatorios/flujo/:paso"
+                element={
+                  <ProtectedRoute>
+                    <FlujoFirmaPage />
+                  </ProtectedRoute>
+                }
+              />
               {/* El «Calendario de Vacaciones» se sacó (14/12/2026, pedido del usuario): el calendario está en cada campaña. */}
               <Route path="/vacations/calendar" element={<Navigate to="/vacations/campania" replace />} />
               <Route
@@ -728,6 +736,14 @@ function App() {
                 element={
                   <ProtectedRoute>
                     <PdfTemplatesPage scope="vacaciones" />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/pdfs-compensatorios"
+                element={
+                  <ProtectedRoute>
+                    <PdfTemplatesPage scope="compensatorios" />
                   </ProtectedRoute>
                 }
               />

@@ -19,6 +19,8 @@ export interface ConfigCompensatorios {
   tiposDeFeriadoQueGeneran: string[];
   alertasVencimientoDias: number[];
   cancelacionHastaDiasAntes: number;
+  /** La solicitud aprobada lleva un documento para firmar (18/12/2026). */
+  requiereFirma: boolean;
 }
 
 export interface Movimiento {
@@ -45,6 +47,10 @@ export interface Movimiento {
 
 export interface BancoDePersona {
   resumen: ResumenBanco;
+  /** Días pedidos que esperan aprobación: están reservados. */
+  pendientes: number;
+  /** El saldo menos lo pendiente: lo que todavía se puede pedir. */
+  disponibles: number;
   movimientos: Movimiento[];
   config: Pick<ConfigCompensatorios, "alertasVencimientoDias" | "avisoMinimoDias" | "maximoContinuoDias" | "cancelacionHastaDiasAntes">;
 }
@@ -55,6 +61,7 @@ export interface FilaBanco {
   cuil: string;
   proyectoIds: string[];
   resumen: ResumenBanco;
+  pendientes: number;
 }
 
 export interface TablaBanco {
@@ -110,6 +117,11 @@ export interface Solicitud {
   aprobaciones?: Record<string, { at: string } | undefined>;
   rechazo?: { motivo: string; nivel: string; at: string } | null;
   cancelacion?: { at: string; motivo?: string } | null;
+  requiresSignature?: boolean;
+  signatureStatus?: "pending" | "sent" | "signed";
+  firmaEnCircuito?: boolean;
+  estadoFirmaId?: string | null;
+  pdfPreAprobacionUrl?: string | null;
   createdAt: string;
 }
 
@@ -195,11 +207,12 @@ export const compensatoriosAPI = {
   async reprocesar(desde: string, hasta: string, enSeco: boolean): Promise<{ partes: number; porAccion: Record<string, number>; acciones: { accion: string; userId: string; detalle: string }[]; enSeco: boolean }> {
     return (await axios.post(`${BASE}/reprocesar`, { desde, hasta }, { params: { enSeco }, timeout: 10 * 60 * 1000 })).data;
   },
-  async solicitudes(filtro: { estado?: string; mias?: boolean; userId?: string } = {}): Promise<Solicitud[]> {
-    return (await axios.get(`${BASE}/solicitudes`, { params: { estado: filtro.estado || undefined, mias: filtro.mias ? 1 : undefined, userId: filtro.userId } })).data;
+  async solicitudes(filtro: { estado?: string; mias?: boolean; userId?: string; /** Sólo lo de mi cadena, aunque sea admin (la app). */ jerarquia?: boolean } = {}): Promise<Solicitud[]> {
+    return (await axios.get(`${BASE}/solicitudes`, { params: { estado: filtro.estado || undefined, mias: filtro.mias ? 1 : undefined, userId: filtro.userId, jerarquia: filtro.jerarquia ? 1 : undefined } })).data;
   },
+  /** Las que esperan mi aprobación como supervisor o coordinador (la final, la del admin, se da en el panel). */
   async contarSolicitudes(): Promise<number> {
-    return (await axios.get(`${BASE}/solicitudes/contar`)).data?.total ?? 0;
+    return (await axios.get(`${BASE}/solicitudes/contar`, { params: { jerarquia: 1 } })).data?.total ?? 0;
   },
   async revisar(fechas: string[]): Promise<Revision> {
     return (await axios.post(`${BASE}/solicitudes/revisar`, { fechas })).data;
@@ -207,11 +220,15 @@ export const compensatoriosAPI = {
   async solicitar(fechas: string[], comentario?: string): Promise<Solicitud> {
     return (await axios.post(`${BASE}/solicitudes`, { fechas, comentario })).data;
   },
-  async aprobar(id: string): Promise<Solicitud> {
-    return (await axios.put(`${BASE}/solicitudes/${id}/aprobar`)).data;
+  /** Sin `final`, el paso de la jerarquía; con `final`, la aprobación del administrador. */
+  async aprobar(id: string, final = false): Promise<Solicitud> {
+    return (await axios.put(`${BASE}/solicitudes/${id}/aprobar`, { final })).data;
   },
   async rechazar(id: string, motivo: string): Promise<Solicitud> {
     return (await axios.put(`${BASE}/solicitudes/${id}/rechazar`, { motivo })).data;
+  },
+  async marcarFirmada(id: string): Promise<Solicitud> {
+    return (await axios.put(`${BASE}/solicitudes/${id}/firmada`)).data;
   },
   async cancelar(id: string, motivo?: string): Promise<Solicitud> {
     return (await axios.put(`${BASE}/solicitudes/${id}/cancelar`, { motivo })).data;

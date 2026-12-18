@@ -6,7 +6,7 @@ import { TablaConEncabezadoFijo } from "../components/ui/TablaConEncabezadoFijo"
 interface PdfAssignmentStatusProps {
   templates: Pdf[];
   /** Si se pasa, solo se muestran los códigos de esa sección (Pedidos o Vacaciones). */
-  section?: "Pedidos" | "Vacaciones";
+  section?: "Pedidos" | "Vacaciones" | "Compensatorios";
 }
 
 export function PdfAssignmentStatus({ templates, section }: PdfAssignmentStatusProps) {
@@ -18,6 +18,7 @@ export function PdfAssignmentStatus({ templates, section }: PdfAssignmentStatusP
     { section: "Pedidos", code: "otros", label: "Otros", description: "Para solicitudes genéricas y otros tipos" },
     { section: "Pedidos", code: "datosPersonales", label: "Datos Personales", description: "Para solicitudes de modificación de datos personales" },
     { section: "Vacaciones", code: "vacaciones", label: "Vacaciones", description: "Para solicitudes de vacaciones" },
+    { section: "Compensatorios", code: "compensatorio", label: "Compensatorio", description: "Para solicitudes de días del banco" },
   ] as const;
   const codesToCheck = section ? allCodesToCheck.filter((c) => c.section === section) : allCodesToCheck;
 

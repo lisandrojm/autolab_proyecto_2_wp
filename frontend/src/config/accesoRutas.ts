@@ -120,6 +120,7 @@ export const REGLAS_RUTAS: ReglaRuta[] = [
   { path: "/holidays", permisos: ["config_holidays:view"] },
   { path: "/pdfs", permisos: ["config_pdf_templates:view"] },
   { path: "/pdfs-vacaciones", permisos: ["config_pdf_templates:view"] },
+  { path: "/pdfs-compensatorios", permisos: ["config_pdf_templates:view"] },
   { path: "/releases", permisos: ["config_releases:view"] },
   { path: "/releases-tipos", permisos: ["config_releases:view"] },
   { path: "/nomenclatura-archivos", permisos: ["config_releases:view", "config_contratos_frame:view"] },

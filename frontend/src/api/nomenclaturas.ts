@@ -96,4 +96,5 @@ export const ETIQUETA_TIPO: Record<string, string> = {
   Documentacion: "Documentación de respaldo",
   Pedido: "Pedidos",
   Vacacion: "Vacaciones",
+  Compensatorio: "Compensatorios",
 };

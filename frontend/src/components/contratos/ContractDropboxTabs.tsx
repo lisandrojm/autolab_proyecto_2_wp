@@ -6,6 +6,7 @@ import { dropboxAPI, DropboxEntry } from "../../api/dropbox";
 import { dropboxSignBotAPI } from "../../api/dropboxSign";
 import { firmaDigitalAPI } from "../../api/firmaDigital";
 import { estadosFirmaAPI } from "../../api/estadosFirma";
+import type { EntidadFlujo } from "../../config/flujoFirma";
 import { useBotFirma, PanelBotFirma, BadgeFirma, InstructivoParaFirmar, ordenDeFirma } from "./FirmaBotParaFirmar";
 import { LoadingSpinner } from "../ui/LoadingSpinner";
 import { EmptyState } from "../ui/EmptyState";
@@ -242,7 +243,12 @@ type VerEnBandeja = "todo" | "solicitudes" | "recibos";
  */
 export const esVacacionDelCircuito = (nombre: string): boolean => /-VAC-\d{6}/i.test(nombre);
 export const esPedidoDelCircuito = (nombre: string): boolean => /-ORD-\d{6}/i.test(nombre);
-const esDeContratos = (e: DropboxEntry): boolean => e.tag === "file" && !esReciboDeSueldo(e.name) && !esVacacionDelCircuito(e.name) && !esPedidoDelCircuito(e.name);
+/** Compensatorios (18/12/2026): -COMP-000123. */
+export const esCompensatorioDelCircuito = (nombre: string): boolean => /-COMP-\d{6}/i.test(nombre);
+const esDeOtroCircuito = (nombre: string): boolean => esVacacionDelCircuito(nombre) || esPedidoDelCircuito(nombre) || esCompensatorioDelCircuito(nombre);
+const etiquetaDelCircuito = (nombre: string): string => (esVacacionDelCircuito(nombre) ? "Vacaciones" : esPedidoDelCircuito(nombre) ? "Pedido" : "Compensatorio");
+const FILTRO_CIRCUITO: Record<EntidadFlujo, (nombre: string) => boolean> = { vacacion: esVacacionDelCircuito, pedido: esPedidoDelCircuito, compensatorio: esCompensatorioDelCircuito };
+const esDeContratos = (e: DropboxEntry): boolean => e.tag === "file" && !esReciboDeSueldo(e.name) && !esDeOtroCircuito(e.name);
 
 /**
  * Cuenta los archivos de las 3 carpetas de Dropbox para el número del menú, sin esperar a que se abra
@@ -335,10 +341,10 @@ export { InstructivoParaFirmar } from "./FirmaBotParaFirmar";
  * `circuito` (08/12/2026, flujos de Vacaciones y Pedidos): la misma bandeja, pero sólo con los archivos de ese circuito
  * (-VAC- / -ORD-). Sin él, la de Contratación de siempre (todo, con los recibos y lo de vacaciones/pedidos marcados).
  */
-export const ContractDropboxTab: React.FC<{ tipo: TipoBandejaDropbox; onCount?: (n: number) => void; circuito?: "vacacion" | "pedido"; padron?: DatosDelPadronParaBandeja }> = ({ tipo, onCount, circuito, padron }) => {
+export const ContractDropboxTab: React.FC<{ tipo: TipoBandejaDropbox; onCount?: (n: number) => void; circuito?: EntidadFlujo; padron?: DatosDelPadronParaBandeja }> = ({ tipo, onCount, circuito, padron }) => {
   /** Con las columnas de Contratación | Todos (ver arriba). */
   const conColumnas = !!padron && !circuito;
-  const delCircuito = useCallback((archivos: DropboxEntry[]) => (circuito === "vacacion" ? archivos.filter((e) => esVacacionDelCircuito(e.name)) : circuito === "pedido" ? archivos.filter((e) => esPedidoDelCircuito(e.name)) : archivos), [circuito]);
+  const delCircuito = useCallback((archivos: DropboxEntry[]) => (circuito ? archivos.filter((e) => FILTRO_CIRCUITO[circuito](e.name)) : archivos), [circuito]);
   const guardada = ultimaLectura.get(tipo);
   const [entries, setEntries] = useState<DropboxEntry[]>(() => (guardada ? delCircuito(guardada.archivos) : []));
   /** Qué se muestra: todo (por defecto), sólo lo de solicitudes o sólo los recibos de sueldo (ver `esReciboDeSueldo`). */
@@ -834,10 +840,12 @@ export const ContractDropboxTab: React.FC<{ tipo: TipoBandejaDropbox; onCount?: 
     const p = nombres.filter(esPedidoDelCircuito).length;
     const vac = v ? (v === 1 ? "Es el documento de una solicitud de vacaciones: la solicitud se resetea (se borra, los días vuelven al saldo y la persona la puede pedir de nuevo; si es de la campaña, vuelve a elegir)." : `${v} son de solicitudes de vacaciones: se resetean (la persona las puede pedir de nuevo).`) : "";
     const ped = p ? (p === 1 ? "Es el documento de un pedido: vuelve a Generar documentos." : `${p} son de pedidos: vuelven a Generar documentos.`) : "";
-    return [vac, ped].filter(Boolean).map((t) => `\n\n${t}`).join("");
+    const c = nombres.filter(esCompensatorioDelCircuito).length;
+    const comp = c ? (c === 1 ? "Es el documento de un compensatorio: la solicitud sigue aprobada y vuelve a Generar documentos." : `${c} son de compensatorios: vuelven a Generar documentos.`) : "";
+    return [vac, ped, comp].filter(Boolean).map((t) => `\n\n${t}`).join("");
   };
   const resetearLosDelCircuito = async (nombres: string[]) => {
-    const delCircuito = nombres.filter((n) => esVacacionDelCircuito(n) || esPedidoDelCircuito(n));
+    const delCircuito = nombres.filter(esDeOtroCircuito);
     if (delCircuito.length) await estadosFirmaAPI.resetearPorArchivo(delCircuito).catch(() => {});
   };
 
@@ -1134,7 +1142,7 @@ export const ContractDropboxTab: React.FC<{ tipo: TipoBandejaDropbox; onCount?: 
                       <span className="truncate">{e.name}</span>
                     </button>
                     {esReciboDeSueldo(e.name) && <span title="Es un recibo de sueldo: no sale de una Solicitud de contratación ni cuenta en el número de la bandeja. Se gestiona en Contratación › Recibos de sueldo." className="inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-tight whitespace-nowrap border bg-amber-100 text-amber-800 border-amber-200 dark:bg-amber-900/30 dark:text-amber-300 dark:border-amber-800">Recibo de sueldo</span>}
-                    {(esVacacionDelCircuito(e.name) || esPedidoDelCircuito(e.name)) && <span className="inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-tight whitespace-nowrap border bg-sky-100 text-sky-800 border-sky-200 dark:bg-sky-900/30 dark:text-sky-300 dark:border-sky-800">{esVacacionDelCircuito(e.name) ? "Vacaciones" : "Pedido"}</span>}
+                    {esDeOtroCircuito(e.name) && <span className="inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-tight whitespace-nowrap border bg-sky-100 text-sky-800 border-sky-200 dark:bg-sky-900/30 dark:text-sky-300 dark:border-sky-800">{etiquetaDelCircuito(e.name)}</span>}
                     <span className="text-[11px] text-gray-400 whitespace-nowrap" title="Cuándo entró a la carpeta y cuánto pesa">{fmtFecha(e.serverModified)} · {fmtTamanio(e.size)}</span>
                   </div>
                 );
@@ -1252,12 +1260,12 @@ export const ContractDropboxTab: React.FC<{ tipo: TipoBandejaDropbox; onCount?: 
                           Recibo de sueldo
                         </span>
                       )}
-                      {(esVacacionDelCircuito(e.name) || esPedidoDelCircuito(e.name)) && (
+                      {esDeOtroCircuito(e.name) && (
                         <span
-                          title="Es el documento de una solicitud de vacaciones o de un pedido: firma por Dropbox Sign, no sale de una Solicitud de contratación ni cuenta en el número de la bandeja."
+                          title="Es el documento de una solicitud de vacaciones, de un pedido o de un compensatorio: firma por Dropbox Sign, no sale de una Solicitud de contratación ni cuenta en el número de la bandeja."
                           className="shrink-0 inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-tight whitespace-nowrap border bg-sky-100 text-sky-800 border-sky-200 dark:bg-sky-900/30 dark:text-sky-300 dark:border-sky-800"
                         >
-                          {esVacacionDelCircuito(e.name) ? "Vacaciones" : "Pedido"}
+                          {etiquetaDelCircuito(e.name)}
                         </span>
                       )}
                     </span>

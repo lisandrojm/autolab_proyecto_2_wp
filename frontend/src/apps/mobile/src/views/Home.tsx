@@ -173,14 +173,14 @@ export default function Home({ onNavigate }: HomeProps) {
   }, [cargarCampania]);
   useRefrescoEnFoco(cargarCampania);
   /*
-    LOS DÍAS DE COMPENSATORIO EN SU TARJETA (18/12/2026, pedido del usuario): el saldo en el mismo globo que
+    LOS DÍAS DE COMPENSATORIO EN SU TARJETA (18/12/2026, pedido del usuario): lo que todavía puede pedir, en el mismo globo que
     Vacaciones («11 d»). Sin días a favor, o si el tenant no usa el banco, no hay globo.
   */
   const [saldoCompensatorios, setSaldoCompensatorios] = useState(0);
   const cargarCompensatorios = useCallback(() => {
     compensatoriosAPI
       .miBanco()
-      .then((b) => setSaldoCompensatorios(b.resumen.saldo))
+      .then((b) => setSaldoCompensatorios(b.disponibles))
       .catch(() => undefined);
   }, []);
   useEffect(() => {

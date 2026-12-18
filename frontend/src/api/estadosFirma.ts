@@ -5,7 +5,7 @@ export interface ItemParaGenerar {
   _id: string;
   numero: string;
   persona: string;
-  detalle: { desde?: string; hasta?: string; dias?: number; categoria?: string };
+  detalle: { desde?: string; hasta?: string; dias?: number; categoria?: string; fechas?: string[] };
   signatureStatus: string;
   pdfUrl: string | null;
   aprobadaAt: string | null;

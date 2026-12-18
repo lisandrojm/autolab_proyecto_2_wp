@@ -49,7 +49,7 @@ const MEMBRETE_PATH = '/empresas-membretes';
  * transversal a todas: contratos, releases, pedidos y vacaciones.
  */
 const NOMENCLATURA_PATH = '/nomenclatura-archivos';
-const PLANTILLAS_PATHS = [MEMBRETE_PATH, '/pdfs', '/pdfs-vacaciones', '/contratos-frame', '/releases', NOMENCLATURA_PATH];
+const PLANTILLAS_PATHS = [MEMBRETE_PATH, '/pdfs', '/pdfs-vacaciones', '/pdfs-compensatorios', '/contratos-frame', '/releases', NOMENCLATURA_PATH];
 
 /**
  * Subgrupo "ARCA" (dentro de Configuración): todo lo que depende del organismo (ex AFIP).
@@ -262,6 +262,12 @@ const PEDIDOS_BLOQUES: { titulo: string; paths: string[] }[] = [
   { titulo: 'Flujo', paths: pasosDeFlujo('pedido').map((p) => p.ruta) },
   { titulo: 'Gestión', paths: [RUTA_TODOS_LOS_PEDIDOS] },
 ];
+// Compensatorios (18/12/2026, pedido del usuario: «como las vacaciones»): su flujo de aprobación y firma, y la gestión del banco.
+const COMPENSATORIOS_FLUJO_PATHS = pasosDeFlujo('compensatorio').map((p) => p.ruta);
+const COMPENSATORIOS_BLOQUES: { titulo: string; paths: string[] }[] = [
+  { titulo: 'Flujo', paths: COMPENSATORIOS_FLUJO_PATHS },
+  { titulo: 'Gestión', paths: SECCIONES_COMPENSATORIOS.filter((s) => s.clave !== 'config' && !COMPENSATORIOS_FLUJO_PATHS.includes(s.ruta)).map((s) => s.ruta) },
+];
 const PEDIDOS_GENERAL_PATHS = PEDIDOS_BLOQUES.flatMap((b) => b.paths);
 
 /**
@@ -278,7 +284,7 @@ const CONFIG_GROUPS = [
   { key: 'vacacionesGeneral', storageKey: 'generalVacacionesOpen', paths: VACACIONES_GENERAL_PATHS },
   { key: 'pedidosGeneral', storageKey: 'generalPedidosOpen', paths: PEDIDOS_GENERAL_PATHS },
   // Compensatorios (17/12/2026): sin esta fila el grupo se veía pero no se abría (no tenía estado abierto/cerrado).
-  { key: 'compensatorios', storageKey: 'generalCompensatoriosOpen', paths: SECCIONES_COMPENSATORIOS.filter((s) => s.clave !== 'config').map((s) => s.ruta) },
+  { key: 'compensatorios', storageKey: 'generalCompensatoriosOpen', paths: COMPENSATORIOS_BLOQUES.flatMap((b) => b.paths) },
   /*
     Los dos «Usuarios». El primero NO está en Configuración sino en Admin GENERAL — esta lista dejó de
     ser solo de esa sección y pasó a ser el registro de todos los grupos plegables del menú, que es lo
@@ -440,10 +446,9 @@ export const MobileNavbar: React.FC = () => {
   // Los números del flujo de vacaciones y de pedidos (a lo sumo una vez por minuto: ver el almacén).
   const numerosFlujo = useFlujoFirmaStore((st) => st.numeros);
   useEffect(() => {
-    if (user && (hasPermission('admin_vacations:view') || hasPermission('admin_orders:view'))) useFlujoFirmaStore.getState().cargar();
+    if (user && (hasPermission('admin_vacations:view') || hasPermission('admin_orders:view') || hasPermission('admin_compensatorios:view'))) useFlujoFirmaStore.getState().cargar();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sesion, location.pathname]);
-  // Los contadores de Compensatorios (por validar / solicitudes) se fueron con esas secciones del menú (18/12/2026).
 
   useEffect(() => {
     const fetchAdminCounts = async () => {
@@ -590,15 +595,17 @@ export const MobileNavbar: React.FC = () => {
       if (puedeAbrir('/admin/contratos-sin-dias')) base.push({ permiso: 'admin_contracts:view', path: '/admin/contratos-sin-dias', icon: faCalendarXmark, label: 'Sin días', scope: 'global' });
       if (puedeAbrir('/requests')) base.push({ permiso: 'admin_activity_logs:view', path: '/requests', icon: faFileText, label: 'Novedades', scope: 'global', dividerTop: true });
       // El flujo de pedidos y el de vacaciones: cada paso con su número y su contador (ver `config/flujoFirma.ts`).
-      for (const entidad of ['pedido', 'vacacion'] as EntidadFlujo[]) {
+      for (const entidad of ['pedido', 'vacacion', 'compensatorio'] as EntidadFlujo[]) {
         for (const p of pasosDeFlujo(entidad)) {
           if (!puedeAbrir(p.ruta)) continue;
           const n = numerosFlujo[entidad][p.clave];
-          base.push({ permiso: PERMISO_FLUJO[entidad], path: p.ruta, icon: entidad === 'pedido' ? faShoppingCart : faUmbrellaBeach, label: p.label, scope: 'global', paso: p.numero, accionable: p.accionable, title: `${p.label}: ${p.descripcion}`, pendientes: typeof n === 'number' ? n : undefined });
+          base.push({ permiso: PERMISO_FLUJO[entidad], path: p.ruta, icon: entidad === 'pedido' ? faShoppingCart : entidad === 'vacacion' ? faUmbrellaBeach : faScaleBalanced, label: p.label, scope: 'global', paso: p.numero, accionable: p.accionable, title: `${p.label}: ${p.descripcion}`, pendientes: typeof n === 'number' ? n : undefined });
         }
       }
       // Banco de Compensatorios (15/12/2026): cada sección es un ítem; «Configuración» va en Configuración como «Compensatorios».
       for (const sec of SECCIONES_COMPENSATORIOS) {
+        // Solicitudes ya entró como paso 1 del flujo.
+        if (COMPENSATORIOS_FLUJO_PATHS.includes(sec.ruta)) continue;
         if (!puedeAbrir(sec.ruta)) continue;
         base.push({ permiso: sec.permiso, path: sec.ruta, icon: faScaleBalanced, label: sec.clave === 'config' ? 'Compensatorios' : sec.label, scope: 'global' });
       }
@@ -629,6 +636,7 @@ export const MobileNavbar: React.FC = () => {
       if (puedeAbrir('/formas-de-pago')) base.push({ path: '/formas-de-pago', icon: faMoneyBillTransfer, label: 'Formas de pago', scope: 'global' });
       if (puedeAbrir('/pdfs')) base.push({ permiso: 'config_pdf_templates:view', path: '/pdfs', icon: faFilePdf, label: 'Pedidos', scope: 'global' });
       if (puedeAbrir('/pdfs-vacaciones')) base.push({ permiso: 'config_pdf_templates:view', path: '/pdfs-vacaciones', icon: faFilePdf, label: 'Vacaciones', scope: 'global' });
+      if (puedeAbrir('/pdfs-compensatorios')) base.push({ permiso: 'config_pdf_templates:view', path: '/pdfs-compensatorios', icon: faFilePdf, label: 'Compensatorios', scope: 'global' });
       if (puedeAbrir('/releases')) base.push({ permiso: 'config_releases:view', path: '/releases', icon: faFilePdf, label: 'Releases', scope: 'global' });
       // Cómo se llaman los archivos que salen de todas esas plantillas. Comparte permiso con ellas:
       // quien puede definir el contenido de un documento puede definir su nombre.
@@ -875,8 +883,8 @@ export const MobileNavbar: React.FC = () => {
     );
     const vacacionesGeneralGroup = { path: '#vacaciones-general', groupKey: 'vacacionesGeneral', icon: faUmbrellaBeach, label: 'Vacaciones', scope: 'global' as const, children: vacacionesGeneralChildren, accionable: true, pendientes: accionableDe('vacacion') || undefined };
     const pedidosGeneralChildren = conBloques(PEDIDOS_BLOQUES, 'pedidos');
-    const compensatoriosChildren = SECCIONES_COMPENSATORIOS.filter((sec) => sec.clave !== 'config').map((sec) => adminItems.find((item) => item.path === sec.ruta)).filter(Boolean) as typeof adminItems;
-    const compensatoriosGroup = { path: '#compensatorios', groupKey: 'compensatorios', icon: faScaleBalanced, label: 'Compensatorios', scope: 'global' as const, children: compensatoriosChildren, accionable: true, pendientes: undefined };
+    const compensatoriosChildren = conBloques(COMPENSATORIOS_BLOQUES, 'compensatorios');
+    const compensatoriosGroup = { path: '#compensatorios', groupKey: 'compensatorios', icon: faScaleBalanced, label: 'Compensatorios', scope: 'global' as const, children: compensatoriosChildren, accionable: true, pendientes: accionableDe('compensatorio') || undefined };
     const pedidosGeneralGroup = { path: '#pedidos-general', groupKey: 'pedidosGeneral', icon: faShoppingCart, label: 'Pedidos', scope: 'global' as const, children: pedidosGeneralChildren, accionable: true, pendientes: accionableDe('pedido') || undefined };
     /*
       ADMIN GENERAL EN DOS BLOQUES, EN ESTE ORDEN (13/12/2026, pedido del usuario), no alfabético:

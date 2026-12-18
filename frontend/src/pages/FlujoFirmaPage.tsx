@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, Navigate, useLocation } from "react-router-dom";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faPaperPlane, faSpinner, faUmbrellaBeach, faShoppingCart, faRotateRight, faBullhorn, faFileSignature, faFilePdf, faTrash } from "@fortawesome/free-solid-svg-icons";
+import { faPaperPlane, faSpinner, faUmbrellaBeach, faShoppingCart, faScaleBalanced, faRotateRight, faBullhorn, faFileSignature, faFilePdf, faTrash } from "@fortawesome/free-solid-svg-icons";
 import { PageLayout } from "../components/ui/PageLayout";
 import { LoadingSpinner } from "../components/ui/LoadingSpinner";
 import { ContractDropboxTab } from "../components/contratos/ContractDropboxTabs";
@@ -15,12 +15,21 @@ import { sweetAlert } from "../utils/sweetAlert";
 import { pasoDeRuta, tituloDelFlujo, type EntidadFlujo } from "../config/flujoFirma";
 
 /**
- * LAS BANDEJAS 2 A 5 DEL FLUJO DE VACACIONES Y DE PEDIDOS (08/12/2026, «el mismo flujo que Contratos»). La 1
+ * LAS BANDEJAS 2 A 5 DEL FLUJO DE VACACIONES, PEDIDOS Y COMPENSATORIOS (08/12/2026, «el mismo flujo que Contratos»). La 1
  * (Solicitudes) es la pantalla de solicitudes de siempre. Ver `config/flujoFirma.ts`.
  *   · Generar documentos: lo aprobado que requiere firma y todavía no está en Dropbox Sign → «Enviar al Outbox».
  *   · Para firmar / Enviado a la firma / Firmados: la misma bandeja de Dropbox Sign que Contratación, con los
- *     archivos de este circuito (-VAC- / -ORD-).
+ *     archivos de este circuito (-VAC- / -ORD- / -COMP-).
  */
+const ICONO_ENTIDAD = { vacacion: faUmbrellaBeach, pedido: faShoppingCart, compensatorio: faScaleBalanced };
+const COLUMNA_DETALLE: Record<EntidadFlujo, string> = { vacacion: "Período", pedido: "Categoría", compensatorio: "Días" };
+const LABEL_GENERAR: Record<EntidadFlujo, string> = { vacacion: "Solicitud", pedido: "Pedido", compensatorio: "Compensatorio" };
+const detalleDe = (entidad: EntidadFlujo, d: ItemParaGenerar["detalle"]): string =>
+  entidad === "vacacion"
+    ? `${fechaCorta(d.desde)} → ${fechaCorta(d.hasta)} (${d.dias ?? "—"} días)`
+    : entidad === "compensatorio"
+      ? `${(d.fechas || []).map(fechaCorta).join(", ") || "—"} (${d.dias ?? "—"} ${d.dias === 1 ? "día" : "días"})`
+      : d.categoria || "—";
 const fechaCorta = (v?: string | null) => (v ? new Date(v).toLocaleDateString("es-AR", { timeZone: "UTC" }) : "—");
 
 const GenerarDocumentos: React.FC<{ entidad: EntidadFlujo; onCount: (n: number) => void }> = ({ entidad, onCount }) => {
@@ -176,7 +185,7 @@ const GenerarDocumentos: React.FC<{ entidad: EntidadFlujo; onCount: (n: number) 
               <th className="px-4 py-3 text-left">N°</th>
               <th className="px-4 py-3 text-left">Persona</th>
               {entidad === "vacacion" && <th className="px-4 py-3 text-left">Campaña</th>}
-              <th className="px-4 py-3 text-left">{entidad === "vacacion" ? "Período" : "Categoría"}</th>
+              <th className="px-4 py-3 text-left">{COLUMNA_DETALLE[entidad]}</th>
               <th className="px-4 py-3 text-left">Documento</th>
               <th className="px-4 py-3 text-left">Aprobada</th>
               <th className="px-4 py-3 text-left">Firma</th>
@@ -210,7 +219,7 @@ const GenerarDocumentos: React.FC<{ entidad: EntidadFlujo; onCount: (n: number) 
                       )}
                     </td>
                   )}
-                  <td className="px-4 py-3 text-gray-600 dark:text-gray-300">{entidad === "vacacion" ? `${fechaCorta(i.detalle.desde)} → ${fechaCorta(i.detalle.hasta)} (${i.detalle.dias ?? "—"} días)` : i.detalle.categoria || "—"}</td>
+                  <td className="px-4 py-3 text-gray-600 dark:text-gray-300">{detalleDe(entidad, i.detalle)}</td>
                   <td className="px-4 py-3">
                     {/*
                       EL DOCUMENTO, COMO «DOC. CONTRATO» EN CONTRATOS (09/12/2026): sin generar, el botón «Generar …» con la
@@ -222,7 +231,7 @@ const GenerarDocumentos: React.FC<{ entidad: EntidadFlujo; onCount: (n: number) 
                         empresas={[...i.empresa.opciones].sort((a, b) => Number(b.id === i.empresa.porDefecto) - Number(a.id === i.empresa.porDefecto))}
                         onGenerar={(empresaId) => void generarCon(i._id, empresaId)}
                         generando={generandoId === i._id}
-                        label={`Generar ${entidad === "vacacion" ? "Solicitud" : "Pedido"}${i.empresa.opciones.length <= 1 && i.empresa.opciones[0] ? ` · ${i.empresa.opciones[0].label}` : ""}`}
+                        label={`Generar ${LABEL_GENERAR[entidad]}${i.empresa.opciones.length <= 1 && i.empresa.opciones[0] ? ` · ${i.empresa.opciones[0].label}` : ""}`}
                       />
                     ) : (
                       <div className="flex items-center gap-3">
@@ -279,7 +288,7 @@ export const FlujoFirmaPage: React.FC = () => {
   useEffect(() => setCantidad(undefined), [location.pathname]);
   if (!paso) return <Navigate to="/vacations" replace />;
   return (
-    <PageLayout title={titulo} itemCount={cantidad} subtitle={paso.descripcion} faIcon={{ icon: paso.entidad === "vacacion" ? faUmbrellaBeach : faShoppingCart }} titleBadge={<PasoDelFlujoFirma entidad={paso.entidad} clave={paso.clave} />}>
+    <PageLayout title={titulo} itemCount={cantidad} subtitle={paso.descripcion} faIcon={{ icon: ICONO_ENTIDAD[paso.entidad] }} titleBadge={<PasoDelFlujoFirma entidad={paso.entidad} clave={paso.clave} />}>
       {paso.clave === "generar-documentos" ? <GenerarDocumentos key={paso.ruta} entidad={paso.entidad} onCount={onCount} /> : paso.carpeta ? <ContractDropboxTab key={paso.ruta} tipo={paso.carpeta} circuito={paso.entidad} onCount={onCount} /> : null}
     </PageLayout>
   );

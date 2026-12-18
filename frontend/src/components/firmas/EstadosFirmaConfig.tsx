@@ -14,7 +14,7 @@ import { DependenciasFirma } from "./DependenciasFirma";
 import { BASES_FIRMA, ESTADO_FIRMA_POR_DEFECTO, ETIQUETA_ENTIDAD, type BaseFirma, type EntidadFirma, type EstadoFirma } from "@compartido/firmaDocumentos";
 
 /**
- * ESTADOS DE FIRMA DE VACACIONES Y PEDIDOS (08/12/2026).
+ * ESTADOS DE FIRMA DE VACACIONES, PEDIDOS Y COMPENSATORIOS (08/12/2026).
  *  · Paso 1, decidido por el usuario: NOMBRES Y COLORES de cada etapa de la firma (pendiente, enviada, firmada). El
  *    circuito no cambia. En Pedidos se puede agregar un estado para algunas categorías, que para ellas le gana al
  *    general de su etapa. Reglas: `compartido/firmaDocumentos.ts`.
@@ -90,7 +90,7 @@ export const EstadosFirmaConfig: React.FC<{ entidad: EntidadFirma }> = ({ entida
     try {
       const ed = modal.editando;
       if (ed?._id) await estadosFirmaAPI.editar(ed._id, { nombre: form.nombre, color: form.color, base: form.base, categoriaIds: form.categoriaIds });
-      else await estadosFirmaAPI.crear({ entidad: "pedido", base: form.base, nombre: form.nombre, color: form.color, categoriaIds: form.categoriaIds });
+      else await estadosFirmaAPI.crear({ entidad, base: form.base, nombre: form.nombre, color: form.color, categoriaIds: form.categoriaIds });
       setModal({ abierto: false, editando: null });
       await cargar();
       setCatalogo(await estadosFirmaAPI.listar());
@@ -114,7 +114,7 @@ export const EstadosFirmaConfig: React.FC<{ entidad: EntidadFirma }> = ({ entida
     }
   };
 
-  const queDescribe = esPedido ? "de los pedidos" : "de las vacaciones";
+  const queDescribe = esPedido ? "de los pedidos" : entidad === "compensatorio" ? "de los compensatorios" : "de las vacaciones";
 
   /*
     FIRMA POR DROPBOX SIGN (parte B, 08/12/2026, apagada por defecto): al aprobar, el PDF va al Outbox de contratos
@@ -196,7 +196,7 @@ export const EstadosFirmaConfig: React.FC<{ entidad: EntidadFirma }> = ({ entida
 
                   <div className="flex flex-wrap gap-1.5 pt-1 border-t border-gray-100 dark:border-gray-700/60">
                     {e.esBase || cats.length === 0 ? (
-                      <span className="text-[11px] text-gray-500 dark:text-gray-400 pt-2">{esPedido ? "Disponible en todas las categorías de pedido" : "Todas las vacaciones que requieren firma"}</span>
+                      <span className="text-[11px] text-gray-500 dark:text-gray-400 pt-2">{esPedido ? "Disponible en todas las categorías de pedido" : entidad === "compensatorio" ? "Todos los compensatorios que requieren firma" : "Todas las vacaciones que requieren firma"}</span>
                     ) : (
                       <div className="flex flex-wrap gap-1.5 pt-2">
                         {cats.map((c) => (

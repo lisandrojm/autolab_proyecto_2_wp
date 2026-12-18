@@ -8,6 +8,9 @@ import { LoadingSpinner } from "../../../../components/ui/LoadingSpinner";
 import { CustomMultiDatePicker } from "./CustomMultiDatePicker";
 import { sweetAlert } from "../utils/sweetAlert";
 import { compensatoriosAPI, ETIQUETA_ESTADO_SOLICITUD, ETIQUETA_PASO, type BancoDePersona, type Revision, type Solicitud } from "../../../../api/compensatorios";
+import { StatusBadge } from "../../../../components/ui/StatusBadge";
+import type { StatusType } from "../../../../config/statusConfig";
+import { BADGE_DE_BASE, etapaDeFirma } from "@compartido/firmaDocumentos";
 import { fechaDM, errorDe } from "../../../../components/compensatorios/comunes";
 
 /**
@@ -23,6 +26,11 @@ const COLOR_ESTADO: Record<Solicitud["estado"], string> = {
   cancelled: "bg-gray-100 text-gray-500 dark:bg-gray-700/40 dark:text-gray-400",
 };
 
+const badgeDeFirma = (s: Solicitud): StatusType | null => {
+  const base = etapaDeFirma({ requiere: s.requiresSignature, status: s.estado, signatureStatus: s.signatureStatus, enCircuito: s.firmaEnCircuito });
+  return base ? (BADGE_DE_BASE[base] as StatusType) : null;
+};
+
 const FONDO_SEMAFORO: Record<string, string> = {
   rojo: "bg-red-50 text-red-700 dark:bg-red-900/30 dark:text-red-300",
   amarillo: "bg-amber-50 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300",
@@ -33,29 +41,22 @@ const FONDO_SEMAFORO: Record<string, string> = {
 const escapar = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
 /*
-  «SOLICITAR COMPENSATORIO» ES UN PEDIDO (17/12/2026, pedido del usuario: «debe ir al pedido de compensatorio directo,
-  que está dentro de los pedidos»). Con `onSolicitar`, el botón lleva ahí en vez de abrir el formulario en el lugar;
-  en Pedidos (`modoPedido`) el formulario arranca abierto y al mandar o cancelar se cierra el pedido (`onListo`).
+  SE PIDE ACÁ, COMO LAS VACACIONES (18/12/2026, pedido del usuario: «los sacaría de pedidos y les daría un tratamiento
+  especial como son las vacaciones»). Lo pedido queda pendiente y reservado hasta que lo apruebe la administración.
 */
 export default function CompensatoriosEmpleado({
   sinModulo = null,
   sinTitulo = false,
-  onSolicitar,
-  modoPedido = false,
-  onListo,
 }: {
   /** Lo que se muestra si el tenant no usa el banco (en la pantalla propia, para no dejarla en blanco). */
   sinModulo?: React.ReactNode;
   /** En su pantalla propia el título ya está en el encabezado: no se repite (17/12/2026). */
   sinTitulo?: boolean;
-  onSolicitar?: () => void;
-  modoPedido?: boolean;
-  onListo?: () => void;
 } = {}) {
   const [banco, setBanco] = useState<BancoDePersona | null>(null);
   const [solicitudes, setSolicitudes] = useState<Solicitud[]>([]);
   const [cargando, setCargando] = useState(true);
-  const [pidiendo, setPidiendo] = useState(modoPedido);
+  const [pidiendo, setPidiendo] = useState(false);
   const [fechas, setFechas] = useState<string[]>([]);
   const [revision, setRevision] = useState<Revision | null>(null);
   const [enviando, setEnviando] = useState(false);
@@ -96,7 +97,7 @@ export default function CompensatoriosEmpleado({
   if (cargando) return <LoadingSpinner message="Cargando datos..." />;
   if (!banco) return <>{sinModulo}</>;
 
-  const { resumen, config } = banco;
+  const { resumen, config, pendientes, disponibles } = banco;
   const vencimientos: { vencimiento: string; cantidad?: number }[] = resumen.porVencer.length > 0 ? resumen.porVencer : resumen.proximoVencimiento ? [{ vencimiento: resumen.proximoVencimiento }] : [];
   const minimo = format(addDays(new Date(), config.avisoMinimoDias), "yyyy-MM-dd");
 
@@ -121,12 +122,8 @@ export default function CompensatoriosEmpleado({
     setEnviando(true);
     try {
       await compensatoriosAPI.solicitar(fechas, (r.value as string) || undefined);
-      sweetAlert.success("Pedido enviado", "Lo aprueba tu supervisor y después el coordinador.");
+      sweetAlert.success("Pedido enviado", "Queda pendiente hasta que lo apruebe la administración.");
       setFechas([]);
-      if (modoPedido) {
-        onListo?.();
-        return;
-      }
       setPidiendo(false);
       await cargar();
     } catch (e) {
@@ -169,7 +166,7 @@ export default function CompensatoriosEmpleado({
   const info = () =>
     sweetAlert.alert(
       "Compensatorios",
-      `Ganás días por trabajar un feriado o un franco: suman al saldo cuando tu supervisor confirma el parte. Cada día tiene su vencimiento y se usan primero los que vencen antes. Se piden con ${config.avisoMinimoDias} días de anticipación y hasta ${config.maximoContinuoDias} seguidos.`,
+      `Ganás días por trabajar un feriado o un franco: suman al saldo cuando tu supervisor confirma el parte. Cada día tiene su vencimiento y se usan primero los que vencen antes. Se piden con ${config.avisoMinimoDias} días de anticipación y hasta ${config.maximoContinuoDias} seguidos.\n\nLos días pedidos quedan pendientes y reservados. Pasan por tu supervisor y tu coordinador, y los aprueba la administración. Si se rechazan o los cancelás, vuelven.`,
       "info"
     );
 
@@ -188,12 +185,12 @@ export default function CompensatoriosEmpleado({
 
       <div className="flex items-baseline justify-around mb-3">
         <div className="text-center">
-          <p className="text-xs text-slate-400 mb-1">Saldo</p>
-          <p className={`text-3xl font-extrabold ${resumen.saldo < 0 ? "text-red-600" : "text-blue-500"}`}>{resumen.saldo}</p>
+          <p className="text-xs text-slate-400 mb-1">Disponibles</p>
+          <p className={`text-3xl font-extrabold ${disponibles < 0 ? "text-red-600" : "text-blue-500"}`}>{disponibles}</p>
         </div>
         <div className="text-center">
-          <p className="text-xs text-slate-400 mb-1">Ganados</p>
-          <p className="text-xl font-bold text-emerald-500">{resumen.generados}</p>
+          <p className="text-xs text-slate-400 mb-1">Pendientes</p>
+          <p className={`text-xl font-bold ${pendientes ? "text-amber-500" : "text-slate-600 dark:text-slate-300"}`}>{pendientes}</p>
         </div>
         <div className="text-center">
           <p className="text-xs text-slate-400 mb-1">Usados</p>
@@ -203,7 +200,7 @@ export default function CompensatoriosEmpleado({
 
       {/*
         EL VENCIMIENTO (18/12/2026, pedido del usuario): sólo la fecha, en una etiqueta con el color del semáforo. Cuántos
-        días son ya lo dice el saldo; la cantidad aparece únicamente si hay más de una fecha, que es cuando distingue.
+        días son ya lo dice el número de arriba; la cantidad aparece únicamente si hay más de una fecha, que es cuando distingue.
       */}
       {vencimientos.length > 0 && (
         <div className="mb-4 flex flex-wrap justify-center gap-2">
@@ -221,15 +218,15 @@ export default function CompensatoriosEmpleado({
 
       {!pidiendo ? (
         <button
-          onClick={() => (onSolicitar ? onSolicitar() : setPidiendo(true))}
-          disabled={resumen.saldo <= 0}
+          onClick={() => setPidiendo(true)}
+          disabled={disponibles <= 0}
           className="w-full py-2.5 rounded-lg bg-blue-500 text-white font-semibold text-sm disabled:opacity-40 flex items-center justify-center gap-2"
         >
           <FontAwesomeIcon icon={faPlus} className="w-3.5 h-3.5" /> Solicitar compensatorio
         </button>
       ) : (
         <div className="space-y-3 border-t border-slate-100 dark:border-slate-700 pt-3">
-          <CustomMultiDatePicker label="Días" value={fechas} onChange={(v) => setFechas((Array.isArray(v) ? v : [v]).filter(Boolean).sort())} minDate={minimo} remainingDays={resumen.saldo} />
+          <CustomMultiDatePicker label="Días" value={fechas} onChange={(v) => setFechas((Array.isArray(v) ? v : [v]).filter(Boolean).sort())} minDate={minimo} remainingDays={disponibles} />
           {revision?.errores.map((e) => (
             <p key={e} className="text-xs text-red-600">
               {e}
@@ -241,7 +238,7 @@ export default function CompensatoriosEmpleado({
             </p>
           ))}
           <div className="flex gap-2">
-            <button onClick={() => { if (modoPedido) { onListo?.(); return; } setPidiendo(false); setFechas([]); }} className="flex-1 py-2 rounded-lg border border-slate-300 dark:border-slate-600 text-sm">
+            <button onClick={() => { setPidiendo(false); setFechas([]); }} className="flex-1 py-2 rounded-lg border border-slate-300 dark:border-slate-600 text-sm">
               Cancelar
             </button>
             <button onClick={enviar} disabled={!fechas.length || !!revision?.errores.length || enviando} className="flex-1 py-2 rounded-lg bg-emerald-500 text-white font-semibold text-sm disabled:opacity-40">
@@ -253,7 +250,7 @@ export default function CompensatoriosEmpleado({
 
       {solicitudes.length > 0 && (
         <div className="mt-4 space-y-2">
-          <h4 className="text-sm font-semibold uppercase text-slate-700 dark:text-slate-200">Mis pedidos</h4>
+          <h4 className="text-sm font-semibold uppercase text-slate-700 dark:text-slate-200">Mis solicitudes</h4>
           {solicitudes.map((s) => (
             <div key={s._id} className="border border-slate-200 dark:border-slate-700 rounded-lg p-3">
               <div className="flex items-center justify-between gap-2">
@@ -271,6 +268,12 @@ export default function CompensatoriosEmpleado({
               <p className="text-sm mt-1.5 text-slate-700 dark:text-slate-300">
                 {s.fechas.map((f) => fechaDM(f)).join(", ")} · {s.cantidadDias} {s.cantidadDias === 1 ? "día" : "días"}
               </p>
+              {/* La firma del documento, con los mismos badges que Vacaciones; mientras espera aprobación no se muestra. */}
+              {s.estado === "approved" && s.requiresSignature && (
+                <div className="mt-1.5">
+                  <StatusBadge type={badgeDeFirma(s)} size="sm" firma={{ entidad: "compensatorio", estadoFirmaId: s.estadoFirmaId }} />
+                </div>
+              )}
               {s.rechazo?.motivo && <p className="text-xs text-red-600 mt-1">Motivo: {s.rechazo.motivo}</p>}
             </div>
           ))}

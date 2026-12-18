@@ -8,7 +8,7 @@ import { EmptyState } from '../components/ui/EmptyState';
 import { LoadingSpinner } from '../components/ui/LoadingSpinner';
 
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faPlus, faEdit, faTrash, faFileContract, faEye, faList, faInfoCircle, faDownload, faShoppingCart, faUmbrellaBeach } from '@fortawesome/free-solid-svg-icons';
+import { faPlus, faEdit, faTrash, faFileContract, faEye, faList, faInfoCircle, faDownload, faShoppingCart, faScaleBalanced, faUmbrellaBeach } from '@fortawesome/free-solid-svg-icons';
 import type { IconDefinition } from '@fortawesome/fontawesome-svg-core';
 
 import { pdfsAPI, Pdf, PdfInput, codeOptions, variablesByCode, systemVariables } from '../api/pdf';
@@ -27,7 +27,7 @@ import { TablaConEncabezadoFijo } from '../components/ui/TablaConEncabezadoFijo'
 
 const HELP_KEY = 'pdfTemplates' as const;
 
-type PdfTemplatesScope = 'pedidos' | 'vacaciones';
+type PdfTemplatesScope = 'pedidos' | 'vacaciones' | 'compensatorios';
 
 /**
  * Un solo componente para las plantillas de Pedidos y de Vacaciones: comparten el mismo modelo
@@ -41,7 +41,7 @@ const SCOPE_CONFIG: Record<
     subtitle: string;
     storageKey: string;
     codes: (typeof codeOptions)[number][];
-    section: 'Pedidos' | 'Vacaciones';
+    section: 'Pedidos' | 'Vacaciones' | 'Compensatorios';
     faIcon: IconDefinition;
     backLabel: string;
     backRoute: string;
@@ -52,7 +52,7 @@ const SCOPE_CONFIG: Record<
     title: 'Plantillas | Pedidos',
     subtitle: 'Crea y gestiona plantillas PDF para pedidos',
     storageKey: 'pdfTemplatesViewMode_pedidos_v1',
-    codes: codeOptions.filter((c) => c.value !== 'vacaciones'),
+    codes: codeOptions.filter((c) => c.value !== 'vacaciones' && c.value !== 'compensatorio'),
     section: 'Pedidos',
     faIcon: faFileContract,
     backLabel: 'Pedidos',
@@ -70,7 +70,20 @@ const SCOPE_CONFIG: Record<
     backRoute: '/vacations-rules',
     backIcon: faUmbrellaBeach,
   },
+  compensatorios: {
+    title: 'Plantillas | Compensatorios',
+    subtitle: 'La plantilla PDF de la solicitud de compensatorio',
+    storageKey: 'pdfTemplatesViewMode_compensatorios_v1',
+    codes: codeOptions.filter((c) => c.value === 'compensatorio'),
+    section: 'Compensatorios',
+    faIcon: faScaleBalanced,
+    backLabel: 'Compensatorios',
+    backRoute: '/compensatorios/config',
+    backIcon: faScaleBalanced,
+  },
 };
+
+const tituloVariables = (code: string) => (code === 'vacaciones' ? 'Variables de vacaciones' : code === 'compensatorio' ? 'Variables del compensatorio' : 'Variables del pedido');
 
 /** El editor devuelve "<p></p>" cuando está vacío: chequeamos que haya texto real. */
 const hasContent = (html: string): boolean =>
@@ -666,7 +679,7 @@ export function PdfTemplatesPage({ scope }: { scope: PdfTemplatesScope }) {
                 value={formData.content}
                 onChange={(html) => setFormData({ ...formData, content: html })}
                 variables={[
-                  { grupo: formData.code === 'vacaciones' ? 'Variables de vacaciones' : 'Variables del pedido', vars: variablesByCode[formData.code] || [] },
+                  { grupo: tituloVariables(formData.code), vars: variablesByCode[formData.code] || [] },
                   { grupo: 'Variables de la empresa', vars: systemVariables.map((s) => s.variable) },
                   /*
                     La variante CON AVISO, y no la de Contratos/Releases.
@@ -678,7 +691,7 @@ export function PdfTemplatesPage({ scope }: { scope: PdfTemplatesScope }) {
                   */
                   GRUPO_FIRMA_PIE_AUTOMATICO,
                 ]}
-                variablesTitle={formData.code === 'vacaciones' ? 'Variables de vacaciones' : 'Variables del pedido'}
+                variablesTitle={tituloVariables(formData.code)}
               />
               {errors.content && <p className="text-sm text-red-500 mt-1">{errors.content}</p>}
             </div>

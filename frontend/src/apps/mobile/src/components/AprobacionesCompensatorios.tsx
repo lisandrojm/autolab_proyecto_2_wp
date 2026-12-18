@@ -9,8 +9,8 @@ import { sweetAlert } from "../utils/sweetAlert";
 
 /**
  * APROBACIONES DE COMPENSATORIOS EN LA APP (15/12/2026).
- * `parte = "pedidos"`: los pedidos que esperan MI aprobación (Colaborador → Supervisor → Coordinador; el
- * coordinador es el último paso). `parte = "validar"`: los días que generaron los partes de mi gente
+ * `parte = "pedidos"`: los pedidos que esperan MI aprobación (Colaborador → Supervisor → Coordinador →
+ * administrador, que da la final desde el panel). `parte = "validar"`: los días que generaron los partes de mi gente
  * (feriado o franco trabajado) y esperan que alguien confirme que se trabajó.
  * La regla de quién resuelve qué está en el server: acá se muestra `puedoResolver` y la bandeja.
  */
@@ -34,7 +34,7 @@ export function PedidosDeCompensatorios({ coincide, onCambio }: { coincide: (nom
 
   const cargar = useCallback(() => {
     compensatoriosAPI
-      .solicitudes({ estado: "pending" })
+      .solicitudes({ estado: "pending", jerarquia: true })
       .then((s) => {
         setLista(s.filter((x) => x.puedoResolver));
         setError(null);
@@ -49,10 +49,9 @@ export function PedidosDeCompensatorios({ coincide, onCambio }: { coincide: (nom
   };
 
   const aprobar = async (s: Solicitud) => {
-    const final = s.paso !== "supervisor";
     const r = await sweetAlert.confirm(
       "¿Aprobar el compensatorio?",
-      `${s.persona} · ${s.fechas.map((f) => fechaDM(f)).join(", ")}.${final ? " Queda aprobado y se marca en el parte." : " Después lo aprueba el coordinador."}`,
+      `${s.persona} · ${s.fechas.map((f) => fechaDM(f)).join(", ")}.${s.paso === "supervisor" ? " Después lo aprueba el coordinador y al final el administrador." : " Después lo aprueba el administrador."}`,
       "Aprobar",
     );
     if (!r.isConfirmed) return;

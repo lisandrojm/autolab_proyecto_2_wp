@@ -112,13 +112,10 @@ export const ComoSeGeneran: React.FC = () => {
       <Titulo>5. Cuándo suma al saldo</Titulo>
       <ul className="list-disc space-y-1 pl-5">
         <li>
-          Nace <b>«Por validar»</b> y todavía no suma.
+          Suma <b>solo</b>, apenas el parte marca presente a la persona: ganar el día no se aprueba.
         </li>
         <li>
-          Lo valida quien cargó el parte (el supervisor) o el coordinador del proyecto. El admin puede validar todo. Para rechazarlo hay que escribir el motivo.
-        </li>
-        <li>
-          Validado, vence el <b>{vence} del año siguiente</b> a la fecha trabajada, salvo que una <b>campaña</b> lanzada cubra esa fecha: entonces vence en la fecha límite de la campaña y lo que no se tomó se pierde. Se puede pedir desde el lunes de la semana siguiente, y se usan primero los días
+          Vence el <b>{vence} del año siguiente</b> a la fecha trabajada, salvo que una <b>campaña</b> lanzada cubra esa fecha: entonces vence en la fecha límite de la campaña y lo que no se tomó se pierde. Se puede pedir desde el lunes de la semana siguiente, y se usan primero los días
           que vencen antes.
         </li>
       </ul>
@@ -126,13 +123,16 @@ export const ComoSeGeneran: React.FC = () => {
       <Titulo>6. Cuándo descuenta</Titulo>
       <ul className="list-disc space-y-1 pl-5">
         <li>
-          Un pedido de compensatorio aprobado por el coordinador descuenta esos días y marca a la persona ausente con motivo «Compensatorios» en el parte.
+          La persona pide los días desde la app. Mientras la solicitud está <b>pendiente</b>, esos días quedan reservados: no se pueden volver a pedir. Si se rechaza o se cancela, vuelven.
         </li>
         <li>
-          Si en el parte figura ausente con motivo «Compensatorios» sin un pedido aprobado, descuenta igual un día. Si hay pedido aprobado para esa fecha, descuenta el
-          pedido y no se cuenta dos veces.
+          Pasa por el supervisor y el coordinador, y la <b>aprobación final la da el administrador</b> en Compensatorios › Solicitudes. Ahí descuenta los días, sigue el documento para firmar y marca a la persona ausente con motivo «Compensatorios» en el parte.
         </li>
-        <li>Sin saldo, el descuento del parte deja el saldo en negativo, y lo cubre el próximo día que se valide. Un pedido, en cambio, no se puede hacer sin saldo.</li>
+        <li>
+          Si en el parte figura ausente con motivo «Compensatorios» sin una solicitud aprobada, descuenta igual un día. Si hay una aprobada para esa fecha, descuenta la
+          solicitud y no se cuenta dos veces.
+        </li>
+        <li>Sin saldo, el descuento del parte deja el saldo en negativo, y lo cubre el próximo día que se gane. Una solicitud, en cambio, no se puede hacer sin días disponibles.</li>
       </ul>
     </div>
   );

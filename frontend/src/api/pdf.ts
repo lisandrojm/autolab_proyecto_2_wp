@@ -3,7 +3,7 @@ import axios from "./axiosConfig";
 export interface Pdf {
   _id: string;
   tenantId: string;
-  code: "dinero" | "fechaRango" | "fechaUnica" | "fechasMultiples" | "vacaciones" | "objeto" | "otros" | "datosPersonales" | "cambioTurno";
+  code: "dinero" | "fechaRango" | "fechaUnica" | "fechasMultiples" | "vacaciones" | "objeto" | "otros" | "datosPersonales" | "cambioTurno" | "compensatorio";
   name: string;
   title?: string;
   content: string;
@@ -15,7 +15,7 @@ export interface Pdf {
 }
 
 export interface PdfInput {
-  code: "dinero" | "fechaRango" | "fechaUnica" | "fechasMultiples" | "vacaciones" | "objeto" | "otros" | "datosPersonales" | "cambioTurno";
+  code: "dinero" | "fechaRango" | "fechaUnica" | "fechasMultiples" | "vacaciones" | "objeto" | "otros" | "datosPersonales" | "cambioTurno" | "compensatorio";
   name: string;
   title?: string;
   content: string;
@@ -59,6 +59,7 @@ export const codeOptions = [
   { value: "datosPersonales", label: "Pedidos | Datos Personales" },
   { value: "cambioTurno", label: "Pedidos | Cambio de turno" },
   { value: "vacaciones", label: "Vacaciones" },
+  { value: "compensatorio", label: "Compensatorios" },
 ] as const;
 
 export const variablesByCode: Record<string, string[]> = {
@@ -71,6 +72,7 @@ export const variablesByCode: Record<string, string[]> = {
   datosPersonales: ["{{categoria}}", "{{datosModificados}}", "{{nombreUsuario}}", "{{numeroOrden}}", "{{textoAdicional}}"],
   cambioTurno: ["{{categoria}}", "{{numeroOrden}}", "{{proyecto}}", "{{area}}", "{{turnoActual}}", "{{turnoSolicitado}}", "{{fechaDesde}}", "{{fechaHasta}}", "{{vigencia}}", "{{motivo}}", "{{nombreUsuario}}", "{{textoAdicional}}"],
   vacaciones: ["{{dias}}", "{{anio}}", "{{fechaInicio}}", "{{fechaFin}}", "{{fechaReintegro}}", "{{nombreUsuario}}"],
+  compensatorio: ["{{dias}}", "{{fechas}}", "{{fechaDesde}}", "{{fechaHasta}}", "{{nombreUsuario}}", "{{numeroOrden}}"],
 };
 
 /**

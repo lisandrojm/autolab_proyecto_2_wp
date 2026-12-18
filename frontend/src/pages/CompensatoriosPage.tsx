@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faCheck, faDownload, faEye, faPen, faPlus, faRocket, faRotate, faScaleBalanced, faTrash, faUpload, faXmark } from "@fortawesome/free-solid-svg-icons";
+import { faCheck, faDownload, faEye, faFileContract, faFilePdf, faPen, faPenToSquare, faPlus, faRocket, faRotate, faScaleBalanced, faTrash, faUpload, faXmark } from "@fortawesome/free-solid-svg-icons";
 import { Modal } from "../components/ui/Modal";
 import { SearchAndFilters } from "../components/ui/SearchAndFilters";
 import { PageLayout } from "../components/ui/PageLayout";
@@ -10,16 +10,23 @@ import { LoadingSpinner } from "../components/ui/LoadingSpinner";
 import { TablaConEncabezadoFijo } from "../components/ui/TablaConEncabezadoFijo";
 import { sweetAlert } from "../utils/sweetAlert";
 import { useAuthStore } from "../stores/authStore";
+import { usePuedeAbrir } from "../hooks/usePuedeAbrir";
 import { compensatoriosAPI, ETIQUETA_ESTADO_SOLICITUD, ETIQUETA_PASO, type CampaniaCompensatorio, type ConfigCompensatorios, type DatosCampania, type FilaCampania, type PorValidar, type Solicitud, type TablaBanco } from "../api/compensatorios";
 import { ETIQUETA_TIPO } from "@compartido/compensatorios/reglas";
 import { TIPOS_DE_FERIADO } from "@compartido/tiposDeFeriado";
 import { DetallePersonaModal } from "../components/compensatorios/DetallePersonaModal";
 import { errorDe, fechaDM } from "../components/compensatorios/comunes";
 import { SECCIONES_COMPENSATORIOS, seccionDeRuta } from "../config/seccionesCompensatorios";
+import { PasoDelFlujoFirma } from "../components/firmas/PasoDelFlujoFirma";
+import { EstadosFirmaConfig } from "../components/firmas/EstadosFirmaConfig";
+import { StatusBadge } from "../components/ui/StatusBadge";
+import type { StatusType } from "../config/statusConfig";
+import { useFlujoFirmaStore } from "../stores/flujoFirmaStore";
+import { BADGE_DE_BASE, etapaDeFirma } from "@compartido/firmaDocumentos";
 
 /**
  * BANCO DE COMPENSATORIOS (15/12/2026). Cada sección es una ruta y un ítem del menú (Operación › Compensatorios),
- * no una pestaña: Banco, Por validar, Solicitudes, Campañas e Importar. La configuración vive en Configuración › Compensatorios.
+ * no una pestaña: Solicitudes (paso 1 del flujo de firma, 18/12/2026), Banco y Campañas. La configuración vive en Configuración › Compensatorios.
  * Las reglas son las de `@compartido/compensatorios/*`; el server decide.
  */
 
@@ -32,9 +39,10 @@ const hoy = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Ar
  * filtro», «el banco debería estar por campaña»). El banco es TODO lo de cada persona; elegir una campaña muestra
  * sólo lo ganado en su período, con su fecha límite.
  */
-const SITUACIONES: { clave: string; label: string; cumple: (r: TablaBanco["filas"][number]["resumen"]) => boolean }[] = [
+const SITUACIONES: { clave: string; label: string; cumple: (r: TablaBanco["filas"][number]["resumen"], pendientes: number) => boolean }[] = [
   { clave: "", label: "Todas las situaciones", cumple: () => true },
   { clave: "con_saldo", label: "Con saldo", cumple: (r) => r.saldo > 0 },
+  { clave: "pendientes", label: "Con días pendientes de aprobar", cumple: (_r, pendientes) => pendientes > 0 },
   { clave: "por_vencer", label: "Con días por vencer", cumple: (r) => r.semaforo === "rojo" || r.semaforo === "amarillo" },
   { clave: "negativo", label: "Saldo negativo", cumple: (r) => r.saldo < 0 },
   { clave: "sin_saldo", label: "Sin saldo", cumple: (r) => r.saldo === 0 },
@@ -89,7 +97,7 @@ const Banco: React.FC<{ esAdmin: boolean; onCantidad: (n: number | null) => void
       if (q && !f.persona.toLowerCase().includes(q) && !f.cuil.includes(q.replace(/\D/g, "") || "§")) return false;
       if (proyecto && !f.proyectoIds.includes(proyecto)) return false;
       if (cliente && !f.proyectoIds.some((id) => delCliente.has(id))) return false;
-      if (!SITUACIONES.find((x) => x.clave === situacion)!.cumple(f.resumen)) return false;
+      if (!SITUACIONES.find((x) => x.clave === situacion)!.cumple(f.resumen, f.pendientes || 0)) return false;
       return true;
     });
   }, [datos, busqueda, proyecto, cliente, proyectosDelCliente, situacion]);
@@ -208,6 +216,9 @@ const Banco: React.FC<{ esAdmin: boolean; onCantidad: (n: number | null) => void
             <th className="col-fija-izq px-3 py-2">Colaborador</th>
             <th className="px-3 py-2">Proyectos</th>
             <th className="px-3 py-2 text-right">Saldo</th>
+            <th className="px-3 py-2 text-right" title="Pedidos que esperan aprobación: están reservados y no se pueden volver a pedir">
+              Pendientes
+            </th>
             <th className="px-3 py-2 text-right">Generados</th>
             <th className="px-3 py-2 text-right">Usados</th>
             <th className="px-3 py-2 text-right">Vencidos</th>
@@ -220,6 +231,7 @@ const Banco: React.FC<{ esAdmin: boolean; onCantidad: (n: number | null) => void
               <td className="px-3 py-2 font-medium text-gray-900 dark:text-white whitespace-nowrap">{f.persona}</td>
               <td className="px-3 py-2 text-xs text-gray-600 dark:text-gray-300">{f.proyectoIds.map((id) => nombreProyecto.get(id)).filter(Boolean).join(", ")}</td>
               <td className={`px-3 py-2 text-right font-bold ${f.resumen.saldo < 0 ? "text-red-600" : "text-emerald-600 dark:text-emerald-400"}`}>{f.resumen.saldo}</td>
+              <td className={`px-3 py-2 text-right ${f.pendientes ? "font-semibold text-amber-600 dark:text-amber-400" : "text-gray-400"}`}>{f.pendientes || 0}</td>
               <td className="px-3 py-2 text-right">{f.resumen.generados}</td>
               <td className="px-3 py-2 text-right">{f.resumen.usados}</td>
               <td className="px-3 py-2 text-right">{f.resumen.vencidos}</td>
@@ -232,7 +244,7 @@ const Banco: React.FC<{ esAdmin: boolean; onCantidad: (n: number | null) => void
           ))}
           {filas.length === 0 && (
             <tr>
-              <td colSpan={7} className="px-3 py-8 text-center text-gray-500">
+              <td colSpan={8} className="px-3 py-8 text-center text-gray-500">
                 Nadie tiene movimientos con estos filtros.
               </td>
             </tr>
@@ -389,7 +401,18 @@ const ESTADOS_FILTRO = [
   { valor: "", texto: "Todas" },
 ];
 
-const SolicitudesSeccion: React.FC<{ esAdmin: boolean }> = ({ esAdmin }) => {
+/** El badge de la firma, el mismo de vacaciones y pedidos (nombre y color configurables). */
+const FirmaDeSolicitud: React.FC<{ s: Solicitud }> = ({ s }) => {
+  const base = etapaDeFirma({ requiere: s.requiresSignature, status: s.estado, signatureStatus: s.signatureStatus, enCircuito: s.firmaEnCircuito });
+  if (!base) return <span className="text-xs text-gray-400">—</span>;
+  return <StatusBadge type={BADGE_DE_BASE[base] as StatusType} size="sm" firma={{ entidad: "compensatorio", estadoFirmaId: s.estadoFirmaId }} />;
+};
+
+/*
+  SOLICITUDES (18/12/2026, pedido del usuario: «la da el admin de desk, ni el supervisor ni el coordinador»): el paso 1
+  del flujo. Desde acá se da la aprobación final; si a la jerarquía todavía le falta aprobar, se avisa pero no se frena.
+*/
+const SolicitudesSeccion: React.FC<{ esAdmin: boolean; onCantidad: (n: number | null) => void }> = ({ esAdmin, onCantidad }) => {
   const [estado, setEstado] = useState("pending");
   const [lista, setLista] = useState<Solicitud[] | null>(null);
   const cargar = useCallback(() => {
@@ -405,13 +428,16 @@ const SolicitudesSeccion: React.FC<{ esAdmin: boolean }> = ({ esAdmin }) => {
   useEffect(() => {
     cargar();
   }, [cargar]);
-  const avisarMenu = () => window.dispatchEvent(new Event("compensatorios:contadores"));
+  useEffect(() => {
+    onCantidad(lista ? lista.length : null);
+  }, [lista, onCantidad]);
+  const avisarMenu = () => void useFlujoFirmaStore.getState().cargar(true);
 
   const aprobar = async (s: Solicitud) => {
-    const ok = await sweetAlert.confirmParrafos(`Aprobar ${s.numero}`, [`${s.persona}: ${s.fechas.map(fechaDM).join(", ")}.`, ...(s.avisos || [])], "Sí, aprobar");
+    const ok = await sweetAlert.confirmParrafos(`Aprobar ${s.numero}`, [`${s.persona}: ${s.fechas.map(fechaDM).join(", ")}.`, ...(s.paso && s.paso !== "admin" ? [`Todavía no la aprobó el ${ETIQUETA_PASO[s.paso].toLowerCase()}. Si seguís, queda aprobada sin esperarlo.`] : []), ...(s.avisos || [])], "Sí, aprobar");
     if (!ok.isConfirmed) return;
     try {
-      await compensatoriosAPI.aprobar(s._id);
+      await compensatoriosAPI.aprobar(s._id, true);
       cargar();
       avisarMenu();
     } catch (e) {
@@ -435,8 +461,20 @@ const SolicitudesSeccion: React.FC<{ esAdmin: boolean }> = ({ esAdmin }) => {
     try {
       await compensatoriosAPI.cancelar(s._id, String(r.value));
       cargar();
+      avisarMenu();
     } catch (e) {
       sweetAlert.error("No se pudo cancelar", errorDe(e));
+    }
+  };
+  const marcarFirmada = async (s: Solicitud) => {
+    const ok = await sweetAlert.confirm(`¿Marcar firmada ${s.numero}?`, `${s.persona} ya firmó el documento por fuera de Dropbox Sign. Si va a firmar por Dropbox Sign, no hace falta: avanza sola.`, "Sí, firmada");
+    if (!ok.isConfirmed) return;
+    try {
+      await compensatoriosAPI.marcarFirmada(s._id);
+      cargar();
+      avisarMenu();
+    } catch (e) {
+      sweetAlert.error("No se pudo marcar", errorDe(e));
     }
   };
 
@@ -460,6 +498,7 @@ const SolicitudesSeccion: React.FC<{ esAdmin: boolean }> = ({ esAdmin }) => {
               <th className="px-3 py-2">Días</th>
               <th className="px-3 py-2">Proyecto</th>
               <th className="px-3 py-2">Estado</th>
+              <th className="px-3 py-2">Firma</th>
               <th className="px-3 py-2">Avisos</th>
               <th className="col-acciones px-3 py-2">Acciones</th>
             </tr>
@@ -479,9 +518,22 @@ const SolicitudesSeccion: React.FC<{ esAdmin: boolean }> = ({ esAdmin }) => {
                   {s.paso && <div className="text-xs text-gray-500">Espera: {ETIQUETA_PASO[s.paso]}</div>}
                   {s.rechazo && <div className="text-xs text-red-500">{s.rechazo.motivo}</div>}
                 </td>
+                <td className="px-3 py-2 whitespace-nowrap">
+                  <FirmaDeSolicitud s={s} />
+                </td>
                 <td className="px-3 py-2 text-xs text-amber-600">{(s.avisos || []).join(" ")}</td>
                 <td className="px-3 py-2 whitespace-nowrap">
-                  {s.estado === "pending" && s.puedoResolver && (
+                  {s.pdfPreAprobacionUrl && (
+                    <a href={`${import.meta.env.VITE_API_URL}${s.pdfPreAprobacionUrl}`} target="_blank" rel="noopener noreferrer" title="Ver documento" className="mr-3 text-violet-600 hover:text-violet-800">
+                      <FontAwesomeIcon icon={faFilePdf} />
+                    </a>
+                  )}
+                  {esAdmin && s.estado === "approved" && s.requiresSignature && s.signatureStatus !== "signed" && !s.firmaEnCircuito && (
+                    <button type="button" title="Marcar firmada (firmó por fuera de Dropbox Sign)" onClick={() => marcarFirmada(s)} className="mr-3 text-blue-600 hover:text-blue-800 dark:text-blue-400">
+                      <FontAwesomeIcon icon={faPenToSquare} />
+                    </button>
+                  )}
+                  {esAdmin && s.estado === "pending" && (
                     <>
                       <button type="button" title="Aprobar" onClick={() => aprobar(s)} className="mr-3 text-emerald-600 hover:text-emerald-800">
                         <FontAwesomeIcon icon={faCheck} />
@@ -501,7 +553,7 @@ const SolicitudesSeccion: React.FC<{ esAdmin: boolean }> = ({ esAdmin }) => {
             ))}
             {lista.length === 0 && (
               <tr>
-                <td colSpan={7} className="px-3 py-8 text-center text-gray-500">
+                <td colSpan={8} className="px-3 py-8 text-center text-gray-500">
                   No hay solicitudes.
                 </td>
               </tr>
@@ -933,6 +985,7 @@ const Campo: React.FC<{ titulo: string; ayuda?: React.ReactNode; children: React
 export const ConfigCompensatoriosSeccion: React.FC = () => {
   const [c, setC] = useState<ConfigCompensatorios | null>(null);
   const [guardando, setGuardando] = useState(false);
+  const puedeAbrir = usePuedeAbrir();
   useEffect(() => {
     compensatoriosAPI
       .config()
@@ -946,7 +999,7 @@ export const ConfigCompensatoriosSeccion: React.FC = () => {
   const guardar = async () => {
     setGuardando(true);
     try {
-      setC(await compensatoriosAPI.guardarConfig({ vencimiento: c.vencimiento, avisoMinimoDias: c.avisoMinimoDias, maximoContinuoDias: c.maximoContinuoDias, generaPorFranco: c.generaPorFranco, diasPorFeriado: c.diasPorFeriado, diasPorFranco: c.diasPorFranco, tiposDeFeriadoQueGeneran: c.tiposDeFeriadoQueGeneran, alertasVencimientoDias: c.alertasVencimientoDias, cancelacionHastaDiasAntes: c.cancelacionHastaDiasAntes }));
+      setC(await compensatoriosAPI.guardarConfig({ vencimiento: c.vencimiento, avisoMinimoDias: c.avisoMinimoDias, maximoContinuoDias: c.maximoContinuoDias, generaPorFranco: c.generaPorFranco, diasPorFeriado: c.diasPorFeriado, diasPorFranco: c.diasPorFranco, tiposDeFeriadoQueGeneran: c.tiposDeFeriadoQueGeneran, alertasVencimientoDias: c.alertasVencimientoDias, cancelacionHastaDiasAntes: c.cancelacionHastaDiasAntes, requiereFirma: c.requiereFirma }));
       sweetAlert.successBreve("Guardado");
     } catch (e) {
       sweetAlert.error("No se pudo guardar", errorDe(e));
@@ -955,7 +1008,8 @@ export const ConfigCompensatoriosSeccion: React.FC = () => {
     }
   };
   return (
-    // Una sola columna a la izquierda (15/12/2026, pedido del usuario), con el mismo espacio entre campos.
+    <div className="space-y-10">
+    {/* Una sola columna a la izquierda (15/12/2026, pedido del usuario), con el mismo espacio entre campos. */}
     <div className="max-w-xl flex flex-col items-start gap-6">
       {/* Campo fecha (15/12/2026, pedido del usuario). Se guarda sólo día y mes: el año es siempre el siguiente al día trabajado. */}
       <Campo
@@ -1030,9 +1084,26 @@ export const ConfigCompensatoriosSeccion: React.FC = () => {
           ))}
         </div>
       </Campo>
+      {/* El documento de la solicitud (18/12/2026, pedido del usuario: «igual al de pedidos, junto con su plantilla, como vacaciones»). */}
+      <Campo titulo="Documento de la solicitud" ayuda="Al aprobarla, la persona firma el documento de la solicitud por el mismo circuito que vacaciones y pedidos.">
+        <div className="flex flex-wrap items-center gap-4">
+          <label className="flex items-center gap-1.5 text-sm">
+            <input type="checkbox" checked={c.requiereFirma !== false} onChange={(e) => setC({ ...c, requiereFirma: e.target.checked })} />
+            Requiere firma
+          </label>
+          {puedeAbrir("/pdfs-compensatorios") && (
+            <Link to="/pdfs-compensatorios" className="btn-secondary text-sm">
+              <FontAwesomeIcon icon={faFileContract} className="mr-1.5" />
+              Plantillas | Compensatorios
+            </Link>
+          )}
+        </div>
+      </Campo>
       <button type="button" onClick={guardar} disabled={guardando} className="btn-primary disabled:opacity-50">
         Guardar
       </button>
+    </div>
+    <EstadosFirmaConfig entidad="compensatorio" />
     </div>
   );
 };
@@ -1040,7 +1111,7 @@ export const ConfigCompensatoriosSeccion: React.FC = () => {
 // ─── La página ────────────────────────────────────────────────────────────
 
 // Fuera del menú desde el 18/12/2026 (ver `config/seccionesCompensatorios.ts`); quedan por si vuelven.
-void [PorValidarSeccion, SolicitudesSeccion, ImportarSeccion];
+void [PorValidarSeccion, ImportarSeccion];
 
 export const CompensatoriosPage: React.FC = () => {
   const { pathname } = useLocation();
@@ -1053,12 +1124,14 @@ export const CompensatoriosPage: React.FC = () => {
   return (
     <PageLayout
       title={`Compensatorios | ${def.label}`}
-      itemCount={seccion === "banco" && cantidad != null ? cantidad : undefined}
+      itemCount={(seccion === "banco" || seccion === "solicitudes") && cantidad != null ? cantidad : undefined}
       faIcon={{ icon: faScaleBalanced }}
+      titleBadge={seccion === "solicitudes" ? <PasoDelFlujoFirma entidad="compensatorio" clave="solicitudes" /> : undefined}
       // Cómo se generan ante un feriado o un franco (15/12/2026, pedido del usuario): en todas las secciones.
       infoModal={{ isOpen: verInfo, onOpen: () => setVerInfo(true), onClose: () => setVerInfo(false), title: "Cómo se generan los compensatorios", size: "lg", content: <ComoSeGeneran /> }}
     >
       {seccion === "banco" && <Banco esAdmin={esAdmin} onCantidad={setCantidad} />}
+      {seccion === "solicitudes" && <SolicitudesSeccion esAdmin={esAdmin} onCantidad={setCantidad} />}
       {seccion === "campanias" && <CampaniasSeccion />}
       {seccion === "config" && <ConfigCompensatoriosSeccion />}
     </PageLayout>

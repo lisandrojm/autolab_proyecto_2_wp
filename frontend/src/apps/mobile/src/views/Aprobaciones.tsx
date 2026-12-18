@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faBellConcierge, faBriefcase, faCartShopping, faCalendarAlt, faCheck, faEye, faCircleCheck, faCircleXmark, faClock, faClockRotateLeft, faHourglassHalf, faMagnifyingGlass, faUmbrellaBeach, faUserCheck, faXmark } from "@fortawesome/free-solid-svg-icons";
+import { faBellConcierge, faBriefcase, faCalendarAlt, faCheck, faEye, faCircleCheck, faCircleXmark, faClock, faClockRotateLeft, faHourglassHalf, faMagnifyingGlass, faScaleBalanced, faUmbrellaBeach, faUserCheck, faXmark } from "@fortawesome/free-solid-svg-icons";
 import { LoadingSpinner } from "../../../../components/ui/LoadingSpinner";
 import { vacationsAPI, type ItemDeAprobacion, type ItemDeHistorial } from "../../../../api/vacations";
 import { fechaCorta } from "@compartido/planVacaciones/fechas";
@@ -22,8 +22,8 @@ import { PROJECT_SUPERVISOR } from "../../../../utils/permisosMobile";
  * APROBACIONES (15/11/2026, pedido del usuario)
  * ═══════════════════════════════════════════════════════════════════════
  *
- * Lo que la gente de su equipo pide y espera SU aprobación: Vacaciones y Pedidos, cada una en su tarjeta
- * con contador (en la app nunca van pestañas). Pedidos todavía no tiene aprobación: se ve apagada.
+ * Lo que la gente de su equipo pide y espera SU aprobación: Vacaciones, Compensatorios y Renovaciones, cada
+ * una en su tarjeta con contador (en la app nunca van pestañas).
  *
  * La solicitud de vacaciones sube Supervisor → Coordinador → Admin:
  *   · El supervisor aprueba lo de su área y turno.
@@ -35,15 +35,15 @@ import { PROJECT_SUPERVISOR } from "../../../../utils/permisosMobile";
  * devuelve la bandeja.
  */
 
-type Seccion = "vacaciones" | "compensatorios" | "pedidos" | "vencimientos";
+type Seccion = "vacaciones" | "compensatorios" | "vencimientos";
 type ParteVacaciones = "para_aprobar" | "esperando" | "historial";
 
 const INFO = {
-  menu: "Lo que la gente de tu equipo pide y espera tu aprobación, separado en Vacaciones, Pedidos y Renovaciones. El número de cada tarjeta es cuántas cosas esperan tu respuesta.",
+  menu: "Lo que la gente de tu equipo pide y espera tu aprobación, separado en Vacaciones, Compensatorios y Renovaciones. El número de cada tarjeta es cuántas cosas esperan tu respuesta.",
   vencimientos:
     "Las renovaciones de contrato que pidieron los supervisores de tus proyectos. «Completar y enviar» abre la renovación ya cargada: revisala, corregí lo que haga falta y mandala. La solicitud queda con el nombre de quien la pidió y el tuyo.\n\n«Rechazar» pide el motivo: el contrato vuelve a Renovaciones y el supervisor ve por qué.",
   compensatorios:
-    "Los pedidos de compensatorio (tomarse un día a favor) se aprueban en orden: primero el supervisor del área y turno, después el coordinador del proyecto, y con eso quedan aprobados. Si la persona es supervisor, lo aprueba sólo el coordinador.\n\nLos días a favor no se validan: el feriado o franco trabajado suma solo cuando el parte lo marca presente.",
+    "Los compensatorios (tomarse un día a favor) suben por la jerarquía del proyecto igual que las vacaciones: primero los aprueba el supervisor del área y turno, después el coordinador del proyecto y al final el administrador. Si en el proyecto no hay supervisor o coordinador, ese paso se saltea.\n\nMientras esperan, los días quedan reservados en el banco de la persona.\n\nLos días a favor no se validan: el feriado o franco trabajado suma solo cuando el parte lo marca presente.",
   vacaciones:
     "Las vacaciones suben por la jerarquía del proyecto: primero las aprueba el supervisor del área y turno, después el coordinador del proyecto y al final el administrador. Si en el proyecto no hay supervisor o coordinador, ese paso se saltea.\n\n«Para aprobar» es lo que espera tu respuesta. «Esperando al supervisor» (sólo coordinadores) es lo que el supervisor todavía no aprobó: podés pedirle que lo revise.\n\n«Historial» es lo que ya aprobaste o rechazaste, como supervisor o como coordinador, y en qué quedó cada solicitud.",
 };
@@ -77,16 +77,14 @@ export default function Aprobaciones({ onNavigate, soloVacaciones = false, volve
   const [errorHistorial, setErrorHistorial] = useState<string | null>(null);
   const [detalleHistorial, setDetalleHistorial] = useState<string | null>(null);
   /*
-    Dos niveles de tarjetas, como el resto de la app: primero Vacaciones / Pedidos (con su contador, como
+    Dos niveles de tarjetas, como el resto de la app: primero Vacaciones / Compensatorios (con su contador, como
     Contratos o Registro en la home) y, dentro de Vacaciones, «Para aprobar» / «Esperando al supervisor»
-    cuando hay algo en la segunda. Pedidos se ve apagada: su aprobación todavía no existe.
+    cuando hay algo en la segunda.
   */
   const [seccion, setSeccion] = useState<Seccion | "menu">(soloVacaciones ? "vacaciones" : "menu");
   const [parte, setParte] = useState<ParteVacaciones | "menu">("menu");
-  // COMPENSATORIOS (15/12/2026): pedidos para aprobar y días por validar, con sus contadores.
-  // El filtro por tipo de Aprobaciones › Pedidos.
-  const [tipoPedido, setTipoPedido] = useState("todos");
-  const [contComp, setContComp] = useState({ pedidos: 0, validar: 0 });
+  // COMPENSATORIOS: cuántas solicitudes esperan mi aprobación.
+  const [contComp, setContComp] = useState(0);
   // VENCIMIENTOS (17/12/2026): renovaciones pedidas por los supervisores. Sólo para el coordinador del proyecto.
   const esCoordinadorDelProyecto = (useAuthStore((s) => s.user)?.permissions || []).includes(PROJECT_SUPERVISOR);
   const [pedidosRenovacion, setPedidosRenovacion] = useState(0);
@@ -119,8 +117,9 @@ export default function Aprobaciones({ onNavigate, soloVacaciones = false, volve
         setError(null);
       })
       .catch((e) => setError(e?.response?.data?.error || "No se pudieron cargar las aprobaciones."));
-    Promise.all([compensatoriosAPI.contarSolicitudes(), compensatoriosAPI.contarPorValidar()])
-      .then(([pedidos, validar]) => setContComp({ pedidos, validar }))
+    compensatoriosAPI
+      .contarSolicitudes()
+      .then(setContComp)
       .catch(() => {});
     if (esCoordinadorDelProyecto)
       contratosPorVencerAPI
@@ -410,9 +409,8 @@ export default function Aprobaciones({ onNavigate, soloVacaciones = false, volve
       icon: faUmbrellaBeach,
       contador: paraAprobar.length,
     },
-    // PEDIDOS (17/12/2026, pedido del usuario): el compensatorio es un tipo de pedido —tomarse un día a favor—,
-    // así que va acá adentro. Los «Días por validar» ya no existen: el día a favor suma solo desde el parte.
-    { id: "pedidos", label: "Pedidos", icon: faCartShopping, contador: contComp.pedidos },
+    // COMPENSATORIOS (18/12/2026, pedido del usuario): su propia tarjeta, como Vacaciones; ya no van en Pedidos.
+    { id: "compensatorios", label: "Compensatorios", icon: faScaleBalanced, contador: contComp },
     // Las renovaciones que pidieron los supervisores (17/12/2026): se llama igual que la lista de donde salen.
     ...(esCoordinadorDelProyecto ? [{ id: "vencimientos" as const, label: "Renovaciones", icon: faCalendarAlt, contador: pedidosRenovacion }] : []),
   ];
@@ -428,7 +426,6 @@ export default function Aprobaciones({ onNavigate, soloVacaciones = false, volve
             onElegir={(id) => {
               setSeccion(id);
               setParte("menu");
-              setTipoPedido("todos");
             }}
           />
         </div>
@@ -446,39 +443,16 @@ export default function Aprobaciones({ onNavigate, soloVacaciones = false, volve
       </div>
     );
 
-  if (seccion === "pedidos" || seccion === "compensatorios") {
-    /*
-      TODOS LOS PEDIDOS EN UNA LISTA, CON FILTRO POR TIPO (17/12/2026, pedido del usuario): acá llegan los
-      pedidos de cualquier tipo. Hoy el único con aprobación es «Compensatorio»; los demás se suman al filtro
-      cuando tengan su circuito.
-    */
-    const tipos = [
-      { id: "todos", label: "Todos" },
-      { id: "compensatorio", label: "Compensatorio" },
-    ];
-    const refrescar = () => cargar();
+  if (seccion === "compensatorios")
     return (
       <div className="flex-1 pb-24">
-        <SectionHeader icon={faCartShopping} titulo="Aprobaciones · Pedidos" onBack={() => setSeccion("menu")} info={INFO.compensatorios} />
+        <SectionHeader icon={faScaleBalanced} titulo="Aprobaciones · Compensatorios" onBack={() => setSeccion("menu")} info={INFO.compensatorios} />
         <div className="space-y-3 px-4 pt-4">
           {buscador}
-          <div className="flex flex-wrap gap-2">
-            {tipos.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => setTipoPedido(t.id)}
-                className={`rounded-full border px-3 py-1 text-xs font-semibold ${tipoPedido === t.id ? "border-blue-500 bg-blue-50 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300" : "border-slate-200 text-slate-600 dark:border-slate-700 dark:text-slate-300"}`}
-              >
-                {t.label}
-              </button>
-            ))}
-          </div>
-          {(tipoPedido === "todos" || tipoPedido === "compensatorio") && <PedidosDeCompensatorios coincide={coincide} onCambio={refrescar} />}
+          <PedidosDeCompensatorios coincide={coincide} onCambio={cargar} />
         </div>
       </div>
     );
-  }
 
   const opcionActiva = opciones.find((o) => o.id === activa);
   const enLista = conMenu && !enMenu;
