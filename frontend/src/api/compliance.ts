@@ -66,6 +66,8 @@ export interface ComplianceResponse {
 }
 
 export interface ComplianceQuery {
+  /** Sólo el cumplimiento propio: no pide el permiso de Cumplimiento. */
+  propio?: boolean;
   from: string;
   to: string;
   projectId?: string;
@@ -96,6 +98,8 @@ export const complianceAPI = {
     if (params.coordinatorId) sp.set("coordinatorId", params.coordinatorId);
     if (params.areaId) sp.set("areaId", params.areaId);
     if (params.shiftId) sp.set("shiftId", params.shiftId);
+    // Sólo las de quien mira (el supervisor en la app, 18/12/2026).
+    if (params.propio) sp.set("propio", "1");
     const { data } = await axiosClient.get<ComplianceResponse>(`/activity-reports/compliance?${sp.toString()}`);
     return data;
   },

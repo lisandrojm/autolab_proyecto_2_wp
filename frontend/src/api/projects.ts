@@ -480,9 +480,10 @@ class ProjectsAPI {
     return data && typeof data === "object" ? data : {};
   }
 
-  async misAreasYTurnos(): Promise<{ combinaciones: number; proyectos: { _id: string; name: string }[] }> {
+  /** `responsable`: es «Coordinador del proyecto» de alguno (18/12/2026). `undefined` con un server viejo. */
+  async misAreasYTurnos(): Promise<{ combinaciones: number; proyectos: { _id: string; name: string }[]; responsable?: boolean }> {
     const { data } = await axios.get(`/projects/mis-areas-turnos`, { headers: this.getHeaders() });
-    return { combinaciones: Number(data?.combinaciones) || 0, proyectos: Array.isArray(data?.proyectos) ? data.proyectos : [] };
+    return { combinaciones: Number(data?.combinaciones) || 0, proyectos: Array.isArray(data?.proyectos) ? data.proyectos : [], responsable: typeof data?.responsable === "boolean" ? data.responsable : undefined };
   }
 
   /**

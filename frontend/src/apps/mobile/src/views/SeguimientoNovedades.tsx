@@ -19,6 +19,11 @@ interface SeguimientoNovedadesProps {
    * pone Novedades, que es la pantalla en la que estás.
    */
   embebido?: boolean;
+  /**
+   * SÓLO LO PROPIO (18/12/2026, pedido del usuario): el supervisor (áreas/turnos) ve en Cumplimiento su calendario y
+   * nada más: sin elegir a quién revisar, sin lista de supervisores y sin «Recordar». El server lo acota (`propio=1`).
+   */
+  propio?: boolean;
 }
 
 /**
@@ -75,7 +80,7 @@ const conteos = (c: CoordinatorCompliance) => {
   return { aTiempo, vencidas: c.expiredCount ?? Math.max(0, c.missingCount - aTiempo) };
 };
 
-export default function SeguimientoNovedades({ onNavigate, embebido }: SeguimientoNovedadesProps) {
+export default function SeguimientoNovedades({ onNavigate, embebido, propio }: SeguimientoNovedadesProps) {
   const [mes, setMes] = useState(() => startOfMonth(new Date()));
   const [proyectoId, setProyectoId] = useState("");
   const [data, setData] = useState<ComplianceResponse | null>(null);
@@ -109,7 +114,7 @@ export default function SeguimientoNovedades({ onNavigate, embebido }: Seguimien
     setCargando(true);
     setError("");
     complianceAPI
-      .get({ from: desde, to: hasta, projectId: proyectoId || undefined })
+      .get({ from: desde, to: hasta, projectId: proyectoId || undefined, propio })
       .then((res) => {
         if (cancelado) return;
         setData(res);
@@ -130,7 +135,7 @@ export default function SeguimientoNovedades({ onNavigate, embebido }: Seguimien
     return () => {
       cancelado = true;
     };
-  }, [desde, hasta, proyectoId, mesFuturo]);
+  }, [desde, hasta, proyectoId, mesFuturo, propio]);
 
   // Los más atrasados primero: es a quien hay que mirar.
   const coordinadores = useMemo(
@@ -143,7 +148,8 @@ export default function SeguimientoNovedades({ onNavigate, embebido }: Seguimien
     [data],
   );
 
-  const elegido = useMemo(() => (coordinadorId ? coordinadores.find((c) => c.userId === coordinadorId) || null : null), [coordinadores, coordinadorId]);
+  // En «propio» el único que viene es quien mira: queda elegido siempre.
+  const elegido = useMemo(() => (propio ? coordinadores[0] || null : coordinadorId ? coordinadores.find((c) => c.userId === coordinadorId) || null : null), [coordinadores, coordinadorId, propio]);
 
   // Mismo cálculo que la web: el estado del día es el de todos, o sólo el del coordinador elegido.
   const estadoPorDia = useMemo(() => {
@@ -234,7 +240,7 @@ export default function SeguimientoNovedades({ onNavigate, embebido }: Seguimien
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
-  const botonRecordar = (userId: string) => (
+  const botonRecordar = (userId: string) => propio ? null : (
     <button
       onClick={(e) => {
         e.stopPropagation();
@@ -265,7 +271,7 @@ export default function SeguimientoNovedades({ onNavigate, embebido }: Seguimien
           A QUIÉN SE REVISA, ARRIBA DE TODO: todo lo de abajo —mes, resumen, calendario— es de esa
           persona, así que primero se lee de quién es. Un botón que dice quién es y abre el menú para cambiarlo.
         */}
-        {coordinadores.length > 0 && (
+        {coordinadores.length > 0 && !propio && (
           <button
             onClick={() => {
               setBusqueda("");
@@ -329,7 +335,7 @@ export default function SeguimientoNovedades({ onNavigate, embebido }: Seguimien
             </div>
             {data && (
               <p className="-mt-2 text-center text-xs text-slate-500 dark:text-slate-400">
-                {resumen.enviadas} de {resumen.esperadas} novedades enviadas{elegido ? ` por ${elegido.name}` : ""}
+                {resumen.enviadas} de {resumen.esperadas} novedades enviadas{elegido && !propio ? ` por ${elegido.name}` : ""}
               </p>
             )}
 
@@ -423,12 +429,12 @@ export default function SeguimientoNovedades({ onNavigate, embebido }: Seguimien
                 </div>
                 {elegido.missingCount === 0 ? (
                   <p className="flex items-center gap-2 text-sm text-green-700 dark:text-green-400">
-                    <FontAwesomeIcon icon={faCircleCheck} /> Está al día este mes.
+                    <FontAwesomeIcon icon={faCircleCheck} /> {propio ? "Estás al día este mes." : "Está al día este mes."}
                   </p>
                 ) : (
                   <>
                     <button onClick={() => setVerFaltantes((v) => !v)} className="flex w-full items-center justify-between rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm font-semibold text-red-700 dark:border-red-900/70 dark:bg-red-950/20 dark:text-red-300">
-                      Le faltan {elegido.missingCount} novedades
+                      {propio ? "Te faltan" : "Le faltan"} {elegido.missingCount} novedades
                       <FontAwesomeIcon icon={verFaltantes ? faChevronUp : faChevronDown} />
                     </button>
                     {verFaltantes && (
@@ -457,7 +463,9 @@ export default function SeguimientoNovedades({ onNavigate, embebido }: Seguimien
             )}
 
             {/* 4. SIN COORDINADOR ELEGIDO: la lista, con los atrasados arriba */}
-            {!elegido && data && (
+            {propio && !elegido && data && <p className="rounded-xl border p-6 text-center text-sm text-slate-500 dark:border-slate-700">Este mes no tenés novedades para cargar.</p>}
+
+            {!elegido && !propio && data && (
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
                   <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">Supervisores</h2>

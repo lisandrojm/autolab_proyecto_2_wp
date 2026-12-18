@@ -50,6 +50,8 @@ const INFO: Record<Pestana, string> = {
     "Cargá las novedades de la gente de tus áreas y turnos: quién vino, ausencias, reemplazos, horas extra y bajas.\n\nElegí el día, completá lo que pasó y envialo. Cada día tiene que quedar enviado: si no, tu coordinador lo ve como pendiente.",
 };
 
+const INFO_PROPIO = "En «Cumplimiento» ves tu calendario del mes: en verde los días que enviaste, en rojo los vencidos y en azul los que todavía estás a tiempo de cargar.";
+
 export default function Novedades({ onNavigate, pestanaInicial }: NovedadesProps) {
   /* Mismo criterio que `App.tsx`: el permiso tiene que estar Y no estar marcado como «en desarrollo». */
   const { user } = useAuthStore();
@@ -66,6 +68,7 @@ export default function Novedades({ onNavigate, pestanaInicial }: NovedadesProps
     `null` = todavía no contestó el server (ver `projectsAPI.misAreasYTurnos`).
   */
   const [tieneDondeCargar, setTieneDondeCargar] = useState<boolean | null>(null);
+  const [responsable, setResponsable] = useState<boolean | undefined>(undefined);
   useEffect(() => {
     if (!puedeCargar) {
       setTieneDondeCargar(false);
@@ -74,7 +77,11 @@ export default function Novedades({ onNavigate, pestanaInicial }: NovedadesProps
     let vigente = true;
     projectsAPI
       .misAreasYTurnos()
-      .then((r) => vigente && setTieneDondeCargar(r.combinaciones > 0))
+      .then((r) => {
+        if (!vigente) return;
+        setTieneDondeCargar(r.combinaciones > 0);
+        setResponsable(r.responsable);
+      })
       .catch(() => {
         // Si la consulta falla no se le esconde la pestaña a quien sí tiene el permiso: que entre y vea.
         if (vigente) setTieneDondeCargar(true);
@@ -96,11 +103,24 @@ export default function Novedades({ onNavigate, pestanaInicial }: NovedadesProps
     «Las que superviso» va con el mismo permiso que Cumplimiento (es lo que pedía el conmutador de
     adentro) y, como antes, dentro de la pantalla de carga: sin áreas ni turnos a cargo no se monta.
   */
-  const opciones: OpcionDeMenu<Seccion>[] = [
+  /*
+    EL SUPERVISOR (áreas/turnos, 18/12/2026, pedido del usuario): «Mis novedades» y «Cumplimiento», y en Cumplimiento
+    sólo su propio calendario. Es quien tiene dónde cargar y no es responsable («Coordinador del proyecto») de ninguno.
+    El admin y el coordinador siguen con las tres. Un server viejo no dice `responsable`: queda como antes.
+  */
+  const esAdmin = (user?.roles || []).some((r) => /^(admin|superadmin)$/i.test(String(r)));
+  const soloPropio = !!tieneDondeCargar && responsable === false && !esAdmin;
+
+  const opciones: OpcionDeMenu<Seccion>[] = soloPropio
+    ? [
+        { id: "mias" as const, label: "Mis novedades", icon: faCalendar },
+        { id: "cumplimiento" as const, label: "Cumplimiento", icon: faClipboardCheck },
+      ]
+    : [
     ...(tieneDondeCargar ? [{ id: "mias" as const, label: "Mis novedades", icon: faCalendar }] : []),
     ...(tieneDondeCargar && puedeVerCumplimiento ? [{ id: "supervisadas" as const, label: "Las que superviso", icon: faUsers }] : []),
     ...(puedeVerCumplimiento ? [{ id: "cumplimiento" as const, label: "Cumplimiento", icon: faClipboardCheck }] : []),
-  ];
+      ];
   const disponibles = opciones.map((o) => o.id);
   const conMenu = disponibles.length > 1;
 
@@ -119,7 +139,15 @@ export default function Novedades({ onNavigate, pestanaInicial }: NovedadesProps
         icon={enMenu ? faCalendar : opcionActiva?.icon ?? faCalendar}
         titulo={enMenu ? "Novedades" : opcionActiva?.label ?? "Novedades"}
         onBack={() => (enMenu || !conMenu ? onNavigate("home") : setElegida("menu"))}
-        info={enMenu ? `${INFO.historial}\n\n${INFO.cumplimiento}` : INFO[activa === "cumplimiento" ? "cumplimiento" : "historial"]}
+        info={
+          soloPropio
+            ? enMenu || activa !== "cumplimiento"
+              ? `${INFO.historial}${enMenu ? `\n\n${INFO_PROPIO}` : ""}`
+              : INFO_PROPIO
+            : enMenu
+            ? `${INFO.historial}\n\n${INFO.cumplimiento}`
+            : INFO[activa === "cumplimiento" ? "cumplimiento" : "historial"]
+        }
       />
 
       {/*
@@ -149,7 +177,7 @@ export default function Novedades({ onNavigate, pestanaInicial }: NovedadesProps
         </div>
       ) : activa === "cumplimiento" ? (
         <div className="px-4 pt-4">
-          <SeguimientoNovedades onNavigate={onNavigate} embebido />
+          <SeguimientoNovedades onNavigate={onNavigate} embebido propio={soloPropio} />
         </div>
       ) : (
         /*
