@@ -172,6 +172,21 @@ export default function Home({ onNavigate }: HomeProps) {
     cargarCampania();
   }, [cargarCampania]);
   useRefrescoEnFoco(cargarCampania);
+  /*
+    LOS DÍAS DE COMPENSATORIO EN SU TARJETA (18/12/2026, pedido del usuario): el saldo en el mismo globo que
+    Vacaciones («11 d»). Sin días a favor, o si el tenant no usa el banco, no hay globo.
+  */
+  const [saldoCompensatorios, setSaldoCompensatorios] = useState(0);
+  const cargarCompensatorios = useCallback(() => {
+    compensatoriosAPI
+      .miBanco()
+      .then((b) => setSaldoCompensatorios(b.resumen.saldo))
+      .catch(() => undefined);
+  }, []);
+  useEffect(() => {
+    cargarCompensatorios();
+  }, [cargarCompensatorios]);
+  useRefrescoEnFoco(cargarCompensatorios);
   const { profile, loading: profileLoading } = useProfile();
 
   /*
@@ -329,7 +344,7 @@ export default function Home({ onNavigate }: HomeProps) {
     `mis_contratos` sigue existiendo; cada proyecto de la persona, con su contrato, está en «Proyectos» de la barra.
     «Contratación» queda sólo para quien gestiona (Solicitud de contratación o Vencimientos).
   */
-  quickActions.push({ icon: faScaleBalanced, title: "Compensatorios", view: "compensatorios" as ViewType, disabled: sinContrato });
+  quickActions.push({ icon: faScaleBalanced, title: "Compensatorios", view: "compensatorios" as ViewType, disabled: sinContrato, badge: !sinContrato && saldoCompensatorios > 0 ? `${saldoCompensatorios} d` : undefined });
   /*
     SÓLO VENCIMIENTOS (17/12/2026, pedido del usuario: «en el rol supervisor en contratos debería haber solamente
     Vencimientos»). Sin Solicitud de contratación, la tarjeta se llama Vencimientos y entra directo: un menú de una
