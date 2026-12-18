@@ -2,7 +2,7 @@ import type React from "react";
 import { useCallback, useEffect, useState } from "react";
 import Swal from "sweetalert2";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faScaleBalanced, faPlus, faTimes } from "@fortawesome/free-solid-svg-icons";
+import { faCalendarDay, faScaleBalanced, faPlus, faTimes } from "@fortawesome/free-solid-svg-icons";
 import { format, addDays } from "date-fns";
 import { LoadingSpinner } from "../../../../components/ui/LoadingSpinner";
 import { CustomMultiDatePicker } from "./CustomMultiDatePicker";
@@ -23,7 +23,12 @@ const COLOR_ESTADO: Record<Solicitud["estado"], string> = {
   cancelled: "bg-gray-100 text-gray-500 dark:bg-gray-700/40 dark:text-gray-400",
 };
 
-const COLOR_SEMAFORO: Record<string, string> = { rojo: "text-red-600", amarillo: "text-amber-500", verde: "text-emerald-600", sin_saldo: "text-slate-400" };
+const FONDO_SEMAFORO: Record<string, string> = {
+  rojo: "bg-red-50 text-red-700 dark:bg-red-900/30 dark:text-red-300",
+  amarillo: "bg-amber-50 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300",
+  verde: "bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300",
+  sin_saldo: "bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400",
+};
 
 const escapar = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
@@ -92,6 +97,7 @@ export default function CompensatoriosEmpleado({
   if (!banco) return <>{sinModulo}</>;
 
   const { resumen, config } = banco;
+  const vencimientos: { vencimiento: string; cantidad?: number }[] = resumen.porVencer.length > 0 ? resumen.porVencer : resumen.proximoVencimiento ? [{ vencimiento: resumen.proximoVencimiento }] : [];
   const minimo = format(addDays(new Date(), config.avisoMinimoDias), "yyyy-MM-dd");
 
   const enviar = async () => {
@@ -195,20 +201,22 @@ export default function CompensatoriosEmpleado({
         </div>
       </div>
 
-      {resumen.porVencer.length > 0 ? (
-        <div className={`text-sm text-center mb-3 ${COLOR_SEMAFORO[resumen.semaforo] || ""}`}>
-          {resumen.porVencer.map((v) => (
-            <p key={v.vencimiento}>
-              {v.cantidad} {v.cantidad === 1 ? "día vence" : "días vencen"} el {fechaDM(v.vencimiento)} (en {v.dias} días)
-            </p>
+      {/*
+        EL VENCIMIENTO (18/12/2026, pedido del usuario): sólo la fecha, en una etiqueta con el color del semáforo. Cuántos
+        días son ya lo dice el saldo; la cantidad aparece únicamente si hay más de una fecha, que es cuando distingue.
+      */}
+      {vencimientos.length > 0 && (
+        <div className="mb-4 flex flex-wrap justify-center gap-2">
+          {vencimientos.map((v) => (
+            <span key={v.vencimiento} className={`inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 text-xs font-medium ${FONDO_SEMAFORO[resumen.semaforo] || FONDO_SEMAFORO.sin_saldo}`}>
+              <FontAwesomeIcon icon={faCalendarDay} className="h-3.5 w-3.5" />
+              <span>
+                {vencimientos.length > 1 && v.cantidad != null ? `${v.cantidad} ${v.cantidad === 1 ? "vence" : "vencen"} el ` : "Vence el "}
+                <b className="font-bold">{fechaDM(v.vencimiento)}</b>
+              </span>
+            </span>
           ))}
         </div>
-      ) : (
-        resumen.proximoVencimiento && (
-          <p className="text-sm text-center mb-3 text-slate-500">
-            Próximo vencimiento: {fechaDM(resumen.proximoVencimiento)} (en {resumen.diasAlProximoVencimiento} días)
-          </p>
-        )
       )}
 
       {!pidiendo ? (
