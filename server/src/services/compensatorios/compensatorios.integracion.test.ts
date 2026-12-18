@@ -309,6 +309,22 @@ describe("Banco de Compensatorios: vencimiento, avisos e importación", { skip: 
     assert.deepEqual([d.campania.estado, d.filas[0].vencidos, d.filas[0].disponibles], ["cerrada", 1, 0]);
   });
 
+  it("campaña anual por configuración: lo del año que no cubre otra campaña, y el saldo global en el detalle", async () => {
+    const { listarCampanias, detalleDeCampania, eliminarCampania } = await import("./campanias.js");
+    const lista = await listarCampanias(tid, "2026-12-17");
+    const anual: any = lista.find((c: any) => c._id === "anual-2026");
+    assert.ok(anual);
+    assert.deepEqual([anual.fechaLimite, anual.estado, anual.porConfiguracion], ["2027-03-31", "lanzada", true]);
+    // Lo de noviembre es de la campaña «Noviembre», no de la anual.
+    const d = await detalleDeCampania(tid, "anual-2026", "2026-12-17");
+    const nov = await MovimientoCompensatorio.findOne({ tenantId: tid, userId: dani, fechaOrigen: "2026-11-02" }).lean();
+    assert.ok(nov);
+    assert.equal(d.filas.length, 1);
+    assert.equal(typeof d.filas[0].saldoGlobal, "number");
+    assert.equal(d.filas[0].ganados, 5); // 06-01 (1) + 08-10 (2) + 09-15 (1) + 10-10 (1); sin el de noviembre (otra campaña) ni el de 2025
+    await assert.rejects(eliminarCampania(tid, "anual-2026", "2026-12-17"), /configuración/);
+  });
+
   it("importa en seco, después de verdad, y no duplica el mismo archivo", async () => {
     const xlsx = (await import("xlsx")).default;
     const { importarSaldos } = await import("./importacion.js");

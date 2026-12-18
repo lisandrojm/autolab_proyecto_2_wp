@@ -3,7 +3,7 @@ import { CampaniaCompensatorio } from "../../models/CampaniaCompensatorio.js";
 import { ConfigCompensatorios } from "../../models/ConfigCompensatorios.js";
 import { MovimientoCompensatorio } from "../../models/MovimientoCompensatorio.js";
 import { User } from "../../models/User.js";
-import { esLote, lotesConRestante, sePisan, vencimientoConCampanias, type PlazoDeCampania } from "../../compartido/compensatorios/reglas.js";
+import { esLote, lotesConRestante, saldoDe, sePisan, vencimientoConCampanias, vencimientoDe, type PlazoDeCampania } from "../../compartido/compensatorios/reglas.js";
 import { hoyArgentina } from "../../utils/contratoVigencia.js";
 import { notificar } from "../novedadesNotificaciones.js";
 import { aBase, ErrorCompensatorio, oid } from "./banco.js";
@@ -79,15 +79,53 @@ async function validarLanzable(tenantId: Types.ObjectId, d: DatosCampania, excep
   if (pisada) throw new ErrorCompensatorio(`El período se pisa con la campaña «${pisada.nombre}» (${dm(pisada.desde)} al ${dm(pisada.hasta)}).`, 409);
 }
 
-/** Por persona: lo ganado en el período, lo tomado, lo vencido y lo que le queda. */
-export async function detalleDeCampania(tenantId: Types.ObjectId, id: string, hoy: string = hoyArgentina()) {
+/*
+  LA CAMPAÑA ANUAL POR CONFIGURACIÓN (18/12/2026, pedido del usuario: «el vencimiento 31/03/2027 en realidad es una
+  campaña de Compensatorios; tendría que haber un global y una campaña»). Sin campaña propia, lo ganado en el año Y
+  vence el día/mes de la configuración del año Y+1: eso se muestra como la campaña «Compensatorios Y», que no se
+  guarda (id `anual-Y`) ni se edita. Los días de ese año que cubre una campaña lanzada son de esa campaña, no de la
+  anual. Los saldos negativos (deudas) no son de ninguna campaña: viven en el global y no se resetean.
+*/
+const PREFIJO_ANUAL = "anual-";
+function noEsAnual(id: string) {
+  if (id.startsWith(PREFIJO_ANUAL)) throw new ErrorCompensatorio("La campaña anual sale de la configuración (vencimiento): no se edita, lanza ni elimina. Para cambiar la fecha de ese período, creá una campaña que lo cubra.", 409);
+  if (!Types.ObjectId.isValid(id)) throw new ErrorCompensatorio("No existe la campaña.", 404);
+}
+
+async function campaniaAnual(tenantId: Types.ObjectId, anio: number, hoy: string) {
+  const config = await ConfigCompensatorios.getOrCreateDefault(tenantId);
+  const fechaLimite = vencimientoDe(`${anio}-06-30`, config.vencimiento);
+  return { _id: `${PREFIJO_ANUAL}${anio}`, nombre: `Compensatorios ${anio}`, desde: `${anio}-01-01`, hasta: `${anio}-12-31`, fechaLimite, estado: fechaLimite < hoy ? "cerrada" : "lanzada", porConfiguracion: true };
+}
+
+/** Los lotes válidos del período de la campaña (en la anual, sin los que cubre una campaña lanzada). */
+async function lotesDeLaCampania(tenantId: Types.ObjectId, c: { _id: any; desde: string; hasta: string; porConfiguracion?: boolean }, campos: string) {
+  const lotes: any[] = await MovimientoCompensatorio.find({ tenantId, cantidad: { $gt: 0 }, estado: { $ne: "CANCELLED" }, fechaOrigen: { $gte: c.desde, $lte: c.hasta } })
+    .select(`${campos} tipo cantidad fechaOrigen`)
+    .lean();
+  const cubiertos = c.porConfiguracion ? (await lanzadas(tenantId)).filter((x) => sePisan(x, c)) : [];
+  return lotes.filter((l) => esLote(l) && !cubiertos.some((x) => x.desde <= l.fechaOrigen && l.fechaOrigen <= x.hasta));
+}
+
+async function campaniaPorId(tenantId: Types.ObjectId, id: string, hoy: string): Promise<any> {
+  if (id.startsWith(PREFIJO_ANUAL)) {
+    const anio = Number(id.slice(PREFIJO_ANUAL.length));
+    if (!Number.isInteger(anio) || anio < 2000 || anio > 2100) throw new ErrorCompensatorio("No existe la campaña.", 404);
+    return campaniaAnual(tenantId, anio, hoy);
+  }
+  if (!Types.ObjectId.isValid(id)) throw new ErrorCompensatorio("No existe la campaña.", 404);
   const c: any = await CampaniaCompensatorio.findOne({ _id: oid(id), tenantId }).lean();
   if (!c) throw new ErrorCompensatorio("No existe la campaña.", 404);
-  const delPeriodo: any[] = await MovimientoCompensatorio.find({ tenantId, cantidad: { $gt: 0 }, estado: { $ne: "CANCELLED" }, fechaOrigen: { $gte: c.desde, $lte: c.hasta } })
-    .select("userId tipo cantidad")
-    .lean();
-  const personas = [...new Set(delPeriodo.filter(esLote).map((m) => String(m.userId)))];
-  if (!personas.length) return { campania: { ...c, estado: estadoVisible(c, hoy) }, filas: [] };
+  return { ...c, estado: estadoVisible(c, hoy) };
+}
+
+/** Por persona: lo ganado en el período, lo tomado, lo vencido y lo que le queda; y su saldo global. */
+export async function detalleDeCampania(tenantId: Types.ObjectId, id: string, hoy: string = hoyArgentina()) {
+  const c = await campaniaPorId(tenantId, id, hoy);
+  const delPeriodo = await lotesDeLaCampania(tenantId, c, "userId");
+  const idsDelPeriodo = new Set(delPeriodo.map((l) => String(l._id)));
+  const personas = [...new Set(delPeriodo.map((m) => String(m.userId)))];
+  if (!personas.length) return { campania: c, filas: [] };
   const [movs, usuarios] = await Promise.all([
     MovimientoCompensatorio.find({ tenantId, userId: { $in: personas.map(oid) } }).sort({ fechaOrigen: 1, createdAt: 1 }).lean() as Promise<any[]>,
     User.find({ _id: { $in: personas.map(oid) } }).select("firstName lastName email").lean() as Promise<any[]>,
@@ -97,7 +135,7 @@ export async function detalleDeCampania(tenantId: Types.ObjectId, id: string, ho
   const nombre = new Map(usuarios.map((u) => [String(u._id), [u.firstName, u.lastName].filter(Boolean).join(" ") || u.email || "(sin nombre)"]));
   const filas = personas.map((userId) => {
     const deLaPersona = porPersona.get(userId) ?? [];
-    const lotes = lotesConRestante(deLaPersona.map(aBase)).filter((l) => l.estado !== "CANCELLED" && l.fechaOrigen >= c.desde && l.fechaOrigen <= c.hasta);
+    const lotes = lotesConRestante(deLaPersona.map(aBase)).filter((l) => idsDelPeriodo.has(l._id));
     const ids = new Set(lotes.map((l) => l._id));
     const vencidos = deLaPersona.filter((m) => m.tipo === "EXPIRATION" && m.estado !== "CANCELLED" && m.movimientoOrigenId && ids.has(String(m.movimientoOrigenId))).reduce((s, m) => s - m.cantidad, 0);
     const ganados = lotes.reduce((s, l) => s + l.cantidad, 0);
@@ -111,19 +149,24 @@ export async function detalleDeCampania(tenantId: Types.ObjectId, id: string, ho
       vencidos: redondear(vencidos),
       disponibles: redondear(disponibles),
       vence: vencimientos[0] ?? null,
+      saldoGlobal: saldoDe(deLaPersona.map(aBase), hoy),
     };
   });
   filas.sort((a, b) => a.persona.localeCompare(b.persona, "es"));
-  return { campania: { ...c, estado: estadoVisible(c, hoy) }, filas };
+  return { campania: c, filas };
 }
 
 export async function listarCampanias(tenantId: Types.ObjectId, hoy: string = hoyArgentina()) {
   const cs: any[] = await CampaniaCompensatorio.find({ tenantId }).sort({ desde: -1 }).populate("creadoPor", "firstName lastName").populate("lanzadaPor", "firstName lastName").lean();
+  // Las anuales: el año en curso y cada año con algo ganado.
+  const fechas: string[] = await MovimientoCompensatorio.distinct("fechaOrigen", { tenantId, cantidad: { $gt: 0 }, estado: { $ne: "CANCELLED" } });
+  const anios = [...new Set([Number(hoy.slice(0, 4)), ...fechas.map((f) => Number(f.slice(0, 4)))])].sort((a, b) => b - a);
+  const anuales = await Promise.all(anios.map((a) => campaniaAnual(tenantId, a, hoy)));
+  const todas = [...cs.map((c) => ({ ...c, estado: estadoVisible(c, hoy) })), ...anuales].sort((a: any, b: any) => (a.desde === b.desde ? (a.porConfiguracion ? 1 : -1) : a.desde < b.desde ? 1 : -1));
   return Promise.all(
-    cs.map(async (c) => {
-      const lotes: any[] = await MovimientoCompensatorio.find({ tenantId, cantidad: { $gt: 0 }, estado: { $ne: "CANCELLED" }, fechaOrigen: { $gte: c.desde, $lte: c.hasta } }).select("userId tipo cantidad").lean();
-      const validos = lotes.filter(esLote);
-      return { ...c, estado: estadoVisible(c, hoy), ganados: redondear(validos.reduce((s, l) => s + l.cantidad, 0)), personas: new Set(validos.map((l) => String(l.userId))).size };
+    todas.map(async (c: any) => {
+      const validos = await lotesDeLaCampania(tenantId, c, "userId");
+      return { ...c, ganados: redondear(validos.reduce((s, l) => s + l.cantidad, 0)), personas: new Set(validos.map((l) => String(l.userId))).size };
     }),
   );
 }
@@ -134,6 +177,7 @@ export async function crearCampania(tenantId: Types.ObjectId, d: DatosCampania, 
 }
 
 export async function actualizarCampania(tenantId: Types.ObjectId, id: string, d: DatosCampania, hoy: string = hoyArgentina()) {
+  noEsAnual(id);
   const c: any = await CampaniaCompensatorio.findOne({ _id: oid(id), tenantId }).lean();
   if (!c) throw new ErrorCompensatorio("No existe la campaña.", 404);
   if (estadoVisible(c, hoy) === "cerrada") throw new ErrorCompensatorio("La campaña ya cerró: no se edita.", 409);
@@ -145,6 +189,7 @@ export async function actualizarCampania(tenantId: Types.ObjectId, id: string, d
 }
 
 export async function lanzarCampania(tenantId: Types.ObjectId, id: string, quien: string, hoy: string = hoyArgentina()) {
+  noEsAnual(id);
   const c: any = await CampaniaCompensatorio.findOne({ _id: oid(id), tenantId }).lean();
   if (!c) throw new ErrorCompensatorio("No existe la campaña.", 404);
   if (c.estado === "lanzada") throw new ErrorCompensatorio("La campaña ya está lanzada.", 409);
@@ -173,6 +218,7 @@ export async function lanzarCampania(tenantId: Types.ObjectId, id: string, quien
 }
 
 export async function eliminarCampania(tenantId: Types.ObjectId, id: string, hoy: string = hoyArgentina()) {
+  noEsAnual(id);
   const c: any = await CampaniaCompensatorio.findOne({ _id: oid(id), tenantId }).lean();
   if (!c) throw new ErrorCompensatorio("No existe la campaña.", 404);
   if (estadoVisible(c, hoy) === "cerrada") throw new ErrorCompensatorio("La campaña ya cerró: lo que venció con ella no vuelve. No se elimina.", 409);
